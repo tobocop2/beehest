@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the pinned tools of the real-tools suite into a folder (a missing node 22 or npm fails the run): gh 2.101.0 (sha256 checked), dolt and bd through install-contract-tools.sh, claude 2.1.285 and gemini 0.72.0 through npm ci, and opencode 1.19.5 through install-opencode.sh.
+# Install the pinned tools of the real-tools suite into a folder (a missing node 22 or npm fails the run): gh 2.101.0 (sha256 checked), dolt and bd through install-contract-tools.sh, claude 2.1.285 and gemini 0.72.0 through npm ci, and opencode 1.19.5 and 2.6.7 through install-opencode.sh.
 # `make test-real-tools` runs it. A new gh needs a new sha256: take it from gh_<version>_checksums.txt of the release, and refresh internal/ghcontract/gh-<version>.txt.
 # The gh-stack extension is pinned at v0.1.1 and installs only when GH_TOKEN is set, because gh needs the token to fetch an extension. With the token set, a failed extension install fails the run.
 #

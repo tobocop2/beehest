@@ -15,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
@@ -30,7 +31,8 @@ func TestDepsOn_TheSentinelsOfTheHostEntriesReachTheEngineAsKeptErrors(t *testin
 
 	deps := depsOn(config.Config{}, flow.Options{}, logins{}, table)
 
-	require.Equal(t, []error{sentinel}, deps.Kept, "a gate or a merge keeps the sentinels that the host entries declare, so errors.Is finds them")
+	require.Equal(t, []error{sentinel, program.ErrOutputTooLong}, deps.Kept,
+		"a gate or a merge keeps the sentinels that the host entries declare, so errors.Is finds them, and no retry follows a too long output")
 }
 
 func TestFactsOf_TheFactsOfTheProjectInTheConfigReachTheEngineAndAnUnknownProjectHasNone(t *testing.T) {

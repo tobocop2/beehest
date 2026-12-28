@@ -29,6 +29,9 @@ func TestAdapter_PassesTheConformanceSuite(t *testing.T) {
 			ListenLine: "server listening on http://127.0.0.1:46149", ListenURL: "http://127.0.0.1:46149",
 			TakenLine: "  [cause]: Error: Failed to start server. Is port 46149 in use?",
 			Models:    modelsAnswer(builtInEntry, stubEntry), Model: "stubprov/m", BaseURL: "http://127.0.0.1:18080/v1",
+			IdleAnswers: []string{`{"data":[]}` + "\n", `{"data":{}}` + "\n"},
+			BusyAnswers: []string{`{"data":[{"kind":"shell","id":"sh_1","status":"running"}]}`, `{"data":{"ses_1":{"type":"running"}}}`},
+			BusyIDs:     []string{"ses_1", "sh_1"},
 		}))
 }
 
@@ -289,6 +292,12 @@ func replaying(fixture, version string) string {
 func scriptedRun(t *testing.T, script string, change func(*agent.Spec)) agent.Result {
 	t.Helper()
 
+	return scriptedRunOf(t, agent.Runner{}, script, change)
+}
+
+func scriptedRunOf(t *testing.T, runner agent.Runner, script string, change func(*agent.Spec)) agent.Result {
+	t.Helper()
+
 	dir := t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(dir, "opencode"), script))
 
@@ -298,7 +307,7 @@ func scriptedRun(t *testing.T, script string, change func(*agent.Spec)) agent.Re
 	}
 	change(&spec)
 
-	return agent.Runner{}.Run(context.Background(), spec)
+	return runner.Run(context.Background(), spec)
 }
 
 func absolute(t *testing.T, name string) string {

@@ -339,7 +339,7 @@ func TestRoundTree_AProjectGateWhoseRemovedWorktreeCannotBeMadeAgainStopsBeforeT
 	assert.Equal(t, gateStart{}, start)
 	assert.Zero(t, gate.keyReads, "the key of the gate is not read in a folder that is missing")
 
-	finished, err := engine.finishProjectGate(t.Context(), ExclusiveInput{Request: request}, gateStart{Key: GateKey{ID: "k"}})
+	finished, err := engine.finishProjectGate(t.Context(), ExclusiveInput{Request: request}, gateStart{Key: GateKey{ID: "k"}}, false)
 
 	require.ErrorIs(t, err, errFake)
 	require.ErrorContains(t, err, "find the folder of item "+testRound)
@@ -380,7 +380,7 @@ func TestRoundTree_AChildItemOfARunThatIsNoRoundMakesItsWorktreeAtTheBaseOfThePr
 func TestRoundTree_ThePhaseOfAChildItemCarriesTheBaseOfItsRound(t *testing.T) {
 	t.Parallel()
 
-	got := agentArgs{}.phase(ItemInput{Item: "21", Project: testProject, Base: "integration/s1"}, "login", "prompt", "")
+	got := agentArgs{}.phase(ItemInput{Item: "21", Project: testProject, Base: "integration/s1"}, "login", "prompt", "", callPlace{})
 
 	assert.Equal(t, "integration/s1", got.Base)
 }

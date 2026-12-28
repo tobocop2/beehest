@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,7 +56,8 @@ func argument(args []string, name, missing string) string {
 	return missing
 }
 
-// fakeServe listens on the host and the port that the arguments name, prints the listen line of OpenCode 2.x, and serves until it is killed or the test process is gone. It answers "ok" to a request that carries the password of
+// fakeServe listens on the host and the port that the arguments name, prints the listen line of OpenCode 2.x, and serves until it is killed or the test process is gone.
+// When it cannot listen, it prints the error of OpenCode for a port in use, so the run tries another port. It answers "ok" to a request that carries the password of
 // fakePasswordArg, and 401 to any other request or when that password is empty.
 func fakeServe(args []string) int {
 	password := argument(args, fakePasswordArg, "")
@@ -65,8 +67,12 @@ func fakeServe(args []string) int {
 		return 1
 	}
 
-	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", net.JoinHostPort(argument(args, "--hostname", "127.0.0.1"), argument(args, "--port", "0")))
+	port := argument(args, "--port", "0")
+
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", net.JoinHostPort(argument(args, "--hostname", "127.0.0.1"), port))
 	if err != nil {
+		_, _ = io.WriteString(os.Stderr, "Failed to start server. Is port "+port+" in use?\n") //nolint:errcheck // a fake server
+
 		return 1
 	}
 
@@ -156,7 +162,7 @@ func TestBaseURL_AnAnswerThatLacksTheModelIsTheNotNamedYetError(t *testing.T) {
 		_, err := server.BaseURL(answer, "stubprov/m")
 		require.ErrorIs(t, err, agent.ErrModelNotNamed, why)
 		require.EqualError(t, err, "OpenCode names no provider host for the model stubprov/m, so the step does not start. "+
-			"Add the host of its provider to sandbox(network = [...]) of the step", why)
+			"Add the host of its provider to sandbox(network = [...]) of the step. Also check the config of OpenCode: OpenCode skips, with no error, a part of its config that it does not accept", why)
 	}
 
 	_, err := server.BaseURL("not json", "stubprov/m")
@@ -200,6 +206,79 @@ func TestServer_StartsServeOnThePortAndRunsTheStepAndTheModelsCallThroughIt(t *t
 	assert.Equal(t, []string{"serve", "--port", "4101", "--hostname", "127.0.0.1"}, server.Serve(4101))
 	assert.Equal(t, []string{"--server", "http://127.0.0.1:4101"}, server.Attach("http://127.0.0.1:4101"))
 	assert.Equal(t, []string{"api", "GET", "/api/model", "--server", "http://127.0.0.1:4101"}, server.Models("http://127.0.0.1:4101"))
+	assert.Equal(t, [][]string{
+		{"api", "GET", "/api/experimental/job", "--server", "http://127.0.0.1:4101"}, {"api", "GET", "/api/session/active", "--server", "http://127.0.0.1:4101"},
+	}, server.Work("http://127.0.0.1:4101"), "a job that ends wakes its session, so the jobs come first")
+}
+
+// The answers of a server with no open work.
+const (
+	noJobs     = `{"data":[]}`
+	noSessions = `{"data":{}}`
+)
+
+func TestServer_TheOpenWorkIsEachSessionThatWorksAndEachJobThatIsNotOver(t *testing.T) {
+	t.Parallel()
+
+	server := opencode.New().Profile().Server
+
+	for name, row := range map[string]struct {
+		jobs, sessions string
+		want           []string
+	}{
+		"nothing":                      {jobs: noJobs, sessions: noSessions},
+		"nothing, with an end of line": {jobs: noJobs + "\n", sessions: noSessions + "\n"},
+		"a session":                    {jobs: noJobs, sessions: `{"data":{"ses_1":{"type":"running"}}}`, want: []string{"ses_1"}},
+		"two sessions":                 {jobs: noJobs, sessions: `{"data":{"ses_1":{"type":"running"},"ses_child":{"type":"running"}}}`, want: []string{"ses_1", "ses_child"}},
+		"a session in a new state":     {jobs: noJobs, sessions: `{"data":{"ses_1":{"type":"a state that beehest does not know"}}}`, want: []string{"ses_1"}},
+		"two jobs":                     {jobs: `{"data":[{"kind":"shell","id":"sh_1","status":"running"},{"kind":"subagent","id":"ses_2","status":"running"}]}`, sessions: noSessions, want: []string{"sh_1", "ses_2"}},
+		"a job in a new state":         {jobs: `{"data":[{"id":"sh_1","status":"paused"}]}`, sessions: noSessions, want: []string{"sh_1"}},
+		"a job with no state or id":    {jobs: `{"data":[{}]}`, sessions: noSessions, want: []string{""}},
+		"jobs that are over":           {jobs: `{"data":[{"id":"a","status":"completed"},{"id":"b","status":"error"},{"id":"c","status":"cancelled"}]}`, sessions: noSessions}, //nolint:misspell // the state word of OpenCode
+	} {
+		got, err := server.Open([]string{row.jobs, row.sessions})
+
+		require.NoError(t, err, name)
+		assert.ElementsMatch(t, row.want, got, name)
+	}
+}
+
+func TestServer_AnAnswerOfAnotherFormIsAnErrorThatNamesItsRoute(t *testing.T) {
+	t.Parallel()
+
+	server := opencode.New().Profile().Server
+	both := []string{`{"data":null}`, `{"error":"no"}`, `{}`, `null`, `<!doctype html>`, ""}
+
+	for _, printed := range append([]string{noSessions, `{"data":[],"cursor":{"next":"abc"}}`}, both...) {
+		_, err := server.Open([]string{printed, noSessions})
+		require.ErrorContains(t, err, "/api/experimental/job", "%q", printed)
+	}
+
+	for _, printed := range append([]string{noJobs, `{"data":{},"cursor":{"next":"abc"}}`}, both...) {
+		_, err := server.Open([]string{noJobs, printed})
+		require.ErrorContains(t, err, "/api/session/active", "%q", printed)
+	}
+}
+
+// Tests that run at the same time can take the port of a fake server before it listens. A server that ends without this line ends its run.
+func TestServer_TheFakeServerNamesAPortInUseAsOpenCodeDoes(t *testing.T) {
+	t.Parallel()
+
+	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	defer taken.Close()
+
+	_, port, err := net.SplitHostPort(taken.Addr().String())
+	require.NoError(t, err)
+
+	var stderr strings.Builder
+
+	cmd := exec.CommandContext(t.Context(), os.Args[0], fakeServeArg, "--port", port, testProcessArg, strconv.Itoa(os.Getpid())) //nolint:gosec // the test starts itself as the fake server
+	cmd.Stderr = &stderr
+
+	require.Error(t, cmd.Run())
+	assert.True(t, opencode.New().Profile().Server.PortTaken(stderr.String()), stderr.String())
 }
 
 func TestServer_ReadsTheURLFromTheListenLine(t *testing.T) {

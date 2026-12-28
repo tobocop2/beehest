@@ -94,6 +94,22 @@ func TestClient_ResumeOnThisBuildRefusesARunRecordedUnderAgentModule5(t *testing
 	require.ErrorContains(t, err, fmt.Sprintf("agent module at version 5 and this build has version %d", agentVersion))
 }
 
+// TestClient_ResumeOnThisBuildRefusesARunWhoseAgentRunsHaveNoPlace checks that a run of the version before the place stops with a text, and takes no old result.
+func TestClient_ResumeOnThisBuildRefusesARunWhoseAgentRunsHaveNoPlace(t *testing.T) {
+	t.Parallel()
+
+	harness, _, other := strandedHarness(t)
+	_, err := sqlOf(t, harness).ExecContext(t.Context(), "UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?",
+		versionWithModule(testVersion, moduleAgent, 19), testRun)
+	require.NoError(t, err)
+	expireLease(harness)
+
+	err = other.ResumeOnThisBuild(testItem)
+
+	require.ErrorIs(t, err, errStranded)
+	require.ErrorContains(t, err, fmt.Sprintf("agent module at version 19 and this build has version %d", agentVersion))
+}
+
 func TestClient_ResumeOnThisBuildRefusesARunRecordedUnderCoreModule3(t *testing.T) {
 	t.Parallel()
 

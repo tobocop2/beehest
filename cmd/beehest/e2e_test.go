@@ -244,6 +244,9 @@ type e2eHosts struct{ e2eFiles }
 // Candidates gives no host: the project of the scripts has none.
 func (e2eHosts) Candidates(context.Context, string, []string) []host.Candidate { return nil }
 
+// StartCleanup starts nothing: the project of the scripts has no host.
+func (e2eHosts) StartCleanup(context.Context, string, string) error { return nil }
+
 // LostProof gives no proof: the project of the scripts has no host, so it has no host job.
 func (e2eFiles) LostProof(context.Context, string, string, string) (model.LostProof, error) {
 	return model.LostProof{}, nil
@@ -820,6 +823,10 @@ func (e2eLogins) Reset(context.Context, string, string) (time.Time, bool, error)
 }
 
 func (e2eLogins) Headroom(context.Context) bool { return false }
+
+func (e2eLogins) Standing(context.Context, string, string) (flow.Standing, error) {
+	return flow.Standing{State: flow.StandingRoom}, nil
+}
 
 // e2ePrompts are the stubs that say more than their step. examplePrompts gives the stub of each other prompt.
 var e2ePrompts = map[string]string{

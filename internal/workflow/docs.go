@@ -31,6 +31,7 @@ skill: the name of a skill folder that the agent CLI loads before the first turn
 subagents = False: true when the agent may start subagents. False takes the subagent tools of the agent CLI away.
 at: the head that a pr_fetch of this run returned. The step runs in a read-only checkout of the pull request at that commit. Any other commit is refused, and so is a step that may edit. After a pr_fetch, a call with edits = False needs at. An empty text reads the item folder.
 sole_output: the name in outputs that may stand alone. When the agent writes a text in it that is not blank, it may leave out the other outputs, and each one it left out is an empty text.
+fallback: a dict {"model": text, "runner": text, "free": True}. The step runs on that free model and runner while the usage window of its own runner is spent.
 `
 	commandDocs = `
 run: the program and its arguments, as a list of text.

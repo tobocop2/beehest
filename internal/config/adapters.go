@@ -78,11 +78,15 @@ type Entry struct {
 	Idle bool
 	// StartsWithOwnerCredentials is true for a host provider whose own start tool can forward the agent of the owner or copy the cloud credentials of the owner to the machine. Such a provider refuses credentials = "none".
 	StartsWithOwnerCredentials bool
+	// NoCost is true for an agent whose runs report no cost, so a counted window of that agent cannot use the unit usd.
+	NoCost bool
 	// Admission is true for a host provider whose jobs wait for a slot while the host is over its load or memory pressure, and whose job unit takes a soft memory limit.
 	// Only such a provider takes host.max_memory_pressure, host.target_load and host.slot_memory.
 	Admission bool
 	// WholeHost is true for a host provider that can give one job the whole host. Only such a provider takes "all" as the count of a slot class.
 	WholeHost bool
+	// Cleanup is true for a host provider that can run host.cleanup_command. Only such a provider takes the key.
+	Cleanup bool
 	// LoadsSkills is true for an agent whose CLI has a line that loads a skill before the first turn.
 	LoadsSkills bool
 	// SubagentsEdit is true for an agent whose subagents can edit files in a step with edits = False. A step that sets subagents = True too is refused on it.

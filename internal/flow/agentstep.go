@@ -75,9 +75,16 @@ type agentArgs struct {
 	// soleOutput is the declared output that may stand alone: when it holds a text, the agent may leave out the others. Empty means that every declared output is required.
 	soleOutput string
 	resume     string
-	// skill is the skill keyword: the skill that the CLI loads before the first turn. Empty means none. skillLine is the line of the CLI that loads it, which the call reads before the render step.
-	skill     string
-	skillLine string
+	// place is where the call is. A call finds by it the runs that a resume kept.
+	place callPlace
+	// fallback is the fallback keyword: the free model and runner that the call runs on while its own usage window is spent. The zero value means none.
+	fallback workflow.Fallback
+	// onFallback is true for a call that runs on the free fallback: the pick of its login said so, or it resumes a session that a fallback made.
+	onFallback bool
+	// skill is the skill keyword: the skill that the CLI loads before the first turn. Empty means none. The render step records it, so an edit of the file does not change it.
+	skill string
+	// login is the runner that the call has before its prompt is rendered: the one that it names, that owns its session or that the run picked. It is empty for a call that chooses at its start.
+	login string
 	// edits is the edits argument: false starts the step so that Claude Code refuses each file edit.
 	edits bool
 	// subagents is the subagents argument: false starts the step with no tool that starts a subagent.
@@ -108,7 +115,7 @@ func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 		"prompt": &a.prompt, "model": &a.model, "runner": &a.runner, "inputs": &raw.inputs, "outputs": &raw.outputs, "pin": &a.pin,
 		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow, "output_tries": &a.tries, "sole_output": &a.soleOutput,
 		"edits": &a.edits, "subagents": &a.subagents, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "timeout_as_stop": &a.timeoutAsStop, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
-		"data": &raw.data, atKeyword: &a.at,
+		"data": &raw.data, atKeyword: &a.at, workflow.FallbackKeyword: &raw.fallback,
 	})
 	if err == nil && a.model == "" {
 		err = errors.New("an agent call needs a model. Add model = \"sonnet\" or the name of another model")
@@ -127,6 +134,7 @@ type agentRaw struct {
 	inputs, outputs        starlark.Value
 	allow, sandbox, budget starlark.Value
 	data                   starlark.Value
+	fallback               starlark.Value
 }
 
 // read checks the raw arguments of an agent call and keeps the result in a.
@@ -150,15 +158,32 @@ func (a *agentArgs) read(raw agentRaw) (err error) {
 	return a.lists(raw)
 }
 
-// values reads the inputs of the prompt and the data of the data file of an agent call.
+// values reads the inputs of the prompt, the data of the data file and the fallback of an agent call.
 func (a *agentArgs) values(raw agentRaw) (err error) {
 	if a.data, err = workflow.InputMap(raw.inputs); err != nil {
+		return err
+	}
+
+	if err = a.fallbackOf(raw); err != nil {
 		return err
 	}
 
 	a.record, err = workflow.DataRecord(raw.data)
 
 	return err
+}
+
+// fallbackOf reads the fallback keyword of an agent call. Its runner must differ from the runner that the call names.
+func (a *agentArgs) fallbackOf(raw agentRaw) (err error) {
+	if a.fallback, err = workflow.ReadFallback(raw.fallback); err != nil {
+		return err
+	}
+
+	if a.runner != "" && a.runner == a.fallback.Runner {
+		return fmt.Errorf("%s.%s is the same runner as the call, %s. Name another runner for the fallback", workflow.FallbackKeyword, workflow.FallbackRunner, a.runner)
+	}
+
+	return nil
 }
 
 // limits reads the timeout, the idle timeout, the dollar cap and the context limit of an agent call.
@@ -243,7 +268,7 @@ func (s *script) agent(b *starlark.Builtin, args starlark.Tuple, kwargs []starla
 		return nil, err
 	}
 
-	outputs, err := s.agentAndCommit(name, a, a.phase(s.in, login, prompt, s.treeStart))
+	outputs, err := s.agentAndCommit(name, a, a.phase(s.in, login, prompt, s.treeStart, a.place))
 	if err != nil {
 		return nil, err
 	}
@@ -283,12 +308,15 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 	}
 
 	a.box = a.sandbox.effective(s.runMode())
+	a.place = s.nextPlace(label)
 
-	if login, err = s.loginFor(*a); err != nil {
+	if login, err = s.loginFor(a); err != nil {
 		return "", "", "", err
 	}
 
-	if err = s.readSkillLine(a, login); err != nil {
+	a.login = login
+
+	if err = s.checkSkillLines(a.skill, login, a.runner, a.fallback.Runner); err != nil {
 		return "", "", "", err
 	}
 
@@ -297,17 +325,29 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 	return name, login, prompt, err
 }
 
-// readSkillLine reads the line that loads the skill keyword on the runner of the call. A runner with no such line refuses the step before the render step and any agent start.
-func (s *script) readSkillLine(a *agentArgs, login string) error {
-	if a.skill == "" {
-		return nil
-	}
+// checkSkillLines refuses the skill, before the render step and any agent start, when one of the runners that are known then has no line that loads it.
+func (s *script) checkSkillLines(skill string, runners ...string) error {
+	for _, runner := range runners {
+		if skill == "" || runner == "" {
+			continue
+		}
 
-	if a.skillLine = s.e.skillLine(login, a.skill); a.skillLine == "" {
-		return fmt.Errorf("runner %s has no line that loads a skill before the first turn, so the step cannot start with the skill %s. The step did not start. Run it on a runner of an agent that has one", login, a.skill)
+		if _, err := s.skillLineOn(runner, skill); err != nil {
+			return err
+		}
 	}
 
 	return nil
+}
+
+// skillLineOn is the line that loads the skill on the runner.
+func (s *script) skillLineOn(runner, skill string) (string, error) {
+	line := s.e.skillLine(runner, skill)
+	if line == "" {
+		return "", fmt.Errorf("runner %s has no line that loads a skill before the first turn, so the step cannot start with the skill %s. The step did not start. Run it on a runner of an agent that has one", runner, skill)
+	}
+
+	return line, nil
 }
 
 // promptOf finds the folder and the output file of the call, then renders the prompt in a step and returns it. login is the runner that the call runs on.
@@ -361,12 +401,13 @@ func (a *agentArgs) recall(outputs map[string]any) (err error) {
 	return a.recallLimits(outputs)
 }
 
-// recallLimits reads the sandbox and the skills that the render step recorded. A record that holds neither replays with neither.
+// recallLimits reads the sandbox, the skill keyword and the skills that the render step recorded. A record that holds none of them replays with none.
 func (a *agentArgs) recallLimits(outputs map[string]any) (err error) {
 	if a.box, err = recalledSandbox(outputs); err != nil {
 		return err
 	}
 
+	a.skill, _ = outputs[recordedSkill].(string) //nolint:errcheck // a call with no skill keyword records none
 	a.skills, err = recalledSkills(outputs)
 
 	return err
@@ -431,15 +472,17 @@ func (s *script) requireIdentity(a agentArgs, identity agent.GitIdentity) error 
 		a.dir, agent.CloneIdentityNote(a.identityFile), next)
 }
 
-// recordOutputs is the record of the render step: the output file, the start commit, the login, the label and model when set, the sandbox, the skills of the prompt, and the data and its file.
+// recordOutputs is the record of the render step: the output file, the start commit, the login, the label and model when set, the sandbox, the skill keyword and the skills of the prompt, and the data and its file.
 func (a agentArgs) recordOutputs(head, login string) map[string]any {
 	outputs := map[string]any{recordedOutputFile: a.file, recordedStartHead: head, recordedLogin: login}
-	if a.label != "" {
-		outputs[recordedLabel] = a.label
+	for name, text := range map[string]string{recordedLabel: a.label, recordedModel: a.model, recordedSkill: a.skill} {
+		if text != "" {
+			outputs[name] = text
+		}
 	}
 
-	if a.model != "" {
-		outputs[recordedModel] = a.model
+	if a.fallback.Runner != "" {
+		outputs[recordedFallback] = a.fallback.Runner + "/" + a.fallback.Model
 	}
 
 	maps.Copy(outputs, recordIdentity(a.identity))
@@ -503,18 +546,29 @@ func (a agentArgs) refusePlain(project string) error {
 	return nil
 }
 
-// phase makes the input of the phase that runs the agent. treeStart is the commit of the worktree of a round item that the run made.
-func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string) PhaseInput {
-	return PhaseInput{
+// phase makes the input of the phase that runs the agent. treeStart is the commit of the worktree of a round item that the run made, and place is where the call is.
+func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string, place callPlace) PhaseInput {
+	input := PhaseInput{
 		Item: in.Item, Project: in.Project, Login: login, Prompt: prompt,
 		Resume: a.resume, Model: a.model, Timeout: a.timeout, IdleTimeout: a.idleTimeout, MaxBudget: a.maxBudget, MaxContextPercent: a.maxContext,
 		TimeoutAsStop: a.timeoutAsStop, NoEdits: !a.edits, At: a.at, Subagents: a.subagents, OutputFile: a.file, Outputs: a.wanted(), Shapes: a.shapes(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
-		Data: a.record,
+		Data: a.record, Place: place,
 	}
+
+	if a.fallbackActive() || a.onFallback {
+		input.FallbackRunner, input.OnFallback = a.fallback.Runner, a.onFallback
+	}
+
+	return input
+}
+
+// fallbackActive says whether the call may move to its fallback. A call that resumes a session never moves: the session belongs to one CLI.
+func (a agentArgs) fallbackActive() bool {
+	return a.fallback.Runner != "" && a.resume == ""
 }
 
 // render checks the pin, reads the prompt file and fills it. The data are the inputs, output_file and data_file.
-// It returns the prompt and the skills that the prompt declares.
+// It returns the prompt and the skills of the step: those that the prompt declares and the one of the skill keyword. The start puts the line that loads that one in front, because the line belongs to the runner.
 func (s *script) render(ctx context.Context, a agentArgs) (string, []string, error) {
 	if err := checkPin(ctx, a.git, a.pin); err != nil {
 		return "", nil, err
@@ -530,7 +584,9 @@ func (s *script) render(ctx context.Context, a agentArgs) (string, []string, err
 		return "", nil, fmt.Errorf("prompt file %s: %w", path, err)
 	}
 
-	filled, skills = withSkillLine(a, filled, skills)
+	if a.skill != "" {
+		skills = withSkill(skills, a.skill)
+	}
 
 	return filled, skills, nil
 }
@@ -542,16 +598,6 @@ func templateData(a agentArgs) map[string]any {
 	data["data_file"] = a.dataFile
 
 	return data
-}
-
-// withSkillLine starts the prompt with the line that loads the skill keyword of the step, and gives the step the skill like each declared one.
-// The CLI loads only the first skill of the prompt, so the line is the first line. A step with no skill keyword is unchanged.
-func withSkillLine(a agentArgs, prompt string, skills []string) (string, []string) {
-	if a.skill == "" {
-		return prompt, skills
-	}
-
-	return a.skillLine + "\n" + prompt, withSkill(skills, a.skill)
 }
 
 // withSkill returns the skills with the name added at the end, once.
@@ -611,7 +657,7 @@ func checkPin(ctx context.Context, tree proc.Runner, pin string) error {
 	return nil
 }
 
-// attempts runs the agent up to a.tries times in all. A run that leaves a bad output file is run again.
+// attempts runs the agent up to a.tries times in all. A run that leaves a bad output file is run again. A resume of a run that a bad output file ended adds one try.
 func (s *script) attempts(name string, a agentArgs, in PhaseInput) (stepResult, error) {
 	for try := 1; ; try++ {
 		done, err := s.attempt(name, a, &in, try)
@@ -619,7 +665,7 @@ func (s *script) attempts(name string, a agentArgs, in PhaseInput) (stepResult, 
 			return done, err
 		}
 
-		if try >= a.tries || done.Final {
+		if (try >= a.tries || done.Final) && !s.keptAgents[done.run].Retry {
 			return stepResult{}, errors.New(done.Note)
 		}
 	}
@@ -637,7 +683,7 @@ func (s *script) attempt(name string, a agentArgs, in *PhaseInput, try int) (ste
 		return stepResult{}, err
 	}
 
-	ended, err := s.runPastLimits(name, *in, try)
+	ended, err := s.runPastLimits(name, a, *in, try)
 	if err != nil {
 		return stepResult{}, err
 	}
@@ -649,13 +695,14 @@ func (s *script) attempt(name string, a agentArgs, in *PhaseInput, try int) (ste
 	return s.read(name, a, ended, try)
 }
 
-// runPastLimits runs a new phase of one try after each cap stop and each provider limit, and returns the first run that neither stopped. Each limit rerun starts from base.
+// runPastLimits runs a new phase of one try after each cap stop and each provider limit, and returns the first run that neither stopped.
+// base is the input that each limit rerun starts from.
 // A rerun after a limit carries the start of the tracked files that the run before it read, so it does not read the folder that run changed.
-func (s *script) runPastLimits(name string, base PhaseInput, try int) (PhaseOutput, error) {
+func (s *script) runPastLimits(name string, a agentArgs, base PhaseInput, try int) (PhaseOutput, error) {
 	look, in, counts := 0, base, limitCounts{}
 
 	for {
-		ended, err := s.runOnce(name, in)
+		start, ended, err := s.startOnce(name, a, in)
 		base.StartTracked = cmp.Or(base.StartTracked, ended.StartTracked)
 
 		switch {
@@ -665,13 +712,46 @@ func (s *script) runPastLimits(name string, base PhaseInput, try int) (PhaseOutp
 			err = s.holdAtCap(name, try, look, ended.CapStop)
 			look++
 		default:
-			in, err = s.waitOutLimit(name, base, in, ended, try, &counts)
+			in, err = s.waitOutLimit(name, a, base, start, ended, try, &counts)
 		}
 
 		if err != nil {
 			return PhaseOutput{}, err
 		}
 	}
+}
+
+// startOnce chooses the runner of the next start of the call and runs the agent there. It returns the input that the agent started with.
+func (s *script) startOnce(name string, a agentArgs, in PhaseInput) (PhaseInput, PhaseOutput, error) {
+	start, err := s.chooseRunner(a, in)
+	if err != nil {
+		return in, PhaseOutput{}, err
+	}
+
+	ended, err := s.runOnce(name, start)
+
+	return start, ended, err
+}
+
+// sessionOwner is the runner that holds a session: its login, the model of its run, and whether it is the free fallback of its call.
+type sessionOwner struct {
+	login, model string
+	free         bool
+}
+
+// keepSession notes the runner of a session of a call with a fallback, and of each session that resumes one. Such a call picks its runner
+// at its own start and the run keeps no login for it, so a later call that resumes the session finds the runner here. A replay notes it again from the records.
+func (s *script) keepSession(in PhaseInput, session string) {
+	_, resumed := s.sessions[in.Resume]
+	if session == "" || in.FallbackRunner == "" && !resumed {
+		return
+	}
+
+	if s.sessions == nil {
+		s.sessions = map[string]sessionOwner{}
+	}
+
+	s.sessions[session] = sessionOwner{login: in.Login, model: in.Model, free: in.OnFallback}
 }
 
 // runOnce runs the agent once as a phase. The cost of a run that failed goes to the stream of failed runs, which a resume keeps, so every total
@@ -683,18 +763,55 @@ func (s *script) runOnce(name string, in PhaseInput) (PhaseOutput, error) {
 		return PhaseOutput{}, fmt.Errorf("find the item tree of item %s: %w", s.in.Item, err)
 	}
 
-	in.Tree = tree
+	run := workflowID(s.ctx)
+	in.Tree, in.taken = tree, s.takenAgents
+	in.finished = s.keptAgents.endedRuns(run, in.Place, s.takenAgents)
+	in.moved = s.fileChanged && !in.Rerun && s.keptAgents.elsewhere(run, in.Place, s.takenAgents)
 
-	ended, err := s.e.queuePhase(s.ctx, in)
-	if err == nil || !s.running() {
-		return ended, err
-	}
+	ended, err := s.queueChecked(in)
+	s.takenAgents = append(s.takenAgents, ended.run)
+	s.past.take(in, ended.run)
 
-	if writeErr := dbos.WriteStream(s.ctx, failedRunsStream, failedRun{Call: name, Spend: ended.Spend, Executions: ended.executions()}); writeErr != nil {
-		s.e.logger.Warn("cannot keep the cost of the failed agent run; the totals leave it out", "item", s.in.Item, "step", name, "error", writeErr)
+	if err != nil && s.running() {
+		s.keepFailedRun(failedRunOf(name, ended))
 	}
 
 	return ended, err
+}
+
+// queueChecked runs the phase and refuses a run on a free fallback that reported a cost.
+func (s *script) queueChecked(in PhaseInput) (PhaseOutput, error) {
+	ended, err := s.e.queuePhase(s.ctx, in)
+	refusal := refuseCostOnFree(in, ended)
+
+	switch {
+	case err != nil && refusal != nil:
+		return ended, errors.Join(refusal, err)
+	case err != nil:
+		return ended, err
+	}
+
+	s.keepSession(in, ended.Session)
+
+	return ended, refusal
+}
+
+// refuseCostOnFree refuses a run on the fallback of a call that reported a cost: the call declared the fallback free, and the engine checks the promise.
+func refuseCostOnFree(in PhaseInput, ended PhaseOutput) error {
+	paid := ended.PaidOnFree
+	if paid == nil {
+		return nil
+	}
+
+	return fmt.Errorf("REFUSE: the fallback runner %s with model %s is declared free, and the step %s of item %s reported a cost of %g dollars. Fix the fallback or remove it. %s",
+		paid.Login, paid.Model, in.Call, in.Item, paid.Dollars, startOverStep(in.Run, in.Item))
+}
+
+// keepFailedRun writes the cost of a failed agent run to the stream of failed runs.
+func (s *script) keepFailedRun(failed failedRun) {
+	if err := dbos.WriteStream(s.ctx, failedRunsStream, failed); err != nil {
+		s.e.logger.Warn("cannot keep the cost of the failed agent run; the totals leave it out", "item", s.in.Item, "step", failed.Call, "error", err)
+	}
 }
 
 // running is false once the run is stopped. A stopped wait leaves its reading goroutine running, and it shares the step counter of the run:
@@ -705,16 +822,19 @@ func (s *script) running() bool {
 
 // read reads what a finished run left, in a recorded step. The run cap counts the cost from the record.
 func (s *script) read(name string, a agentArgs, ended PhaseOutput, try int) (stepResult, error) {
-	return runStep(s.e, s.ctx, name+"/read"+strconv.Itoa(try), func(ctx context.Context) (stepResult, error) {
-		return readAgent(ctx, a, ended)
+	done, err := runStep(s.e, s.ctx, name+readSub+strconv.Itoa(try), func(ctx context.Context) (stepResult, error) {
+		return keptOr(s.keptAgents[ended.run].Record, func() (stepResult, error) { return readAgent(ctx, a, ended) })
 	})
+	done.run = ended.run
+
+	return done, err
 }
 
 // countFailedRun records the cost of a run whose limit step failed, in a step of its own, so the totals count it. The error of the limit step
 // stays the error of the step, so a failure to record the cost is not reported over it. The caller records it only while the run is running.
 // Only the failure of the limit step writes this record.
 func (s *script) countFailedRun(name string, try int, spend agent.Spend) {
-	_, err := runStep(s.e, s.ctx, name+"/spent"+strconv.Itoa(try), func(context.Context) (stepResult, error) {
+	_, err := runStep(s.e, s.ctx, name+spentSub+strconv.Itoa(try), func(context.Context) (stepResult, error) {
 		return stepResult{Outputs: spendOutputs(spend)}, nil
 	})
 	if err != nil {
@@ -725,7 +845,7 @@ func (s *script) countFailedRun(name string, try int, spend agent.Spend) {
 // clearOutput makes the output file of an agent call empty in a recorded step: it removes the old file, and a call that declares outputs gets a new empty one.
 // A call whose output file is not the one file of its own folder stops first, in the same step, so the stop makes no file and a replay of a finished step does not run it.
 func (s *script) clearOutput(name string, a agentArgs, in PhaseInput, try int) error {
-	_, err := runStep(s.e, s.ctx, name+"/clear"+strconv.Itoa(try), func(context.Context) (stepResult, error) {
+	_, err := runStep(s.e, s.ctx, name+clearSub+strconv.Itoa(try), func(context.Context) (stepResult, error) {
 		if checkErr := s.e.checkOutputFile(in); checkErr != nil {
 			return stepResult{}, checkErr
 		}

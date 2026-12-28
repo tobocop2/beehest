@@ -622,7 +622,9 @@ func (e *Engine) requiredOf(job GateJob, project string) []string {
 
 // finishProjectGate waits for the host job of the project gate and judges it.
 // A wait that ended as lost while the run still runs gives the lost job and no outputs. A wait that a cancel stopped stays an error.
-func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start gateStart) (gateFinish, error) {
+// A job that an earlier execution submitted (replayed) and that was canceled since then gives Again. A cancel of a job that this execution submitted
+// came from the host, so it is an error and starts no second job.
+func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start gateStart, replayed bool) (gateFinish, error) {
 	request := in.Request
 	if err := e.ensureGateTree(ctx, request); err != nil {
 		return gateFinish{}, err
@@ -631,6 +633,10 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 	gated, err := e.awaitGate(ctx, in, start.Job)
 	if errors.Is(err, host.ErrLost) && ctx.Err() == nil {
 		return gateFinish{Lost: lostJobOf(in, start, err)}, nil
+	}
+
+	if errors.Is(err, gatepkg.ErrJobCanceled) && replayed && ctx.Err() == nil {
+		return gateFinish{Again: true}, nil
 	}
 
 	if err != nil {

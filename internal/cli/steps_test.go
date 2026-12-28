@@ -410,7 +410,7 @@ func TestStatus_EveryNameTheStepLinePrintsIsACoreNameThatALineMayNotTake(t *test
 	rig.steering.view = flow.RunSteps{Run: "item-14-r1", State: "done", Steps: []flow.StepLine{{
 		Name: "agent:work#1", State: "done", Started: start, Ended: start, Seconds: secs(0),
 		ExitCode: intPtr(1), Label: "l", Login: "x", Model: "m", Stop: "s", Verdict: "v", Head: "h", Rewrote: true,
-		Passed: boolPtr(true), Gate: []flow.GateStep{{Name: "lint", Status: "pass"}}, WaitsOn: []string{"r2"}, OutputUnreadable: true, Error: "boom",
+		Passed: boolPtr(true), Gate: []flow.GateStep{{Name: "lint", Status: "pass"}}, WaitsOn: []string{"r2"}, OutputUnreadable: true, LoopNote: "n", Error: "boom",
 	}}}
 
 	code, stdout, stderr := rig.execute(t.Context(), "status", "item-14-r1")

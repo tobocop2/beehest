@@ -2,7 +2,9 @@ package flow
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/ledger"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
@@ -28,7 +31,7 @@ func TestNewPhase_AReadOfTheStoreThatFailsIsNamed(t *testing.T) {
 
 	failing := func(at int) *failingRead { return &failingRead{Context: engine.ctx, at: at} }
 
-	_, err = (&Engine{ctx: failing(2)}).freePhaseID(phases[0].ID)
+	_, err = (&Engine{ctx: failing(2)}).freePhaseID(phases[0].ID, PhaseInput{})
 	require.ErrorContains(t, err, "read the phase "+phases[0].ID+"-again2: the store failed")
 
 	_, _, err = (&Client{flow: failing(1)}).canceledPhaseStep(testRun)
@@ -46,6 +49,47 @@ func TestNewPhase_AReadOfTheStoreThatFailsIsNamed(t *testing.T) {
 
 	err = (&Client{flow: failing(counted.seen + 1)}).resumeCanceled(testRun, "")
 	require.ErrorContains(t, err, "the store failed")
+}
+
+func TestNewPhase_AFinishedPhaseAnswersTheSameAskOnly(t *testing.T) {
+	t.Parallel()
+
+	asked := PhaseInput{Call: "agent:a#2", Model: "m", Outputs: []string{"verdict"}, Place: placeAt("a", 1)}
+
+	for name, c := range map[string]struct {
+		change func(*PhaseInput)
+		status dbos.WorkflowStatusType
+		other  bool
+	}{
+		"the same ask": {func(*PhaseInput) {}, dbos.WorkflowStatusSuccess, false},
+		"the same ask with another number": {func(in *PhaseInput) {
+			in.Prompt = strings.ReplaceAll(in.Prompt, model.SafeName(in.Call), model.SafeName("agent:a#1"))
+			in.Call = "agent:a#1"
+		}, dbos.WorkflowStatusSuccess, false},
+		"another place":                 {func(in *PhaseInput) { in.Place.Nth = 2 }, dbos.WorkflowStatusSuccess, true},
+		"no place":                      {func(in *PhaseInput) { in.Place = callPlace{} }, dbos.WorkflowStatusSuccess, true},
+		"another prompt":                {func(in *PhaseInput) { in.Prompt = "Do more." }, dbos.WorkflowStatusSuccess, true},
+		"another model":                 {func(in *PhaseInput) { in.Model = "m2" }, dbos.WorkflowStatusSuccess, true},
+		"another session":               {func(in *PhaseInput) { in.Resume = "sess-1" }, dbos.WorkflowStatusSuccess, true},
+		"other data":                    {func(in *PhaseInput) { in.Data = `{"a":1}` }, dbos.WorkflowStatusSuccess, true},
+		"another start commit":          {func(in *PhaseInput) { in.At = "abc" }, dbos.WorkflowStatusSuccess, true},
+		"other outputs":                 {func(in *PhaseInput) { in.Outputs = []string{"other"} }, dbos.WorkflowStatusSuccess, true},
+		"no edits":                      {func(in *PhaseInput) { in.NoEdits = true }, dbos.WorkflowStatusSuccess, true},
+		"another prompt, still running": {func(in *PhaseInput) { in.Prompt = "Do more." }, dbos.WorkflowStatusPending, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			was := asked
+			was.Prompt = "Write to " + model.SafeName(was.Call) + "/verdict."
+			now := was
+			c.change(&was)
+
+			text, err := json.Marshal(was)
+			require.NoError(t, err)
+			require.Equal(t, c.other, answersOther(dbos.WorkflowStatus{Status: c.status, Input: string(text)}, now))
+		})
+	}
 }
 
 func TestNewPhase_ACanceledRunGoesToTheQueueItIsGiven(t *testing.T) {
@@ -82,7 +126,7 @@ func TestNewPhase_APhaseWhoseInputIsNotReadableIsNamed(t *testing.T) {
 
 	records := []dbos.StepInfo{{StepName: phaseName, ChildWorkflowID: "phase-x"}}
 
-	require.ErrorContains(t, showNewPhases(client.store(), testRun, records, nil), "read the input of phase-x")
+	require.ErrorContains(t, showRunners(client.store(), records, nil), "read the input of phase-x")
 }
 
 func TestNewPhase_AnEngineThatStopsBeforeThePhaseStartsLeavesTheRunOpen(t *testing.T) {

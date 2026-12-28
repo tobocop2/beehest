@@ -65,6 +65,11 @@ type StepLine struct {
 	read *classRead
 	// gateRun is the child workflow that runs the gate of the line. It is empty for a step with none, and before the gate is queued.
 	gateRun string
+	// phases are the ids of the agent runs of the line, in the order in which the call took them.
+	phases []string
+	// ran are the ids of the agent executions of the line, and lost are the lost executions whose cost its Spend holds too.
+	ran  []string
+	lost []paidLost
 	// Label is the label keyword of an agent step: a free text. It is empty for a step that is not an agent and for an agent call that sets none.
 	Label string `json:"label,omitempty"`
 	// Login is the runner that an agent step ran on: the pool pick, or the runner that the call named. An agent that an older version recorded has none.
@@ -91,6 +96,8 @@ type StepLine struct {
 	ScopeOff bool `json:"scope_off,omitempty"`
 	// OutputUnreadable is set when a recorded output of the step did not decode into the type the engine wrote. The other fields are then incomplete.
 	OutputUnreadable bool `json:"output_unreadable,omitempty"`
+	// LoopNote is set for an agent step in a loop whose result a resume kept: it can be the result of another round. It says what to do.
+	LoopNote string `json:"loop_note,omitempty"`
 }
 
 // classRead is the slot class of a command call and its recorded output.
@@ -133,7 +140,7 @@ func (c *Client) runSteps(id string) (RunSteps, error) {
 
 	state := stateOf(row.Status)
 
-	records, lines, err := c.runView(id, state, !run{Status: row}.terminal())
+	records, lines, err := c.runView(row, state, !run{Status: row}.terminal())
 	if err != nil {
 		return RunSteps{}, err
 	}
@@ -276,18 +283,32 @@ type failedRun struct {
 	agent.Spend
 	// Executions is left out of an entry of a run that ran no agent, and of an entry that an earlier build wrote.
 	Executions []string `json:"executions,omitempty"`
+	// Lost is the part of the executions that ended with no record, each with its cost.
+	Lost []paidLost `json:"lost_runs,omitempty"`
+}
+
+// failedRunOf makes the entry of the call for the output of its agent run.
+func failedRunOf(call string, ended PhaseOutput) failedRun {
+	return failedRun{Call: call, Spend: ended.Spend, Executions: ended.executions(), Lost: ended.Lost}
+}
+
+// ran lists the executions of the entry that are not lost ones.
+func (r failedRun) ran() []string {
+	return slices.DeleteFunc(slices.Clone(r.Executions), func(id string) bool {
+		return slices.ContainsFunc(r.Lost, func(lost paidLost) bool { return lost.ID == id })
+	})
 }
 
 // runView reads the step records of a run and makes its step lines with runLines. Each view of the client reads a run here.
-func (c *Client) runView(id string, state RunState, open bool) ([]dbos.StepInfo, []StepLine, error) {
-	records, err := c.records(id)
+func (c *Client) runView(row dbos.WorkflowStatus, state RunState, open bool) ([]dbos.StepInfo, []StepLine, error) {
+	records, err := c.records(row.ID)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	lines, err := runLines(c.store(), id, records, state, open, time.Now())
+	lines, err := runLines(c.store(), row.ID, records, state, open, time.Now())
 
-	return records, lines, errors.Join(err, showNewPhases(c.store(), id, records, lines), c.markQueuedGate(lines))
+	return records, lines, errors.Join(err, showRunners(c.store(), records, lines), noteLoops(row, lines), c.markQueuedGate(lines))
 }
 
 // markQueuedGate gives the state queued to an open gate that waits for its turn: its run or its build job is still on a queue. Only the last line can be open.
@@ -335,7 +356,7 @@ func readFailedRuns(ctx storeView, id string) ([]failedRun, error) {
 	return runs, nil
 }
 
-// withFailedRuns adds the cost of each failed run to the line of its call. A call that the run has not reached again since a resume gets a line of its own.
+// withFailedRuns adds the cost of each failed run to the line of its call, and counts each execution once. A call that the run has not reached again since a resume gets a line of its own.
 func withFailedRuns(lines []StepLine, runs []failedRun) []StepLine {
 	for _, run := range runs {
 		at := slices.IndexFunc(lines, func(line StepLine) bool { return line.Name == run.Call })
@@ -345,7 +366,10 @@ func withFailedRuns(lines []StepLine, runs []failedRun) []StepLine {
 		}
 
 		lines[at].Spend = lines[at].Plus(run.Spend)
+		lines[at].holds(run)
 	}
+
+	countOnce(lines)
 
 	return lines
 }
@@ -447,22 +471,35 @@ func (l *StepLine) readFields(registry step.Registry) {
 	l.Fields = fields
 }
 
-// absorb adds the error and the decoded fields of one record to the line; a child workflow record ends a provider limit wait.
+// absorb adds the error and the decoded fields of one record to the line.
 func (l *StepLine) absorb(record dbos.StepInfo) {
 	if record.Error != nil && l.Error == "" {
 		l.Error, l.State = record.Error.Error(), stepFailed
 	}
 
 	if record.ChildWorkflowID != "" {
-		l.LimitWait = nil
-	}
-
-	if record.StepName == exclusiveName {
-		l.gateRun = record.ChildWorkflowID
+		l.takeChild(record)
 	}
 
 	if record.Output != nil && !l.decode(record) {
 		l.OutputUnreadable = true
+	}
+}
+
+// takeChild notes the child workflow of a record: its id, and the agent executions whose cost its output holds. It ends a provider limit wait.
+func (l *StepLine) takeChild(record dbos.StepInfo) {
+	l.LimitWait = nil
+
+	// The cost of an agent run that failed is in the stream of failed runs only.
+	if record.Error == nil {
+		decodeThen(record.Output, func(phase PhaseOutput) { l.holds(failedRunOf(l.Name, phase)) })
+	}
+
+	switch record.StepName {
+	case exclusiveName:
+		l.gateRun = record.ChildWorkflowID
+	case phaseName:
+		l.phases = append(l.phases, record.ChildWorkflowID)
 	}
 }
 

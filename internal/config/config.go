@@ -69,12 +69,13 @@ const DefaultPerLogin = 1
 // floatBits is the bit size of a percent that the BEEHEST_* variables give.
 const floatBits = 64
 
-// Config is the config folder: the agent limit, the pool caps of each agent, the runners, the declared model prices and the projects.
+// Config is the config folder: the agent limit, the pool caps of each agent, the runners, the declared model prices, the usage windows that the engine counts and the projects.
 type Config struct {
 	Dir     string
 	Agents  agents
 	Pools   map[model.Agent]Pool
 	Runners []model.Runner
+	Counted []CountedWindow
 	// Prices maps a model to the price that the runners file declares for it.
 	Prices   map[string]model.Price
 	Projects map[string]Project
@@ -196,7 +197,7 @@ func (c *Config) loadRunners(adapters Adapters, windows []model.WindowSpec) erro
 	}
 
 	var err error
-	c.Agents, c.Pools, c.Runners, c.Prices, err = loadRunnersFile(path, adapters, windows, c.Pools)
+	c.Agents, c.Pools, c.Runners, c.Prices, c.Counted, err = loadRunnersFile(path, adapters, windows, c.Pools)
 
 	return err
 }

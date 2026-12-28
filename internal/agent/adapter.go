@@ -129,8 +129,11 @@ func (p Profile) LoginVars() []string {
 	return names
 }
 
+// MovedCall is the limit of a resume that keeps the finished steps and runs a changed workflow file.
+const MovedCall = "But an agent call whose line or column moved runs again and costs again"
+
 // StepCapResume ends StepCapAdvice. It is the one command after the refusal, with <item> for the id of the item.
-const StepCapResume = "Then run beehest resume <item> --on-this-file. The finished steps stay"
+const StepCapResume = "Then run beehest resume <item> --on-this-file. The finished steps stay. " + MovedCall
 
 // StepCapAdvice says how to go on after the refusal of a step cap.
 const StepCapAdvice = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it. " + StepCapResume
@@ -354,6 +357,8 @@ type Denial struct {
 // It is 0 when the line reports none, and for a CLI that cannot report it; the context limit of a step then never fires. A line of a sub-agent reports none.
 // Said is the message texts and the tool calls of an assistant line, for the stream that a reader follows. A tool call reads "<tool>: <target>".
 // Told lists the ids of the messages from the standard input (Input) that the line says are in the session.
+// Behind is the shell command that the line says went to the background and still runs, or nil.
+// Begins is true when the line starts a model call, so a turn that ended before it is not the last one.
 type Seen struct {
 	Cost       float64
 	Turn       float64
@@ -380,6 +385,14 @@ type Seen struct {
 	Denied             string
 	Said               []Said
 	Told               []string
+	Behind             *Behind
+	Begins             bool
+}
+
+// Behind is a shell command in the background: the id that the CLI gave it, and the time at which it went there.
+type Behind struct {
+	ID string
+	At time.Time
 }
 
 // Said is one thing the agent said on an output line: the text of a message, or a tool call with its target. A line lists them in the order of the message.

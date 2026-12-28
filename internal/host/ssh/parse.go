@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,7 +22,12 @@ var (
 
 // isRecorded says whether a state is one of the final states that a poll writes beside the log. A cancel has its own marker, and died has no record.
 func isRecorded(state model.JobState) bool {
-	return state == model.JobSucceeded || state == model.JobFailed || state == model.JobTimedOut
+	return slices.Contains(recordedStates(), state)
+}
+
+// recordedStates lists the final states that a poll writes beside the log.
+func recordedStates() []model.JobState {
+	return []model.JobState{model.JobSucceeded, model.JobFailed, model.JobTimedOut}
 }
 
 // isFault says whether a Result value is one that systemd documents for a service that ended with a fault (systemd.service, "Result").

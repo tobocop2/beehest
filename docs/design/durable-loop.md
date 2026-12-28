@@ -177,7 +177,7 @@ A lease that a run holds across steps (`lease_take`) is a child run of the run, 
 
 The holder reads the run that took the lease once each poll. It ends in success when the steps of that run have the mark `lease_release:<name>#<n>/free` of its id. It ends in error when the run is terminal in two polls in a row with no mark. So the end, the failure and the cancel of the run free the lease with one mechanism, at most two polls late. A cancel of the run reaches the holder through its children.
 
-A take that waits the whole timeout cancels its queued holder and returns `acquired` false. A resume never reopens the holder of a take that timed out. A resume of a failed run reopens the holder, which ended in error, and rewinds the run to the take step, so the run takes the lease again before it replays the steps inside. A resume of a canceled run does the same when the cancel ended the holder of a take that did not time out.
+A take that waits the whole timeout cancels its queued holder and returns `acquired` false. A resume never reopens the holder of a take that timed out. A resume of a failed run reopens the holder, which ended in error, and rewinds the run to the take step, so the run takes the lease again before it replays the steps inside. A resume of a canceled run does the same when the cancel ended the holder of a take that did not time out. A holder that waits in the queue again, because an earlier resume stopped halfway, counts as ended.
 
 #### The order in the queue
 
@@ -475,7 +475,7 @@ A kept result is for the base that its gate read. The loop does not compare the 
 
 #### The steps and the limits
 
-The library holds no model name. The argument `steps` of `review_fix` is a dict from a step name to `{"model": text, "runner": text}`. The entries `implement`, `review` and `fix` are required. `design` is required when the call has a `design_prompt`. `fix_late` is optional. A missing or blank model is a refusal that names the step. A runner that is empty or left out means the pool pick. A step with a runner never reads the pool, so the usage caps of the pool do not apply to it, for a Claude runner too.
+The library holds no model name. The argument `steps` of `review_fix` is a dict from a step name to `{"model": text, "runner": text}`. The entries `implement`, `review` and `fix` are required. `design` is required when the call has a `design_prompt`. `fix_late` is optional. A missing or blank model is a refusal that names the step. A runner that is empty or left out means the pool pick. An entry may also hold `fallback`, the fallback of its agent calls (see the `fallback` keyword of `agent`). The library drops a `family` in it. A step with a runner never reads the pool, so the usage caps of the pool do not apply to it, for a Claude runner too.
 
 The four limits are arguments of `review_fix`. The constants of the same names in capitals are the defaults.
 
@@ -758,6 +758,12 @@ If the first renewal of a run that continues or resumes fails, the run tries it 
 
 The claim is lost when the time passes. It is lost at once when the tracker says that another holder has the row or that no claim row exists. Then the run records the reason, the engine cancels the run, and the claim ends its context. The run ends with an error that names the reason. It does not release a claim it lost.
 
+When the work of the lost run has ended, the engine cancels each gate that the run queued, with its build job, before the run ends. It is the cancel that `beehest cancel` makes: a gate in the queue never starts, and a gate that runs stops on this machine or on its build host within about 2 seconds. If the store refuses the cancel, the engine tries again until the store takes it, and the run stays open until then. A gate that a person holds stays held. A stop of the engine is no loss, so it cancels no gate.
+
+The cancel is the recorded step `DBOS.cancelWorkflows` of the run, after each step that the run recorded before. DBOS makes the cancel, the record and the check that this engine still owns the run in one transaction. So an engine that wakes after another engine continued the run cancels nothing, and the gate of the other engine goes on. If the engine stops after the cancel and before the run ends, the next engine ends the run as lost and replays no step.
+
+`beehest resume` reads the gates from that step, puts each one that is still canceled back in its queue, and drops the step. So the run waits for the same gate, and no finished step runs again.
+
 After a loss by time, the old session still holds the row until its lease ends. Until then, `beehest resume <item>` refuses with code 3, which is up to 5 minutes. Run it again after that time.
 
 #### The claim context
@@ -769,7 +775,7 @@ Each claim a run holds has one context, and every agent of that run starts under
 
 No check sits between the claim and the start, so no loss can fall between them. The context belongs to one run, so the loss of a run never touches the agent of another run of the same item.
 
-With `agents.reap_leftovers` true, the agent also runs in its own systemd user scope on Linux, and the scope dies with the end of the run, so a process that left the process group with `setsid` dies too. With the setting false, and on a host where no scope starts, only the process group dies, with each group that a direct child of a member leads.
+With `agents.reap_leftovers` true, the agent also runs in its own systemd user scope on Linux, and the scope dies with the end of the run, so a process that left the process group with `setsid` dies too. With the setting false, and on a host where no scope starts, only the process group dies, with each group that a child of a member leads and the groups below these.
 
 #### The check in the phase
 
@@ -781,7 +787,7 @@ The phase asks before it renders its prompt. The prompt is keyed by the run id, 
 
 #### The check before a write
 
-A write that the engine makes for an item happens only while the run that ordered it holds a trusted claim. The writes are a pull request comment, the opening of a pull request, a push, the ready mark of a hand-off, the tracker writes (create, status and comment), a merge, and the start of the program of a `command` or a `write` step. A program can write to the forge, so its start counts as a write. Each write reads the claim once, at the call, and runs under a context that the loss of the claim ends. The read checks the wall clock as well as the monotonic clock. After a sleep of the machine, the read makes one renewal before it decides: the write passes if the store row still names this engine, and it is refused if another engine holds the row or the renewal fails. Two callers make this read. An item run makes it for each of its writes, through one write handle for the run. A child that a run queued (the merge of a member, or the host job of a command with a slot class) makes it when its call starts. The child names the run and its item in its input, and it waits for that run, as a phase does, when `beehest resume` reopens the child before the run. A child that names no run is refused. The writes that reduce what a lost run exposes run with no claim: the return of a pull request to draft, the disarm of a queued merge, the notice to the owner, and the release of the claim. The undo of a `write` step runs only while the context of the run is live. After a loss that a renewal found, it does not run. After a lease that lapsed before any renewal noticed, it runs with no claim. A gate writes nothing, and its program needs no claim. A program that is already running when the claim is lost, and that ignores the end of its context, can still write until the lease ends.
+A write that the engine makes for an item happens only while the run that ordered it holds a trusted claim. The writes are a pull request comment, the opening of a pull request, a push, the ready mark of a hand-off, the tracker writes (create, status and comment), a merge, and the start of the program of a `command` or a `write` step. A program can write to the forge, so its start counts as a write. Each write reads the claim once, at the call, and runs under a context that the loss of the claim ends. The read checks the wall clock as well as the monotonic clock. After a sleep of the machine, the read makes one renewal before it decides: the write passes if the store row still names this engine, and it is refused if another engine holds the row or the renewal fails. Two callers make this read. An item run makes it for each of its writes, through one write handle for the run. A child that a run queued (the merge of a member, or the host job of a command with a slot class) makes it when its call starts. The child names the run and its item in its input, and it waits for that run, as a phase does, when `beehest resume` reopens the child before the run. A child that names no run is refused. The writes that reduce what a lost run exposes run with no claim: the return of a pull request to draft, the disarm of a queued merge, the notice to the owner, and the release of the claim. The undo of a `write` step runs only while the context of the run is live. After a loss that a renewal found, it does not run. After a lease that lapsed before any renewal noticed, it runs with no claim. A gate makes no write for the item, so its start reads no claim. The loss of the claim cancels it (see [Failed renewals and loss](#failed-renewals-and-loss)). A program that is already running when the claim is lost, and that ignores the end of its context, can still write until the lease ends.
 
 ### Process control
 
@@ -791,11 +797,11 @@ Each process group of an agent run is a row in the file `agents.pgid` in the sta
 
 The process group of a command and of a gate that run on this machine has a row too. The row names the scope of a command, a program gate or a sandboxed project gate that runs in one. With `agents.reap_leftovers` true on Linux, a command and a gate that run under the sandbox run in a scope, so a child that left the process group dies when the command ends, times out or is canceled, and at the next start after a crash. The name is empty for a project gate with the sandbox off and on macOS. The row leaves the file when the program ends.
 
-A group dies when its phase ends, times out or is canceled, when its run loses the claim, and when `beehest run` shuts down. The file does not carry the kill of a lost claim: the context of the claim does. The file serves the end of a phase, the cancel of a run, and the next start after a crash.
+A group dies when its phase ends, times out or is canceled, when its run loses the claim, and when `beehest run` shuts down. The file does not carry the kill of a lost claim: the context of the claim does, and the cancel of the gate for a gate. The file serves the end of a phase, the cancel of a run, and the next start after a crash.
 
-The kill of a group also ends each group that a direct child of a member leads, such as the group of `timeout` in a gate step. Beehest stops the group first, so that it starts nothing more. Then it kills the groups of the children until the process table shows no live process in them, for about 5 seconds at most. Then it kills the group. If the process table cannot be read, only the group itself dies.
+The kill of a group also ends each group that a child of a member leads, such as the group of `timeout` in a gate step, and the groups below these. Beehest stops the group first, so that it starts nothing more. Then it kills the groups below it until the process table shows no live process in them, for about 5 seconds at most. Each of these groups is stopped before it is killed, so that it starts no other group. A group that has a running group below it is killed after that one, because its end would hide whose child the lower group is. Then it kills the group. If the process table cannot be read, only the group itself dies, and each group that the kill stopped before.
 
-At shutdown, `beehest run` stops the scope of each recorded row, then kills its group when the start time still matches the live leader, then empties the file. The read of the start time ends after 2 seconds. If `ps` gives no answer, that kill skips the group, because nothing proves that it is still the group of the agent. A scope that cannot stop is logged, and the shutdown goes on. The row of that scope stays in the file, so the next start tries the stop again.
+At shutdown, `beehest run` stops the scope of each recorded row, then kills its group when the start time still matches the live leader, then empties the file. On Linux, the start time comes from `/proc` and the boot ID, so it needs no `ps`. On macOS it comes from `ps`, and that read ends after 2 seconds. If the start time cannot be read, that kill skips the group, because nothing proves that it is still the group of the agent. A scope that cannot stop is logged, and the shutdown goes on. The row of that scope stays in the file, so the next start tries the stop again.
 
 #### After a crash
 
@@ -840,6 +846,27 @@ One case needs two resumes. A cancel can arrive after a phase failed and before 
 - Each phase keeps its cost, its log and its session. The cost of the run counts each phase once.
 - `beehest status` shows the runner and the model of the last phase of the call. A cost that no agent reported is free only when the phase that ran it names a free model.
 - A delete of the run deletes all its phases.
+
+#### A call whose output was refused
+
+A call whose last try left a refused output ends the run. The output file is missing or fails its check, the commit message is refused, or the agent CLI refused the edits. Each `beehest resume` then gives the call one new try. The records of the earlier tries stay, and the new try starts after them with a new agent. The prompt, the model and the settings of the new try are the ones that the workflow has now.
+
+#### A finished call in a resume
+
+A resume can go back to a step before a call that finished, for example to the start of an item that failed. The run then walks through that call again. The call keeps its result, its commit and its cost, and starts no agent.
+
+- **What the resume keeps.** Before the rewind, `beehest resume` copies the records that the rewind drops to the attribute `agent_ended` of the run. It holds one entry for each agent run: the step that recorded its end, the record, the record of the commit, and a mark when the call gets a new try. Every agent run of a call is there: the accepted one, the refused ones and the ones that a provider limit stopped.
+- **How a call finds its agent runs.** Two walks can give a call another step number and another number in its name, because a resume can skip a call before it. So the call finds its agent runs by its place in the workflow files. The place is the chain of the file positions that led to the call, the `name` of the call, and the count of the calls with that chain and that name so far. The input of the agent run records the place when the agent starts, and no resume changes it. The call takes its runs in the order in which it had them. `beehest status` thus counts the cost of each try, and a mark for a new try works after the numbers moved.
+- **Only the same question gets the old answer.** The call takes its finished agent run only when it asks the same: the prompt, the model, the session, the data, the start commit, the outputs and `edits`. The note after a provider limit comes from the kept record, so the walk asks the same again. A changed prompt or model starts a new agent. That agent run then holds the cost of the runs that it replaces.
+- **Each agent run counts once.** When a walk leaves out a call, a later agent run of its number can take over the cost of its agent runs. If a later resume reaches the call again and keeps those runs, their cost counts for the call and no longer for the later step.
+- **A call that the new walk does not reach** can leave the cost that `beehest status` shows. The caps still count it, because they read the ledger.
+- **A call in a loop.** The rounds of a loop have one position, so only their order tells them apart. If a resume skips a round and two rounds ask the same, a round can take the result of another round. The engine cannot see this, so `beehest status` marks each step in a loop whose result a resume kept (`loop_note`). To avoid the case, give each round its own `name`, and it keeps its own result. With its own data, a round never takes the result of another round, but it can start a new agent.
+- **A call that moved in a changed workflow file** starts a new agent, which costs again. This happens when you resume with `--on-this-file` and the edit of the workflow file, or of a file that it loads, changed the line or the column of the call, of a function call that leads to it, or put it into a loop. `flow.log` says so when the agent starts: `the workflow file changed, and no earlier agent run is at the place of this step in the file`. A comment line above the call moves it too. An edit below the call moves nothing. A call that now stands at the position of another call, with the same name and the same question, takes the result of that call.
+- **A run of a version that recorded no place** does not move to this build when it holds an agent step. `beehest resume <item> --on-this-build` refuses it, names the agent module and says to start the item again.
+- **The output file of a walked call is empty.** The call returns the outputs from its record.
+- **A fork copies the attribute.** Each entry names the run whose resume wrote it, so a fork that starts at a finished call runs that call again.
+
+The resume goes back no further than it must. For a child item that failed, it goes back to the step after the last agent call that finished before the run read the failure of the child. The calls before that step are not walked at all, so a changed prompt starts no new agent for them. This is no guard for the cost: a run that read the failure before its agent calls walks them, and the cost is right there too.
 
 #### The loss record
 
@@ -944,8 +971,8 @@ The command refuses in these cases:
 | Case | The refusal |
 |---|---|
 | The claim lease of the run in the store has not ended, because the build that holds the run still renews it. | Names the holder and when the lease ends. |
-| The workflow file or a pinned file changed since the run started. | Names the file, names `--on-this-build --on-this-file` as the way to keep the finished steps, and counts the `command` calls whose script is not known, which are not pinned. A script outside the repository that starts with `#!` is a pinned file. |
-| The run recorded a step of a step module whose version differs from the version in this build. The application version ends in one version for each module, such as `+core23.agent19.tracker6.forge23.land18.gate10.host1.round10.inbox1`. The kind at the start of each step name (`gate:g#1`) names the module of that step. A module that the run recorded no step of may differ. | Names the module and both versions, and says to start the item again. |
+| The workflow file or a pinned file changed since the run started. | Names the file, names `--on-this-build --on-this-file` as the way to keep the finished steps, says that an agent call whose line or column moved runs again and costs again, and counts the `command` calls whose script is not known, which are not pinned. A script outside the repository that starts with `#!` is a pinned file. |
+| The run recorded a step of a step module whose version differs from the version in this build. The application version ends in one version for each module, such as `+core23.agent21.tracker6.forge23.land18.gate10.host1.round10.inbox1`. The kind at the start of each step name (`gate:g#1`) names the module of that step. A module that the run recorded no step of may differ. | Names the module and both versions, and says to start the item again. |
 | The run recorded a step that this build does not record. The steps of the engine (the claim, the worktree, a step that DBOS records) are recorded by every build. A kind that only an older build recorded keeps its module in the table: `merge:<label>#<n>` of the single merge (land), `scope-check:<label>#<n>` (round) and the `watch` read of the owner merge wait (core). The replay cannot reach such a step, so the move fails closed, even when the stored list equals the list of this build. | Names the step and the module of the older build, or says that no module records it, and says to start the item again. |
 | The version of the inbox module differs from the version in this build, or the build that started the run has no inbox module. The build that started the run holds its messages, so every run uses the module. The check runs before the cancel, so nothing changes. | Names the run and both versions, and says to finish the run on the build that started it, or to end it there and start the item again on this one. |
 | The version of the forge module differs from the version in this build. The version of the forge module covers the step `origin`, which reads who wrote the item at the start of every run, so every run uses the module, even a run that an older build recorded with no such step. | Names the forge versions and the step `origin`, and says to finish the run on the build that started it or to start the item again. |
@@ -956,7 +983,7 @@ A stored version that ends in `+star30` stands for every module but the inbox mo
 
 #### `beehest resume <item> --on-this-file`
 
-A run replays the files that it pinned when it started. This command puts the run on the files as they are now, and keeps the finished steps. The same move as `--on-this-build` does the work: under `probe.lock` it cancels an open run, writes the pin, and rewinds the run and the gates that the cancel reached. The pin comes after the cancel, so a cancel that fails leaves no pin on a run that did not move. A pin that cannot be written leaves the run canceled, and the error names the command to run again.
+A run replays the files that it pinned when it started. This command puts the run on the files as they are now, and keeps the finished steps. But an agent call whose line or column moved runs again and costs again, also when only a comment above it moved it. The same move as `--on-this-build` does the work: under `probe.lock` it cancels an open run, writes the pin, and rewinds the run and the gates that the cancel reached. The pin comes after the cancel, so a cancel that fails leaves no pin on a run that did not move. A pin that cannot be written leaves the run canceled, and the error names the command to run again.
 
 - The pin is the attribute `pin` of the DBOS row of the run and of each item run below it. It holds the path and the SHA-256 of each file. The attribute is written with the merge option, so the attribute `move` stays. A reader takes the pin from the attribute and falls back to the input of the run when the attribute is not set.
 - The engine opens the files of the run with that pin at each start and each replay, and a child that `spawn` starts copies the pin that is in force.
@@ -964,8 +991,11 @@ A run replays the files that it pinned when it started. This command puts the ru
 - A change after the step that the run reached finds no recorded step to differ from, so the run goes on.
 - A replay mismatch ends the run as failed. The engine gives the error of DBOS a text for the user and keeps the error of DBOS as its cause. The run runs no undo of its recorded writes, no `finish` function and no release step. A step recorded after the mismatch would stand in the way of the next replay. The claim and the worktree go back without a step, as a cancel gives them back.
 - A replay can also end before it reaches the last recorded step. A plain `beehest resume` over a changed file does this: the hash check refuses the file before the first recorded step of the script replays. At the end of a replayed run, the engine reads the recorded steps. If a step other than the removal of the worktree follows the step that the replay reached, the run ends as failed with no release step, and only its claim goes back. The worktree stays, because the next resume of the run goes on in it. So `--on-this-file` can take the claim after a `resume` and a `run` that failed.
+- A resume finds the item runs to reopen by the parent that their DBOS rows name, and not only by the steps of the run. A rewind drops the step that started a child and keeps the row of the child. The run starts the child again by the same id, so a failed child that stays as it ended would give its old end to the run. Of each item, only the last attempt reopens.
+- A resume writes the children first and the run last, so it can stop between two writes and leave a run that recorded the old failure of a child. The next resume compares each recorded end of a child with the end that the child has now: the outcome in the record of `gather` or `first_of`, and the refusal of a gate. If they differ, the run goes back to the start of the child and reads its result again. The child can be done, canceled or open. A record that still holds moves nothing, so the steps after it keep their results. A child that is open on another build does not count, because no engine of this build runs it.
+- A run that ended is refused while a live engine runs an item run below it: that child reads the old file, and it can end after the command read its state. The command looks before it writes the pin and again after it. The second look can refuse when the pin is already stored, and a command can stop between two writes of the pin. So a repeat on the same file looks again, and writes the pin again on the run and on each item run below it. With no live engine, a child opens its files with the new pin when the next engine starts.
 - A run can also fail outside a step, such as at a `fail` of the script. Then its last records are the removal of the worktree and the release of the claim. A resume of a failed run drops them, also after a `beehest cancel` of that run, because the resume holds a claim of its own: the release runs again for that claim, and a changed file can add steps in their place.
-- A run of another build is refused with the text of `--on-this-build`. With both flags, one cancel and one rewind do both. A file that did not change is no error: a run that ended resumes as `beehest resume` does, and an open run is reopened with no pin written.
+- A run of another build is refused with the text of `--on-this-build`. With both flags, one cancel and one rewind do both. A file that did not change since the run started is no error: a run that ended resumes as `beehest resume` does, and an open run is reopened with no pin written.
 - The refusals are those of `--on-this-build`, except that the pin check is replaced by a read of the file now: a file that cannot be read stops the command before the cancel.
 
 #### Change a builtin that old runs replay
@@ -996,6 +1026,7 @@ A line of the list also shows these facts when the run has them. Each is a tab-s
 | `gate pass at <head>` or `gate fail at <head>` | The result of the newest gate that gave one, and the head it judged. A gate that ended with an error gives no result, so the result of an earlier gate stays. The step list shows that gate as `failed`. |
 | `gate running` or `gate queued` | The newest gate has no result yet. It runs, or it waits for its turn on a queue. The result of an earlier gate does not show then. |
 | `scope check off: the project has no forge` | The run could not fix a scope because its project has no forge, so no merge of the run checks for a new closing issue. |
+| `check <steps>: a resume kept the result, which can be the one of another round of the loop` | These agent steps are in a loop, and a resume kept their results. The `loop_note` of each step says what to do. |
 | The latest label, such as `review 3/24` | The `label` of the latest agent call that has one. The review loop of the library labels its reviews with the count against `rounds * (MAX_INNER + 1)` and its fixes with the count against `rounds * MAX_INNER`. |
 
 Every value is read from the step records, the events and the options of the client. The store has no table for it. The deadline of a `wait` with a `timeout` is the output of the step `wait:deadline`, which the wait records before its first take. Status shows it only while the question is open.
@@ -1005,6 +1036,7 @@ Every value is read from the step records, the events and the options of the cli
 - `spent` (`cost_usd`, `cost_estimated`, `cost_unknown`)
 - `cap_usd`
 - `cap_stop` and `limit_wait`, while a cap or a provider limit holds a step
+- `loop_steps`: the agent steps in a loop whose result a resume kept. It is left out when there is none.
 - `now`
 - `deadline`
 - `receiving`: the topic that an open run waits on in a `recv` call. It is left out for a run that waits in no `recv`.
@@ -1083,6 +1115,7 @@ The line then shows the fields that decide the flow, when the step has them:
 - `stop`
 - `verdict`
 - `head`
+- `loop_note`: a resume kept the result of this agent step, and the step is in a loop. The text says how to check the result and how to run the step again with `beehest fork`. An ordinary resume shows it too, because the engine cannot tell the two cases apart.
 - for a gate with a result, `gate=pass` or `gate=fail` with the status of each gate step
 
 Each field is decoded into the type that the engine records for the step: the gate result, the command output, the phase output of an agent and the read of its outputs. The phase output is the output of the child workflow of the phase, found through the child id of the step record. A step whose recorded output does not decode keeps its state and shows `output_unreadable` (`"output_unreadable":true` in JSON).
@@ -1095,7 +1128,7 @@ A failed step shows its error. The last line is `run`: the state of the run (run
 - While the run waits for a spawned child, the last line is `step in progress` with no start time and no duration, and the field `waits_on` names the runs of the children that have not ended.
 - A step with no recorded start or end shows an empty column. A duration is never shown for an end that is before its start.
 
-`--json` prints one object for scripts. Its fields are `run`, `state`, `error` (left out when empty) and `steps`. Each step has `name`, `state` and, when it has them, `duration_seconds`, `waits_on`, `started`, `ended`, `error`, `exit_code`, `label`, `login`, `model`, `scope_off`, `stop`, `verdict`, `head`, `passed`, `gate` (a list of `name` and `status`) and `fields`. `fields` is one object of the fields that the module of the slot class of the step gives, with the keys in the declared order and a zero count kept as `0`. For the class `mutation`, the counts `applied`, `killed`, `lived` and `timed_out` are keys of `fields` and not keys of the step. `fields` is left out for a step with no such fields.
+`--json` prints one object for scripts. Its fields are `run`, `state`, `error` (left out when empty) and `steps`. Each step has `name`, `state` and, when it has them, `duration_seconds`, `waits_on`, `started`, `ended`, `error`, `exit_code`, `label`, `login`, `model`, `scope_off`, `stop`, `verdict`, `head`, `loop_note`, `passed`, `gate` (a list of `name` and `status`) and `fields`. `fields` is one object of the fields that the module of the slot class of the step gives, with the keys in the declared order and a zero count kept as `0`. For the class `mutation`, the counts `applied`, `killed`, `lived` and `timed_out` are keys of `fields` and not keys of the step. `fields` is left out for a step with no such fields.
 
 #### `beehest status --item <item>`: the lanes of one item
 
@@ -1212,6 +1245,7 @@ When the store refuses the record of a step, the step records its failure at onc
 `beehest resume <item>` first takes a fresh claim on the item, because the release of the old run gave the old claim back.
 
 - If the claim is held, `resume` refuses and names the holder.
+- When it holds the claim, `resume` reads the run again. If the state or the completion time changed since the first read, another command took the run on, for example a second resume whose run already ended. Then `resume` gives the claim back and refuses. The refusal names the state of the run now and the command that works. The two moves, the reopen of a child item and a run that failed before it had a claim use the same check.
 - A cancelled run that left its claim gives it back at the next `beehest run`. So run that first, then run `resume` again.
 - The run uses the fresh claim for its beat and its release.
 - The token of the fresh claim is in `owners/<run id>` in the state folder. The file ends with the run: a release that works, or the deletion of the run by the retention, removes it.
@@ -1347,7 +1381,7 @@ So a held `engine.lock` is always one of these:
 
 The client commands that join a run, show the schedules, or cancel a run take these locks for the check only. The other client commands take none.
 
-`beehest cancel` holds `probe.lock` from the cancel of the run to the end of its release. `beehest resume`, with or without `--on-this-build` or `--on-this-file`, holds it while it reads and reopens the tree of the run. DBOS commits each level of a cancel in its own transaction. Without the lock, a resume that reads the tree between two levels skips a child that is still open, and the cancel then cancels that child under the reopened run. With the lock, a resume reads the tree only before or after a cancel. A child that a resume finds open under a canceled parent belongs to a cancel that stopped, and the resume leaves it running. `beehest cancel` of the canceled run cancels it. `beehest resume --on-this-build` of an open run holds the lock from its cancel to its rewind, as a move at join does, so no reader sees the run canceled in between.
+`beehest cancel` holds `probe.lock` from the cancel of the run to the end of its release. `beehest resume`, with or without `--on-this-build` or `--on-this-file`, holds it while it takes the claim and reads and reopens the tree of the run. DBOS commits each level of a cancel in its own transaction. Without the lock, a resume that reads the tree between two levels skips a child that is still open, and the cancel then cancels that child under the reopened run. With the lock, a resume reads the tree only before or after a cancel. A child that a resume finds open under a canceled parent belongs to a cancel that stopped, and the resume leaves it running. `beehest cancel` of the canceled run cancels it. `beehest resume --on-this-build` of an open run holds the lock from its cancel to its rewind, as a move at join does, so no reader sees the run canceled in between.
 
 #### The file `engine.version`
 

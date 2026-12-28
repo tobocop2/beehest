@@ -23,6 +23,8 @@ MODEL = "sonnet"
 IDLE_TIMEOUT = "10m"
 SHORT_TIMEOUT = "1m"
 CONFLICT_PREFIXES = ["conflict", "red on top"]
+MOVED = "Not landed: the branch %s holds %s, and the run made %s. Another push moved the branch, or the agent did not push its last commit. Read the commits of the branch, then land its pull request by hand or put the task in a new backlog."
+FIX_ENDED = "Not landed: the merge fix %s of this task %s. Read the reason on that item, then land the pull request by hand or put the task in a new backlog."
 TASK = "task"
 RESOLVE = "resolve"
 
@@ -37,7 +39,7 @@ def seconds(stamp):
     return days * 86400 + int(stamp[11:13]) * 3600 + int(stamp[14:16]) * 60 + int(stamp[17:19])
 
 def run_step(name, prompt, inputs):
-    """One agent step of a child run."""
+    """One agent step of a child run. Returns the commit that its work folder holds at the end."""
     done = agent(
         name = name,
         prompt = prompt,
@@ -54,18 +56,19 @@ def run_step(name, prompt, inputs):
         fail("REFUSE: the %s step stopped at the %s cap before it finished." % (name, done.stop))
     if done.violations != "":
         fail("REFUSE: the agent tried a refused command: " + done.violations)
+    return done.head_sha
 
 def task(item):
     """One task as a child run. The agent pushes the branch that has the id of the item."""
     # git refuses that push when the branch holds commits that this run does not start with. Such a task stops here, before its agent.
     if not branch_stop(name = "start", pulls = True).ok:
-        return
-    run_step("implement", "prompts/task.md", {"item": item, "base": env("BASE")})
+        return None
+    return run_step("implement", "prompts/task.md", {"item": item, "base": env("BASE")})
 
 def resolve(item):
     """A merge fix as a child run. The body of the item names the original item."""
     note = json.decode(item.body)
-    run_step("resolve", "prompts/resolve.md", {"item": item, "branch": note["orig"], "reason": note["reason"], "base": env("BASE")})
+    return run_step("resolve", "prompts/resolve.md", {"item": item, "branch": note["orig"], "head": note["head"], "reason": note["reason"], "base": env("BASE")})
 
 def tip(name, branch):
     remote = env("REMOTE", default = "https://github.com/" + env("REPO") + ".git")
@@ -75,7 +78,7 @@ def tip(name, branch):
     return found.stdout.split()[0] if found.stdout.strip() != "" else ""
 
 def new_swarm():
-    return struct(prio = {}, kind = {}, origin = {}, tries = {}, waiting = {}, live = [], held = [], landed = [], batches = [], deferred = [], stop = {"why": ""})
+    return struct(prio = {}, kind = {}, origin = {}, start = {}, tries = {}, waiting = {}, live = [], held = [], landed = [], batches = [], deferred = [], stop = {"why": ""})
 
 def halt(swarm, why):
     swarm.stop["why"] = why
@@ -172,12 +175,14 @@ def wait_for_one(swarm, p):
             how, why = ("stopped", ended.stopped.output) if ended.stopped else ("failed", ended.error)
             park(swarm, p, ended.item, how, "The run of this item %s: %s" % (how, why))
             if orig != ended.item:
-                swarm.held.append(orig)
-                swarm.waiting.pop(orig, None)
+                park(swarm, p, orig, how, FIX_ENDED % (ended.item, how))
             continue
         head = tip("head-%d-%s" % (p, ended.item), orig)
         if head == "":
             park(swarm, p, ended.item, "nobranch", "The task ended and left no branch, so it is not in the batch.")
+        elif head != ended.value and head != swarm.start.get(ended.item):
+            # Only a commit that the parent knows lands: the one of this run, or the one that a merge fix started from and left in place.
+            park(swarm, p, orig, "moved", MOVED % (orig, head, ended.value))
         else:
             swarm.waiting[orig] = head
 
@@ -209,19 +214,20 @@ def is_conflict(reason):
 def settle_rejected(item, swarm, number, rejected):
     """A conflict gets a fix item, at most twice. After that, or for any other reason, a person reads the item."""
     orig = rejected.item
-    swarm.waiting.pop(orig)
+    head = swarm.waiting.pop(orig)
     if is_conflict(rejected.reason) and swarm.tries.get(orig, 0) < RESOLVES:
         swarm.tries[orig] = swarm.tries.get(orig, 0) + 1
         made = item_create(
             name = "resolve-%d-%s" % (number, orig),
             key = "resolve-%s-%d" % (orig, swarm.tries[orig]),
             title = "[%s] Merge %s with %s" % (swarm.prio[orig], env("BASE"), orig),
-            body = json.encode({"orig": orig, "reason": rejected.reason}),
+            body = json.encode({"orig": orig, "head": head, "reason": rejected.reason}),
             parent = item.id,
         )
         swarm.prio[made.id] = swarm.prio[orig]
         swarm.kind[made.id] = RESOLVE
         swarm.origin[made.id] = orig
+        swarm.start[made.id] = head
     else:
         park(swarm, number, orig, "rejected", "Not landed: " + rejected.reason)
 

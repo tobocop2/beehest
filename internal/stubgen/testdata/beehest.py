@@ -22,7 +22,7 @@ class AgentResult:
     uncommitted = None
 
 
-def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None, subagents: bool = False, at: str = None, sole_output: str = None) -> AgentResult:
+def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None, fallback: dict = None, subagents: bool = False, at: str = None, sole_output: str = None) -> AgentResult:
     """Run one agent step and return its result: the outputs that the agent wrote, its session, the skills it called and the cost of the step.
 
     Args:
@@ -46,6 +46,7 @@ def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outp
         name: the suffix of the name of the step in the record.
         data: a dict that the engine writes to the data file that the prompt names.
         skill: the name of a skill folder that the agent CLI loads before the first turn.
+        fallback: a dict {"model": text, "runner": text, "free": True}. The step runs on that free model and runner while the usage window of its own runner is spent.
         subagents: true when the agent may start subagents. False takes the subagent tools of the agent CLI away.
         at: the head that a pr_fetch of this run returned. The step runs in a read-only checkout of the pull request at that commit. Any other commit is refused, and so is a step that may edit. After a pr_fetch, a call with edits = False needs at. An empty text reads the item folder.
         sole_output: the name in outputs that may stand alone. When the agent writes a text in it that is not blank, it may leave out the other outputs, and each one it left out is an empty text.

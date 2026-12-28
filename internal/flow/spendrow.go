@@ -21,7 +21,7 @@ func (e *Engine) startSpend(ctx context.Context, in PhaseInput) (string, error) 
 		return "", err
 	}
 
-	call := ledger.Call{ID: rand.Text(), Tree: in.Tree, Run: in.Run, Step: number, Item: in.Item, Name: in.ledgerName(), At: e.deps.Clock.wall(), Bound: e.bound(in)}
+	call := ledger.Call{ID: rand.Text(), Tree: in.Tree, Run: in.Run, Step: number, Item: in.Item, Name: in.ledgerName(), Login: in.Login, At: e.deps.Clock.wall(), Bound: e.bound(in)}
 	if err = e.ledger.StartCall(ctx, call); err != nil {
 		return "", fmt.Errorf("the agent step %s of item %s does not start: %w", in.Call, in.Item, err)
 	}
@@ -121,7 +121,7 @@ func (e *Engine) withLost(in PhaseInput, out PhaseOutput) PhaseOutput {
 
 	out.Spend = out.Plus(ledgerSpend(ledger.SumOf(lost)))
 	for _, execution := range lost {
-		out.Lost = append(out.Lost, execution.ID)
+		out.Lost = append(out.Lost, paidLost{ID: execution.ID, Cost: execution.Cost.Float64})
 	}
 
 	return out

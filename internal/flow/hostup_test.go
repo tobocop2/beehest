@@ -79,6 +79,9 @@ func (*upHosts) Candidates(_ context.Context, _ string, clusters []string) []hos
 	return allReady(clusters)
 }
 
+// StartCleanup starts nothing.
+func (*upHosts) StartCleanup(context.Context, string, string) error { return nil }
+
 // CheckCredentials passes every host.
 func (*upHosts) CheckCredentials(context.Context, string) error { return nil }
 

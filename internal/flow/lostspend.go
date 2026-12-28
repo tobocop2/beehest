@@ -13,6 +13,12 @@ import (
 	"github.com/tobocop2/beehest/internal/ledger"
 )
 
+// paidLost is an agent execution that ended with no record, and the dollars of it that the cost of a later agent run holds.
+type paidLost struct {
+	ID   string  `json:"id"`
+	Cost float64 `json:"cost_usd,omitempty"`
+}
+
 // spendRecords is one read of what an item run holds of the cost of its agents: its step records and the entries of its failed runs.
 type spendRecords struct {
 	run    string
@@ -139,6 +145,38 @@ func (r spendRecords) counted() map[string]bool {
 	}
 
 	return ids
+}
+
+// holds notes the executions of an agent run whose cost the line holds. Two records of one agent run count once.
+func (l *StepLine) holds(run failedRun) {
+	ran := run.ran()
+	if slices.ContainsFunc(ran, func(id string) bool { return slices.Contains(l.ran, id) }) {
+		return
+	}
+
+	l.ran, l.lost = append(l.ran, ran...), append(l.lost, run.Lost...)
+}
+
+// countOnce takes the cost of a lost execution out of a line when another line or an earlier record holds it too.
+// A call can take over the cost of a finished agent run that its walk left out, and a later resume can keep that run for its own call.
+func countOnce(lines []StepLine) {
+	counted := map[string]bool{}
+
+	for _, line := range lines {
+		for _, id := range line.ran {
+			counted[id] = true
+		}
+	}
+
+	for i := range lines {
+		for _, lost := range lines[i].lost {
+			if counted[lost.ID] {
+				lines[i].Cost = max(0, lines[i].Cost-lost.Cost)
+			}
+
+			counted[lost.ID] = true
+		}
+	}
 }
 
 // isOf says whether the execution has the call and the cost of the failed run.

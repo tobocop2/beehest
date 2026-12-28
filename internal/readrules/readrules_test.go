@@ -127,6 +127,7 @@ var rules = map[string]rule{
 	"internal/flow.orchestrators.Others":    {Proof: "TestRun_FailsWhenTheOtherOrchestratorsCannotBeListed", Needle: "fakeOthers"},
 	"internal/flow.keptTrees.Kept":          {Proof: "TestKept_AListOfTheKeptFoldersThatFailsEndsTheRunBeforeItsWorkflowFileRuns", Needle: "failAt"},
 	"internal/flow.logins.Reset":            {Proof: "TestRateLimit_AFailedUsageReadFailsTheStepAndNamesTheLogin", Needle: "resetErr"},
+	"internal/flow.logins.Standing":         {Proof: "TestLoginStep_AFailedStandingReadFailsTheCallAndNamesTheLogin", Needle: "standErr"},
 	"internal/flow.trees.Heads":             {Proof: "TestRemoveTree_KeepsTheTreeWhenTheBranchesOfTheRemoteCannotBeRead", Needle: "headsErr"},
 
 	"internal/flow.hostKeeper.LostProof": {Proof: "TestLostJob_AProofReadThatFailsFailsTheGate", Needle: "proofErr"},
@@ -135,6 +136,7 @@ var rules = map[string]rule{
 	"internal/flow.hostKeeper.Defer":     {Proof: "TestHostUp_AHostThatCannotBeReadFailsTheCallAndAHostThatIsUpStartsNormally", Needle: "deferErr"},
 
 	"internal/agent.Server.BaseURL": {Proof: "TestRunner_AConfinedServedStepWhoseModelsAnswerCannotBeReadDoesNotStart", Needle: "the models answer cannot be read"},
+	"internal/agent.Server.Open":    {Proof: "TestRunner_ARunWhoseServerNamesOtherWorkOrDoesNotAnswerGoesOn", Needle: "the answer cannot be read"},
 
 	// The two calls of a host job start the job and wait for it. Their errors are the result of the action.
 	"internal/flow.HostJobRunner.Submit": {Exempt: doesWork},
@@ -303,6 +305,7 @@ var rules = map[string]rule{
 	"internal/gate.LogReader.Log":                 {NotHeld: inAdapter},
 	"internal/host.Host.Status":                   {NotHeld: inAdapter},
 	"internal/host.lister.Remaining":              {Proof: "TestTeardown_AnUnreadableListingIsNotConfirmedDeleted", Needle: "listErr"},
+	"internal/host.cleanupRunner.Cleanup":         {Proof: "TestCleanup_AStartThatFailsKeepsTheRefusalWithTheReason", Needle: "cleanErr"},
 	"internal/host.Reader.ReadHost":               {Proof: "TestReadHosts_AFailedCallIsUnreadableWithTheReasonOfTheCall", Needle: "readErr"},
 	"internal/host.Host.Submit":                   {NotHeld: inAdapter},
 	"internal/host.Host.Wait":                     {NotHeld: inAdapter},

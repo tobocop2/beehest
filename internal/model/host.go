@@ -175,6 +175,8 @@ type HostConfig struct {
 	SlotMemory map[string]string
 	// SetupCommand is the command that runs once, in a clone of the project, when beehest creates the machine. Empty means no set-up. Only a provider that beehest creates takes it.
 	SetupCommand string
+	// CleanupCommand is the command of the project that frees disk space on a host under its disk floor. Empty means none. Only a provider that can run it takes it.
+	CleanupCommand string
 	// Block is the config block of the chosen provider, when the provider declares one and the project gave it. The provider reads its keys once, in its constructor.
 	Block *Block
 	// Credentials is HostCredentialsNone when the owner declares that the host gets no credential of the owner. It is empty otherwise.
@@ -302,6 +304,8 @@ type HostLoad struct {
 	Draining bool
 	Drain    DrainNote
 	Whole    WholeHostUse
+	// Cleanup is the last run of the cleanup command. The zero value means that the host has no record of one.
+	Cleanup Cleanup
 }
 
 // WholeHostUse is a job that has the whole host, or that waits for it when Waiting is true. Unit is empty when the host names no job. The zero value means that no job asks for the whole host.

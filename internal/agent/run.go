@@ -172,14 +172,16 @@ type Result struct {
 	Spend
 	Streamed float64
 	// Closing says what a run that beehest stopped wrote about its cost after the stop.
-	Closing    Closing
-	Outcome    Outcome
-	ExitCode   int
-	Stderr     string
-	Note       string
-	Session    string
-	Transcript string
-	Text       string
+	Closing Closing
+	// ReportedAfterStop is the dollars that the CLI wrote after beehest stopped the run. Spend marks them as an estimate.
+	ReportedAfterStop float64
+	Outcome           Outcome
+	ExitCode          int
+	Stderr            string
+	Note              string
+	Session           string
+	Transcript        string
+	Text              string
 	// AnswerFile is the output file that the last line of Text fills (Launch.AnswerFile). The runner sets it, and the caller writes Answer to it after it sets Text.
 	AnswerFile string
 	Skills     []string
@@ -204,13 +206,13 @@ func joinNotes(notes ...string) string {
 	return strings.Join(slices.DeleteFunc(notes, func(s string) bool { return s == "" }), "; ")
 }
 
-// Timer is the part of time.Timer that the idle limit and the total limit use.
+// Timer is the part of time.Timer that the timers of a run use.
 type Timer interface {
 	Reset(d time.Duration) bool
 	Stop() bool
 }
 
-// Runner starts agent CLIs. AfterFunc starts the idle timer and the total timer; the zero value uses time.AfterFunc.
+// Runner starts agent CLIs. AfterFunc starts the idle timer, the total timer and the timers of the watch for an answer; the zero value uses time.AfterFunc.
 // Version reads the version of a CLI before a sandboxed run, and OS names the operating system. Their zero values run the CLI with --version and use this system.
 // A zero Version runs the CLI under the enforcer of its step, with a plan that has no network, when the step has one. An enforcer that ignores the network of its plan, as bubblewrap does, leaves it open. A Version that is set replaces the whole read.
 // Version gets the words that start the CLI (the prefix of the launch, then the CLI) and adds --version itself.
@@ -245,7 +247,7 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 	idle := newIdleTimer(spec.IdleTimeout, after, cancel)
 	defer idle.stop()
 
-	result := execute(ctx, spec, p, timers{idle, total, owner}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders})
+	result := execute(ctx, spec, p, timers{idle, total, newAnswerWatch(spec, after, cancel), owner}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders})
 
 	return result.AddNote(timeLimitNote(result.Outcome, context.Cause(ctx), total.limit, spec.IdleTimeout))
 }
@@ -360,11 +362,12 @@ func (t *totalTimer) restart() {
 	}
 }
 
-// timers are the idle timer and the total timer of one run, and the error of the context of its caller.
+// timers are the idle timer, the total timer and the watch for an answer of one run, and the error of the context of its caller.
 type timers struct {
-	idle  *idleTimer
-	total *totalTimer
-	owner func() error
+	idle   *idleTimer
+	total  *totalTimer
+	answer *answerWatch
+	owner  func() error
 }
 
 func execute(ctx context.Context, spec Spec, p Profile, clock timers, version versionOf, where tempPlace) Result {
@@ -445,7 +448,7 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 
 	note := beforeStart(ctx, spec, clock.total)
 
-	return runCommand(ctx, spec, cmd, starterOf(spec, p, cmd, runDir, s), clock.idle, talk, report).AddNote(note).fills(launch.AnswerFile)
+	return runCommand(ctx, spec, cmd, starterOf(spec, p, cmd, runDir, s, clock.answer.served), clock, talk, report).AddNote(note).fills(launch.AnswerFile)
 }
 
 // commandAndServer reads the version of the CLI, picks the port of its server when the version runs with one, and returns the command of the run with that server.
@@ -492,14 +495,16 @@ func attachArgs(server Server, port int) []string {
 	return server.Attach(loopbackURL(port))
 }
 
-// starterOf returns the starter of the run: startOf, or for a run with a server (a port in s) the starter that starts the server first.
-func starterOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, s serving) starter {
+// starterOf returns the starter of the run: startOf, or for a run with a server (a port in s) the starter that starts the server first and gives onServed the
+// ask of that server.
+func starterOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, s serving, onServed func(open func(context.Context) ([]string, error))) starter {
 	if s.port == 0 {
 		return startOf(spec, p, cmd, runDir, s.words)
 	}
 
 	s.c, s.confined = confinedBy(spec, p, cmd.Path, runDir)
 	s.c.scope, s.model, s.onStart, s.onReplaced = spec.Scope, spec.Model, spec.OnStart, spec.OnReplaced
+	s.onServed = onServed
 
 	if s.confined {
 		s.temp, s.root = spec.Sandbox.Temp, runDir
@@ -606,14 +611,18 @@ func beforeStart(ctx context.Context, spec Spec, total *totalTimer) string {
 
 // runCommand starts the command with start, waits for it and returns what it left. A command that did not start leaves the result of a run that was not started.
 // talk gives the messages of the followers to the command from its start to its end.
-func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, idle *idleTimer, talk *talker, report *stopReport) Result {
-	stdout, stderr, tail, spend := newStreams(spec, idle.cancel)
+func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, clock timers, talk *talker, report *stopReport) Result {
+	idle := clock.idle
+
+	stdout, stderr, tail, spend := newStreams(spec, clock.answer, idle.cancel)
 	stdout.out = talk.watch(report.follow(stdout.out))
 
 	idle.start()
 
 	child, stop, runErr := start(ctx, cmd, idle.watch(stdout), idle.watch(stderr))
 	runErr = attend(ctx, spec, child, runErr, talk)
+
+	clock.answer.stop()
 
 	killLeftovers(child)
 	stopNote := stop()
@@ -797,7 +806,7 @@ func report(onStart func(pid int, scope string), cmd *exec.Cmd, scope string) {
 // When the runner enforces the turn cap, the log goes through a stepCounter that calls cancel on the call past the cap.
 // A profile with StreamsCost always gets a spendCounter, which is the one reader of the dollars on the output. It also returns that counter, or nil.
 // The counter calls cancel when the dollars pass the cap, and only when the profile has no cost flag of its own.
-func newStreams(spec Spec, cancel context.CancelCauseFunc) (*redactWriter, *redactWriter, *proc.Tail, *spendCounter) {
+func newStreams(spec Spec, watch *answerWatch, cancel context.CancelCauseFunc) (*redactWriter, *redactWriter, *proc.Tail, *spendCounter) {
 	log := spec.Log
 	if log == nil {
 		log = io.Discard
@@ -809,6 +818,8 @@ func newStreams(spec Spec, cancel context.CancelCauseFunc) (*redactWriter, *reda
 	if counter != nil {
 		log = counter
 	}
+
+	log = watch.before(log)
 
 	logged, kept := redactorsOf(spec)
 	tail := proc.NewTail(tailBytes)
@@ -831,6 +842,8 @@ func finish(ctx context.Context, cmd *exec.Cmd, runErr, flushErr error, tail *pr
 	result := Result{Outcome: OutcomeExited, Stderr: tail.Text()}
 
 	switch {
+	case errors.Is(context.Cause(ctx), errAnswered):
+		result.Note = joinNotes(answeredNote, errorText(flushErr))
 	case runErr != nil && context.Cause(ctx) != nil:
 		result.Outcome, result.ExitCode = outcomeOf(context.Cause(ctx)), -1
 	case cmd.ProcessState != nil:

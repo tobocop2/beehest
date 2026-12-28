@@ -7,6 +7,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
@@ -77,6 +78,21 @@ func nextStep(meant run, item string) string {
 	}
 
 	return fmt.Sprintf("Run beehest run %s to start again", item)
+}
+
+// changedStep is the sentence that goes on after another process changed the run during a resume. version is this build.
+// A run that another run started goes on with that one, so only a run of its own gets a command that changes it.
+func changedStep(now run, version string) string {
+	in, err := now.input()
+	if err != nil || now.Status.Name != itemName || now.Status.ParentWorkflowID != "" || !now.terminal() {
+		return "Run beehest status to see the run"
+	}
+
+	if state := stateOf(now.Status.Status); state != runDone && now.Status.ApplicationVersion != version {
+		return fmt.Sprintf("Run beehest resume %s --on-this-build to continue it from its last finished step", in.Item)
+	}
+
+	return nextStep(now, in.Item)
 }
 
 // noticeStep is the command that goes on after the run of the notice. A failed run whose file changed or that another build started needs a flag on its resume.
@@ -155,7 +171,7 @@ func newFileStep(id, item string) string {
 		return next + " with the changed file"
 	}
 
-	return fmt.Sprintf("To keep the finished steps and run the changed file, run beehest resume %s --on-this-file", item)
+	return fmt.Sprintf("To keep the finished steps and run the changed file, run beehest resume %s --on-this-file. %s", item, agent.MovedCall)
 }
 
 // oldFileStep is the sentence for a run whose changed file does not fit its finished steps.
@@ -166,6 +182,11 @@ func oldFileStep(id, item string) string {
 
 	return fmt.Sprintf("To finish the run, restore the file and run beehest resume %s --on-this-file. "+
 		"To start the item again with the changed file, run beehest resume %s, then beehest cancel %s, then beehest run %s", item, item, item, item)
+}
+
+// runningChildStep is the end of the refusal of a move while a run below the run of the item still runs. The user gave the flags, so the sentence names none.
+func runningChildStep(item string) string {
+	return fmt.Sprintf("Wait until it ends, or cancel it, then run beehest resume %s again with the same flags", item)
 }
 
 // capStep is the end of the error of a step that a cap with an unknown sum refused: the owner sets the cap, restarts beehest and goes on.

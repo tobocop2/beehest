@@ -98,6 +98,31 @@ command(run = ["show", str(a.cost_usd)], name = "show")
 	assert.NotContains(t, out.String(), "FAILED")
 }
 
+func TestDryRun_AnAgentWithAFallbackPrintsItBesideItsModel(t *testing.T) {
+	t.Parallel()
+
+	file := dryFile(t, bodyFlow(`agent(model = "paid", prompt = "a.md", name = "a", fallback = {"model": "free-model", "runner": "oc-free", "free": True})
+agent(model = "paid", prompt = "a.md", name = "b")
+`))
+	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), "a.md"), []byte("hello\n"), 0o600))
+
+	var out bytes.Buffer
+
+	require.NoError(t, DryRun(t.Context(), flowModules(), file, "12", map[string]string{}, &out), out.String())
+	assert.Contains(t, out.String(), `"fallback":"oc-free/free-model"`)
+	assert.Equal(t, 1, strings.Count(out.String(), `"fallback":`), "the call with no fallback records none")
+}
+
+func TestDryRun_ALoginOfTheDryRunAlwaysStandsAtRoom(t *testing.T) {
+	t.Parallel()
+
+	standing, err := dryLogins{}.Standing(t.Context(), "project", "any-runner")
+
+	require.NoError(t, err)
+	assert.Equal(t, StandingRoom, standing.State, "a dry run never spends a window")
+	assert.True(t, standing.Reset.IsZero())
+}
+
 func TestDryRun_ACommandWithASlotClassRunsItsFakeProgram(t *testing.T) {
 	t.Parallel()
 
@@ -1348,6 +1373,7 @@ func TestDryFakes_TheQueueTheHostsTheMergerAndTheBatchHostAnswerFromFixedValues(
 
 	assert.Equal(t, []host.Candidate{{Name: "c", Ready: true}, {Name: "d", Ready: true}}, dryHosts{}.Candidates(ctx, "p", []string{"c", "d"}))
 
+	require.NoError(t, dryHosts{}.StartCleanup(ctx, "p", "c"))
 	require.NoError(t, dryHosts{}.CheckCredentials(ctx, "p"))
 
 	merged, err := dryMerger{}.Merge(ctx, "p", "1", "h", MergeSettings{})

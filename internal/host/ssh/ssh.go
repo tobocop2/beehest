@@ -78,6 +78,7 @@ type Host struct {
 	nonce  func() string
 	bank   func(ctx context.Context) error
 	engine *jobwait.Engine
+	clock  jobwait.Clock
 
 	readTimeout time.Duration
 
@@ -131,7 +132,7 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 		return nil, err
 	}
 
-	h.nonce, h.bank, h.readTimeout = set.nonce, set.bank, set.readTimeout
+	h.nonce, h.bank, h.readTimeout, h.clock = set.nonce, set.bank, set.readTimeout, set.clock
 	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.bank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
 
 	return h, nil
@@ -526,7 +527,28 @@ func (h *Host) startNew(ctx context.Context, root, unit string, spec model.JobSp
 		return err
 	}
 
+	if err := h.clearEnd(ctx, path.Join(dir, unit), spec.Key); err != nil {
+		return err
+	}
+
 	return h.runUnit(ctx, root, dir, unit, spec)
+}
+
+// clearEnd removes the cancel marker and the recorded end of an earlier job of the key. The new unit has the same name, so its wait would read them as its own end.
+// A job with no key has a new name and no earlier end.
+func (h *Host) clearEnd(ctx context.Context, base, key string) error {
+	if key == "" {
+		return nil
+	}
+
+	words := []string{"rm", "-f", base + canceledSuffix}
+	for _, state := range recordedStates() {
+		words = append(words, base+"."+string(state))
+	}
+
+	_, err := h.run(ctx, words[0], words...)
+
+	return err
 }
 
 // runUnit starts the transient unit that runs the command of spec.

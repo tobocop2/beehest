@@ -2,6 +2,7 @@ package ssh_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -265,7 +266,8 @@ func TestReadLoad_ACancelledCallIsNotANoAnswer(t *testing.T) {
 // A first folder goes at the head of PATH in the words, so a test can put a fake tool first.
 // A proc folder replaces the /proc of the holders, the fd tables and the cgroup files, so a test can plan them.
 // A dir is the working folder of the shell, which the script reads as the login folder of the host.
-type localRunner struct{ locks, first, proc, dir string }
+// runtime is the runtime folder of the user, as the words of a shell. Without it there is none, so no test reads the one of this machine.
+type localRunner struct{ locks, first, proc, dir, runtime string }
 
 func (r localRunner) Run(ctx context.Context, args []string) model.CommandResult {
 	at := 0
@@ -292,6 +294,8 @@ func (r localRunner) Run(ctx context.Context, args []string) model.CommandResult
 	if r.first != "" {
 		command = "PATH=" + r.first + ":$PATH; " + command
 	}
+
+	command = "export XDG_RUNTIME_DIR=" + cmp.Or(r.runtime, "/no-runtime-folder") + "; " + command
 
 	cmd := exec.CommandContext(ctx, "sh", "-c", command) //nolint:gosec // the test runs the words that the adapter sent, under a real shell
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
