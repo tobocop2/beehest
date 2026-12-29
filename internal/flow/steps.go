@@ -146,7 +146,7 @@ func (c *Client) runSteps(id string) (RunSteps, error) {
 	}
 
 	progress := progressOf(lines, c.maxRunBudget, !run{Status: row}.terminal())
-	err = c.takeDeadline(row, records, &progress)
+	err = errors.Join(c.takeDeadline(row, records, &progress), c.addClaimWait(row, &progress))
 
 	return RunSteps{Run: id, State: state, Error: errorText(row.Error), Steps: lines, RunProgress: progress}, err
 }

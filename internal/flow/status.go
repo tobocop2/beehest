@@ -296,7 +296,7 @@ func (c *Client) addProgress(row dbos.WorkflowStatus, info *RunInfo) error {
 		info.Now = ""
 	}
 
-	return readErr
+	return errors.Join(readErr, c.addClaimWait(row, &info.RunProgress))
 }
 
 // details adds what the run shows besides its state. An open run shows its question and its merge state; a finished run shows its result.

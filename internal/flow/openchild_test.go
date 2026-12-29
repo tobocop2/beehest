@@ -301,13 +301,20 @@ func busyRig(t *testing.T, base *agentRig, limit time.Duration) (*staleRig, *bus
 	require.NoError(t, rig.engine.Shutdown(t.Context()))
 	require.NoError(t, rig.client.Resume(testItem))
 
-	life := &busyLife{fakeLifecycle: rig.h.life, item: "21", free: make(chan struct{}), asked: make(chan struct{})}
-	rig.engine = rig.h.engineWith(t, func(e *Engine) {
+	return rig, rig.busy(t, limit)
+}
+
+// busy starts an engine that finds the claim of the item 21 held, and that waits for it up to the limit.
+func (r *staleRig) busy(t *testing.T, limit time.Duration) *busyLife {
+	t.Helper()
+
+	life := &busyLife{fakeLifecycle: r.h.life, item: "21", free: make(chan struct{}), asked: make(chan struct{})}
+	r.engine = r.h.engineWith(t, func(e *Engine) {
 		e.deps.Lifecycle = life
 		e.deps.Clock.Release = limit
 	})
 
-	return rig, life
+	return life
 }
 
 func TestOpenChild_AClaimThatAnotherRunHoldsIsWaitedFor(t *testing.T) {
@@ -673,5 +680,175 @@ func TestResumeChild_AnEditThatAddsAStartLeavesTheOthers(t *testing.T) {
 		require.NoError(t, rig.ends(t, testRun))
 		require.Equal(t, 1, rig.childStarts("23", 0))
 		require.Equal(t, 1, rig.childStarts("24", 0))
+	})
+}
+
+// forkAt forks the run at its first step with the prefix, waits for the end of the fork and returns its id.
+func (r *staleRig) forkAt(t *testing.T, id, prefix string) string {
+	t.Helper()
+
+	steps, err := dbos.GetWorkflowSteps(r.client.flow, id)
+	require.NoError(t, err)
+
+	at := slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return strings.HasPrefix(step.StepName, prefix) })
+	require.GreaterOrEqual(t, at, 0)
+
+	from, _, _ := strings.Cut(steps[at].StepName, "/")
+	fork, err := r.client.Fork(ForkRequest{Run: id, Step: from})
+	require.NoError(t, err)
+	require.Error(t, r.ends(t, fork), "the fork reads a failure that it copied, or fails at its own command")
+
+	return fork
+}
+
+// TestOpenChild_AnAttemptThatAnyRunOfTheForkLineReplacedStaysAsItEnded has a first attempt of the first run, and a second attempt that its fork started. The resumed run is the last fork of the line.
+func TestOpenChild_AnAttemptThatAnyRunOfTheForkLineReplacedStaysAsItEnded(t *testing.T) {
+	t.Parallel()
+
+	for forks := 1; forks <= 3; forks++ {
+		t.Run(fmt.Sprintf("forks %d", forks), func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				flow := bodyFlow("runs = spawn(items = [\"21\"], entry = \"w\", retries = 1)\ncommand(name = \"mid\", run = [\"child\", \"mid\"])\ndone = gather(runs)\n"+
+					"command(name = \"late\", run = [\"late\"])\ncommand(name = \"end\", run = [\"child\", \"end\"])\n") + staleWorker
+				rig := newStaleRig(t, base, flow, map[string]int{"21": 1, "mid": 1, "end": forks})
+				require.Error(t, rig.ends(t, childOne), "the first attempt fails")
+
+				last := rig.forkAt(t, testRun, "command:mid")
+				require.NoError(t, rig.ends(t, "item-21-r2"), "the second attempt, which the first fork started")
+
+				for range forks - 1 {
+					last = rig.forkAt(t, last, "command:late")
+				}
+
+				require.NoError(t, rig.client.Resume(testItem))
+				require.NoError(t, rig.ends(t, last))
+				require.Equal(t, dbos.WorkflowStatusError, rig.status(t, childOne), "the replaced attempt")
+				require.Equal(t, 2, rig.childStarts("21", 1), "one start for each attempt")
+			})
+		})
+	}
+}
+
+// movedRig has a child 21 that failed and its child 22 that the user canceled, below a run that is moved to the changed file while no engine is up.
+func movedRig(t *testing.T, base *agentRig) *staleRig {
+	t.Helper()
+
+	flow := bodyFlow(fmt.Sprintf(staleFan, "done", `"21"`, "up", "")+fmt.Sprintf(staleFail, "done")) + staleWorker +
+		"\ndef up(item):\n    " + fmt.Sprintf(staleFan, "one", `"22"`, "w", "") + "    " + staleOwn
+	rig := newStaleRig(t, base, flow, map[string]int{"21": 1, "22": 1})
+	require.NoError(t, rig.client.Cancel("22"))
+	require.Equal(t, dbos.WorkflowStatusCancelled, rig.status(t, childTwo))
+	require.NoError(t, rig.engine.Shutdown(t.Context()))
+	rig.write(t)
+	require.NoError(t, rig.client.ResumeOnThisFile(testItem))
+
+	return rig
+}
+
+// movedAll requires that the run ends well and that the move reached the canceled child of the child, once.
+func (r *staleRig) movedAll(t *testing.T) {
+	t.Helper()
+	require.NoError(t, r.ends(t, testRun))
+	require.Equal(t, dbos.WorkflowStatusSuccess, r.status(t, childOne))
+	require.Equal(t, dbos.WorkflowStatusSuccess, r.status(t, childTwo), "the canceled child of the child")
+	r.onNewFile(t, "22")
+}
+
+// TestOpenChild_AMoveThatStopsReachesTheCanceledChildOfTheChild stops the engine at each write of the first open.
+func TestOpenChild_AMoveThatStopsReachesTheCanceledChildOfTheChild(t *testing.T) {
+	t.Parallel()
+
+	for left, write := range []string{"stamp " + childOne, "note " + childOne, "rewind " + childOne} {
+		t.Run("stop at "+write, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				rig, gate := movedRig(t, base), newWriteGate(left)
+				stopped := rig.h.engineWith(t, gate.over)
+				receive(t, gate.reached)
+				require.NoError(t, stopped.Shutdown(t.Context()))
+				require.Equal(t, write, gate.wrote[left])
+
+				rig.engine = rig.h.engine(t)
+				rig.movedAll(t)
+			})
+		})
+	}
+}
+
+// TestOpenChild_AMoveThatWaitsForAClaimReachesTheCanceledChildOfTheChild has the claim of the child held at the first try, and held until the run failed and the user resumed it with no flag.
+func TestOpenChild_AMoveThatWaitsForAClaimReachesTheCanceledChildOfTheChild(t *testing.T) {
+	t.Parallel()
+
+	t.Run("held at the first try", func(t *testing.T) {
+		t.Parallel()
+		eachStore(t, func(t *testing.T, base *agentRig) {
+			t.Helper()
+
+			rig := movedRig(t, base)
+			life := rig.busy(t, eventTimeout)
+			receive(t, life.asked)
+			close(life.free)
+			rig.movedAll(t)
+		})
+	})
+
+	t.Run("held until the run failed", func(t *testing.T) {
+		t.Parallel()
+		eachStore(t, func(t *testing.T, base *agentRig) {
+			t.Helper()
+
+			rig := movedRig(t, base)
+			life := rig.busy(t, 50*time.Millisecond)
+			require.ErrorContains(t, rig.ends(t, testRun), "item 21 is held by another run")
+			close(life.free)
+			require.NoError(t, rig.client.Resume(testItem))
+			rig.movedAll(t)
+		})
+	})
+}
+
+// claimWaitNote is the note of a run that waits for the claim of the item 21.
+const claimWaitNote = "waits for the claim of item 21"
+
+// claimWaits counts the notes of the wait for the claim in the view of the run and in the list of the runs.
+func (r *staleRig) claimWaits(t *testing.T, id string) int {
+	t.Helper()
+
+	view, err := r.client.Steps(id)
+	require.NoError(t, err)
+
+	infos, err := r.client.Status()
+	require.NoError(t, err)
+
+	notes := view.Notes()
+
+	for _, info := range infos {
+		if info.ID == id {
+			notes = append(notes, info.Notes()...)
+		}
+	}
+
+	return len(slices.DeleteFunc(notes, func(note string) bool { return note != claimWaitNote }))
+}
+
+// TestClaimWait_TheStatusNamesTheItemWhoseClaimTheRunWaitsFor reads both views during the wait and after it.
+func TestClaimWait_TheStatusNamesTheItemWhoseClaimTheRunWaitsFor(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig, life := busyRig(t, base, eventTimeout)
+		receive(t, life.asked)
+		require.Equal(t, 2, rig.claimWaits(t, testRun), "one note in each view")
+		require.Zero(t, rig.claimWaits(t, childOne))
+
+		close(life.free)
+		require.NoError(t, rig.ends(t, testRun))
+		require.Zero(t, rig.claimWaits(t, testRun))
 	})
 }

@@ -36,10 +36,12 @@ type resumeNote struct {
 
 // openedStamp is what a resumed run writes on a child before it opens the child again: the run, the number of its resume, and the completion time in unix milliseconds of the end that it takes back.
 // A child that the resumed run starts for the first time has no such end, and Ended is 0.
+// Move is set when the open is a move. The stamp goes with the new pin, so a second try of the open can read it nowhere else.
 type openedStamp struct {
 	Run    string `json:"run"`
 	Number int    `json:"number"`
 	Ended  int64  `json:"ended,omitempty"`
+	Move   bool   `json:"move,omitempty"`
 }
 
 // stopped reports whether the open that the run stamped on the child stopped before its rewind: the child still has the completion time of the stamp.
@@ -154,9 +156,9 @@ type childOpener struct {
 // idle reports whether no resume opened the run, so the run takes back the end of no child.
 func (o *childOpener) idle() bool { return o == nil || o.note.Number == 0 }
 
-// stamp is the stamp of the resume on a child whose end is ended.
-func (o *childOpener) stamp(ended int64) map[string]any {
-	return map[string]any{openedAttribute: openedStamp{Run: o.note.Run, Number: o.note.Number, Ended: ended}}
+// stamp is the stamp of the resume on a child whose end is ended. move says that the open is a move.
+func (o *childOpener) stamp(ended int64, move bool) map[string]any {
+	return map[string]any{openedAttribute: openedStamp{Run: o.note.Run, Number: o.note.Number, Ended: ended, Move: move}}
 }
 
 // startOptions returns the start option that stamps a child of a resumed run. The store ignores it for a child that it holds already.
@@ -165,7 +167,7 @@ func (o *childOpener) startOptions() []dbos.WorkflowOption {
 		return nil
 	}
 
-	return []dbos.WorkflowOption{dbos.WithWorkflowAttributes(o.stamp(0))}
+	return []dbos.WorkflowOption{dbos.WithWorkflowAttributes(o.stamp(0, false))}
 }
 
 // canceledIn returns the number of the last resume that found the child canceled by a raise or by a move, or 0.
@@ -203,7 +205,7 @@ func (o *childOpener) isDue(state RunState, id string, stamp openedStamp) bool {
 	return state != runCancelled || o.note.canceledIn(id) > opened
 }
 
-// replaced reports whether a gather of this run, or of the run that started the child, started a later attempt of the item.
+// replaced reports whether this run, or a run that it was forked from, started a later attempt of the item.
 func (o *childOpener) replaced(row dbos.WorkflowStatus) (bool, error) {
 	item, _ := itemOfRun(row.ID)
 	own, _ := attemptOf(row.ID, runPrefix+item+attemptMarker)
@@ -213,9 +215,11 @@ func (o *childOpener) replaced(row dbos.WorkflowStatus) (bool, error) {
 		return false, fmt.Errorf("list the runs of item %s: %w", item, err)
 	}
 
+	line, err := forkLine(o.client.store(), o.note.Run)
+
 	return slices.ContainsFunc(attempts, func(one run) bool {
-		return one.Attempt > own && (one.Status.ParentWorkflowID == row.ParentWorkflowID || one.Status.ParentWorkflowID == o.note.Run)
-	}), nil
+		return one.Attempt > own && slices.Contains(line, one.Status.ParentWorkflowID)
+	}), err
 }
 
 // open opens the child again when the resumed run takes its end back, and reports whether it did. It waits while another run holds the claim of the item, without probe.lock:
@@ -348,12 +352,12 @@ func filesOf(row dbos.WorkflowStatus) ([]workflow.PinnedFile, error) {
 
 // write puts the stamp, and the files of the run when the child has others, on the child. It returns the options of the rewind.
 func (o *childOpener) write(row dbos.WorkflowStatus) ([]dbos.RewindWorkflowOption, error) {
-	have, err := filesOf(row)
+	repin, move, err := o.moves(row)
 	if err != nil {
 		return nil, err
 	}
 
-	attributes, repin := o.stamp(row.CompletedAt.UnixMilli()), !slices.Equal(have, o.files)
+	attributes := o.stamp(row.CompletedAt.UnixMilli(), move)
 	if repin {
 		attributes[pinAttribute] = o.files
 	}
@@ -362,16 +366,32 @@ func (o *childOpener) write(row dbos.WorkflowStatus) ([]dbos.RewindWorkflowOptio
 		return nil, fmt.Errorf("stamp the run %s: %w", row.ID, err)
 	}
 
-	return o.restamp(row, repin), nil
+	return o.restamp(move), nil
 }
 
-// restamp returns the option that puts the child on this build: when it moves to other files or to this build, or when a move canceled it.
-func (o *childOpener) restamp(row dbos.WorkflowStatus, repin bool) []dbos.RewindWorkflowOption {
-	if repin || row.ApplicationVersion != o.client.version || (stateOf(row.Status) == runCancelled && o.note.Moved[row.ID] > 0) {
-		return []dbos.RewindWorkflowOption{dbos.WithRewindApplicationVersion(o.client.version)}
+// moves reports whether the child gets other files, and whether the open is a move: it gets other files or this build, a move canceled it, or its stamp is the one of a move that stopped before its rewind.
+func (o *childOpener) moves(row dbos.WorkflowStatus) (repin, move bool, err error) {
+	have, err := filesOf(row)
+	last, stampErr := openedStampOf(row)
+
+	if err := errors.Join(err, stampErr); err != nil {
+		return false, false, err
 	}
 
-	return nil
+	repin = !slices.Equal(have, o.files)
+	canceled := stateOf(row.Status) == runCancelled && o.note.Moved[row.ID] > 0
+	again := last.Move && last.stopped(o.note.Run, row)
+
+	return repin, repin || canceled || again || row.ApplicationVersion != o.client.version, nil
+}
+
+// restamp returns the option that puts a child that moves on this build.
+func (o *childOpener) restamp(move bool) []dbos.RewindWorkflowOption {
+	if !move {
+		return nil
+	}
+
+	return []dbos.RewindWorkflowOption{dbos.WithRewindApplicationVersion(o.client.version)}
 }
 
 // openEnded opens each run of looks again that ended and that the resumed run takes back, and marks it as open.
@@ -400,20 +420,82 @@ func (o *childOpener) openEnded(ctx context.Context, looks []look) error {
 
 // owns reports whether the run, or a run that it was forked from, started the child.
 func (e *Engine) owns(id string, child dbos.WorkflowStatus) (bool, error) {
+	line, err := forkLine(e.store(), id)
+
+	return slices.Contains(line, child.ParentWorkflowID), err
+}
+
+// forkLine lists the run and each run that it was forked from, the newest first. It ends at a run that the store does not hold.
+func forkLine(store storeView, id string) ([]string, error) {
+	var line []string
+
 	for id != "" {
-		if child.ParentWorkflowID == id {
-			return true, nil
-		}
-
-		origin, err := e.originOf(id)
+		rows, err := store.List(dbos.WithFilterWorkflowIDs(id))
 		if err != nil {
-			return false, err
+			return nil, fmt.Errorf("read the run %s: %w", id, err)
 		}
 
-		id = origin
+		line, id = append(line, id), ""
+		if len(rows) > 0 {
+			id = rows[0].ForkedFrom
+		}
 	}
 
-	return false, nil
+	return line, nil
+}
+
+// addClaimWait names the item whose claim an open run waits for. The run stamped the ended child in this resume, so only the claim keeps the child from its rewind.
+func (c *Client) addClaimWait(row dbos.WorkflowStatus, progress *RunProgress) error {
+	if (run{Status: row}).terminal() {
+		return nil
+	}
+
+	note, err := resumeNoteOf(row)
+	if err != nil || note.Number == 0 {
+		return err
+	}
+
+	children, err := c.childrenOfLine(row.ID)
+	if err != nil {
+		return err
+	}
+
+	progress.ClaimWait, err = note.waitsFor(children)
+
+	return err
+}
+
+// childrenOfLine reads the item runs that the run, or a run that it was forked from, started.
+func (c *Client) childrenOfLine(id string) ([]dbos.WorkflowStatus, error) {
+	line, err := forkLine(c.store(), id)
+	if err != nil {
+		return nil, err
+	}
+
+	children, err := c.store().List(dbos.WithFilterParentWorkflowID(line...), dbos.WithFilterName(itemName))
+	if err != nil {
+		return nil, fmt.Errorf("read the children of %s: %w", id, err)
+	}
+
+	return children, nil
+}
+
+// waitsFor returns the item of the ended child that this resume stamped and did not open yet, or "" when there is none.
+func (n resumeNote) waitsFor(children []dbos.WorkflowStatus) (string, error) {
+	for _, child := range children {
+		stamp, err := openedStampOf(child)
+		if err != nil {
+			return "", err
+		}
+
+		if stamp.Number == n.Number && stamp.stopped(n.Run, child) && (run{Status: child}).terminal() {
+			item, _ := itemOfRun(child.ID)
+
+			return item, nil
+		}
+	}
+
+	return "", nil
 }
 
 // readAndOpen reads the runs, and opens each ended child again that the resumed run takes back.

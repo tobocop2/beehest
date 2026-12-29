@@ -3,7 +3,6 @@ package flow
 import (
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
@@ -137,18 +136,7 @@ func forkedStale(t *testing.T, base *agentRig, body, end string) (*staleRig, str
 	flow := bodyFlow(body+"command(name = \"mid\", run = [\"mid\"])\n"+end) + staleWorker
 	rig := newStaleRig(t, base, flow, map[string]int{"21": 1, "22": 1, testItem: 2})
 
-	steps, err := dbos.GetWorkflowSteps(rig.client.flow, testRun)
-	require.NoError(t, err)
-
-	at := slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return strings.HasPrefix(step.StepName, "command:mid") })
-	require.GreaterOrEqual(t, at, 0)
-
-	from, _, _ := strings.Cut(steps[at].StepName, "/")
-	id, err := rig.client.Fork(ForkRequest{Run: testRun, Step: from})
-	require.NoError(t, err)
-	require.Error(t, rig.ends(t, id), "the fork reads the failure that it copied, or fails at its own command")
-
-	return rig, id
+	return rig, rig.forkAt(t, testRun, "command:mid")
 }
 
 // TestResumeChild_AForkPlansALaterSpawnAgainWithTheChildOfItsOrigin has two spawn calls. The resume of the fork goes back to the start of the first child, so it plans the second call again.
