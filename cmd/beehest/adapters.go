@@ -442,8 +442,10 @@ func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (
 	return map[model.HostProvider]hostAdapter{
 		skypilot.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(skypilot.Block()), Idle: true, StartsWithOwnerCredentials: true}},
-			build:        func(project model.Project) (host.Host, error) { return newSkyPilotHost(project, forges, skypilot.WithLogger(log.logger())) },
-			sentinels:    []error{skypilot.ErrConfig, link.ErrConfig},
+			build: func(project model.Project) (host.Host, error) {
+				return newSkyPilotHost(project, forges, skypilot.WithLogger(log.logger()))
+			},
+			sentinels: []error{skypilot.ErrConfig, link.ErrConfig},
 		},
 		ssh.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block()), Admission: true, WholeHost: true, Cleanup: true}},
@@ -454,8 +456,10 @@ func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (
 		},
 		slurm.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(slurm.Block())}},
-			build:        func(project model.Project) (host.Host, error) { return newSlurmHost(project, state, remote, slurm.WithLogger(log.logger())) },
-			sentinels:    []error{link.ErrConfig},
+			build: func(project model.Project) (host.Host, error) {
+				return newSlurmHost(project, state, remote, slurm.WithLogger(log.logger()))
+			},
+			sentinels: []error{link.ErrConfig},
 		},
 	}
 }

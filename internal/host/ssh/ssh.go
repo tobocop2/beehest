@@ -81,6 +81,7 @@ type Host struct {
 	clock  jobwait.Clock
 
 	readTimeout time.Duration
+	logger      *slog.Logger // gets the warnings of the bank; nil writes none
 
 	mu   sync.Mutex
 	root string // the work root, once read
@@ -107,7 +108,7 @@ func WithControlFolder(folder func() (string, error)) Option {
 	return func(s *settings) { s.controlFolder = folder }
 }
 
-// WithLogger sets the log that gets a warning when the kill of a job's processes fails and the bank works.
+// WithLogger sets the log that gets a warning when the kill of a job's processes fails and the bank works, or when a commit goes away during a bank.
 func WithLogger(log *slog.Logger) Option { return func(s *settings) { s.log = log } }
 
 func WithReadTimeout(d time.Duration) Option { return func(s *settings) { s.readTimeout = d } }
@@ -137,7 +138,7 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 		return nil, err
 	}
 
-	h.nonce, h.bank, h.readTimeout, h.clock = set.nonce, set.bank, set.readTimeout, set.clock
+	h.nonce, h.bank, h.readTimeout, h.clock, h.logger = set.nonce, set.bank, set.readTimeout, set.clock, set.log
 	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.jobBank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
 
 	return h, nil
@@ -420,7 +421,7 @@ func (h *Host) bankFolder(ctx context.Context, folder string) error {
 
 // lostWarnings sends the warning for a commit that goes away during the bank to the log of the host.
 func (h *Host) lostWarnings() host.ScanOption {
-	return host.WithLostWarnings(h.link.Runner("sh"), h.log)
+	return host.WithLostWarnings(h.link.Runner("sh"), h.logger)
 }
 
 // WorkRoot is the absolute path where the repositories live: `host.ssh.work_root`, or the login folder of the machine.
