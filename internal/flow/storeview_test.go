@@ -619,6 +619,7 @@ func TestMove_AMarkThatCannotBeClearedIsAnErrorAndTheErrorsJoin(t *testing.T) {
 	err := client.ResumeOnThisBuild(testItem)
 
 	require.ErrorContains(t, err, "clear the move mark of run "+testRun, "the move rewound the run and could not clear its mark")
+	assert.Positive(t, spy.rewinds, "the move reached its rewind")
 	requireMoveLockFree(t, client)
 	assert.NotEqual(t, dbos.WorkflowStatusCancelled, exactRun(t, client).Status, "the run is open")
 
