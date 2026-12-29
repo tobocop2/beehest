@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/url"
 	"testing"
 	"time"
@@ -179,15 +180,28 @@ func TestTakeMigrationTurn_ARefusedCommandLeavesNoSession(t *testing.T) {
 	require.NoError(t, err)
 
 	address.User = url.UserPassword(role, "refused")
-	database, err := config.ParseDatabase(address.String())
+	settings, err := pgxpool.ParseConfig(address.String())
 	require.NoError(t, err)
 
-	_, err = takeMigrationTurn(t.Context(), poolOf(t, database))
+	// The test keeps each network connection. A connection that nothing holds is closed by the garbage collector, and that would hide a missing close.
+	var dialed []net.Conn
+
+	settings.ConnConfig.DialFunc = func(ctx context.Context, network, to string) (net.Conn, error) {
+		conn, err := new(net.Dialer).DialContext(ctx, network, to)
+		dialed = append(dialed, conn)
+
+		return conn, err
+	}
+
+	pool, err := pgxpool.NewWithConfig(t.Context(), settings)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	_, err = takeMigrationTurn(t.Context(), pool)
 
 	require.ErrorContains(t, err, "permission denied")
-	soon(t, func() bool {
-		return counted(t, admin, `SELECT count(*) FROM pg_stat_activity WHERE usename = $1`, role) == 0
-	}, "the refused command closes its connection")
+	require.Len(t, dialed, 1)
+	assert.ErrorIs(t, dialed[0].SetDeadline(time.Time{}), net.ErrClosed, "the refused command closes its connection")
 }
 
 // The stores wait for their own lock inside a statement. A command that makes the tables of the library takes another lock.
