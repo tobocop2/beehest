@@ -19,30 +19,38 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// heldSession gives the CLI of each adapter the session sid, in the form that the adapter looks for, and returns the environment of the engine.
-type heldSession func(t *testing.T, adapter agent.Adapter, home string) map[string]string
+// heldSession gives the CLI of one adapter the session sid, in the form that the CLI keeps, and returns the environment of the engine.
+type heldSession func(t *testing.T, adapter agent.Adapter, home, work string) map[string]string
 
-func transcriptOf(t *testing.T, adapter agent.Adapter, home string) map[string]string {
+func writeSession(t *testing.T, path string) {
 	t.Helper()
 
-	path := adapter.TranscriptPath(home, "/work", "sid")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 	require.NoError(t, os.WriteFile(path, []byte("{}\n"), 0o600))
-
-	return nil
 }
 
-func rolloutOf(t *testing.T, _ agent.Adapter, home string) map[string]string {
+func transcriptOf(t *testing.T, adapter agent.Adapter, home, work string) map[string]string {
 	t.Helper()
-
-	folder := filepath.Join(home, "sessions", "2026", "12", "02")
-	require.NoError(t, os.MkdirAll(folder, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(folder, "rollout-2026-12-02T21-54-15-sid.jsonl"), []byte("{}\n"), 0o600))
+	writeSession(t, adapter.TranscriptPath(home, work, "sid"))
 
 	return nil
 }
 
-func exportOf(t *testing.T, _ agent.Adapter, _ string) map[string]string {
+func rolloutOf(t *testing.T, _ agent.Adapter, home, _ string) map[string]string {
+	t.Helper()
+	writeSession(t, filepath.Join(home, "sessions", "2026", "12", "02", "rollout-2026-12-02T21-54-15-sid.jsonl"))
+
+	return nil
+}
+
+func chatOf(t *testing.T, _ agent.Adapter, home, _ string) map[string]string {
+	t.Helper()
+	writeSession(t, filepath.Join(home, ".gemini", "tmp", "project", "chats", "session-2026-12-02T21-54-sid.json"))
+
+	return nil
+}
+
+func exportOf(t *testing.T, _ agent.Adapter, _, _ string) map[string]string {
 	t.Helper()
 
 	bin := t.TempDir()
@@ -63,17 +71,17 @@ func TestReplayOf_ACorrectionResumesTheSessionOfEachCLIThatCanResumeIt(t *testin
 		codex.Name:    {rolloutOf, true},
 		opencode.Name: {exportOf, true},
 		// Gemini keeps a session file by time, so beehest starts a new agent with the reason in its prompt.
-		gemini.Name: {transcriptOf, false},
+		gemini.Name: {chatOf, false},
 	} {
 		t.Run(string(name), func(t *testing.T) {
 			t.Parallel()
 
-			home := t.TempDir()
+			home, work := t.TempDir(), t.TempDir()
 			adapter := newAdapters(nil, nil, nil).agent(name)
-			env := c.held(t, adapter, home)
+			env := c.held(t, adapter, home, work)
 			correction := flow.AgentRequest{Prompt: "brief", Lost: &flow.LostRun{Session: "sid", Note: "the reason, with what to read", Continue: "the reason"}}
 
-			request, resumed := replayOf(context.Background(), env, correction, home, "/work", adapter, agent.PlainAsker)
+			request, resumed := replayOf(context.Background(), env, correction, home, work, adapter, agent.PlainAsker)
 
 			assert.Equal(t, c.resumed, resumed)
 
