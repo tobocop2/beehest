@@ -2,62 +2,220 @@ package flow
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// A canceled agent that ignores its cancel keeps its slot. The terminal says so, and the agent of the next item starts after its end.
-func TestPhase_ACanceledAgentThatDoesNotStopIsNamedOnTheTerminalWhileTheNextAgentWaits(t *testing.T) {
+// stuckRig is an engine whose agents of the items in hold ignore the end of their context, until the test releases them.
+type stuckRig struct {
+	h      *harness
+	engine *Engine
+	client *Client
+	file   string
+	shown  *safeBuffer
+	free   map[string]func()
+}
+
+// newStuckRig builds the engine with the change of set, and holds the agent of each item of hold.
+func newStuckRig(t *testing.T, newOn func(*testing.T) *harness, set func(*harness), hold ...string) stuckRig {
+	t.Helper()
+
+	rig := stuckRig{h: newOn(t), shown: &safeBuffer{}, free: map[string]func(){}}
+	rig.h.opts.MaxConcurrent, rig.h.opts.MaxReviewConcurrent, rig.h.opts.PerLogin = 1, 1, 1
+	rig.h.opts.Progress = rig.shown
+	rig.h.jobStop = 2 * time.Second
+	set(rig.h)
+
+	held := map[string]chan struct{}{}
+
+	for _, item := range hold {
+		ch := make(chan struct{})
+		held[item], rig.free[item] = ch, sync.OnceFunc(func() { close(ch) })
+	}
+
+	rig.h.agents.talk = func(_ context.Context, request AgentRequest) {
+		if ch := held[request.Item]; ch != nil {
+			<-ch
+		}
+	}
+
+	rig.engine = rig.h.engine(t)
+	rig.client = rig.h.client(t, testVersion)
+	rig.file = capFile(t, oneAgentFlow)
+
+	// The store stays open until each agent has returned.
+	t.Cleanup(func() {
+		for _, free := range rig.free {
+			free()
+		}
+
+		waitOn(t, condition(func() bool { return heldAgents(rig.engine) == 0 }))
+	})
+
+	return rig
+}
+
+func (r stuckRig) start(item string) <-chan runOutcome {
+	return startFile(r.engine, item, testProject, r.file)
+}
+
+// agents waits until n agents have started.
+func (r stuckRig) agents(t *testing.T, n int) {
+	t.Helper()
+
+	waitOn(t, condition(func() bool { return len(r.h.agents.seen()) == n }))
+}
+
+// cancelAndName cancels the item and waits for the notice that its agent still runs.
+func (r stuckRig) cancelAndName(t *testing.T, item string, first <-chan runOutcome) {
+	t.Helper()
+
+	require.NoError(t, r.client.Cancel(item))
+	waitOn(t, condition(func() bool {
+		r.h.tick(t)
+
+		return strings.Contains(r.shown.String(), "the agent of item "+item+" in run item-"+item+"-r1 was told to stop and still runs")
+	}))
+	require.Error(t, receive(t, first).err)
+}
+
+// ended waits until the run of the item has ended in the state, and returns its error.
+func (r stuckRig) ended(t *testing.T, item string, state RunState) string {
+	t.Helper()
+
+	var failure string
+
+	waitOn(t, condition(func() bool {
+		rows, err := r.client.store().List(dbos.WithFilterWorkflowIDs("item-"+item+"-r1"), dbos.WithFilterLoadOutput(true))
+		if err != nil || len(rows) != 1 || stateOf(rows[0].Status) != state {
+			return false
+		}
+
+		failure = fmt.Sprint(rows[0].Error)
+
+		return true
+	}))
+
+	return failure
+}
+
+// refusal is the error of a step of item 22 behind the agent of item 21.
+const refusal = "the agent of item 21 in run item-21-r1 was told to stop, did not stop within 2s and still runs, so this agent step does not start beside it. Stop the process of that agent. Run beehest resume 22 "
+
+// A canceled agent that ignores its cancel fills its login. The step behind it ends with an error at the stop limit, and a resume runs it once the agent has stopped.
+func TestPhase_AStepBehindACanceledAgentThatDoesNotStopEndsWithAnErrorThatNamesIt(t *testing.T) {
 	t.Parallel()
 
 	for name, newOn := range map[string]func(*testing.T) *harness{"sqlite": newHarness, "postgres": postgresHarness} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			var shown safeBuffer
+			rig := newStuckRig(t, newOn, func(h *harness) { h.opts.MaxConcurrent = 5 }, "21")
+			first := rig.start("21")
+			rig.agents(t, 1)
+			rig.cancelAndName(t, "21", first)
 
-			h := newOn(t)
-			h.opts.MaxConcurrent, h.opts.MaxReviewConcurrent, h.opts.PerLogin = 1, 1, 1
-			h.opts.Progress = &shown
-			h.jobStop = 2 * time.Second
+			require.ErrorContains(t, receive(t, rig.start("22")).err, refusal)
+			assert.Len(t, rig.h.agents.seen(), 1, "no agent starts beside the one that still runs")
 
-			stuck := make(chan struct{})
-			release := sync.OnceFunc(func() { close(stuck) })
+			require.NoError(t, rig.client.Resume("22"), "a resume while the agent still runs")
+			assert.Contains(t, rig.ended(t, "22", runFailed), refusal)
+			assert.Len(t, rig.h.agents.seen(), 1)
 
-			h.agents.talk = func(_ context.Context, request AgentRequest) {
-				if request.Item == "21" {
-					<-stuck
-				}
+			rig.free["21"]()
+			waitOn(t, condition(func() bool { return heldAgents(rig.engine) == 0 }))
+			require.NoError(t, rig.client.Resume("22"), "a resume after the agent stopped")
+			rig.ended(t, "22", runDone)
+			assert.Len(t, rig.h.agents.seen(), 2)
+		})
+	}
+}
+
+// An agent that did not stop fills the limit of all logins too. Below that limit another login starts.
+func TestPhase_ACanceledAgentThatDoesNotStopCountsForTheLimitOfAllLogins(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		all    int
+		starts bool
+	}{"one place in all": {all: 1}, "a second place": {all: 2, starts: true}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newStuckRig(t, newHarness, func(h *harness) {
+				h.opts.MaxConcurrent = c.all
+				h.logins = fakeLogins{byItem: map[string]string{"21": "one", "22": "two"}}
+			}, "21")
+			first := rig.start("21")
+			rig.agents(t, 1)
+			rig.cancelAndName(t, "21", first)
+
+			second := receive(t, rig.start("22"))
+
+			if c.starts {
+				require.NoError(t, second.err)
+				assert.Len(t, rig.h.agents.seen(), 2)
+
+				return
 			}
 
-			engine := h.engine(t)
-			t.Cleanup(release)
+			require.ErrorContains(t, second.err, refusal)
+			assert.Len(t, rig.h.agents.seen(), 1)
+		})
+	}
+}
 
-			file := capFile(t, oneAgentFlow)
-			first := startFile(engine, "21", testProject, file)
+// While a working agent fills the rest of the limit, the step waits for it, however long, and starts after its end.
+func TestPhase_AStepBehindAWorkingAgentAndOneThatDoesNotStopWaitsForTheWorkingOne(t *testing.T) {
+	t.Parallel()
 
-			waitOn(t, condition(func() bool { return len(h.agents.seen()) == 1 }))
-			require.NoError(t, h.client(t, testVersion).Cancel("21"))
+	for name, canceled := range map[string]bool{"the working agent ends": false, "the waiting run is canceled": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-			const notice = "the agent of item 21 in run item-21-r1 was told to stop and still runs. The agent steps behind it wait for its end, and this wait has no limit"
+			rig := newStuckRig(t, newHarness, func(h *harness) {
+				h.opts.MaxConcurrent, h.opts.MaxReviewConcurrent, h.opts.PerLogin = 2, 2, 2
+				h.jobStop = 100 * time.Millisecond
+			}, "21", "23")
+			first := rig.start("21")
+			rig.agents(t, 1)
+			working := rig.start("23")
+			rig.agents(t, 2)
+			rig.cancelAndName(t, "21", first)
 
-			waitOn(t, condition(func() bool { h.tick(t); return strings.Contains(shown.String(), notice) }))
-			require.Error(t, receive(t, first).err)
+			second := rig.start("22")
 
-			second := startFile(engine, "22", testProject, file)
+			// The library starts the step of item 22 only when the step of item 21 gave its place back.
+			waitOn(t, condition(func() bool {
+				rows, err := rig.client.store().List(dbos.WithFilterWorkflowIDPrefix("item-22-r1-"), dbos.WithFilterName(phaseName), dbos.WithFilterStatus(dbos.WorkflowStatusPending))
 
-			waitOn(t, condition(func() bool { return strings.Contains(shown.String(), "item-22-r1 step agent:") }))
-			assert.Never(t, func() bool { return len(h.agents.seen()) > 1 }, 2*time.Second, 50*time.Millisecond, "the next agent does not start beside the one that still runs")
+				return err == nil && len(rows) == 1
+			}))
+			assert.Never(t, func() bool { return len(rig.h.agents.seen()) > 2 }, time.Second, 50*time.Millisecond, "no third agent starts")
+			require.Empty(t, second, "the step waits and does not end")
 
-			release()
+			if canceled {
+				require.NoError(t, rig.client.Cancel("22"))
+				waitOn(t, condition(func() bool { rig.h.tick(t); return len(second) == 1 }))
+				require.Error(t, receive(t, second).err)
+				rig.free["23"]()
+				require.NoError(t, receive(t, working).err)
+				assert.Len(t, rig.h.agents.seen(), 2)
+
+				return
+			}
+
+			rig.free["23"]()
+			require.NoError(t, receive(t, working).err)
 			require.NoError(t, receive(t, second).err)
-			assert.Len(t, h.agents.seen(), 2)
-			assert.Equal(t, 1, strings.Count(shown.String(), "was told to stop"), "an agent that ends gets no notice")
+			assert.Len(t, rig.h.agents.seen(), 3)
 		})
 	}
 }

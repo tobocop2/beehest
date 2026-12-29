@@ -177,7 +177,14 @@ func (e *Engine) runController(c *controller) {
 func (e *Engine) newController(queue dbos.Queue) *controller {
 	return &controller{
 		floor: e.perLogin, ceiling: e.maxConcurrent, tick: adaptiveTick,
-		set:     func(limit int) error { return queue.SetWorkerConcurrency(e.ctx, &limit) },
+		set: func(limit int) error {
+			err := queue.SetWorkerConcurrency(e.ctx, &limit)
+			if err == nil {
+				e.adaptiveLimit.Store(int64(limit))
+			}
+
+			return err
+		},
 		room:    e.deps.Logins.Headroom,
 		waiting: e.waitingPhases, limited: e.limited, logger: e.logger,
 	}

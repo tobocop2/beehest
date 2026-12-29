@@ -308,7 +308,11 @@ type Engine struct {
 	env     map[string]string
 	redact  func(string) string
 	cancels cancels
-	holds   holds
+	// places holds the agents that this engine runs. maxReviewConcurrent is Options.MaxReviewConcurrent, and adaptiveLimit is the limit that the adaptive agents queue holds.
+	places              agentPlaces
+	maxReviewConcurrent int
+	adaptiveLimit       atomic.Int64
+	holds               holds
 	procs   *groups
 	tickEnd chan struct{}
 	tickRun sync.WaitGroup
@@ -422,7 +426,7 @@ func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry
 	redact := runRedactor(opts.Env)
 
 	engine := &Engine{
-		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, maxWaiting: opts.MaxWaiting, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, uncappedRound: opts.UncappedRound, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact,
+		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, maxReviewConcurrent: opts.MaxReviewConcurrent, maxWaiting: opts.MaxWaiting, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, uncappedRound: opts.UncappedRound, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact,
 		procs: &groups{path: groupsFile(state.dir), stop: proc.StopScope}, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
 	engine.logger, engine.outage = newStoreLogger(state.log, redact, opts.Database)
@@ -610,6 +614,8 @@ func (e *Engine) register(opts Options) error {
 	if e.adaptive() {
 		agentsLimit = e.perLogin
 	}
+
+	e.adaptiveLimit.Store(int64(agentsLimit))
 
 	return errors.Join(
 		e.registerQueue(queueName, agentsLimit, &e.queue), e.registerQueue(reviewsQueueName, opts.MaxReviewConcurrent, &e.reviewQueue),

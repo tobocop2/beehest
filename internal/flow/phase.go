@@ -254,16 +254,30 @@ func (e *Engine) agentStep(ctx dbos.Context, claim context.Context, holder *atte
 	})
 }
 
-// runAgent starts the agent of one phase under the context of the claim of its run, and waits for it. The agent dies with its process group when
-// the claim ends, or when the phase is canceled, times out or ends. A loss of the claim either comes first, and the start finds its context done,
-// or comes after, and the end of the context kills the group: no lock and no list of groups to kill on a loss.
+// runAgent starts the agent of one phase under the context of the claim of its run, and waits for it, at most the stop limit after the agent was told to stop.
+// The agent dies with its process group when the claim ends, or when the phase is canceled, times out or ends. A loss of the claim either comes first, and the
+// start finds its context done, or comes after, and the end of the context kills the group: no lock and no list of groups to kill on a loss.
 // ctx is the context of the step, which saves each session id that the agent names. holder is the attempt whose claim the agent runs under: its process rows are its own.
 func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, in PhaseInput, lost *LostRun) (PhaseOutput, error) {
 	agentCtx, cancel := context.WithCancelCause(claim)
 	defer cancel(nil)
 
 	defer context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })()
+
+	place, err := e.takeAgentPlace(agentCtx, in)
+	if err != nil {
+		return PhaseOutput{}, err
+	}
+
 	defer e.noticeAgentStop(agentCtx, in)()
+
+	return e.endOrStopLimit(agentCtx, place, func() (PhaseOutput, error) {
+		return e.runPlaced(ctx, agentCtx, holder, in, lost)
+	})
+}
+
+// runPlaced runs the agent of a phase that has its place, and judges its end.
+func (e *Engine) runPlaced(ctx, agentCtx context.Context, holder *attempt, in PhaseInput, lost *LostRun) (PhaseOutput, error) {
 	defer e.endGroups(holder)
 
 	data, execution, err := e.prepareAgent(ctx, in)
@@ -281,7 +295,7 @@ func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, in PhaseI
 }
 
 // noticeAgentStop says on the terminal that the agent of the phase still runs, a part of the stop limit after the end of ctx (stopNoticePart).
-// The phase keeps its slot until the agent has stopped, so the phases behind it wait. An engine that stops says nothing. The returned function ends the notice.
+// The phase keeps its slot until the agent has stopped or the stop limit is over. An engine that stops says nothing. The returned function ends the notice.
 func (e *Engine) noticeAgentStop(ctx context.Context, in PhaseInput) func() {
 	ended := make(chan struct{})
 
@@ -290,7 +304,7 @@ func (e *Engine) noticeAgentStop(ctx context.Context, in PhaseInput) func() {
 		case <-ended:
 		case <-e.ctx.Done():
 		case <-time.After(e.stopLimit() / stopNoticePart):
-			e.progress.say("the agent of item %s in run %s was told to stop and still runs. The agent steps behind it wait for its end, and this wait has no limit. Stop the process of that agent to go on", in.Item, in.Run)
+			e.progress.say("the agent of item %s in run %s was told to stop and still runs. The agent steps behind it wait for its end. %s after the order to stop, a step with no other place ends with an error. Stop the process of that agent to go on", in.Item, in.Run, e.stopLimit())
 		}
 	})
 

@@ -268,7 +268,9 @@ func ownedGate(err error) error {
 	return err
 }
 
-// jobStopLimit is the longest time that a reopen waits for the earlier run of the job to end, and that a canceled job keeps its place while its program stops.
+// jobStopLimit is the longest time that a reopen waits for the earlier run of the job to end, and that a canceled job or a stopped agent keeps its place in the
+// queue of the library while it stops. An agent stops in seconds: the kill of its group and of the groups below it takes proc.KillLimit (5 s), after at most 5 s of
+// grace for a CLI that reports on an interrupt. The same five minutes as for a job leave room for a loaded host.
 const jobStopLimit = 5 * time.Minute
 
 // stopNoticePart is the part of the stop limit after which the terminal says what the jobs wait for: 30 seconds of five minutes.
