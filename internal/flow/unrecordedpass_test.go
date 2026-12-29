@@ -182,15 +182,19 @@ func TestNewEngine_ARefusedOpenClosesTheWorkflowStore(t *testing.T) {
 	copied := filepath.Join(filepath.Dir(h.opts.StateDir), "copied")
 	require.NoError(t, os.MkdirAll(copied, 0o700))
 
+	target, err := os.OpenRoot(copied)
+	require.NoError(t, err)
+
 	for _, name := range []string{databaseFile, databaseFile + "-wal"} {
-		data, err := os.ReadFile(filepath.Join(h.opts.StateDir, name))
+		data, err := fs.ReadFile(os.DirFS(h.opts.StateDir), name)
 		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(filepath.Join(copied, name), data, 0o600))
+		require.NoError(t, target.WriteFile(name, data, 0o600))
 	}
 
+	require.NoError(t, target.Close())
 	h.opts.StateDir = copied
 
-	_, err := NewEngine(t.Context(), h.opts, h.deps())
+	_, err = NewEngine(t.Context(), h.opts, h.deps())
 	require.ErrorIs(t, err, errUnrecordedPass)
 	assert.NoFileExists(t, filepath.Join(copied, databaseFile+"-wal"), "SQLite removes the file when the last connection closes")
 }
