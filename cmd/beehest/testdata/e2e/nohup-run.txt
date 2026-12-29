@@ -32,6 +32,8 @@ cp body.txt fake/hang
 ! exec sh -c 'echo $$ > run.pid; exec beehestreal run paint-wall local --workflow flow/wf.star' &stop&
 waitfile fake/started
 exec sh -c 'kill -HUP "$(cat run.pid)"'
+exec sleep 2
+rm fake/hang
 wait stop
 stderr 'stopped before the item finished'
 cmp probe want-agent
