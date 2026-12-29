@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -95,7 +97,7 @@ func followOn(t *testing.T, rig *flowRig, console cli.Console, lines int) (stdou
 
 	info := cli.BuildInfo{
 		Modules: modules(), Registry: registry(), Version: "v9", Flow: rig.factory(),
-		Console: console,
+		Console: console, InterruptIgnored: rig.interruptIgnored,
 	}
 	code := cli.Execute(context.WithoutCancel(t.Context()), []string{"status", "fix-a", "--follow", "--config", rig.dir}, info, rig.env, &out, &stderr)
 	require.Equal(t, 0, code, stderr.String())
@@ -115,6 +117,18 @@ func TestStatusFollow_SendsEachTypedLineToTheOpenRun(t *testing.T) {
 
 	assert.Equal(t, []string{"say item-fix-a-r1  cli:ann use the blue one", "say item-fix-a-r1  cli:ann and stop"}, said, "an empty line sends nothing")
 	assert.Equal(t, typeHint+strings.Repeat("-- sent. This view shows when the agent has it\n", 2), stdout)
+}
+
+func TestStatusFollow_WithAnIgnoredInterruptTheViewNamesTheCommandThatLeavesIt(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.interruptIgnored = true
+
+	stdout, _ := typed(t, rig, "", 0)
+
+	assert.Contains(t, stdout, "Ctrl-C was ignored when beehest started, so to leave this view, run kill "+strconv.Itoa(os.Getpid())+" in another shell. The run goes on\n")
+	assert.NotContains(t, stdout, "Ctrl-C leaves")
 }
 
 func TestStatusFollow_SaysWhenALineCouldNotBeSent(t *testing.T) {
