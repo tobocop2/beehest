@@ -159,7 +159,7 @@ func newShellRun(t *testing.T, h shellHost, body string) shellRun {
 }
 
 // newShellRunOn is newShellRun with the store in database. The zero Database keeps the store in the state folder. Each edit changes what the engine is built from.
-func newShellRunOn(t *testing.T, h shellHost, body string, database config.Database, edits ...func(*flow.Dependencies)) shellRun {
+func newShellRunOn(t *testing.T, h shellHost, body string, database config.Database, edits ...func(*flow.Deps)) shellRun {
 	t.Helper()
 
 	base := realTemp(t)
@@ -182,7 +182,7 @@ func newShellRunOn(t *testing.T, h shellHost, body string, database config.Datab
 }
 
 // launch starts the engine of the run command over the build host h. Only the clock of the host and the pace of the queue are fast.
-func (r *shellRun) launch(t *testing.T, h shellHost, base string, edits ...func(*flow.Dependencies)) {
+func (r *shellRun) launch(t *testing.T, h shellHost, base string, edits ...func(*flow.Deps)) {
 	t.Helper()
 
 	r.opts = flow.Options{StateDir: filepath.Join(base, "state"), Version: "v1", MaxConcurrent: 1, MaxReviewConcurrent: 1, Env: map[string]string{}, Database: r.opts.Database}

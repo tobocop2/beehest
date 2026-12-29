@@ -169,7 +169,7 @@ func TestRemoteCommand_AResumeDoesNotWarnAgainForACommitThatWentAway(t *testing.
 		run := newShellRunOn(t, h, `
 command(name = "work", run = ["sh", "-c", "echo ran >> jobs"], host = "build", slots = "mutation")
 command(name = "later", run = ["true", "later"])
-`, database, func(deps *flow.Dependencies) {
+`, database, func(deps *flow.Deps) {
 			commands, ok := deps.Commands.(engineCommands)
 			require.True(t, ok)
 			deps.Commands = laterFailsOnce{engineCommands: commands, calls: calls}
