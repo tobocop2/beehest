@@ -132,7 +132,8 @@ func TestExamplePlanQuestion_TheImplementStepGetsTheScriptOfTheAnsweredPlanAndIt
 	assert.Contains(t, prompt, planScript)
 }
 
-// The fake implement agent follows the order of its prompt: it saves the script between the fences and commits it. So the commits of the change hold the script of the plan byte for byte.
+// The fake implement agent follows the order of its prompt: it saves the script between the fences and commits it. So the commits of the change hold the script of the plan.
+// The engine trims the blanks at the end of an output, so the script has no newline at its end.
 func TestExamplePlanQuestion_TheScriptOfAPlanIsInTheCommitsOfTheChange(t *testing.T) {
 	t.Parallel()
 
@@ -146,7 +147,10 @@ func TestExamplePlanQuestion_TheScriptOfAPlanIsInTheCommitsOfTheChange(t *testin
 		if strings.Contains(request.Prompt, "commit it with your change") && !strings.Contains(request.Prompt, fixMarker) {
 			_, rest, _ := strings.Cut(request.Prompt, "~~~~\n")
 			script, _, _ := strings.Cut(rest, "\n~~~~")
-			assert.NoError(t, os.WriteFile(filepath.Join(rig.dir, saved), []byte(script), 0o600))
+			if err := os.WriteFile(filepath.Join(rig.dir, saved), []byte(script), 0o600); !assert.NoError(t, err) {
+				return inner(request)
+			}
+
 			gitIn(t, rig.dir, "add", saved)
 			gitIn(t, rig.dir, "commit", "-q", "-m", "the acceptance script of the plan")
 		}
@@ -157,7 +161,7 @@ func TestExamplePlanQuestion_TheScriptOfAPlanIsInTheCommitsOfTheChange(t *testin
 	_, err := runPipeline(rig.h.engine(t), file)
 
 	require.NoError(t, err)
-	assert.Equal(t, planScript, gitIn(t, rig.dir, "show", "HEAD:"+saved), "the head of the change holds the script")
+	assert.Equal(t, strings.TrimRight(planScript, "\n"), gitIn(t, rig.dir, "show", "HEAD:"+saved), "the head of the change holds the script")
 }
 
 func TestExamplePlanQuestion_ThePlanPromptOrdersNoCommitAndAsksForTheScriptAndTheQuestion(t *testing.T) {
@@ -234,8 +238,8 @@ func TestExamplePlanQuestion_ARunThatPlannedOnTheOldFileGoesOnWithNoQuestionAndN
 	require.NoError(t, os.WriteFile(file, []byte(old), 0o600)) //nolint:gosec // the file lies in the temp folder of this test
 
 	h := rig.h
-	// The starts before the implement step are the domain audit and the plan.
-	h.agents.hangAt = 3
+	// The plan is the first start of an agent, so the second start is the implement step.
+	h.agents.hangAt = 2
 
 	stopCtx, stop := context.WithCancel(t.Context())
 	first, err := NewEngine(stopCtx, h.opts, h.deps())
@@ -245,7 +249,7 @@ func TestExamplePlanQuestion_ARunThatPlannedOnTheOldFileGoesOnWithNoQuestionAndN
 	done := pipelineInBackground(first, file)
 
 	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return len(h.agents.seen()) >= h.agents.hangAt }))
-	require.Contains(t, h.agents.seen()[2].Prompt, implementMarker, "the run stops in the implement step, after the plan")
+	require.Contains(t, h.agents.seen()[1].Prompt, implementMarker, "the run stops in the implement step, after the plan")
 
 	stop()
 	require.NoError(t, first.Shutdown(t.Context()))
@@ -262,5 +266,6 @@ func TestExamplePlanQuestion_ARunThatPlannedOnTheOldFileGoesOnWithNoQuestionAndN
 
 	require.Equal(t, runDone, stateOf(last.Status.Status), "the run ends done: %v", last.Status.Error)
 	assert.Empty(t, writer.notes)
-	assert.NotContains(t, h.agents.seen()[3].Prompt, "## The acceptance script of the plan")
+	assert.NotContains(t, h.agents.seen()[2].Prompt, "## The acceptance script of the plan", "the implement step that the resumed run starts again")
+	assert.Contains(t, h.agents.seen()[2].Prompt, implementMarker)
 }

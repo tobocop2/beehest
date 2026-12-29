@@ -2845,7 +2845,7 @@ def hold_claimed(item, project, round_settings, foreign, comments):
     item_status(name = "hold-claimed", id = item.id, status = "hold")
     return True
 
-def answered_plan(round_settings, plan_box, plan, held, number, outputs):
+def answered_plan(round_settings, plan, held, number, outputs):
     """The plan session, resumed with the answer to its question. It has the model, the runner, the sandbox, the outputs and the limits of the plan step."""
     return agent(
         name = "plan-answer-%d" % number,
@@ -2859,7 +2859,7 @@ def answered_plan(round_settings, plan_box, plan, held, number, outputs):
         outputs = outputs,
         sole_output = HOLD_OUTPUT,
         idle_timeout = _idle(round_settings),
-        sandbox = plan_box,
+        sandbox = sandbox(),
         inputs = {"note": held.note, "answer": held.answer, "by": held.by},
     )
 
@@ -2965,7 +2965,6 @@ def _lane(item, project, round_settings):
 
     # The plan says whether the item adds new behavior only when the round keeps a ledger: the admission check below reads it.
     plan_outputs = ["regressions"] + (["new_behavior"] if round_settings["ledger_dir"] != "" else []) + PLAN_OUTPUTS
-    plan_box = sandbox()
 
     plan = agent(
         name = "plan",
@@ -2980,7 +2979,7 @@ def _lane(item, project, round_settings):
         sole_output = HOLD_OUTPUT,
         # The plan reads the earlier pull requests of the item from its data file, so its shell reaches no host.
         idle_timeout = _idle(round_settings),
-        sandbox = plan_box,
+        sandbox = sandbox(),
         inputs = {"item": item, "facts": project, "ledger_dir": round_settings["ledger_dir"]},
         data = dict(ruled, pulls = history.pulls),
     )
@@ -2998,7 +2997,7 @@ def _lane(item, project, round_settings):
         # The comment has its own key, so a later question of the implement step or of a fix still gets its comment.
         held = hold_item(name = "hold-plan-%d" % number, id = item.id, raw = plan.hold, key = "plan-hold-note-%d" % number, forbid_text = public_rules(project), shown = for_owner(foreign, "", foreign_notes(item, project, 0).hold), people = people)
         answered(ruled, held)
-        plan = answered_plan(round_settings, plan_box, plan, held, number, plan_outputs)
+        plan = answered_plan(round_settings, plan, held, number, plan_outputs)
         capped(plan, "plan", item)
 
     # The admission check of the method runs before the implement agent: the same tool as the orchestrator, `remedy admit`, over the ledger folder of the round.

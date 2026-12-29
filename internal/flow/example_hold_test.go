@@ -61,19 +61,18 @@ func holdingRigAnswered(t *testing.T, kind, note string, verdicts func(int) stri
 func holdsInRequest(kind string, request AgentRequest, holdsAgain bool) bool {
 	isFix := strings.Contains(request.Prompt, fixMarker)
 	isImplement := strings.Contains(request.Prompt, implementMarker) && !isFix
-	answeredFix := holdsAgain && strings.Contains(request.Call, "fix-answer")
-	answeredImplement := holdsAgain && strings.Contains(request.Call, "implement-answer")
-	answeredPlan := holdsAgain && strings.Contains(request.Call, planAnswerCall)
+	resumes := func(call string) bool { return holdsAgain && strings.Contains(request.Call, call) }
 
-	if kind == "plan" {
-		return strings.Contains(request.Prompt, planMarker) || answeredPlan
+	switch kind {
+	case "plan":
+		return strings.Contains(request.Prompt, planMarker) || resumes(planAnswerCall)
+	case "fix":
+		return isFix || resumes("fix-answer")
+	case "implement":
+		return isImplement || resumes("implement-answer")
 	}
 
-	if kind == "fix" {
-		return isFix || answeredFix
-	}
-
-	return kind == "implement" && (isImplement || answeredImplement)
+	return false
 }
 
 // holdOutputs is the answer of a lane that writes a note: only the outputs that the table knows. The engine takes the commit subject and body of the lane from its commit, and an empty value here would refuse them.
