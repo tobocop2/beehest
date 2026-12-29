@@ -3,10 +3,12 @@ package flow
 import (
 	"context"
 	"log/slog"
+	"net/url"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -22,6 +24,17 @@ func session(t *testing.T, database config.Database) *pgx.Conn {
 	t.Cleanup(func() { _ = conn.Close(context.WithoutCancel(t.Context())) })
 
 	return conn
+}
+
+// poolOf is the pool of the database, which the test closes when it ends.
+func poolOf(t *testing.T, database config.Database) *pgxpool.Pool {
+	t.Helper()
+
+	pool, err := database.Pool(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(database.Close)
+
+	return pool
 }
 
 // execAll runs the statements on the connection in order.
@@ -82,7 +95,7 @@ func TestOpenClient_ACommandMakesNoTableWhileAnotherHasTheTurnAndGoesOnWhenThatO
 	h := postgresHarness(t)
 	watch := session(t, h.opts.Database)
 
-	first, err := takeMigrationTurn(t.Context(), sameDatabase(t, h.opts.Database))
+	first, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)))
 	require.NoError(t, err)
 	t.Cleanup(func() { endMigrationTurn(t.Context(), first) })
 
@@ -104,7 +117,7 @@ func TestOpenClient_ACommandThatIsStoppedStopsWaitingForItsTurn(t *testing.T) {
 
 	h := postgresHarness(t)
 
-	first, err := takeMigrationTurn(t.Context(), h.opts.Database)
+	first, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)))
 	require.NoError(t, err)
 	t.Cleanup(func() { endMigrationTurn(t.Context(), first) })
 
@@ -121,6 +134,27 @@ func TestOpenClient_ACommandThatIsStoppedStopsWaitingForItsTurn(t *testing.T) {
 
 	watch := session(t, h.opts.Database)
 	soon(t, func() bool { return counted(t, watch, askedTurns) == 1 }, "the stopped command closes the connection of its wait")
+}
+
+// The address of a database can set the size of the pool. Only the parser of the pool knows such a setting.
+func TestOpenClient_AnAddressWithASettingOfThePoolOpens(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+	address, err := url.Parse(h.opts.Database.URL())
+	require.NoError(t, err)
+
+	query := address.Query()
+	query.Set("pool_max_conns", "4")
+	address.RawQuery = query.Encode()
+
+	opts := h.opts
+	opts.Database, err = config.ParseDatabase(address.String())
+	require.NoError(t, err)
+
+	client, err := OpenClient(t.Context(), opts, ReleaseDeps{})
+	require.NoError(t, err)
+	require.NoError(t, client.Close())
 }
 
 // The stores wait for their own lock inside a statement. A command that makes the tables of the library takes another lock.
@@ -174,7 +208,7 @@ func TestTakeMigrationTurn_TheServerFreesTheTurnOfADeadMachine(t *testing.T) {
 	t.Parallel()
 
 	h := postgresHarness(t)
-	turn, err := takeMigrationTurn(t.Context(), h.opts.Database)
+	turn, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)))
 	require.NoError(t, err)
 	t.Cleanup(func() { endMigrationTurn(t.Context(), turn) })
 
@@ -187,5 +221,5 @@ func TestMigrateInTurn_AServerThatDoesNotAnswerGivesTheError(t *testing.T) {
 	database, err := config.ParseDatabase(deadAddress())
 	require.NoError(t, err)
 
-	require.ErrorContains(t, migrateInTurn(t.Context(), database, slog.New(slog.DiscardHandler)), "connect")
+	require.ErrorContains(t, migrateInTurn(t.Context(), poolOf(t, database), database, slog.New(slog.DiscardHandler)), "connect")
 }

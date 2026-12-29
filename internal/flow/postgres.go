@@ -82,7 +82,7 @@ func sharedPool(ctx context.Context, database config.Database, logger *slog.Logg
 		return nil, unreached(database, err)
 	}
 
-	if err = migrateInTurn(ctx, database, logger); err != nil {
+	if err = migrateInTurn(ctx, pool, database, logger); err != nil {
 		return nil, fmt.Errorf("cannot make the workflow tables in the database at %s: %s", database.Host(), database.Redact(err.Error()))
 	}
 
@@ -90,8 +90,8 @@ func sharedPool(ctx context.Context, database config.Database, logger *slog.Logg
 }
 
 // migrateInTurn migrates the tables of the workflow library while no other process does: the library takes no lock between processes.
-func migrateInTurn(ctx context.Context, database config.Database, logger *slog.Logger) error {
-	turn, err := takeMigrationTurn(ctx, database)
+func migrateInTurn(ctx context.Context, pool *pgxpool.Pool, database config.Database, logger *slog.Logger) error {
+	turn, err := takeMigrationTurn(ctx, pool)
 	if err != nil {
 		return err
 	}
@@ -102,8 +102,9 @@ func migrateInTurn(ctx context.Context, database config.Database, logger *slog.L
 }
 
 // takeMigrationTurn waits for the migration lock and returns the connection that holds it. The server frees the lock when the connection ends.
-func takeMigrationTurn(ctx context.Context, database config.Database) (*pgx.Conn, error) {
-	turn, err := pgx.Connect(ctx, database.URL())
+// The connection takes the settings of the pool: the address can hold settings of a pool, and a server refuses a connection that sends them.
+func takeMigrationTurn(ctx context.Context, pool *pgxpool.Pool) (*pgx.Conn, error) {
+	turn, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig)
 	if err != nil {
 		return nil, err
 	}
