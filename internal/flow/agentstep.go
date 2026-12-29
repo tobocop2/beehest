@@ -33,6 +33,8 @@ const (
 	// inputsFolder holds the data files of the agent calls, beside the output files. dataMode is the mode of a data file.
 	inputsFolder = "inputs"
 	dataMode     = 0o600
+	// refusalLimit is the most characters of the reason of a refused output file that beehest shows and gives to an agent.
+	refusalLimit = 2000
 )
 
 // agentArgs are the arguments of an agent call, and the folder and output file of its step.
@@ -712,6 +714,11 @@ func (in *PhaseInput) carry(ended *PhaseOutput, skills *[]string) {
 
 // takeRefusal leaves in in the correction of a run whose output file beehest refused, for the next try.
 func (in *PhaseInput) takeRefusal(file string, start PhaseInput, ended PhaseOutput, done stepResult) {
+	// Refused edits end the corrections: the run that follows them starts again with the prompt of the step.
+	if done.Final {
+		in.Refused = nil
+	}
+
 	if done.Note == "" || done.Final {
 		return
 	}
@@ -739,14 +746,11 @@ func withSkills(earlier, last []string) []string {
 
 // correction is what the next try gets after beehest refused the output file of a run. session is empty when the run named none.
 func correction(file, problem, session string) *LostRun {
-	refused := "beehest refused the output file of this step: " + problem + "."
+	told := "beehest refused the output file of this step: " + problem + ". Read `git status`, `git diff` and " + file +
+		" first. If the work of the step is complete, correct the file only. If it is not, complete the work, then write the file." +
+		" An empty diff does not show that the work is complete."
 
-	return &LostRun{
-		Session: session,
-		Note: refused + " An earlier run did the work of the step, and only its output file was wrong. Read `git status`, `git diff` and " + file +
-			" first, keep what is right, and do only what a correct output file needs.",
-		Continue: refused + " Correct the file at " + file + " only: do not do the step again.",
-	}
+	return &LostRun{Session: session, Note: "An earlier run of this step left no correct output file. " + told, Continue: told}
 }
 
 // runPastLimits runs a new phase of one try after each cap stop and each provider limit, and returns the first run that neither stopped.
@@ -1003,7 +1007,7 @@ func (a agentArgs) readAll(ctx context.Context, outputs map[string]any, ended Ph
 		spent := spendOutputs(ended.Spend)
 		spent["session"] = cmp.Or(ended.Session, ended.ResumeOf)
 
-		return stepResult{Note: problem, Outputs: spent}, nil
+		return stepResult{Note: model.Clip(problem, refusalLimit, " … (cut)"), Outputs: spent}, nil
 	}
 
 	return stepResult{Outputs: outputs}, nil
@@ -1261,7 +1265,7 @@ func declaredValue(written map[string]json.RawMessage, declared workflow.Output)
 
 	var text string
 	if err := json.Unmarshal(raw, &text); err != nil {
-		return nil, fmt.Sprintf("the output %q must be a string. Put a list or an object into the string as JSON text, and write [] for an empty list", declared.Name)
+		return nil, fmt.Sprintf("the output %q must be a string. Put a list or an object into the string as JSON text. Where the step asks for an empty text when you have nothing, write an empty text", declared.Name)
 	}
 
 	return text, ""

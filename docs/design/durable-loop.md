@@ -864,9 +864,12 @@ A call whose last try left a refused output ends the run. The output file is mis
 
 A refused file costs the correction of the file and not the work again. This holds for each next try of `output_tries` and for the try that `beehest resume` adds.
 
-- The try goes on with the session of the refused run. Its prompt gives the reason, which is the text that the error shows, and asks to correct the file only.
-- If the run named no session, or the session cannot resume, a new agent gets the prompt of the step with the reason after it. It reads the work tree and the file first.
+- The try goes on with the session of the refused run. Its prompt gives the reason, which is the text that the error shows.
+- The prompt does not say that the work is done, because beehest does not know it. It asks the agent to read the work tree and the file, to correct the file only if the work is complete, and to complete the work if it is not.
+- If the run named no session, or the session cannot resume, a new agent gets the prompt of the step with the reason after it.
 - A move to another login starts a new agent, because the session stays with its CLI.
+- A reason longer than 2000 characters is cut, and ends with `(cut)`.
+- Refused edits end the corrections. The try that a resume adds after them is a new agent with the prompt of the step.
 - The refused file stays for the correction, if it is a regular file with a content and within the size limit. Else the engine makes a new empty file.
 - The checks of the step do not change: the pin, the sandbox, `edits` and the scope compare with the start of the call.
 - Each run counts in each cap. The record of the refused run holds its session, so a CLI that reports the total of a session is not counted twice.
