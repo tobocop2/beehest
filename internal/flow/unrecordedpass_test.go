@@ -171,3 +171,26 @@ func TestRefuseUnrecordedPass_ARefusalThatReadsNoStoreKeepsItsCause(t *testing.T
 	err = refuseUnrecordedPass(t.Context(), engine.store(), held, config.Database{})
 	require.ErrorContains(t, err, "list the passes of the rounds")
 }
+
+func TestNewEngine_ARefusedOpenClosesTheWorkflowStore(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	require.Equal(t, []string{"w 21", "w 22 yes"}, runTwoItems(t, h, "yes"))
+
+	// The client of the round holds the files of the state folder, so the refused open reads a copy of the workflow store in a new folder.
+	copied := filepath.Join(filepath.Dir(h.opts.StateDir), "copied")
+	require.NoError(t, os.MkdirAll(copied, 0o700))
+
+	for _, name := range []string{databaseFile, databaseFile + "-wal"} {
+		data, err := os.ReadFile(filepath.Join(h.opts.StateDir, name))
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(copied, name), data, 0o600))
+	}
+
+	h.opts.StateDir = copied
+
+	_, err := NewEngine(t.Context(), h.opts, h.deps())
+	require.ErrorIs(t, err, errUnrecordedPass)
+	assert.NoFileExists(t, filepath.Join(copied, databaseFile+"-wal"), "SQLite removes the file when the last connection closes")
+}
