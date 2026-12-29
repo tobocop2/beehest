@@ -161,6 +161,11 @@ func (in PhaseInput) onAnotherRunner() PhaseInput {
 		in.Limited = nil
 	}
 
+	if in.Refused != nil {
+		in.Prompt += "\n\n" + in.Refused.Note
+		in.Refused = nil
+	}
+
 	in.ResetPassed = false
 
 	return in

@@ -93,6 +93,7 @@ func stepFields(step flow.StepLine) []string {
 	fields = appendText(fields, stepmod.NameLogin, step.Login)
 	fields = appendText(fields, stepmod.NameModel, step.Model)
 	fields = appendText(fields, stepmod.NameStop, step.Stop)
+	fields = appendText(fields, stepmod.NameTry, tryWord(step.Try))
 
 	fields = appendText(fields, stepmod.NameVerdict, step.Verdict)
 	fields = appendText(fields, stepmod.NameHead, step.Head)
@@ -104,6 +105,15 @@ func stepFields(step flow.StepLine) []string {
 	}
 
 	return appendProblems(fields, step)
+}
+
+// tryWord is the try of a step as text, or "" for a step with one try.
+func tryWord(try int) string {
+	if try == 0 {
+		return ""
+	}
+
+	return strconv.Itoa(try)
 }
 
 // appendResult adds what a program gave back: its exit code, then the fields that the module of its slot class read from its output.

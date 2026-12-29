@@ -454,7 +454,10 @@ func TestAcceptance_AStartOnAnotherFallbackKeepsThePromptAndTheStartCommit(t *te
 				require.NoError(t, err)
 				require.Len(t, starts, 2)
 				assert.NotContains(t, starts[1].Prompt, "Edited")
-				assert.Equal(t, starts[0].Prompt, starts[1].Prompt)
+
+				added, kept := strings.CutPrefix(starts[1].Prompt, starts[0].Prompt)
+				assert.True(t, kept, "the prompt of the call comes first")
+				assert.Contains(t, added, "beehest refused the output file of this step:")
 				assert.NotEmpty(t, starts[0].StartHead)
 				assert.Equal(t, starts[0].StartHead, starts[1].StartHead)
 			})

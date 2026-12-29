@@ -69,13 +69,13 @@ If the agent ends with no output file, the error names each call on that file th
 
 The engine keeps its own files for a commit in `<state>/commits/<item>.<step>`: the message, the list of the paths and the commit object. No sandbox plan opens that folder. A replay computes the path again, so a run that an earlier build started goes on.
 
-The engine reads the output file only when it is a regular file of at most 4 MiB. A link, a folder, a named pipe or a larger file at that path is a problem of the output. The step runs again while `output_tries` allows it, and the error of the last try holds the text of the problem.
+The engine reads the output file only when it is a regular file of at most 4 MiB. A link, a folder, a named pipe or a larger file at that path is a problem of the output. While `output_tries` allows it, the next try corrects the file, and the error of the last try holds the text of the problem.
 
 The file stays in the state folder. The temporary folders are shared by every run, so one step could write the output of another there. The work folder is tracked by git, so the file would dirty the tree of the item. The Write tool refuses a path in either folder without an allow rule.
 
 The engine resolves the state folder to its real path once, when it opens the folder, so the output file, the data file, the prompt and the grant all hold one spelling. The sandbox compares real paths, so a grant that holds a link opens nothing.
 
-On Linux, the sandbox ignores a write path that does not exist when the run starts. Before each try of a call that declares outputs, the engine removes the old output file and makes a new empty one, so the exact grant names a file that exists. An empty output file counts as no output file. Because the file exists, the Write tool asks for a Read of it first, and the folder of the output file, a working directory, lets that Read through.
+On Linux, the sandbox ignores a write path that does not exist when the run starts. Before a try of a call that declares outputs, the engine removes the old output file and makes a new empty one, so the exact grant names a file that exists. A try that corrects a refused file keeps a regular file that has a content within the limit. An empty output file counts as no output file. Because the file exists, the Write tool asks for a Read of it first, and the folder of the output file, a working directory, lets that Read through.
 
 ### Forge data for a sandboxed step
 

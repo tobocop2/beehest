@@ -293,7 +293,7 @@ func (c *Client) addProgress(row dbos.WorkflowStatus, info *RunInfo) error {
 	info.takeDeadline(row, records, info.Question, info.Asked)
 
 	if info.Question != "" {
-		info.Now = ""
+		info.Now, info.Try = "", 0
 	}
 
 	return readErr

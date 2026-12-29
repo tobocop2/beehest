@@ -91,6 +91,16 @@ type LostRun struct {
 	Continue string `json:"continue"`
 }
 
+// then is the run that holds both this correction and a later loss or limit of the run that does it. The later session is the one to resume.
+// Either may be nil.
+func (r *LostRun) then(later *LostRun) *LostRun {
+	if r == nil || later == nil {
+		return cmp.Or(later, r)
+	}
+
+	return &LostRun{Session: later.Session, Note: r.Note + "\n\n" + later.Note, Continue: later.Continue + "\n\n" + r.Continue}
+}
+
 // session is the session to resume, or "" for no run.
 func (r *LostRun) session() string {
 	if r == nil {
