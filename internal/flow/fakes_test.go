@@ -938,7 +938,7 @@ func (h *harness) deps() Deps {
 	deps := Deps{
 		Agents: h.agents, Gate: h.gate, GateAt: gatesAt(h.gate), Logins: h.logins, Lifecycle: h.life, Forge: h.forge, Trees: h.trees, Beats: h.beats, Commands: h.commands, Rounds: fakeRounds{commands: h.commands}, Items: h.items, Writer: h.writer, Reader: h.reader, ReaderTrackers: h.readers,
 		Kept:  []error{errFake},
-		Clock: clock{Takeover: cmp.Or(h.takeover, time.Millisecond), GiveUp: h.giveUp, Tick: h.ticks, Adapt: h.adapt, Poll: storePoll, Settle: cmp.Or(h.sleep, time.Millisecond), Queued: cmp.Or(h.sleep, time.Millisecond), Watch: cmp.Or(h.sleep, time.Millisecond), CommentsFirst: cmp.Or(h.sleep, time.Millisecond), CommentsCap: cmp.Or(h.sleep, time.Millisecond), Draft: h.draft, Wall: h.wall, Reading: h.reading, CapWait: cmp.Or(h.capWait, time.Millisecond), Overload: cmp.Or(h.overload, time.Millisecond), LostPoll: cmp.Or(h.lostPoll, time.Millisecond), JobStop: h.jobStop, Window: h.window},
+		Clock: clock{Takeover: cmp.Or(h.takeover, time.Millisecond), GiveUp: h.giveUp, Tick: h.ticks, After: h.after, Adapt: h.adapt, Poll: storePoll, Settle: cmp.Or(h.sleep, time.Millisecond), Queued: cmp.Or(h.sleep, time.Millisecond), Watch: cmp.Or(h.sleep, time.Millisecond), CommentsFirst: cmp.Or(h.sleep, time.Millisecond), CommentsCap: cmp.Or(h.sleep, time.Millisecond), Draft: h.draft, Wall: h.wall, Reading: h.reading, CapWait: cmp.Or(h.capWait, time.Millisecond), Overload: cmp.Or(h.overload, time.Millisecond), LostPoll: cmp.Or(h.lostPoll, time.Millisecond), JobStop: h.jobStop, Window: h.window},
 	}
 	if h.rounds != nil {
 		deps.Rounds = h.rounds
@@ -994,6 +994,40 @@ func (h *harness) tick(t *testing.T) {
 
 	for range 2 {
 		h.ticks <- time.Time{}
+	}
+}
+
+// ticksPerTrust is how many ticks of the rig fit in the time that the timer of a trust waits.
+const ticksPerTrust = 4
+
+// after is the timer of a trust in the rig: it runs f after d, and it ticks each time a quarter of d passes, so a run that outlasts the trust keeps its claim, as the ticker of the product does.
+// A test that moves the timer by hand ends before the first quarter, or installs a timer of its own.
+func (h *harness) after(d time.Duration, f func()) func() {
+	lapse := time.AfterFunc(d, f)
+	stopped := make(chan struct{})
+
+	go h.tickEach(max(d/ticksPerTrust, time.Second), stopped)
+
+	return sync.OnceFunc(func() {
+		lapse.Stop()
+		close(stopped)
+	})
+}
+
+// tickEach sends a tick after each wait of every, until stopped closes.
+func (h *harness) tickEach(every time.Duration, stopped <-chan struct{}) {
+	for {
+		select {
+		case <-time.After(every):
+		case <-stopped:
+			return
+		}
+
+		select {
+		case h.ticks <- time.Time{}:
+		case <-stopped:
+			return
+		}
 	}
 }
 

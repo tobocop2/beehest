@@ -935,6 +935,8 @@ func writeE2EFile(path string, file e2eFile) error {
 
 // e2eSetup writes the config folder and the fake claude into the work folder of a script.
 func e2eSetup(env *testscript.Env) error {
+	e2eSetEnd(env)
+
 	work := env.WorkDir
 
 	example, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
@@ -1055,10 +1057,16 @@ func cmdWaitStep(ts *testscript.TestScript, neg bool, args []string) {
 		ts.Fatalf("usage: waitstep <path> <text>")
 	}
 
-	path := ts.MkAbs(args[0])
-	w := e2eLineWait(ts, path, args[1])
+	e2eRunWait(ts, neg, e2eStepWait(ts, ts.MkAbs(args[0]), args[1]))
+}
+
+// e2eStepWait is the wait of waitstep: its guard is a window of e2eWait with no new step.
+func e2eStepWait(ts *testscript.TestScript, path, text string) e2eWaiting {
+	w := e2eLineWait(ts, path, text)
+	w.bound = e2eWait
 	w.steps = func() int { return len(linesWith(path, " step ")) }
-	e2eRunWait(ts, neg, w)
+
+	return w
 }
 
 // e2eLineWait is the wait for a line of the file that holds the text.
