@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -224,6 +225,18 @@ func TestCancelFork_ACancelOfOneForkLeavesAChildThatAnotherForkHolds(t *testing.
 // TestCancelFork_AForkThatHasNotReachedTheStartHoldsNoChild forks before the spawn and keeps the fork in its first command.
 func TestCancelFork_AForkThatHasNotReachedTheStartHoldsNoChild(t *testing.T) {
 	t.Parallel()
+	forkBeforeTheStart(t, false)
+}
+
+// TestCancelFork_ACancelLeavesAChildThatAForkJoined forks before the spawn, so the fork copies no record of the child and joins it when it reaches the spawn.
+func TestCancelFork_ACancelLeavesAChildThatAForkJoined(t *testing.T) {
+	t.Parallel()
+	forkBeforeTheStart(t, true)
+}
+
+// forkBeforeTheStart forks the failed run before its spawn and cancels that run. A fork that joins reaches the spawn first.
+func forkBeforeTheStart(t *testing.T, joins bool) {
+	t.Helper()
 	eachStore(t, func(t *testing.T, base *agentRig) {
 		t.Helper()
 
@@ -248,7 +261,7 @@ func TestCancelFork_AForkThatHasNotReachedTheStartHoldsNoChild(t *testing.T) {
 			call := pres
 			mu.Unlock()
 
-			if call > 1 {
+			if call > 1 && !joins {
 				<-stay
 			}
 
@@ -262,17 +275,41 @@ func TestCancelFork_AForkThatHasNotReachedTheStartHoldsNoChild(t *testing.T) {
 		defer close(free)
 		defer close(stay)
 
-		_, err := rig.client.Fork(ForkRequest{Run: testRun, Step: "command:pre#1"})
+		fork, err := rig.client.Fork(ForkRequest{Run: testRun, Step: "command:pre#1"})
 		require.NoError(t, err)
 
+		want := dbos.WorkflowStatusCancelled
+
+		if joins {
+			want = dbos.WorkflowStatusPending
+
+			waitOn(t, condition(func() bool {
+				steps, err := dbos.GetWorkflowSteps(rig.client.flow, fork)
+
+				return err == nil && slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return step.ChildWorkflowID == childOne })
+			}))
+		}
+
 		require.NoError(t, rig.client.CancelRun(testRun))
-		require.Equal(t, dbos.WorkflowStatusCancelled, rig.status(t, childOne))
+		require.Equal(t, want, rig.status(t, childOne))
 	})
 }
 
 // TestCancelFork_AMoveOpensAgainAChildThatTheForkHasNotReached moves an open fork while no engine runs. The child that the first run started is open, and the fork holds no record of it.
 func TestCancelFork_AMoveOpensAgainAChildThatTheForkHasNotReached(t *testing.T) {
 	t.Parallel()
+	moveAForkBeforeTheStart(t, false)
+}
+
+// TestCancelFork_AMoveLeavesAChildThatTheUserCanceled cancels the child by hand before the fork, so the move cancels no child.
+func TestCancelFork_AMoveLeavesAChildThatTheUserCanceled(t *testing.T) {
+	t.Parallel()
+	moveAForkBeforeTheStart(t, true)
+}
+
+// moveAForkBeforeTheStart moves an open fork that holds no record of the child. byHand cancels the child before the fork.
+func moveAForkBeforeTheStart(t *testing.T, byHand bool) {
+	t.Helper()
 	eachStore(t, func(t *testing.T, base *agentRig) {
 		t.Helper()
 
@@ -308,6 +345,14 @@ func TestCancelFork_AMoveOpensAgainAChildThatTheForkHasNotReached(t *testing.T) 
 		require.NoError(t, rig.engine.Shutdown(t.Context()))
 		require.Equal(t, dbos.WorkflowStatusPending, rig.status(t, childOne))
 
+		want := dbos.WorkflowStatusSuccess
+
+		if byHand {
+			want = dbos.WorkflowStatusCancelled
+
+			require.NoError(t, rig.client.Cancel("21"))
+		}
+
 		fork, err := rig.client.Fork(ForkRequest{Run: testRun, Step: "spawn#1"})
 		require.NoError(t, err)
 
@@ -316,6 +361,11 @@ func TestCancelFork_AMoveOpensAgainAChildThatTheForkHasNotReached(t *testing.T) 
 
 		rig.engine = rig.h.engine(t)
 		require.NoError(t, rig.ends(t, fork))
-		require.NoError(t, rig.ends(t, childOne))
+
+		if !byHand {
+			require.NoError(t, rig.ends(t, childOne))
+		}
+
+		require.Equal(t, want, rig.status(t, childOne))
 	})
 }

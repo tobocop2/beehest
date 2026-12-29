@@ -119,7 +119,7 @@ func (c *Client) nextNote(row dbos.WorkflowStatus, raised []string, last map[str
 		return note.next(row.ID, raised, nil), err
 	}
 
-	// The move cancels the children of the fork line too, also one that the run holds no record of yet.
+	// The move cancels the children of the fork line too, also one that the run holds no record of yet. Its mark names them.
 	line, err := c.childrenOfLine(row.ID, c.store().Exact)
 	if err != nil {
 		return resumeNote{}, err
@@ -127,7 +127,9 @@ func (c *Client) nextNote(row dbos.WorkflowStatus, raised []string, last map[str
 
 	ids := slices.Collect(maps.Values(last))
 	for _, child := range line {
-		ids = append(ids, child.ID)
+		if _, marked := moveMarkOf(child); marked {
+			ids = append(ids, child.ID)
+		}
 	}
 
 	moved, err := c.canceledOf(ids)
