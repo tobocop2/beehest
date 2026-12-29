@@ -525,12 +525,17 @@ func (h *Host) bankAfterJob(ctx context.Context) error {
 		return err
 	}
 
-	return host.BankAfterJob(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("sh"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+	return host.BankAfterJob(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("sh"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget), h.lostWarnings())
 }
 
 // bankFolder banks the work in one folder of the head node, the folder of a job. A folder that is gone holds no work.
 func (h *Host) bankFolder(ctx context.Context, folder string) error {
-	return host.BankFolder(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("test"), folder, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+	return host.BankFolder(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("test"), folder, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget), h.lostWarnings())
+}
+
+// lostWarnings sends the warning for a commit that goes away during the bank to the log of the host.
+func (h *Host) lostWarnings() host.ScanOption {
+	return host.WithLostWarnings(h.link.Runner("sh"), h.log)
 }
 
 // Log returns the end of the log of a job, at most logTailBytes bytes. It reads only a job of the cluster that the job id names.

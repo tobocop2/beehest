@@ -399,7 +399,7 @@ func (h *Host) bankWork(ctx context.Context) error {
 // bankAfterJob banks the work of the machine at the end of a job that has no folder. The folders of jobs that run are left out.
 func (h *Host) bankAfterJob(ctx context.Context) error {
 	return h.onRoot(ctx, func(root string) error {
-		return host.BankAfterJob(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("sh"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+		return host.BankAfterJob(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("sh"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget), h.lostWarnings())
 	})
 }
 
@@ -415,7 +415,12 @@ func (h *Host) onRoot(ctx context.Context, bank func(root string) error) error {
 
 // bankFolder banks the work in one folder of the machine, the folder of a job. A folder that is gone holds no work.
 func (h *Host) bankFolder(ctx context.Context, folder string) error {
-	return host.BankFolder(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("test"), folder, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+	return host.BankFolder(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("test"), folder, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget), h.lostWarnings())
+}
+
+// lostWarnings sends the warning for a commit that goes away during the bank to the log of the host.
+func (h *Host) lostWarnings() host.ScanOption {
+	return host.WithLostWarnings(h.link.Runner("sh"), h.log)
 }
 
 // WorkRoot is the absolute path where the repositories live: `host.ssh.work_root`, or the login folder of the machine.
