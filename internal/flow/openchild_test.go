@@ -141,6 +141,20 @@ func (r *staleRig) ran(item, command string) int {
 	return n
 }
 
+// resumes resumes the test item on its own file, or on a changed file.
+func (r *staleRig) resumes(t *testing.T, changed bool) {
+	t.Helper()
+
+	if !changed {
+		require.NoError(t, r.client.Resume(testItem))
+
+		return
+	}
+
+	r.write(t)
+	require.NoError(t, r.client.ResumeOnThisFile(testItem))
+}
+
 // TestOpenChild_AStopAtEachWriteOpensEachChildOnce stops the engine at each write of the start of the children, with a claim that only its holder gives back.
 func TestOpenChild_AStopAtEachWriteOpensEachChildOnce(t *testing.T) {
 	t.Parallel()
@@ -157,14 +171,7 @@ func TestOpenChild_AStopAtEachWriteOpensEachChildOnce(t *testing.T) {
 					rig := newStaleRig(t, base, openCrashFlow(), map[string]int{"21": 1, "22": 1})
 					require.NoError(t, rig.engine.Shutdown(t.Context()))
 
-					resume := rig.client.Resume
-					if changed {
-						rig.write(t)
-
-						resume = rig.client.ResumeOnThisFile
-					}
-
-					require.NoError(t, resume(testItem))
+					rig.resumes(t, changed)
 
 					life, gate := resumerOf(t, rig.agentRig).life, newWriteGate(left)
 					stopped := rig.h.engineWith(t, func(e *Engine) {
