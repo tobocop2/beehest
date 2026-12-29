@@ -167,8 +167,5 @@ func TestAgentRun_AStepThatIsNotConfinedStartsWithNoConfigFolder(t *testing.T) {
 func TestConfinedFolderNote_AnAgentWithNoAdapterHasNoNote(t *testing.T) {
 	t.Parallel()
 
-	req := request()
-	req.Sandbox = &model.Sandbox{}
-
-	assert.Empty(t, confinedFolderNote(req, model.Runner{Name: "main"}, nil, ""))
+	assert.Empty(t, confinedFolderNote(true, model.Runner{Name: "main"}, nil, ""))
 }

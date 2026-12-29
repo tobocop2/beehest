@@ -53,21 +53,21 @@ func stopContext() (context.Context, context.CancelFunc) {
 
 // buildInfo wires the adapters, the doctor and the item list to the command line, with the flow given.
 func buildInfo(env map[string]string, version string, flow cli.Flow) cli.BuildInfo {
-	bd := proc.NewExecRunner("bd", "")
-	table := newAdapters(bd, func() (string, error) { return config.StateDir(env) }, env)
+	table := newAdapters(proc.NewExecRunner("bd", ""), func() (string, error) { return config.StateDir(env) }, env)
 
 	return cli.BuildInfo{
 		Version:  version,
 		Modules:  stepModules(),
 		Adapters: table.check,
 
-		RunnerSkills: runnerSkills(table, os.UserHomeDir),
-		Registry:     table.registry(),
-		Items:        table.itemOpener(),
-		Hosts:        hostDrains{table: table, by: person, now: time.Now},
-		Doctor:       newDoctor(table, newSecurityRunner()),
-		Flow:         flow,
-		Agents:       initAgents(agentEntries(nil)),
+		RunnerSkills:  runnerSkills(table, os.UserHomeDir),
+		RunnerSandbox: runnerSandbox(table, env),
+		Registry:      table.registry(),
+		Items:         table.itemOpener(),
+		Hosts:         hostDrains{table: table, by: person, now: time.Now},
+		Doctor:        newDoctor(table, newSecurityRunner()),
+		Flow:          flow,
+		Agents:        initAgents(agentEntries(nil)),
 
 		GateRefusal: enforcers.Refusal,
 		OwnProgram:  ownProgramFor,

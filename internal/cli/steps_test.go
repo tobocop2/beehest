@@ -409,7 +409,7 @@ func TestStatus_EveryNameTheStepLinePrintsIsACoreNameThatALineMayNotTake(t *test
 	start := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
 	rig.steering.view = flow.RunSteps{Run: "item-14-r1", State: "done", Steps: []flow.StepLine{{
 		Name: "agent:work#1", State: "done", Started: start, Ended: start, Seconds: secs(0),
-		ExitCode: intPtr(1), Label: "l", Login: "x", Model: "m", Stop: "s", Verdict: "v", Head: "h", Rewrote: true,
+		ExitCode: intPtr(1), Label: "l", Login: "x", Model: "m", Stop: "s", Try: 2, Verdict: "v", Head: "h", Rewrote: true,
 		Passed: boolPtr(true), Gate: []flow.GateStep{{Name: "lint", Status: "pass"}}, WaitsOn: []string{"r2"}, OutputUnreadable: true, LoopNote: "n", Error: "boom",
 	}}}
 
@@ -428,4 +428,5 @@ func TestStatus_EveryNameTheStepLinePrintsIsACoreNameThatALineMayNotTake(t *test
 	}
 
 	assert.Len(t, printed, len(step.CoreNames()), "every core name appears on the line of a step that has every field")
+	assert.Contains(t, line, " stop=s try=2 ")
 }

@@ -32,6 +32,8 @@ type BuildInfo struct {
 	Adapters func(context.Context, model.Project) error
 	// RunnerSkills reads the skill folder of a runner for the dry run of a workflow. A nil value skips the check.
 	RunnerSkills RunnerSkills
+	// RunnerSandbox says why a step does not start on a runner for its sandbox, for the dry run of a workflow. A nil value skips the check.
+	RunnerSandbox RunnerSandbox
 	// Registry is the names, blocks and tools of the adapters that the build registered. The config validates a project against it.
 	Registry config.Adapters
 	// Items opens the item list of a project, by the tracker that owns the list. A nil value leaves the item commands out.
@@ -67,7 +69,7 @@ func newRootCommand(ctx context.Context, info BuildInfo, env map[string]string, 
 	root.SetErr(stderr)
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 
-	root.AddCommand(newCheckCommand(ctx, env, info.Modules, info.Adapters, info.RunnerSkills, info.Registry, info.GateRefusal, info.GateList), newDoctorCommand(ctx, env, info.Doctor, info.Registry), newInitCommand(ctx, env, info), newWorkflowCommand(info.Modules), newVersionCommand(info.Version))
+	root.AddCommand(newCheckCommand(ctx, env, info.Modules, info.Adapters, info.RunnerSkills, info.RunnerSandbox, info.Registry, info.GateRefusal, info.GateList), newDoctorCommand(ctx, env, info.Doctor, info.Registry), newInitCommand(ctx, env, info), newWorkflowCommand(info.Modules), newVersionCommand(info.Version))
 	commands := flowCommands{ctx: ctx, env: env, modules: info.Modules, version: info.Version, factory: info.Flow, items: info.Items, registry: info.Registry, ownProgram: info.OwnProgram, console: info.Console.orProcess()}
 	commands.add(root) //nolint:contextcheck // the commands hold the context of the program, and a command that sends takes its limited context from it
 	commands.addItems(root)

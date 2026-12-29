@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -15,12 +16,19 @@ func modelServerProblem(spec Spec, p Profile) string {
 		return ""
 	case p.ModelServer == nil:
 		return fmt.Sprintf("%s takes no address of a model server, so the run does not start. Remove base_url from runner %s.", p.Binary, spec.Runner.Name)
-	case p.ServerNeedsSandbox && spec.Sandbox == nil:
-		return fmt.Sprintf("runner %s: a %s runner with base_url needs the sandbox, so the step does not start. Give the step sandbox = sandbox() in the workflow "+
-			"file, or set sandbox = \"on\" in the project file. Then start a new run.", spec.Runner.Name, p.Binary)
 	}
 
-	return missingKey(spec)
+	return cmp.Or(serverSandboxProblem(spec, p), missingKey(spec))
+}
+
+// serverSandboxProblem refuses a run with no sandbox of a CLI whose model server needs one, or returns "".
+func serverSandboxProblem(spec Spec, p Profile) string {
+	if spec.Runner.BaseURL == "" || !p.ServerNeedsSandbox || spec.Sandbox != nil {
+		return ""
+	}
+
+	return fmt.Sprintf("runner %s: a %s runner with base_url needs the sandbox, so the step does not start. Give the step sandbox = sandbox() in the workflow "+
+		"file, or set sandbox = \"on\" in the project file. Then start a new run.", spec.Runner.Name, p.Binary)
 }
 
 // missingKey says which variable does not hold the key of the model server of the runner, or returns "" when it does or the runner names none.

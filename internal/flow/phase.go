@@ -99,6 +99,10 @@ type PhaseInput struct {
 	// Limited is the run that a provider limit stopped, for the rerun after the reset, and is left out of a recorded phase for any other run.
 	Limited *LostRun `json:"limited,omitempty"`
 
+	// Refused is the run whose output file beehest refused, for the try that corrects the file, and is left out of a recorded phase for any other run.
+	// Its session is empty when that run named none.
+	Refused *LostRun `json:"refused,omitempty"`
+
 	// StartHead is the commit of the item folder when the render step of the call ran. The record of a lost start holds the diff summary since that commit.
 	// It is empty for a plain folder.
 	StartHead string `json:"start_head,omitempty"`
@@ -225,7 +229,21 @@ func (e *Engine) phaseSteps(ctx dbos.Context, in PhaseInput) (PhaseOutput, error
 		return PhaseOutput{}, err
 	}
 
-	return e.agentStep(ctx, claim, holder, in, cmp.Or(lost, in.Limited))
+	in, earlier := in.correcting(cmp.Or(lost, in.Limited))
+
+	return e.agentStep(ctx, claim, holder, in, earlier)
+}
+
+// correcting returns the input and the earlier run of a start, with later the lost or limited run that the start follows.
+// The fault of a refused run that named no session goes into the prompt. A refused run with a session is resumed, or its later run is.
+func (in PhaseInput) correcting(later *LostRun) (PhaseInput, *LostRun) {
+	if in.Refused != nil && in.Refused.Session == "" {
+		in.Prompt += "\n\n" + in.Refused.Note
+
+		return in, later
+	}
+
+	return in, in.Refused.then(later)
 }
 
 // agentStep runs the agent of the phase as a step, under the claim of the attempt holder. The record of a failed step holds its output and its error, so the cost of the failed run is in the record.
