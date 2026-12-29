@@ -106,7 +106,7 @@ func (p RunProgress) NotesAt(now time.Time) []string {
 	notes := append(p.spentNotes(), p.stopNotes()...)
 
 	if p.Now != "" {
-		notes = append(notes, "now "+p.Now)
+		notes = append(notes, p.nowNote())
 	}
 
 	if !p.Deadline.IsZero() {
@@ -120,6 +120,15 @@ func (p RunProgress) NotesAt(now time.Time) []string {
 	}
 
 	return notes
+}
+
+// nowNote names the step that the run is in, with its try when the output file of the step was refused.
+func (p RunProgress) nowNote() string {
+	if p.Try == 0 {
+		return "now " + p.Now
+	}
+
+	return fmt.Sprintf("now %s (try %d)", p.Now, p.Try)
 }
 
 // loopNotes names the steps in a loop whose result a resume kept. A run with none has no note.
@@ -318,7 +327,7 @@ func (p *RunProgress) take(line StepLine, open bool) {
 	p.takeMarks(line)
 
 	if inGate || open && line.State == stepRunning {
-		p.Now = line.Name
+		p.Now, p.Try = line.Name, line.Try
 	}
 }
 

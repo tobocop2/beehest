@@ -473,8 +473,20 @@ func (l *StepLine) readFields(registry step.Registry) {
 	l.Fields = fields
 }
 
+// takeTry reads the try of an agent step from the record that clears its output file, which each try makes before its agent starts.
+func (l *StepLine) takeTry(record string) {
+	_, sub, _ := strings.Cut(record, "/")
+
+	number, clears := strings.CutPrefix("/"+sub, clearSub)
+	if try, err := strconv.Atoi(number); clears && err == nil && try > 1 {
+		l.Try = try
+	}
+}
+
 // absorb adds the error and the decoded fields of one record to the line.
 func (l *StepLine) absorb(record dbos.StepInfo) {
+	l.takeTry(record.StepName)
+
 	if record.Error != nil && l.Error == "" {
 		l.Error, l.State = record.Error.Error(), stepFailed
 	}
