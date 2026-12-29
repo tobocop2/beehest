@@ -56,13 +56,7 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 
 	defer release()
 
-	how := "SIGTERM or Ctrl-C"
-	if f.interruptIgnored {
-		how = "SIGTERM"
-	}
-
-	// A failed write to stderr has no recovery.
-	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "beehest serve: the engine runs; stop it with "+how)
+	f.sayServing(cmd.ErrOrStderr())
 
 	select {
 	case <-signals:
@@ -70,6 +64,17 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 	}
 
 	return stopEngine(f.ctx, engine, signals)
+}
+
+// sayServing says that the engine runs and how to stop it.
+func (f flowCommands) sayServing(stderr io.Writer) {
+	how := "SIGTERM or Ctrl-C"
+	if f.interruptIgnored {
+		how = "SIGTERM"
+	}
+
+	// A failed write to stderr has no recovery.
+	_, _ = fmt.Fprintln(stderr, "beehest serve: the engine runs; stop it with "+how)
 }
 
 // stopSignals returns a channel that gets each signal that stops run or serve.
