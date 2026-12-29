@@ -290,6 +290,74 @@ func TestRun_ASecondInterruptDuringASlowShutdownExits130AndSaysTheRunStaysOpen(t
 	assert.Equal(t, 1, rig.runner.count(), "the second interrupt does not call Shutdown again")
 }
 
+// takeInterrupt makes an interrupt that the test sends to itself end nothing, as main does for one that was ignored at the start.
+func takeInterrupt(t *testing.T) {
+	t.Helper()
+
+	dropped := make(chan os.Signal, 1)
+	signal.Notify(dropped, os.Interrupt)
+	t.Cleanup(func() { signal.Stop(dropped) })
+}
+
+// requireRunning fails when the command ends within the time that a stop takes.
+func requireRunning(t *testing.T, done <-chan serveResult) {
+	t.Helper()
+
+	select {
+	case got := <-done:
+		t.Fatalf("the command ended: %+v", got)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func TestServe_AnInterruptThatWasIgnoredAtTheStartStopsNothing(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
+	takeInterrupt(t)
+
+	rig := newRig(t)
+	rig.interruptIgnored = true
+	rig.runner.launched = make(chan struct{})
+
+	done := startServe(t, rig)
+	waitFor(t, rig.runner.launched, "Launch")
+	signalSelf(t, syscall.SIGINT)
+	requireRunning(t, done)
+	signalSelf(t, syscall.SIGTERM)
+
+	got := <-done
+	assert.Equal(t, 0, got.code, got.stderr)
+}
+
+func TestRun_AnInterruptThatWasIgnoredAtTheStartDoesNotEndASlowShutdown(t *testing.T) { //nolint:paralleltest // a signal reaches every running command
+	takeInterrupt(t)
+
+	rig := newRig(t)
+	rig.interruptIgnored = true
+	rig.runner.started = make(chan struct{})
+	rig.runner.slow = make(chan struct{})
+
+	t.Cleanup(func() { close(rig.runner.slow) })
+
+	done := make(chan serveResult, 1)
+
+	go func() {
+		code, stdout, stderr := rig.execute(t.Context(), "run", "12")
+		done <- serveResult{code, stdout, stderr}
+	}()
+
+	waitFor(t, rig.runner.started, "Shutdown")
+	signalSelf(t, syscall.SIGINT)
+	requireRunning(t, done)
+	signalSelf(t, syscall.SIGTERM)
+
+	select {
+	case got := <-done:
+		assert.Equal(t, 0, got.code, got.stderr)
+		assert.Contains(t, got.stderr, "the run had ended before the stop")
+	case <-time.After(serveWait):
+		t.Fatal("SIGTERM did not end beehest run")
+	}
+}
+
 // runThenSlowStop runs beehest run on a fake engine whose run ends at once and whose Shutdown is held, then sends one interrupt.
 func runThenSlowStop(t *testing.T, rig *flowRig) serveResult {
 	t.Helper()

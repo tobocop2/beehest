@@ -180,6 +180,8 @@ type flowCommands struct {
 	ownProgram OwnProgram
 	// console gives the input of the gate command and of the follow view, and says whether the input and the output are a terminal.
 	console Console
+	// interruptIgnored says that SIGINT does not stop run or serve.
+	interruptIgnored bool
 }
 
 func (f flowCommands) add(root *cobra.Command) {
@@ -709,7 +711,7 @@ func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, o
 		return errors.Join(err, engine.Shutdown(f.ctx))
 	}
 
-	return shutDownWithExitStatus(f.ctx, engine, stderr, f.continueOrStart(stdout, engine, item, project, file, startsOf(cfg, project, opts)...))
+	return f.shutDownWithExitStatus(engine, stderr, f.continueOrStart(stdout, engine, item, project, file, startsOf(cfg, project, opts)...))
 }
 
 // takeover returns the options of the start that continues the run with this id, which a join waited for: it joins that run, cancels nothing and holds nothing back.
@@ -732,8 +734,8 @@ func startsOf(cfg config.Config, project string, opts flow.Options) []flow.RunOp
 // If no second signal ends the shutdown, it returns the error of the run joined with the error of the shutdown.
 // If a second signal ends the shutdown and the run was interrupted, it returns the exit error with code 130, and the run stays open for the next launch.
 // If a second signal ends the shutdown and the run ended, it returns the error of the run alone (nil for a finished run), and the line says the run is not open.
-func shutDownWithExitStatus(ctx context.Context, engine Runner, stderr io.Writer, runErr error) error {
-	downErr := stopListening(ctx, engine)
+func (f flowCommands) shutDownWithExitStatus(engine Runner, stderr io.Writer, runErr error) error {
+	downErr := f.stopListening(engine)
 
 	var exit *ExitError
 	if !errors.As(downErr, &exit) || exit.Code != exitSecondSignal {
@@ -752,13 +754,11 @@ func shutDownWithExitStatus(ctx context.Context, engine Runner, stderr io.Writer
 }
 
 // stopListening shuts the engine down while it listens for a signal that ends the wait.
-func stopListening(ctx context.Context, engine Runner) error {
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-
+func (f flowCommands) stopListening(engine Runner) error {
+	signals := f.stopSignals()
 	defer signal.Stop(signals)
 
-	return stopEngine(ctx, engine, signals)
+	return stopEngine(f.ctx, engine, signals)
 }
 
 func sayStoppedAtOnce(stderr io.Writer, what string) {
