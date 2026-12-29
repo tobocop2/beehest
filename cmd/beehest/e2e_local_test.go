@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -56,7 +55,7 @@ func e2eReal() {
 	// The umask is open, so a file is private only when the code asks for it. main sets privateUmask, and this proves the explicit mode under it.
 	syscall.Umask(0)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := stopContext()
 	env := config.ProcessEnv()
 	idle := func(context.Context, model.Runner) model.Reading { return model.Known(model.Usage{}) }
 	factory := flowFactoryFrom(func(ctx context.Context, cfg config.Config, opts flow.Options) (*flow.Engine, error) {

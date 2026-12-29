@@ -4,6 +4,7 @@ A round runs as a chain of short passes in place of one long run.
 
 ## How it runs
 
+- **The cap for the week.** A round does not start without `max_week_budget_usd` or `allow_uncapped_rounds = True` in `agents()` of `runners.star`.
 - **One pass, one run.** Pass n of round k of a base runs under the fixed id `round-<base>-r<k>-p<n>`. The run of the round item `round/<base>` is pass 0.
 - **The carried state.** `round_pass` reads the round, the pass `number` and the loop state that the pass before it carried: `held`, `seen`, `acked` and `posted`.
 - **The open runs.** `round_pass` also gives the open runs of the round as `runs`. `gather` waits for them, also when an earlier pass spawned them.

@@ -42,6 +42,7 @@ func stoppedRun(t *testing.T, s standIn) (agent.Result, string, time.Duration, i
 // runStandIn runs the stand-in under ctx with the limits and the log of spec. It returns the result and the pid of the stand-in.
 func runStandIn(ctx context.Context, t *testing.T, s standIn, spec agent.Spec) (agent.Result, int) {
 	t.Helper()
+	exectest.TakeInterrupt()
 
 	bin := t.TempDir()
 	script := "#!/bin/sh\n" +

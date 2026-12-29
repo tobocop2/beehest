@@ -71,11 +71,16 @@ func TestClient_ResumeOnThisBuildRefusesARunWhoseLeaseIsLive(t *testing.T) {
 	require.ErrorContains(t, err, "claim lease of")
 	require.ErrorContains(t, err, "ends at")
 	require.ErrorContains(t, err, "Stop that build first")
+	require.ErrorContains(t, err, "then run beehest resume "+testItem+" --on-this-build")
+	require.NotContains(t, err.Error(), "--on-this-file", "the move takes no new file")
 
 	row, rowErr := other.row(testRun)
 	require.NoError(t, rowErr)
 	assert.Equal(t, testVersion, buildVersion(row.ApplicationVersion), "a run with a live holder stays with its build")
 	assert.NotEqual(t, dbos.WorkflowStatusCancelled, row.Status, "a run with a live holder is not canceled")
+
+	expireLease(harness)
+	require.NoError(t, followMove(t, other, err))
 }
 
 func TestClient_ResumeOnThisBuildRefusesARunOfAnotherStepListVersion(t *testing.T) {

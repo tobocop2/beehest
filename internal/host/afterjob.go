@@ -29,15 +29,13 @@ const liveFoldersScript = `for d in "$1"/*/; do d=${d%/}; [ -f "$d/` + model.Job
 // Work that no running job answers for, and a repository that stays and cannot be read, are a refusal. shell is the command line of sh on the host.
 // A caller that stops the host uses Teardown, which leaves nothing out.
 func BankAfterJob(ctx context.Context, git, find, shell proc.Runner, root, private string, opts ...ScanOption) error {
-	scan := newScan(opts)
-
-	return lookAgain(ctx, func() error {
+	return lookAgain(ctx, private, opts, func(scan scanSettings) error {
 		repos, err := findRepos(ctx, find, root, liveFolders(ctx, shell, root))
 		if err != nil {
 			return err
 		}
 
-		missing, err := banked(ctx, git, scan.budget, repos, nil)
+		missing, err := banked(ctx, git, scan, repos, nil)
 		if err != nil || len(missing) == 0 {
 			return err
 		}
@@ -47,11 +45,16 @@ func BankAfterJob(ctx context.Context, git, find, shell proc.Runner, root, priva
 }
 
 // lookAgain runs look until it passes, finds no repository, or refuses twice in a row for the same reason, and at most maxLooks times.
-func lookAgain(ctx context.Context, look func() error) error {
+// A commit that one look named and that is gone at the end gets a warning, if WithLostWarnings asks for one.
+func lookAgain(ctx context.Context, private string, opts []ScanOption, look func(scanSettings) error) error {
+	scan := newScan(append(slices.Clip(opts), watchSightings))
+
+	defer scan.warnOfLost(ctx, private)
+
 	var last error
 
 	for range maxLooks {
-		err := look()
+		err := look(scan)
 		if err == nil || errors.Is(err, ErrNoRepos) || ctx.Err() != nil {
 			return err
 		}
