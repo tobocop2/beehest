@@ -696,7 +696,7 @@ func (r *staleRig) forkAt(t *testing.T, id, prefix string) string {
 	from, _, _ := strings.Cut(steps[at].StepName, "/")
 	fork, err := r.client.Fork(ForkRequest{Run: id, Step: from})
 	require.NoError(t, err)
-	require.Error(t, r.ends(t, fork), "the fork fails at its last command")
+	require.Error(t, r.ends(t, fork), "the fork reads a failure that it copied, or fails at its own command")
 
 	return fork
 }
