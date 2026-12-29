@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -126,6 +127,17 @@ func LookPath(binary, path string) (string, error) {
 	return "", exec.ErrNotFound
 }
 
+// lookExecutable returns the executable that binary names on the PATH of this process.
+// Unlike exec.LookPath, it goes past a relative folder to a later one, as LookPath does, so a doctor check and a run start the same program.
+func lookExecutable(binary string) (string, error) {
+	found, err := exec.LookPath(binary)
+	if errors.Is(err, exec.ErrDot) {
+		return LookPath(binary, os.Getenv("PATH"))
+	}
+
+	return found, err
+}
+
 // KillGroup ends the process group of a started command and the groups below it, as KillGroupID does. It fails with ESRCH when no member is left.
 func KillGroup(cmd *exec.Cmd) error {
 	return KillGroupID(cmd.Process.Pid)
@@ -215,6 +227,13 @@ func (r ExecRunner) command(ctx context.Context, args []string) (*exec.Cmd, func
 
 	cmd := GroupCommand(ctx, r.Binary, args, r.Dir)
 	cmd.Env = env
+
+	// The library stops at a relative PATH entry that holds the binary. The run then goes on to a later entry, as LookPath does.
+	if errors.Is(cmd.Err, exec.ErrDot) {
+		if found, err := lookExecutable(r.Binary); err == nil {
+			cmd.Path, cmd.Err = found, nil
+		}
+	}
 
 	return cmd, func() error { return nil }, nil
 }

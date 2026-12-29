@@ -313,3 +313,31 @@ func TestKillGroupID_KillsTheGroupOfAStartedCommand(t *testing.T) {
 	require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
 	require.Error(t, cmd.Wait())
 }
+
+func TestExecRunner_RelativePathEntryAgreesWithLookPath(t *testing.T) {
+	// No t.Parallel: the test changes the working folder, which the lookup of a relative entry reads.
+	work := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(work, "rel"), 0o700))
+	require.NoError(t, exectest.Write(filepath.Join(work, "rel", "gh"), "#!/bin/sh\necho relative\n"))
+
+	later := t.TempDir()
+	require.NoError(t, exectest.Write(filepath.Join(later, "gh"), "#!/bin/sh\necho later\n"))
+	runOnce(t, filepath.Join(later, "gh"))
+
+	t.Chdir(work)
+
+	// The folder is absolute: a relative one would be skipped by LookPath, which is the point.
+	path := "rel:" + later + ":/bin:/usr/bin"
+	t.Setenv("PATH", path)
+
+	want, err := proc.LookPath("gh", path)
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(later, "gh"), want)
+
+	for name, capped := range map[string]int{"plain": 0, "capped": 1000} {
+		t.Run(name, func(t *testing.T) {
+			done := proc.ExecRunner{Binary: "gh", MaxNewProcesses: capped}.Run(context.Background(), nil)
+			assert.Equal(t, model.CommandResult{Stdout: "later\n"}, done)
+		})
+	}
+}

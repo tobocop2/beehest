@@ -44,7 +44,7 @@ func (r ExecRunner) cappedCommand(ctx context.Context, args, env []string) (*exe
 		return nil, nil, err
 	}
 
-	found, err := exec.LookPath(target)
+	found, err := lookExecutable(target)
 	if err != nil {
 		return nil, nil, nil //nolint:nilerr // a binary that is not found is reported by the plain command
 	}
