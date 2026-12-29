@@ -268,6 +268,29 @@ func TestCorrection_AProviderLimitInTheCorrectionKeepsTheFault(t *testing.T) {
 	assert.Equal(t, badVerdict, seen[2].file)
 }
 
+func TestCorrection_AMoveToTheFallbackInTheCorrectionStartsFreshWithBothNotes(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	logins := &spentPool{clock: &fallbackClock{}}
+	logins.clock.set(fallbackStart)
+	rig.h.wall = logins.clock.now
+	rig.h.picker = logins
+	limit := agent.Result{Outcome: agent.OutcomeLimited, Session: "sess-limited", Limit: &agent.Limit{Kind: agent.LimitRate, ResetsAt: fallbackStart.Add(time.Hour)}}
+	record := rig.answers([]string{badVerdict, "", goodVerdict}, exited, limit, exited)
+
+	_, err := rig.run(t, showVerdict(verdictTwice+fallbackArg+`, model = "paid", `), againPrompt)
+
+	require.NoError(t, err)
+
+	seen := record.all()
+	require.Len(t, seen, 3)
+	assert.Equal(t, "free-model", seen[2].request.Model)
+	assert.Nil(t, seen[2].request.Lost, "the other runner does not hold the session")
+	assert.Contains(t, seen[2].request.Prompt, notAnObject)
+	assert.Contains(t, seen[2].request.Prompt, "rate limit")
+}
+
 func TestCorrection_AnEngineKilledInTheCorrectionKeepsTheFault(t *testing.T) {
 	t.Parallel()
 
