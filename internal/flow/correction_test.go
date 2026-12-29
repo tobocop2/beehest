@@ -113,9 +113,9 @@ func TestCorrection_ARefusedFileIsCorrectedInTheSameSession(t *testing.T) {
 			for _, text := range []string{lost.Continue, lost.Note} {
 				assert.Contains(t, text, c.reason)
 				assert.Contains(t, text, seen[1].request.OutputFile)
+				assertClaimsNoWork(t, text)
 			}
 
-			assert.Contains(t, lost.Continue, "do not do the step again")
 			assert.Equal(t, c.body, seen[1].file, "the refused file is there to correct")
 			assert.InDelta(t, 1, seen[1].paid, 0, "the session holds the cost of the refused run")
 			assert.Equal(t, seen[0].request.Prompt, seen[1].request.Prompt)
@@ -123,6 +123,133 @@ func TestCorrection_ARefusedFileIsCorrectedInTheSameSession(t *testing.T) {
 			assert.Equal(t, seen[0].request.Model, seen[1].request.Model)
 		})
 	}
+}
+
+// assertClaimsNoWork holds a correction to what beehest knows: it does not know whether the run before it did the work.
+func assertClaimsNoWork(t *testing.T, text string) {
+	t.Helper()
+
+	assert.Contains(t, text, "If the work of the step is complete, correct the file only. If it is not, complete the work, then write the file.")
+	assert.Contains(t, text, "An empty diff does not show that the work is complete.")
+	assert.NotContains(t, text, "did the work")
+	assert.NotContains(t, text, "do not do the step again")
+}
+
+func TestCorrection_AReadOnlyStepWithNoFileIsNotToldThatItsWorkIsDone(t *testing.T) {
+	t.Parallel()
+
+	silent := costing(1)
+	silent.Session = ""
+
+	for name, c := range map[string]struct {
+		end     agent.Result
+		resumed bool
+	}{
+		"resumed session": {costing(1), true},
+		"new agent":       {silent, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newAgentRig(t)
+			record := rig.answers([]string{"", goodVerdict}, c.end)
+
+			_, err := rig.run(t, showVerdict(verdictTwice+`edits = False, `), againPrompt)
+			require.NoError(t, err)
+
+			seen := record.all()
+			require.Len(t, seen, 2)
+
+			text := seen[1].request.Prompt
+			if c.resumed {
+				require.NotNil(t, seen[1].request.Lost)
+				text = seen[1].request.Lost.Continue
+			}
+
+			assert.Contains(t, text, noFile)
+			assertClaimsNoWork(t, text)
+		})
+	}
+}
+
+func TestCorrection_ARefusalAdvisesNoListTextForNothingToReport(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	record := rig.answers([]string{`{"verdict":[]}`, goodVerdict}, costing(1))
+
+	_, err := rig.run(t, showVerdict(verdictTwice), againPrompt)
+	require.NoError(t, err)
+
+	text := record.all()[1].request.Lost.Continue
+	assert.Contains(t, text, "Where the step asks for an empty text when you have nothing, write an empty text")
+	assert.NotContains(t, text, "[]")
+}
+
+func TestCorrection_AResumeAfterRefusedEditsStartsANewAgent(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	denied := costing(1)
+	denied.Denials = []agent.Denial{{Tool: "Edit", Target: filepath.Join(rig.dir, "a.go"), Edit: true}}
+	record := rig.answers([]string{badVerdict, "", goodVerdict}, costing(1), denied, costing(1))
+	engine, client := rig.failedOnce(t, showVerdict(verdictTwice), againPrompt, "refused")
+
+	_, err := resumeAndJoin(t, engine, client)
+	require.NoError(t, err)
+
+	seen := record.all()
+	require.Len(t, seen, 3)
+	assert.Nil(t, seen[2].request.Lost)
+	assert.Equal(t, seen[0].request.Prompt, seen[2].request.Prompt)
+}
+
+func TestCorrection_ALongReasonIsCutAndSaysSo(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+
+	var shown lockedBuffer
+
+	rig.h.opts.Progress = &shown
+	long := `{"verdict":{"v":"` + strings.Repeat("x", 100_000) + `"}}`
+	record := rig.answers([]string{long}, costing(1))
+	flow := bodyFlow("a = " + agentCallText(`outputs = {"verdict": {"type": "integer"}}, output_tries = 2, `) + "\n")
+
+	_, err := rig.run(t, flow, againPrompt)
+
+	require.Error(t, err)
+	assert.Less(t, len(err.Error()), 3000)
+	assert.Contains(t, err.Error(), "(cut)")
+
+	seen := record.all()
+	require.Len(t, seen, 2)
+	require.NotNil(t, seen[1].request.Lost)
+	assert.Less(t, len(seen[1].request.Lost.Continue), 3000)
+	assert.Contains(t, seen[1].request.Lost.Continue, "(cut)")
+
+	for _, line := range refusalLines(shown.String()) {
+		assert.Less(t, len(line), 3000)
+		assert.Contains(t, line, "(cut)")
+	}
+}
+
+func TestCorrection_ACorrectionThatNamesNoSessionCountsTheCostOfItsSessionOnce(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	silent := costing(1)
+	silent.Session = ""
+	record := rig.answers([]string{badVerdict, badVerdict, goodVerdict}, costing(1), silent, costing(1))
+
+	_, err := rig.run(t, showVerdict(`outputs = ["verdict"], output_tries = 3, `), againPrompt)
+	require.NoError(t, err)
+
+	seen := record.all()
+	require.Len(t, seen, 3)
+	require.NotNil(t, seen[2].request.Lost)
+	assert.Equal(t, "sess-1", seen[2].request.Lost.Session)
+	assert.InDelta(t, 2, seen[2].paid, 0, "the session holds the cost of both refused runs")
 }
 
 func TestCorrection_TheKeptFileIsANewFileSoALinkToTheOldOneStaysAsItWas(t *testing.T) {
