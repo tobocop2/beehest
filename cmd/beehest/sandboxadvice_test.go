@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,7 +28,7 @@ func TestSandboxRefusalOf_OnlyARefusalThatOffersNoSandboxSaysToRemoveTheKeyword(
 	type setup struct {
 		agent                                  model.Agent
 		goos                                   string
-		noFolder, noHome, noServer, noEnforcer bool
+		noFolder, noHome, noEnforcer bool
 		nilEnforcer                            bool
 	}
 
@@ -141,8 +142,8 @@ func dryOutput(t *testing.T, more string, mode model.SandboxMode, check func(str
 
 	var out bytes.Buffer
 
-	// The error of the run is in the output, which each case reads.
-	_ = flow.DryRun(t.Context(), stepModules(), file, "12", map[string]string{}, &out, flow.WithSandbox(mode), flow.WithSandboxCheck(check))
+	err := flow.DryRun(t.Context(), stepModules(), file, "12", map[string]string{}, &out, flow.WithSandbox(mode), flow.WithSandboxCheck(check))
+	assert.Equal(t, strings.Contains(out.String(), "cannot run this step"), err != nil, "only a refusal fails the run: %s", out.String())
 
 	return out.String()
 }
