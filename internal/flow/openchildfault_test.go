@@ -83,7 +83,7 @@ func TestOpenChild_AStoreThatFailsLeavesTheChildAsItEnded(t *testing.T) {
 
 		rig := newFaultRig(t, base)
 
-		for list, want := range []string{"read workflow " + childOne, "list the runs of item 21", "read workflow " + testRun, "read workflow " + childOne, "list the runs of item 21"} {
+		for list, want := range []string{"read workflow " + childOne, "list the runs of item 21", "read the run " + testRun, "read workflow " + testRun, "read workflow " + childOne, "list the runs of item 21", "read the run " + testRun} {
 			require.ErrorContains(t, rig.open(t, &forkFault{failList: list + 1}), want, "list %d", list+1)
 		}
 
@@ -106,7 +106,7 @@ func TestOpenChild_AChildThatIsOpenUnderTheLockIsLeft(t *testing.T) {
 		t.Helper()
 
 		rig := newFaultRig(t, base)
-		require.NoError(t, rig.open(t, &forkFault{list: showsOpen(childOne, 4)}))
+		require.NoError(t, rig.open(t, &forkFault{list: showsOpen(childOne, 5)}))
 	})
 }
 
@@ -169,5 +169,74 @@ func TestNoteResume_AStoreThatFailsNamesTheRun(t *testing.T) {
 		}
 
 		rig.client.flow = rig.store
+	})
+}
+
+// TestClaimWait_OnlyAStampOfThisResumeCounts has the stamp of each resume on a child that ended, and then on a child that the store shows as open.
+func TestClaimWait_OnlyAStampOfThisResumeCounts(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newFaultRig(t, base)
+		child, err := rig.client.row(childOne)
+		require.NoError(t, err)
+
+		rig.set(t, testRun, resumeAttribute, resumeNote{Run: testRun, Number: 2})
+
+		for number, want := range []string{"", "", "21"} {
+			rig.set(t, childOne, openedAttribute, openedStamp{Run: testRun, Number: number, Ended: child.CompletedAt.UnixMilli()})
+			require.Equal(t, want, rig.claimWait(t, dbos.WorkflowStatusPending, &forkFault{}), "the stamp of the resume %d", number)
+		}
+
+		require.Empty(t, rig.claimWait(t, dbos.WorkflowStatusError, &forkFault{}), "a run that ended")
+		require.Empty(t, rig.claimWait(t, dbos.WorkflowStatusPending, &forkFault{list: showsOpen(childOne, 1)}), "a child that runs again")
+	})
+}
+
+// claimWait reads the wait of the test run over the fault, with the run in the state.
+func (r *faultRig) claimWait(t *testing.T, state dbos.WorkflowStatusType, fault *forkFault) string {
+	t.Helper()
+
+	var progress RunProgress
+
+	require.NoError(t, r.addWait(t, state, fault, &progress))
+
+	return progress.ClaimWait
+}
+
+func (r *faultRig) addWait(t *testing.T, state dbos.WorkflowStatusType, fault *forkFault, progress *RunProgress) error {
+	t.Helper()
+
+	row, err := r.client.row(testRun)
+	require.NoError(t, err)
+
+	row.Status = state
+
+	r.client.flow = fault.over(r.store)
+	err = r.client.addClaimWait(row, progress)
+	r.client.flow = r.store
+
+	return err
+}
+
+// TestClaimWait_AReadThatFailsNamesTheRun fails one read at a time, and has a note and a stamp that beehest did not write.
+func TestClaimWait_AReadThatFailsNamesTheRun(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newFaultRig(t, base)
+		rig.set(t, testRun, resumeAttribute, resumeNote{Run: testRun, Number: 1})
+
+		for list, want := range []string{"read the run " + testRun, "read the children of " + testRun} {
+			require.ErrorContains(t, rig.addWait(t, dbos.WorkflowStatusPending, &forkFault{failList: list + 1}, &RunProgress{}), want)
+		}
+
+		rig.set(t, childOne, openedAttribute, "text")
+		require.ErrorContains(t, rig.addWait(t, dbos.WorkflowStatusPending, &forkFault{}, &RunProgress{}), "read the stamp of run "+childOne)
+
+		rig.set(t, testRun, resumeAttribute, "text")
+		require.ErrorContains(t, rig.addWait(t, dbos.WorkflowStatusPending, &forkFault{}, &RunProgress{}), "read the note of the last resume of run "+testRun)
 	})
 }
