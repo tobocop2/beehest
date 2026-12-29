@@ -61,7 +61,8 @@ func counted(t *testing.T, conn *pgx.Conn, query string, args ...any) int {
 // The queries about the turns of one database.
 const (
 	heldTurns    = `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND objid = $1::bigint AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
-	askedTurns   = `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE 'SELECT pg_try_advisory_xact_lock%'`
+	askedTurns   = `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND (query LIKE '%pg_try_advisory_xact_lock(%' OR query = 'ROLLBACK')`
+	waitingTurns = `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle' AND query = 'ROLLBACK'`
 	librarySpace = `SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'dbos'`
 )
 
@@ -101,7 +102,8 @@ func TestOpenClient_ACommandMakesNoTableWhileAnotherHasTheTurnAndGoesOnWhenThatO
 
 	second := openInBackground(t, h, openLimit)
 
-	soon(t, func() bool { return counted(t, watch, askedTurns) == 2 }, "the second command asks for the turn")
+	// A command that waits holds no transaction: an index build could wait for its end.
+	soon(t, func() bool { return counted(t, watch, waitingTurns) == 1 }, "the second command asks for the turn and ends the transaction of its try")
 	assert.Zero(t, counted(t, watch, librarySpace), "the second command made nothing")
 	assert.Empty(t, second, "the second command waits")
 
@@ -155,6 +157,32 @@ func TestOpenClient_AnAddressWithASettingOfThePoolOpens(t *testing.T) {
 	client, err := OpenClient(t.Context(), opts, ReleaseDeps{})
 	require.NoError(t, err)
 	require.NoError(t, client.Close())
+}
+
+// A server can refuse the lock to a role. The connection that asked stays open until the command closes it.
+func TestTakeMigrationTurn_ARefusedCommandLeavesNoSession(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+	admin := session(t, h.opts.Database)
+
+	var role string
+
+	require.NoError(t, admin.QueryRow(t.Context(), `SELECT current_database() || '_refused'`).Scan(&role))
+	execAll(t, admin, `CREATE ROLE `+role+` LOGIN PASSWORD 'refused'`, `REVOKE EXECUTE ON FUNCTION pg_try_advisory_xact_lock(bigint) FROM PUBLIC`)
+	t.Cleanup(func() { _, _ = admin.Exec(context.WithoutCancel(t.Context()), `DROP ROLE `+role) })
+
+	address, err := url.Parse(h.opts.Database.URL())
+	require.NoError(t, err)
+
+	address.User = url.UserPassword(role, "refused")
+	database, err := config.ParseDatabase(address.String())
+	require.NoError(t, err)
+
+	_, err = takeMigrationTurn(t.Context(), poolOf(t, database))
+
+	require.ErrorContains(t, err, "permission denied")
+	soon(t, func() bool { return counted(t, admin, `SELECT count(*) FROM pg_stat_activity WHERE usename = $1`, role) == 0 }, "the refused command closes its connection")
 }
 
 // The stores wait for their own lock inside a statement. A command that makes the tables of the library takes another lock.

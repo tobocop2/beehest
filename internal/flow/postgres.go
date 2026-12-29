@@ -18,11 +18,13 @@ const (
 	// migrationLockKey is the key of the advisory lock that lets one process at a time make the tables of the workflow library.
 	// It is not the key of the stores: an opener waits for that lock inside a statement, and an index build of the library waits for every such statement.
 	migrationLockKey = 4_131_306
-	// openMigrationTurn begins the transaction that holds the lock. It is read committed, so between two statements it holds no snapshot that an index build waits for,
+	// openMigrationTurn begins the transaction of one try. It is read committed, so between two statements it holds no snapshot that an index build waits for,
 	// and no idle limit of the server ends it while the tables are made.
-	openMigrationTurn = `BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL idle_in_transaction_session_timeout = 0; ` + freeWhenDead
+	openMigrationTurn = `BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL idle_in_transaction_session_timeout = 0`
 	// tryMigrationLock takes the lock until the transaction ends, or answers false at once. A statement that waited for the lock would hold the snapshot that the index build of the holder waits for.
 	tryMigrationLock = `SELECT pg_try_advisory_xact_lock(`
+	// dropMigrationTurn ends the transaction of a try that got no lock.
+	dropMigrationTurn = `ROLLBACK`
 	// migrationPause is the time between two tries for the lock.
 	migrationPause = 100 * time.Millisecond
 )
@@ -109,7 +111,7 @@ func takeMigrationTurn(ctx context.Context, pool *pgxpool.Pool) (*pgx.Conn, erro
 		return nil, err
 	}
 
-	_, err = turn.Exec(ctx, openMigrationTurn)
+	_, err = turn.Exec(ctx, freeWhenDead)
 
 	for mine := false; err == nil && !mine; {
 		if mine, err = tryTurn(ctx, turn); err == nil && !mine {
@@ -127,14 +129,20 @@ func takeMigrationTurn(ctx context.Context, pool *pgxpool.Pool) (*pgx.Conn, erro
 	return turn, nil
 }
 
-// tryTurn asks for the lock once. It sends a plain query: a prepared one keeps its snapshot until the transaction ends, and the index build would wait for it.
+// tryTurn asks for the lock once, in a transaction of its own. An index build that sees the snapshot of a try waits for the end of that transaction,
+// so a command that got no lock ends it at once. The query is a plain one: a prepared one keeps its snapshot until the transaction ends.
 func tryTurn(ctx context.Context, turn *pgx.Conn) (bool, error) {
-	results, err := turn.PgConn().Exec(ctx, tryMigrationLock+strconv.Itoa(migrationLockKey)+")").ReadAll()
+	results, err := turn.PgConn().Exec(ctx, openMigrationTurn+"; "+tryMigrationLock+strconv.Itoa(migrationLockKey)+")").ReadAll()
 	if err != nil {
 		return false, err
 	}
 
-	return string(results[0].Rows[0][0]) == "t", nil
+	mine := string(results[len(results)-1].Rows[0][0]) == "t"
+	if !mine {
+		_, err = turn.Exec(ctx, dropMigrationTurn)
+	}
+
+	return mine, err
 }
 
 // endMigrationTurn closes the connection of a turn, which frees the lock.
