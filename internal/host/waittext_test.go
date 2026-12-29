@@ -30,7 +30,7 @@ func TestWaitText_NamesTheJobsThatHaveThePlaceNow(t *testing.T) {
 	}{
 		"a_holder_with_no_unit": {[]string{"slot", "full", "1"}, "waits for a slot of the class full"},
 		"a_free_slot":           {[]string{"slot", "gate", "4"}, "waits to start; a slot of the class gate is free"},
-		"two_canceled_holders":  {[]string{"slot", "gate", "2"}, "waits for a slot of the class gate; job beehest-a (canceled) and job beehest-b (canceled) have the places; " +
+		"two_canceled_holders": {[]string{"slot", "gate", "2"}, "waits for a slot of the class gate; job beehest-a (canceled) and job beehest-b (canceled) have the places; " +
 			"free it with `systemctl --user stop beehest-a beehest-b` on the host"},
 		"no_holder":            {[]string{"slot", "other", "1"}, "waits to start; a slot of the class other is free"},
 		"no_whole_host_holder": {[]string{"whole"}, "waits for the job that takes the whole host"},
