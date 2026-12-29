@@ -161,6 +161,7 @@ func TestRefuseUnrecordedPass_ARefusalThatReadsNoStoreKeepsItsCause(t *testing.T
 	held, err := ledger.Open(t.Context(), config.Database{}, h.opts.StateDir)
 	require.NoError(t, err)
 	require.NoError(t, refuseUnrecordedPass(t.Context(), engine.store(), held, config.Database{}), "the ledger of the store has a row for each of its passes")
+	require.NoError(t, recordedPass(t.Context(), held, passID(testRoundBase, 1, 1)+"-1"), "a run that is no pass needs no row")
 	require.NoError(t, held.Close())
 
 	err = refuseUnrecordedPass(t.Context(), engine.store(), held, config.Database{})
