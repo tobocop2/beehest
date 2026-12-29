@@ -1099,11 +1099,9 @@ func (e *Engine) start(in ItemInput, attempt int) (dbos.WorkflowHandle[ItemResul
 	return e.launch(e.ctx, in.withGitFolder(e.deps.GitFolders, e.deps.Repository), dbos.WithWorkflowID(runID(in.Item, attempt)))
 }
 
-// launch starts an item run of this engine, which records the id of the state folder of the engine.
+// launch starts an item run of this engine, see startedIn.
 func (e *Engine) launch(ctx dbos.Context, in ItemInput, options ...dbos.WorkflowOption) (dbos.WorkflowHandle[ItemResult], error) {
-	in.StateID = stateIDOf(e.dir)
-
-	return dbos.RunWorkflow(ctx, e.item, in, options...)
+	return dbos.RunWorkflow(ctx, e.item, in.startedIn(e.dir), options...)
 }
 
 // pickLogin reads the pool once. It refuses an empty pick.

@@ -25,7 +25,7 @@ type freshLife struct {
 	taken  int
 }
 
-func (l *freshLife) Claim(ctx context.Context, project, item string) (string, error) {
+func (l *freshLife) Claim(ctx context.Context, project, item, _ string) (string, error) {
 	l.mu.Lock()
 	l.count++
 	owner := fmt.Sprintf("tok%d", l.count)

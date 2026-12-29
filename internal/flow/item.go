@@ -43,6 +43,8 @@ type ItemInput struct {
 	StartLimited bool `json:"start_limited,omitempty"`
 	// StateID names the state folder that started the run, see stateIDOf. It is empty for a run recorded before the field existed.
 	StateID string `json:"state_id,omitempty"`
+	// ClaimKey is the random part of the key that names the take of the claim, see claimKey. The start of the run records it, so it is durable before the take. It is empty for a run recorded before the field existed.
+	ClaimKey string `json:"claim_key,omitempty"`
 	// OnOpen is what this start does with an open run of the item. It is an instruction of the start, not state of the run, so the store never holds it: a resume and a replay read it empty.
 	OnOpen workflow.OnOpen `json:"-"`
 	// Debounce is the window that holds this start back. A later start of the item in the window takes the place of this one. It is an instruction of the start, so the store never holds it. Zero starts at once.
@@ -502,6 +504,7 @@ func (e *Engine) begin(ctx dbos.Context, in ItemInput) (opening, claimTake, erro
 }
 
 // claim takes the claim of an item and returns its owner token and the time the take began. A resumed or forked run replays this step, makes no take and waits for nothing, so its time is zero.
+// A run that stops after the take and before the record of this step runs the step again. The take has the same key then, so it gets the same token and the claim that the run holds already.
 // The take waits for the release of an earlier attempt of the item first, as a replace starts the next attempt before the engine released the one it canceled.
 func (e *Engine) claim(ctx dbos.Context, in ItemInput) (string, time.Time, error) {
 	var took time.Time
@@ -513,7 +516,7 @@ func (e *Engine) claim(ctx dbos.Context, in ItemInput) (string, time.Time, error
 
 		took = e.deps.Clock.now()
 
-		return e.deps.Lifecycle.Claim(c, in.Project, in.Item)
+		return e.deps.Lifecycle.Claim(c, in.Project, in.Item, in.claimKey(workflowID(ctx)))
 	})
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("%s of item %s: %w", model.StepClaim, in.Item, err)

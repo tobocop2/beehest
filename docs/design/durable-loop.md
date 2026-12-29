@@ -68,7 +68,7 @@ When an engine already holds the state folder (`beehest serve` or another `beehe
 The workflow runs these steps in order:
 
 1. Read who wrote the item, in the step `origin`. A foreign item that the run may not hold ends the run here, with no claim (see [trust](trust.md)).
-2. Claim the item.
+2. Claim the item (see "The key of the claim").
 3. For a round item, make its worktree in a recorded step that stores the commit of the worktree (see "The folder of a program" in the workflow files). A resume replays the step, so the run keeps the commit that it started on, and a later step makes a removed worktree again at that commit. Any other item gets its worktree from its first `agent` call. The phase of each `agent` call also makes a removed worktree again before its agent starts, from the branch of the item or at the stored commit of a round item.
 4. Run `main(item)` of the workflow file on one Starlark thread. Each builtin call runs as a recorded step, so a restart replays `main` and skips the steps that finished. Then run `finish(item)` if the file defines it, unless the run was canceled.
 5. Release the worktree, then release the claim.
@@ -731,6 +731,12 @@ For each picked run, the command makes the same call as `beehest answer <item> <
 
 ### Claim beat
 
+#### The key of the claim
+
+The claim and the record of the claim step are two writes to two stores. A process can stop between them. One such stop is normal: `beehest run` of a round ends after its pass, while the next pass takes the claim of the round. The claim is then held, the step has no record, and the next engine runs the step again.
+
+So the owner of the claim is known before the take. The start of a run records a random key in its input, and the owner token is a hash of that key and the run id. The repeated step makes the same token, finds its own claim and renews the lease. A claim of any other owner is refused as before.
+
 #### The tick
 
 A tick runs every 2 seconds in each running `beehest run` process. Each tick reads only the runs that the process executes, then renews each claim that the process holds.
@@ -741,7 +747,7 @@ Each renewal has its own timeout of 30 seconds, and never more than the time lef
 
 The lease lasts 5 minutes. The engine stops trusting a claim 2 seconds (one tick) before the lease can end: 4 minutes 58 seconds after the start of the last good renewal.
 
-- For a claim that the run took, the start is the start of the take.
+- For a claim that the run took, the start is the start of the take. A take of a claim that the run holds already renews its lease first.
 - A run that continues or resumes did not make the take, so it needs one good renewal before its first step.
 
 The engine counts the time on the monotonic clock and on the wall clock, and it uses the longer count. The monotonic clock stops while the machine sleeps, and the lease in the tracker does not. The engine never compares `lease_expires_at` with the clock, so the only error it can make is to stop early.
@@ -1281,7 +1287,7 @@ When the store refuses the record of a step, the step records its failure at onc
 - A cancelled run that left its claim gives it back at the next `beehest run`. So run that first, then run `resume` again.
 - The run uses the fresh claim for its beat and its release.
 - The token of the fresh claim is in `owners/<run id>` in the state folder. The file ends with the run: a release that works, or the deletion of the run by the retention, removes it.
-- A run whose claim step never finished takes no claim at `resume`. The step claims when the run continues.
+- A run whose claim step never finished takes no claim at `resume`. The step claims when the run continues, with the key of the run.
 
 No engine renews the fresh claim between `beehest resume` and the next `beehest run`. So run the item within 5 minutes after the resume. When the lease of the fresh claim ends, any other `beehest run` can take the item.
 
