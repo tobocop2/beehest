@@ -61,7 +61,7 @@ func TestRealOpenCode_TheErrorOfAConfigThatItDoesNotAcceptShowsNoValueOfAFile(t 
 }
 
 // assertConfigSkipped checks a run of OpenCode 2.x on a config that it does not accept: the error output is empty, and the step has no provider, so it does not
-// start under a sandbox, and ends with no model without one. The log of OpenCode, which a run with no sandbox leaves, says that it skipped the config.
+// start under a sandbox, and ends with no model without one. After a run with no sandbox, the config command says that OpenCode keeps nothing of the file.
 func assertConfigSkipped(t *testing.T, got opencodeRun, rig *sandboxRig, box *model.Sandbox) {
 	t.Helper()
 
@@ -78,9 +78,40 @@ func assertConfigSkipped(t *testing.T, got opencodeRun, rig *sandboxRig, box *mo
 	assert.Equal(t, agent.OutcomeExited, got.result.Outcome, got.describe())
 	assert.Contains(t, got.result.Note, "Model unavailable: fake/fake-model", got.describe())
 
+	printed, err := byHand(t, rig, box, showConfig2x())
+	require.NoError(t, err, printed)
+	assert.Contains(t, printed, `"info": {}`, "OpenCode kept nothing of the file")
+	assert.NotContains(t, printed, fileValue)
+	assert.NotContains(t, openCodeLogs(t, rig.home), fileValue, "the log holds no value of a file")
+}
+
+// showConfig2x is the command that shows what OpenCode 2.x read of its config. --standalone keeps it from a background service, which would outlive the test.
+func showConfig2x() []string { return []string{"opencode", "debug", "config", "--standalone"} }
+
+// byHand runs the command as a user does after a step of the rig, in its work folder, and returns what it printed.
+func byHand(t *testing.T, rig *sandboxRig, box *model.Sandbox, words []string) (string, error) {
+	t.Helper()
+
+	command := exec.CommandContext(t.Context(), words[0], words[1:]...) //nolint:gosec // G204: the words of the test or of the error of the pinned OpenCode
+	command.Dir = rig.work
+	command.Env = []string{"PATH=" + rig.f.agents.env["PATH"], "HOME=" + rig.home}
+
+	if box != nil {
+		command.Env = append(command.Env, "XDG_CONFIG_HOME="+rig.f.agents.runners[0].ConfigDir)
+	}
+
+	printed, err := command.CombinedOutput()
+
+	return string(printed), err
+}
+
+// openCodeLogs returns the text of each log of OpenCode below home. A run writes a log or not.
+func openCodeLogs(t *testing.T, home string) string {
+	t.Helper()
+
 	var logs strings.Builder
 
-	require.NoError(t, filepath.WalkDir(rig.home, func(path string, entry fs.DirEntry, err error) error {
+	require.NoError(t, filepath.WalkDir(home, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || entry.Name() != "opencode.log" {
 			return err
 		}
@@ -91,8 +122,7 @@ func assertConfigSkipped(t *testing.T, got opencodeRun, rig *sandboxRig, box *mo
 		return err
 	}))
 
-	assert.Contains(t, logs.String(), "kind=invalid", "OpenCode says in its log that it skipped the config")
-	assert.NotContains(t, logs.String(), fileValue, "the log holds no value of a file")
+	return logs.String()
 }
 
 // The command that the error output of 1.x names shows the full message in the work folder, for the config of the home folder and for the one of the runner.
@@ -108,8 +138,8 @@ func TestRealOpenCode_TheConfigCommandShowsWhatOpenCodeSaysOfAConfigThatItDoesNo
 
 			got, rig, oc := runWithWrongConfig(t, `{"model":["{file:SECRET}"]}`, box)
 
-			// 2.x names no command. --standalone keeps the command from a background service of OpenCode, which would outlive the test.
-			words := []string{"opencode", "debug", "config", "--standalone"}
+			// 2.x names no command.
+			words := showConfig2x()
 			if !oc.two {
 				_, rest, _ := strings.Cut(got.result.Stderr, "run `")
 				command, _, found := strings.Cut(rest, "`")
@@ -118,27 +148,19 @@ func TestRealOpenCode_TheConfigCommandShowsWhatOpenCodeSaysOfAConfigThatItDoesNo
 				words = strings.Fields(command)
 			}
 
-			byHand := exec.CommandContext(t.Context(), words[0], words[1:]...)
-			byHand.Dir = rig.work
-			byHand.Env = []string{"PATH=" + rig.f.agents.env["PATH"], "HOME=" + rig.home}
-
-			if box != nil {
-				byHand.Env = append(byHand.Env, "XDG_CONFIG_HOME="+rig.f.agents.runners[0].ConfigDir)
-			}
-
-			printed, err := byHand.CombinedOutput()
+			printed, err := byHand(t, rig, box, words)
 
 			if oc.two {
-				require.NoError(t, err, string(printed))
-				assert.Contains(t, string(printed), "opencode.json", "the command reads the file")
-				assert.Contains(t, string(printed), `"info": {}`, "OpenCode kept nothing of the file")
-				assert.NotContains(t, string(printed), fileValue)
+				require.NoError(t, err, printed)
+				assert.Contains(t, printed, "opencode.json", "the command reads the file")
+				assert.Contains(t, printed, `"info": {}`, "OpenCode kept nothing of the file")
+				assert.NotContains(t, printed, fileValue)
 
 				return
 			}
 
 			require.Error(t, err, "OpenCode refuses the config by hand too")
-			assert.Contains(t, string(printed), "↳ Expected string | undefined, got [\""+fileValue+"\"] model")
+			assert.Contains(t, printed, "↳ Expected string | undefined, got [\""+fileValue+"\"] model")
 		})
 	}
 }
