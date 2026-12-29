@@ -86,6 +86,8 @@ func TestGroupCommand_EachCancelGivesAProcessThatIsLeftToTheFunctionOfTheContext
 
 			require.Error(t, cmd.Wait())
 
+			require.Len(t, noted, 1, "the cancel gave nothing to the function of the context")
+
 			var left *proc.LeftError
 
 			require.ErrorAs(t, <-noted, &left)
