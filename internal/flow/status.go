@@ -799,17 +799,26 @@ func (c *Client) heldByOthers(id string) (map[string]bool, error) {
 			continue
 		}
 
-		steps, err := dbos.GetWorkflowSteps(c.flow, one.Status.ID)
-		if err != nil {
-			return nil, fmt.Errorf("read the steps of %s: %w", one.Status.ID, err)
-		}
-
-		for _, step := range steps {
-			held[step.ChildWorkflowID] = true
+		if err := c.addStartedBy(held, one.Status.ID); err != nil {
+			return nil, err
 		}
 	}
 
 	return held, nil
+}
+
+// addStartedBy adds to held each child that a step of the run id records.
+func (c *Client) addStartedBy(held map[string]bool, id string) error {
+	steps, err := dbos.GetWorkflowSteps(c.flow, id)
+	if err != nil {
+		return fmt.Errorf("read the steps of %s: %w", id, err)
+	}
+
+	for _, step := range steps {
+		held[step.ChildWorkflowID] = true
+	}
+
+	return nil
 }
 
 // tellParent sends the end notice of a canceled run to the run that spawned it, so a first_of of the parent wakes at once: a canceled run sends no notice of its own.
