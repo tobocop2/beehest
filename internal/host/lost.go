@@ -22,8 +22,9 @@ const (
 	answerHoldsNot = 4
 )
 
-// hasScript asks the repository at $1 for the commit $2. A folder that is gone holds nothing. A repository that is there and cannot be read gives no answer.
-const hasScript = `[ -e "$1" ] || exit 4; cd "$1" && git rev-parse --git-dir >/dev/null 2>&1 || exit 3; git cat-file -e "$2^{commit}" 2>/dev/null && exit 0; exit 4`
+// hasScript asks the repository at $1 for the commit $2. A folder that is gone holds nothing. A repository that is there and cannot be read gives no answer:
+// git looks for it in that folder only, so no repository above the folder answers in its place.
+const hasScript = `[ -e "$1" ] || exit 4; export GIT_CEILING_DIRECTORIES="${1%/*}"; cd "$1" && git rev-parse --git-dir >/dev/null 2>&1 || exit 3; git cat-file -e "$2^{commit}" 2>/dev/null && exit 0; exit 4`
 
 // holdsScript asks the remote at $1 for the commit $2, into a new repository that it deletes again. The repository takes the object format of the commit.
 // The remote does not hold the commit when the fetch fails and the remote still lists its refs. A remote that does not list them gives no answer.
