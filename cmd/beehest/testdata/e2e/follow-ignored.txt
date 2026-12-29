@@ -22,6 +22,12 @@ exec sleep 2
 exec sh -c 'kill -0 "$(cat view.pid)"'
 exec sh -c 'kill "$(cat view.pid)"'
 wait view
+
+# Without it, an interrupt leaves the view, and the run goes on.
+! exec sh -c 'echo $$ > view.pid; exec beehestmain status paint-door --follow > again.out' &again&
+waitline again.out 'I paint'
+exec sh -c 'kill -INT "$(cat view.pid)"'
+wait again
 exec sh -c ': > release'
 wait run
 stdout 'item paint-door finished'
