@@ -122,7 +122,7 @@ func schemaCurrent(ctx context.Context, tx *sql.Tx, file SQLiteFile) (bool, erro
 	case errors.Is(err, sql.ErrNoRows):
 		return false, nil
 	case err == nil && version != int64(file.Version):
-		return false, fmt.Errorf("the %s store has schema version %d, and this build knows version %d. Use a build that knows version %d", file.Store, version, file.Version, version)
+		return false, fmt.Errorf("the %s store has schema version %d, and this build knows version %d. Use a build that knows version %d, or set BEEHEST_DATABASE_URL to the address of a new, empty database", file.Store, version, file.Version, version)
 	}
 
 	// The version row of this build gives true. Any other error of the read gives false and the error.
