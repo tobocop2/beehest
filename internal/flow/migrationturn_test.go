@@ -204,6 +204,40 @@ func TestTakeMigrationTurn_ARefusedCommandLeavesNoSession(t *testing.T) {
 	assert.ErrorIs(t, dialed[0].SetDeadline(time.Time{}), net.ErrClosed, "the refused command closes its connection")
 }
 
+// The server goes on with the index build of a command that died. The next command waits for its end: its migration would drop the half built index.
+func TestOpenClient_ACommandWaitsForTheIndexBuildThatADeadCommandLeft(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+	require.NoError(t, <-openInBackground(t, h, openLimit))
+
+	watch := session(t, h.opts.Database)
+
+	// This snapshot holds the build back, so it lasts as long as the test wants.
+	older := session(t, h.opts.Database)
+	execAll(t, older, `BEGIN ISOLATION LEVEL REPEATABLE READ`, `SELECT 1`)
+
+	left := session(t, h.opts.Database)
+	built := make(chan error, 1)
+
+	go func() {
+		_, err := left.Exec(t.Context(), `CREATE INDEX CONCURRENTLY left_behind ON dbos.workflow_status (workflow_uuid)`)
+		built <- err
+	}()
+
+	soon(t, func() bool {
+		return counted(t, watch, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'virtualxid' AND query LIKE '%left_behind%'`) == 1
+	}, "the index build waits for the older snapshot")
+
+	opened := openInBackground(t, h, openLimit)
+
+	soon(t, func() bool { return counted(t, watch, waitingTurns) == 1 }, "the command waits for the build")
+
+	execAll(t, older, `COMMIT`)
+	require.NoError(t, <-built)
+	require.NoError(t, <-opened)
+}
+
 // The stores wait for their own lock inside a statement. A command that makes the tables of the library takes another lock.
 func TestOpenClient_TheTablesAreMadeWhileAStoreMakesItsOwn(t *testing.T) {
 	t.Parallel()

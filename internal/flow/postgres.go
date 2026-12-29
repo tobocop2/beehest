@@ -23,6 +23,10 @@ const (
 	openMigrationTurn = `BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL idle_in_transaction_session_timeout = 0`
 	// tryMigrationLock takes the lock until the transaction ends, or answers false at once. A statement that waited for the lock would hold the snapshot that the index build of the holder waits for.
 	tryMigrationLock = `SELECT pg_try_advisory_xact_lock(`
+	// noIndexWork ends the try: the answer is yes only while no session builds or drops an index of the library. The server goes on with such a statement
+	// after its command died, and the migration of the next command would drop the index under it. Autovacuum takes the same lock and is not counted.
+	noIndexWork = `) AND NOT EXISTS (SELECT FROM pg_locks l JOIN pg_class c ON c.oid = l.relation JOIN pg_namespace n ON n.oid = c.relnamespace ` +
+		`JOIN pg_stat_activity a USING (pid) WHERE n.nspname = 'dbos' AND l.mode = 'ShareUpdateExclusiveLock' AND a.backend_type = 'client backend' AND a.datname = current_database())`
 	// dropMigrationTurn ends the transaction of a try that got no lock.
 	dropMigrationTurn = `ROLLBACK`
 	// migrationPause is the time between two tries for the lock.
@@ -132,7 +136,7 @@ func takeMigrationTurn(ctx context.Context, pool *pgxpool.Pool) (*pgx.Conn, erro
 // tryTurn asks for the lock once, in a transaction of its own. An index build that sees the snapshot of a try waits for the end of that transaction,
 // so a command that got no lock ends it at once. The query is a plain one: a prepared one keeps its snapshot until the transaction ends.
 func tryTurn(ctx context.Context, turn *pgx.Conn) (bool, error) {
-	results, err := turn.PgConn().Exec(ctx, openMigrationTurn+"; "+tryMigrationLock+strconv.Itoa(migrationLockKey)+")").ReadAll()
+	results, err := turn.PgConn().Exec(ctx, openMigrationTurn+"; "+tryMigrationLock+strconv.Itoa(migrationLockKey)+noIndexWork).ReadAll()
 	if err != nil {
 		return false, err
 	}
