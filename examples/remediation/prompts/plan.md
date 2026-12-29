@@ -32,7 +32,7 @@ The plan itself does not repeat the script.
 
 ## When the plan needs the owner
 
-**Write the output `hold` when the item leaves an answer open that changes the work.** Write one JSON object with the keys `question`, `options` and `recommendation`.
+**Write the output `hold` when the item leaves an answer open that changes the work.** Ask one question at a time. A run takes three answers to the plan, and a fourth question ends the run, so ask first what changes the work the most. Write one JSON object with the keys `question`, `options` and `recommendation`.
 `options` is a list of at least two different texts, and `recommendation` names the option that you choose and why.
 A note with no recommendation, or with fewer than two options, fails the run. Every run writes the output `hold`: an empty text when you need no decision.
 After you write `hold`, stop: no code is written, the item goes on hold with your note, and the run waits for an answer. A person answers with one of your options, and the run resumes this session with the answer.

@@ -3032,7 +3032,7 @@ def _lane(item, project, round_settings):
         sole_output = HOLD_OUTPUT,
         idle_timeout = _idle(round_settings),
         sandbox = lane_box,
-        inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"], "draft_text": draft_text, "plan_script": plan.acceptance_script if asking else "", "allow_paths": scope.get("allow_paths", [])},
+        inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"], "draft_text": draft_text, "plan_script": plan.acceptance_script if asking and plan.acceptance_script.strip() != "" else "", "allow_paths": scope.get("allow_paths", [])},
         data = dict(lane_data, pulls = history.pulls),
         **scope
     )
