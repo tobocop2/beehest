@@ -88,14 +88,6 @@ func (p *agentPlaces) leave(a *agentPlace) {
 	delete(p.running, a)
 }
 
-// count is the number of agents that run.
-func (p *agentPlaces) count() int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	return len(p.running)
-}
-
 // limitInAll is the limit over all logins that the queue holds now.
 func (e *Engine) limitInAll(queue string) int {
 	switch {
