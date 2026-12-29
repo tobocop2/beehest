@@ -408,7 +408,7 @@ func TestGroups_KillAllKillsTheGroupBeforeItStopsTheScope(t *testing.T) {
 	g.stop = func(context.Context, string) error {
 		stops++
 
-		requireDies(t, pid)
+		assert.Eventually(t, func() bool { return !alive(pid) }, eventTimeout, groupPoll, "the group is dead when the stop of the scope starts")
 
 		return nil
 	}
