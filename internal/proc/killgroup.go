@@ -117,24 +117,22 @@ func endChildGroups(pgid int) *jobTree {
 // no group was stopped and left without a second look.
 func (t *jobTree) sure() bool { return t.done && !t.blind && (t.settled || len(t.held) == 0) }
 
-// lookAfter looks until no process of the job and of its groups runs, and signals none. The look that would pass end does not start.
+// lookAfter looks until no process of the job and of its groups runs, and signals none. Its deadline ends the look that would pass end.
 func (t *jobTree) lookAfter(end time.Time) error {
 	groups, left := t.known(), &LeftError{Group: t.job}
 
 	for last := end.Add(-outputWait - endReserve); ; time.Sleep(treePoll) {
 		table, err := processTable(earlier(time.Now().Add(treeWait), last))
 		if err != nil {
-			left.Err = err
+			if left.PIDs == nil {
+				left.Err = err
+			}
 
 			return left
 		}
 
 		if left.PIDs = alive(table, groups); len(left.PIDs) == 0 {
 			return nil
-		}
-
-		if !time.Now().Before(last) {
-			return left
 		}
 	}
 }

@@ -32,14 +32,15 @@ func TestKillGroupID_NamesAProcessThatStillRunsAfterTheKillAndSignalsNone(t *tes
 	assert.Equal(t, syscall.SIGTERM, status.Signal(), "the kill reached a program that it did not start")
 }
 
-// The last look also names a process of a group below the job: a group that the look before showed, and a group that was stopped and that ps then left out.
+// The last look also names a process of a group below the job: a group that the look before showed and killed, and a group that a look stopped, because it
+// moved, and that ps then left out.
 func TestKillGroupID_NamesAProcessOfAGroupBelowTheJob(t *testing.T) {
 	below := `echo "$other $job $other R"`
 
 	for name, looks := range map[string][]string{
-		"of the look before": {`printf '%s\n' "$job 1 $job T" "$other $job $other R"`, "echo no process", below},
+		"of the look before": {`printf '%s\n' "$job 1 $job T" "$other $job $other T"`, "echo no process", below},
 		"stopped and left out by ps": {
-			`printf '%s\n' "$job 1 $job R" "$other $job $other R"`, `echo "$job 1 $job T"`, "echo no process", below,
+			`printf '%s\n' "$job 1 $job T" "$other $job $other R"`, `echo "$job 1 $job T"`, "echo no process", below,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
