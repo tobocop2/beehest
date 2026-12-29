@@ -11,6 +11,8 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/config"
 )
 
 // stuckRig is an engine whose agents of the items in hold ignore the end of their context, until the test releases them.
@@ -143,16 +145,32 @@ func TestPhase_ACanceledAgentThatDoesNotStopCountsForTheLimitOfAllLogins(t *test
 	t.Parallel()
 
 	for name, c := range map[string]struct {
-		all    int
+		set    func(*harness)
+		flow   string
 		starts bool
-	}{"one place in all": {all: 1}, "a second place": {all: 2, starts: true}} {
+	}{
+		"one place in all": {set: func(h *harness) { h.opts.MaxConcurrent = 1 }},
+		"a second place":   {set: func(h *harness) { h.opts.MaxConcurrent = 2 }, starts: true},
+		// The adaptive queue starts at the limit of one login.
+		"one place of the adaptive limit": {set: func(h *harness) {
+			h.opts.MaxConcurrent, h.opts.Concurrency = 2, config.ConcurrencyAdaptive
+		}},
+		"one place in all for reviews": {
+			set:  func(h *harness) { h.opts.MaxConcurrent = 2 },
+			flow: "def main(item):\n    agent(model = \"m\", prompt = \"prompts/a.md\", name = \"x\", edits = False)\n",
+		},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			rig := newStuckRig(t, newHarness, func(h *harness) {
-				h.opts.MaxConcurrent = c.all
 				h.logins = fakeLogins{byItem: map[string]string{"21": "one", "22": "two"}}
+				c.set(h)
 			}, "21")
+			if c.flow != "" {
+				rig.file = capFile(t, c.flow)
+			}
+
 			first := rig.start("21")
 			rig.agents(t, 1)
 			rig.cancelAndName(t, "21", first)
@@ -176,12 +194,24 @@ func TestPhase_ACanceledAgentThatDoesNotStopCountsForTheLimitOfAllLogins(t *test
 func TestPhase_AStepBehindAWorkingAgentAndOneThatDoesNotStopWaitsForTheWorkingOne(t *testing.T) {
 	t.Parallel()
 
-	for name, canceled := range map[string]bool{"the working agent ends": false, "the waiting run is canceled": true} {
+	sameLogin := map[string]string{}
+	ownLogins := map[string]string{"21": "one", "22": "two", "23": "three"}
+
+	for name, c := range map[string]struct {
+		all      int
+		logins   map[string]string
+		canceled bool
+	}{
+		"the limit of the login":      {all: 5, logins: sameLogin},
+		"the limit of all logins":     {all: 2, logins: ownLogins},
+		"the waiting run is canceled": {all: 5, logins: sameLogin, canceled: true},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			rig := newStuckRig(t, newHarness, func(h *harness) {
-				h.opts.MaxConcurrent, h.opts.MaxReviewConcurrent, h.opts.PerLogin = 2, 2, 2
+				h.opts.MaxConcurrent, h.opts.MaxReviewConcurrent, h.opts.PerLogin = c.all, c.all, 2
+				h.logins = fakeLogins{login: testLogin, byItem: c.logins}
 				h.jobStop = 100 * time.Millisecond
 			}, "21", "23")
 			first := rig.start("21")
@@ -201,7 +231,7 @@ func TestPhase_AStepBehindAWorkingAgentAndOneThatDoesNotStopWaitsForTheWorkingOn
 			assert.Never(t, func() bool { return len(rig.h.agents.seen()) > 2 }, time.Second, 50*time.Millisecond, "no third agent starts")
 			require.Empty(t, second, "the step waits and does not end")
 
-			if canceled {
+			if c.canceled {
 				require.NoError(t, rig.client.Cancel("22"))
 				waitOn(t, condition(func() bool { rig.h.tick(t); return len(second) == 1 }))
 				require.Error(t, receive(t, second).err)
