@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
@@ -27,11 +28,15 @@ func leftOpen(t *testing.T, h *harness, item string, hang int) {
 
 	h.agents.hangAt = hang
 	engine := started(t, h)
-	ended := inBackground(func() { _, _ = engine.Run(item, testProject) })
+	// The stop of the engine ends the run with an error that says so, which no test reads.
+	var stopped error
+
+	ended := inBackground(func() { _, stopped = engine.Run(item, testProject) })
 
 	soon(t, func() bool { return len(h.agents.seen()) >= hang }, "the agent holds")
 	require.NoError(t, engine.Shutdown(t.Context()))
 	<-ended
+	require.Error(t, stopped)
 }
 
 // killed removes the rows that a clean stop of the engine wrote, so the store reads as after a killed engine, which records none.
@@ -239,7 +244,8 @@ func unrecorded(t *testing.T, h *harness, logged *bytes.Buffer) *Engine {
 
 	leftOpen(t, h, testItem, 1)
 	killed(t, h)
-	storeExec(t, h, fmt.Sprintf("UPDATE workflow_status SET status = '%s' WHERE workflow_uuid = '%s'", dbos.WorkflowStatusMaxRecoveryAttemptsExceeded, testRun))
+	// The library stamps the completion time with the status, and the mark of a give-up is that time.
+	storeExec(t, h, fmt.Sprintf("UPDATE workflow_status SET status = '%s', completed_at = %d WHERE workflow_uuid = '%s'", dbos.WorkflowStatusMaxRecoveryAttemptsExceeded, time.Now().UnixMilli(), testRun))
 
 	return h.engineWith(t, func(e *Engine) { e.logger = newLogger(logged, runRedactor(nil)) })
 }
@@ -302,7 +308,9 @@ func TestGivenUp_AReleaseThatFailsIsLoggedAndTheNoticeStays(t *testing.T) {
 
 	for name, fail := range map[string]func(t *testing.T, h *harness){
 		"the claim store": func(_ *testing.T, h *harness) { h.life.failing["release"] = true },
-		"the saved token": func(t *testing.T, h *harness) { require.NoError(t, os.MkdirAll(ownerPath(h.opts.StateDir, testRun), 0o700)) },
+		"the saved token": func(t *testing.T, h *harness) {
+			require.NoError(t, os.MkdirAll(ownerPath(h.opts.StateDir, testRun), 0o700))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -340,7 +348,7 @@ func TestGivenUp_AStoreOrALedgerThatFailsIsLoggedAndTheNextLookRecords(t *testin
 
 	for name, test := range map[string]struct{ harm, heal, logged string }{
 		"the list":  {`ALTER TABLE workflow_status RENAME COLUMN queue_name TO queue_away`, `ALTER TABLE workflow_status RENAME COLUMN queue_away TO queue_name`, "queue_name"},
-		"the input": {`UPDATE workflow_status SET inputs = 'x' || inputs`, `UPDATE workflow_status SET inputs = substr(inputs, 2)`, "input"},
+		"the input": {`UPDATE workflow_input SET inputs = 'x' || inputs`, `UPDATE workflow_input SET inputs = substr(inputs, 2)`, "input"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

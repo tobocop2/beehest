@@ -117,22 +117,23 @@ func (e *Engine) releaseGivenUp(id string, in ItemInput) {
 	ctx, cancel := ReleaseDeps{Clock: e.deps.Clock}.limit(context.WithoutCancel(e.ctx))
 	defer cancel()
 
-	err := e.asClient().underProbe(func() error {
-		saved, err := savedOwner(e.dir, id)
-		if err != nil {
-			return err
-		}
-
-		a := &attempt{id: id, in: in, owner: saved}
-		if a.owner, err = releaseOwner(e.ctx, a); err != nil {
-			return err
-		}
-
-		e.endGroups(a)
-
-		return e.giveClaim(ctx, a)
-	})
+	err := e.asClient().underProbe(func() error { return e.releaseSaved(ctx, id, in) })
 	if err != nil && !errors.Is(err, errNoOwner) {
 		e.logger.Warn("cannot release the item of a run that was given up", "item", in.Item, "error", err)
 	}
+}
+
+// releaseSaved releases the claim with the token that the run saved.
+func (e *Engine) releaseSaved(ctx context.Context, id string, in ItemInput) error {
+	saved, err := savedOwner(e.dir, id)
+	if err != nil {
+		return err
+	}
+
+	a := &attempt{id: id, in: in, owner: saved}
+	if a.owner, err = releaseOwner(e.ctx, a); err != nil {
+		return err
+	}
+
+	return e.giveClaim(ctx, a)
 }

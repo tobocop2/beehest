@@ -344,15 +344,7 @@ func (n runEnd) groupKey() string {
 // noticeText is the text of the notice of a group, on one line: who, what happened, the cause and the next command.
 func (e *Engine) noticeText(group []runEnd) string {
 	first := group[0]
-	happened := "failed"
-
-	switch {
-	case first.run.givenUp():
-		happened = "stopped for good"
-	case first.state == runStopped:
-		happened = "stopped before it was done"
-	}
-
+	happened := happenedText(first)
 	cause := `: "` + model.Clip(first.cause, noticeCauseLimit, "…") + `"`
 
 	switch {
@@ -365,6 +357,18 @@ func (e *Engine) noticeText(group []runEnd) string {
 	}
 
 	return fmt.Sprintf("Item %s %s%s. %s.", first.row.Item, happened, cause, e.noticeStep(first))
+}
+
+// happenedText says in a notice what happened to a run that did not end as done.
+func happenedText(one runEnd) string {
+	switch {
+	case one.run.givenUp():
+		return "stopped for good"
+	case one.state == runStopped:
+		return "stopped before it was done"
+	}
+
+	return "failed"
 }
 
 // roundCounts counts the items of the round of a notice by the state of their runs. It always names done, failed and waiting, and any other state only when an item is in it.
