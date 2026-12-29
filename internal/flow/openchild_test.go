@@ -94,6 +94,18 @@ func (g *writeGate) written() []string {
 	return slices.Clone(g.wrote)
 }
 
+// ends waits for the end of a run and returns its error. It reads the store under the gate, because DBOS gives no typed result through another context type.
+func (g *writeGate) ends(t *testing.T, id string) error {
+	t.Helper()
+
+	handle, err := dbos.RetrieveWorkflow[ItemResult](g.Context, id)
+	require.NoError(t, err)
+
+	_, err = resultOfHandle(t, g.Context, handle)
+
+	return err
+}
+
 // rewindsOf counts the rewinds of a run in the writes of two engines.
 func rewindsOf(id string, first, second []string) int {
 	n := 0
@@ -175,7 +187,7 @@ func TestOpenChild_AStopAtEachWriteOpensEachChildOnce(t *testing.T) {
 						e.deps.Lifecycle = life
 						again.over(e)
 					})
-					require.NoError(t, rig.ends(t, testRun))
+					require.NoError(t, again.ends(t, testRun))
 					require.Equal(t, 1, rewindsOf(childOne, writes[:left], again.written()), "the opens of 21")
 					require.Equal(t, 1, rewindsOf(childTwo, writes[:left], again.written()), "the opens of 22")
 					require.Equal(t, 1, rig.ran(testItem, "before"), "the finished step of the run")
@@ -371,8 +383,8 @@ func TestOpenChild_ACancelBesideTheStartLeavesNoOpenChild(t *testing.T) {
 
 			close(gate.free)
 			require.NoError(t, receive(t, canceled))
-			require.Error(t, rig.ends(t, testRun))
-			require.Error(t, rig.ends(t, childOne), "the cancel reached the child that the run opened")
+			require.Error(t, gate.ends(t, testRun))
+			require.Error(t, gate.ends(t, childOne), "the cancel reached the child that the run opened")
 			require.Equal(t, dbos.WorkflowStatusCancelled, rig.status(t, testRun))
 		})
 	})
