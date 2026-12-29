@@ -43,7 +43,7 @@ func (e *Engine) stopStranded(ctx context.Context, in ExclusiveInput) error {
 	}
 
 	for _, row := range rows {
-		if err := e.stopAgain(ctx, row); err != nil {
+		if err := e.stopAgain(ctx, in, row); err != nil {
 			return err
 		}
 	}
@@ -65,8 +65,8 @@ func (e *Engine) strandedRows(hostKey string) ([]dbos.WorkflowStatus, error) {
 }
 
 // stopAgain stops the gate job that the canceled run row submitted, and marks the row when the host answered. A run that submitted none has nothing to stop.
-func (e *Engine) stopAgain(ctx context.Context, row dbos.WorkflowStatus) error {
-	in, _ := gateInputOf(row.Input)
+func (e *Engine) stopAgain(ctx context.Context, in ExclusiveInput, row dbos.WorkflowStatus) error {
+	old, _ := gateInputOf(row.Input)
 
 	jobs, err := e.gateJobsOf(row.ID)
 	if err != nil {
@@ -74,7 +74,7 @@ func (e *Engine) stopAgain(ctx context.Context, row dbos.WorkflowStatus) error {
 	}
 
 	for _, job := range jobs {
-		if err := e.stopStrandedJob(ctx, in, strings.TrimPrefix(row.QueuePartitionKey, hostKeyPrefix), job); err != nil {
+		if err := e.stopStrandedJob(ctx, in, old, job); err != nil {
 			return err
 		}
 	}
@@ -86,15 +86,18 @@ func (e *Engine) stopAgain(ctx context.Context, row dbos.WorkflowStatus) error {
 	return nil
 }
 
-// stopStrandedJob stops the job of the canceled gate in on the cluster. A host that gives no proof that the stop arrived is ErrPlaceHeld, with the note that names the job and the command.
-func (e *Engine) stopStrandedJob(ctx context.Context, in ExclusiveInput, cluster, job string) error {
+// stopStrandedJob stops the job of the canceled gate old on the host of in. A host that gives no proof that the stop arrived is ErrPlaceHeld, with the note that names the job and the command.
+// It reaches the host through the project of in: the project of old may have left the config, and then no stop of its own can ever be answered.
+func (e *Engine) stopStrandedJob(ctx context.Context, in, old ExclusiveInput, job string) error {
+	cluster := strings.TrimPrefix(in.HostKey, hostKeyPrefix)
+
 	proof, err := e.deps.Hosts.LostProof(ctx, in.Project, cluster, job)
 	if err != nil {
 		return fmt.Errorf("stop the canceled job %s on %s: %w", job, cluster, err)
 	}
 
 	if proof.Kind == "" {
-		return fmt.Errorf("%w on %s: the job of item %s of project %s: %s", host.ErrPlaceHeld, cluster, in.Item, in.Project, proof.Note)
+		return fmt.Errorf("%w on %s: the job of item %s of project %s: %s", host.ErrPlaceHeld, cluster, old.Item, old.Project, proof.Note)
 	}
 
 	return nil

@@ -221,6 +221,19 @@ func TestStranded_AStopThatFailsIsAnErrorThatNamesTheJob(t *testing.T) {
 	assert.Equal(t, []string{"project-one"}, gate.ran())
 }
 
+func TestStranded_AJobOfAProjectThatLeftTheConfigIsStoppedThroughTheProjectOfTheNextJob(t *testing.T) {
+	t.Parallel()
+
+	_, hosts, gate, engine := stranded(t, answered())
+	hosts.mu.Lock()
+	hosts.gone = "project-one"
+	hosts.mu.Unlock()
+
+	require.NoError(t, receive(t, queueHostGate(engine, "project-two", "2", "A", "box")).err)
+	assert.Equal(t, []string{"box/project-one-1"}, hosts.stopsAgain())
+	assert.Equal(t, []string{"project-one", "project-two"}, gate.ran())
+}
+
 func TestStranded_AStoreThatFailsRefusesTheNextJob(t *testing.T) {
 	t.Parallel()
 
