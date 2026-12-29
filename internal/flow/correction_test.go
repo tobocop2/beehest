@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -153,7 +152,7 @@ func TestCorrection_TheKeptFileIsANewFileSoALinkToTheOldOneStaysAsItWas(t *testi
 	require.Len(t, record.all(), 2)
 	assert.Equal(t, badVerdict, record.all()[1].file)
 
-	raw, err := os.ReadFile(other)
+	raw, err := os.ReadFile(filepath.Clean(other))
 	require.NoError(t, err)
 	assert.Equal(t, badVerdict, string(raw))
 }
@@ -413,10 +412,10 @@ func TestCorrection_TheStepLineShowsTheTry(t *testing.T) {
 
 	for name, c := range map[string]struct {
 		bodies []string
-		try    int
+		tries  []int
 	}{
-		"accepted at once": {[]string{goodVerdict}, 0},
-		"corrected":        {[]string{badVerdict, goodVerdict}, 2},
+		"accepted at once": {[]string{goodVerdict}, []int{0}},
+		"corrected":        {[]string{badVerdict, goodVerdict}, []int{0, 2}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -429,9 +428,15 @@ func TestCorrection_TheStepLineShowsTheTry(t *testing.T) {
 
 			view, err := rig.h.client(t, testVersion).Steps(testRun)
 			require.NoError(t, err)
-			at := slices.IndexFunc(view.Steps, func(line StepLine) bool { return line.Name == "agent:a#1" })
-			require.GreaterOrEqual(t, at, 0)
-			assert.Equal(t, c.try, view.Steps[at].Try)
+			var tries []int
+
+			for _, line := range view.Steps {
+				if line.Name == "agent:a#1" {
+					tries = append(tries, line.Try)
+				}
+			}
+
+			assert.Equal(t, c.tries, tries)
 		})
 	}
 }

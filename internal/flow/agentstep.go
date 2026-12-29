@@ -927,11 +927,7 @@ func (a agentArgs) emptyOutput(keep bool) error {
 		return nil
 	}
 
-	var kept []byte
-
-	if keep {
-		kept, _ = readOutputFile(a.file)
-	}
+	kept := a.refusedContent(keep)
 
 	if err := os.RemoveAll(a.file); err != nil {
 		return fmt.Errorf("remove the old output file: %w", err)
@@ -945,6 +941,17 @@ func (a agentArgs) emptyOutput(keep bool) error {
 	_, err = file.Write(kept)
 
 	return errors.Join(err, file.Close())
+}
+
+// refusedContent is the content of the refused file, read before the file is removed. It is empty without keep, and for a file that is no plain file or is too large.
+func (a agentArgs) refusedContent(keep bool) []byte {
+	if !keep {
+		return nil
+	}
+
+	content, _ := readOutputFile(a.file)
+
+	return content
 }
 
 // dollars writes an amount of dollars with at most four decimals and no trailing zero.
