@@ -267,6 +267,8 @@ A job with a folder of its own, such as a gate or a `command` with `at`, banks t
 
 At the end of a job, a refusal stands only when a new look refuses too. The engine looks at most three times. So a folder that goes away between two reads does not end the run. A repository that is still there and cannot be read ends it.
 
+A look can name a commit that is gone at the next one, because the next job deletes the folder of a killed job. The delete stands, and the step is not refused for it. The engine writes a warning with the repository and the commit to the log of the run. It writes it only after the repository answered that it does not hold the commit, or its folder is gone. A repository that cannot be asked, for example over a dropped link, gets no warning. It writes none if a remote of the repository, or the private remote, gives the commit back. To ask a remote, the host fetches the commit into a new repository in a temporary folder, which it then deletes. If a remote does not answer within the time budget of the repository, the warning says that the remote could not be asked. A remote that gives no commit by its name gives no commit back. A remote that only the settings of the deleted clone reach is not reached. A canceled call, or a stop of the engine, between two looks writes no warning.
+
 The stop of a host leaves nothing out: it reads the whole work root once, with the folders of the jobs that run. If a folder goes away during that look, the host stays up, and a new stop reads the work root again.
 
 #### 3. Disk floor

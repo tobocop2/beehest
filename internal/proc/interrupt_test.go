@@ -16,12 +16,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // stopCommand starts the shell line under a soft stop, waits for its first output line, cancels it and waits for its end. It returns the first line, the rest of the output and the time from the cancel to the end.
 func stopCommand(t *testing.T, line string, asks func() bool, grace time.Duration) (first, rest string, took time.Duration) {
 	t.Helper()
+	exectest.TakeInterrupt()
 
 	ctx, cancel := context.WithCancel(proc.WithInterrupt(t.Context(), asks, grace))
 	defer cancel()
