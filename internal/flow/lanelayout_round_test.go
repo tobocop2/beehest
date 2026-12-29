@@ -25,7 +25,7 @@ func withCountSequence(rig *agentRig, plan string, reviews ...string) {
 			seen++
 			overrideCount(rig, request.OutputFile, reviews[min(seen, len(reviews))-1])
 		case slices.Contains(request.Outputs, "regressions"):
-			rig.put(request.OutputFile, `{"regressions":`+strconv.Quote(plan)+`}`)
+			rig.put(request.OutputFile, `{"hold":"","acceptance_script":"","regressions":`+strconv.Quote(plan)+`}`)
 		}
 
 		return result

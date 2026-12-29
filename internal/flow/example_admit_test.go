@@ -109,7 +109,7 @@ func planWrites(rig *agentRig, value string) {
 		result := inner(request)
 
 		if strings.Contains(request.Prompt, planMarker) {
-			rig.putOutputs(request.OutputFile, map[string]string{"regressions": "0", "new_behavior": value})
+			rig.putOutputs(request.OutputFile, map[string]string{"regressions": "0", "new_behavior": value, "hold": "", "acceptance_script": ""})
 		}
 
 		return result

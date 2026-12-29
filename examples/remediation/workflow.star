@@ -59,6 +59,9 @@ DRAFT_OUTPUTS = ["pr_title", "pr_text"]
 # The output that holds the question of a lane for the owner. A lane that asks stops there, so it may leave out every other output.
 HOLD_OUTPUT = "hold"
 
+# The outputs of the plan step beside the counts: its question for the owner and the acceptance script of the item.
+PLAN_OUTPUTS = [HOLD_OUTPUT, "acceptance_script"]
+
 # What a public text says about a draft whose last edit failed. It holds no words of the cause.
 DRAFT_EDIT_FAILED = "The last edit of the title and the text of the pull request failed, so they can be words that no lane of this run wrote."
 
@@ -2842,6 +2845,24 @@ def hold_claimed(item, project, round_settings, foreign, comments):
     item_status(name = "hold-claimed", id = item.id, status = "hold")
     return True
 
+def answered_plan(round_settings, plan_box, plan, held, number, outputs):
+    """The plan session, resumed with the answer to its question. It has the model, the runner, the sandbox, the outputs and the limits of the plan step."""
+    return agent(
+        name = "plan-answer-%d" % number,
+        prompt = "prompts/plan_answer.md",
+        model = _model(round_settings, "plan"),
+        runner = _runner(round_settings, "plan"),
+        fallback = _fallback(round_settings, "plan"),
+        resume = plan.session,
+        edits = False,
+        label = "plan",
+        outputs = outputs,
+        sole_output = HOLD_OUTPUT,
+        idle_timeout = _idle(round_settings),
+        sandbox = plan_box,
+        inputs = {"note": held.note, "answer": held.answer, "by": held.by},
+    )
+
 def answered_implement(round_settings, lane_box, scope, implement, held, number, outputs, draft_text):
     """The implement session, resumed with the answer to its hold note. It has the model, the runner, the sandbox, the outputs and the limits of the implement step."""
     return agent(
@@ -2939,6 +2960,13 @@ def _lane(item, project, round_settings):
     if origin != None:
         ruled.update(comment_data(origin.comments))
 
+    # A run that passed this point recorded a plan with no question and no script, so it goes on with neither.
+    asking = patched("plan-question")
+
+    # The plan says whether the item adds new behavior only when the round keeps a ledger: the admission check below reads it.
+    plan_outputs = ["regressions"] + (["new_behavior"] if round_settings["ledger_dir"] != "" else []) + PLAN_OUTPUTS
+    plan_box = sandbox()
+
     plan = agent(
         name = "plan",
         # The list shows the label of the last step that set one, so the plan names itself after the domain audit.
@@ -2948,16 +2976,30 @@ def _lane(item, project, round_settings):
         runner = _runner(round_settings, "plan"),
         fallback = _fallback(round_settings, "plan"),
         edits = False,
-        # The plan says whether the item adds new behavior only when the round keeps a ledger: the admission check below reads it.
-        outputs = ["regressions"] + (["new_behavior"] if round_settings["ledger_dir"] != "" else []),
+        outputs = plan_outputs,
+        sole_output = HOLD_OUTPUT,
         # The plan reads the earlier pull requests of the item from its data file, so its shell reaches no host.
         idle_timeout = _idle(round_settings),
-        sandbox = sandbox(),
+        sandbox = plan_box,
         inputs = {"item": item, "facts": project, "ledger_dir": round_settings["ledger_dir"]},
         data = dict(ruled, pulls = history.pulls),
     )
 
     capped(plan, "plan", item)
+
+    # A plan that needs the owner writes the output `hold`, as the implement step does. The run waits before any code is written, and the answer resumes the plan session, which writes the plan and the script again.
+    for number in range(1, HOLD_ASKS + 2):
+        if not asking or plan.hold == "":
+            break
+
+        if number > HOLD_ASKS:
+            fail("REFUSE: the plan held the item %d times, and each hold got an answer. Check the item. %s" % (HOLD_ASKS, restart_steps(item)))
+
+        # The comment has its own key, so a later question of the implement step or of a fix still gets its comment.
+        held = hold_item(name = "hold-plan-%d" % number, id = item.id, raw = plan.hold, key = "plan-hold-note-%d" % number, forbid_text = public_rules(project), shown = for_owner(foreign, "", foreign_notes(item, project, 0).hold), people = people)
+        answered(ruled, held)
+        plan = answered_plan(round_settings, plan_box, plan, held, number, plan_outputs)
+        capped(plan, "plan", item)
 
     # The admission check of the method runs before the implement agent: the same tool as the orchestrator, `remedy admit`, over the ledger folder of the round.
     admit_implement(item, plan, round_settings)
@@ -2991,7 +3033,7 @@ def _lane(item, project, round_settings):
         sole_output = HOLD_OUTPUT,
         idle_timeout = _idle(round_settings),
         sandbox = lane_box,
-        inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"], "draft_text": draft_text},
+        inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"], "draft_text": draft_text, "plan_script": plan.acceptance_script if asking else "", "allow_paths": scope.get("allow_paths", [])},
         data = dict(lane_data, pulls = history.pulls),
         **scope
     )

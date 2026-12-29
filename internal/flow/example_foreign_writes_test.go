@@ -86,6 +86,13 @@ func foreignWriteCases() []foreignWriteCase {
 
 			return foreignWriteRun{rig: rig.agentRig, writer: writer, file: file}
 		}},
+		{"a hold note of the plan", "Needs the owner. The question", func(t *testing.T) foreignWriteRun {
+			t.Helper()
+
+			rig, writer, file := holdingRigAnswered(t, "plan", foreignHoldNote, func(int) string { return "approve" }, designReviewLimit, "[]", false)
+
+			return foreignWriteRun{rig: rig.agentRig, writer: writer, file: file}
+		}},
 		{"a hold note of a fix lane", "Needs the owner. The question", func(t *testing.T) foreignWriteRun {
 			t.Helper()
 
@@ -391,6 +398,7 @@ func auditedWriteSites() []auditedWrite {
 		{"_lane.handoff_agent(implement)", "no agent text: the hold at the context cap writes a fixed note with the name of the step"},
 		{"_lane.handoff_agent(implement-sweep)", "no agent text: the hold at the context cap writes a fixed note with the name of the step"},
 		{"_lane.hold_item(hold-implement-%d)", "scenario: a hold note of the implement lane"},
+		{"_lane.hold_item(hold-plan-%d)", "scenario: a hold note of the plan"},
 		{"_lane.item_status(hold-domain)", "no text: a status of the item"},
 		{"ask_domain.item_comment(domain-note)", "scenario: a hold note of the domain audit"},
 		{"ask_domain.item_status(domain-open)", "no text: a status of the item"},

@@ -175,7 +175,7 @@ case $step in
   domain) printf '{"hold":""}\n' > "$(field write)" ;;
   plan)
     git rev-parse HEAD > "@WORK@/plan-head-$(grep -c '^plan$' @WORK@/calls.log)"
-    printf '{"regressions":"0"}\n' > "$(field write)"
+    printf '{"regressions":"0","hold":"","acceptance_script":""}\n' > "$(field write)"
     ;;
   review) printf '{"verdict":"approve","mechanism":"","dependency":"","regressions":"0","open":"","findings":"[]"}\n' > "$(field write)" ;;
   sync_review) printf '{"verdict":"approve"}\n' > "$(field write)" ;;

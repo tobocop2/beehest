@@ -182,6 +182,7 @@ silently discards other uncommitted edits.
 **Run the skills in order.** `{{ skill "plan-vs-conventions" }}` for a change past one file, `{{ skill "cross-cutting-api-change" }}` for a new variant, field or entry point, then `{{ skill .facts.vars.review_skill }}` iterated to zero before the gate, with the round count in the report.
 **`{{ skill .facts.vars.review_skill }}` is the floor of every lane, never the whole answer.** Choose the other skills from what the item is, not from habit: a change of output, of a dependency floor or of a harness each asks for more.
 **A ruling of the owner binds the item.** Read the rulings file that the run names. Never reverse a ruling: if you think that it is wrong, write the output `hold` with your evidence and stop.
+**An answer of a person binds the item too.** The key `answers` of the data file {{ .data_file }}, when it is there, holds each question of this run with its answer. Read it and follow it.
 
 ## Project rules
 

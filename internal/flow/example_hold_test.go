@@ -18,7 +18,7 @@ const answerMarker = "answered your question"
 // holdAnswer is the first option of holdNote.
 const holdAnswer = "Drop after a day"
 
-// holdingRig is the example rig in which the lane of the kind "implement" or "fix" writes the note in its output hold. Any other kind writes none. Every review gives the verdict.
+// holdingRig is the example rig in which the lane of the kind "plan", "implement" or "fix" writes the note in its output hold. Any other kind writes none. Every review gives the verdict.
 // The tracker writer of the rig records the comment and the status of the item.
 // A review past the limit writes no output, so a loop that goes on after a hold fails the run at once and does not wait for the owner.
 func holdingRig(t *testing.T, kind, note, verdict string, limit int) (*committingRig, *fakeWriter, string) {
@@ -63,6 +63,11 @@ func holdsInRequest(kind string, request AgentRequest, holdsAgain bool) bool {
 	isImplement := strings.Contains(request.Prompt, implementMarker) && !isFix
 	answeredFix := holdsAgain && strings.Contains(request.Call, "fix-answer")
 	answeredImplement := holdsAgain && strings.Contains(request.Call, "implement-answer")
+	answeredPlan := holdsAgain && strings.Contains(request.Call, planAnswerCall)
+
+	if kind == "plan" {
+		return strings.Contains(request.Prompt, planMarker) || answeredPlan
+	}
 
 	if kind == "fix" {
 		return isFix || answeredFix
