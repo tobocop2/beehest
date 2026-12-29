@@ -181,6 +181,46 @@ func TestOpenSQLite_RefusesAFileOfAnOlderSchemaVersionAndNamesTheFix(t *testing.
 	require.EqualError(t, err, "cannot open test.db: the file has schema version 1, and this build knows version 3. Use a build that knows version 1, or move test.db away")
 }
 
+func TestOpenSQLite_ARefusalNamesEveryFileThatMovesWithTheFile(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		with []string
+		want string
+	}{
+		"one_other_file":  {[]string{"a.db"}, "Move test.db and a.db away with their -wal and -shm files, and beehest makes new files"},
+		"two_other_files": {[]string{"a.db", "b.db"}, "Move test.db, a.db and b.db away with their -wal and -shm files, and beehest makes new files"},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE other (x INTEGER)`)
+
+			spec := testSpec()
+			spec.MoveWith = tc.with
+
+			_, err := store.OpenSQLite(t.Context(), dir, spec)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestOpenSQLite_TheAdviceForADamagedFileNamesEveryFileThatMovesWithIt(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, testFile), []byte("this is no database, and it is long enough to hold a header of one"), 0o600))
+
+	spec := testSpec()
+	spec.MoveWith = []string{"a.db"}
+
+	_, err := store.OpenSQLite(t.Context(), dir, spec)
+	require.ErrorContains(t, err, "move test.db and a.db away with their -wal and -shm files")
+}
+
 func TestOpenSQLite_AnOlderBuildRefusesAnUpgradedFileAsOneOfANewerVersion(t *testing.T) {
 	t.Parallel()
 

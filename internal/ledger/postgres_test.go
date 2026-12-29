@@ -58,7 +58,7 @@ func TestOpen_RefusesAPostgresLedgerOfAnEarlierVersion(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = Open(t.Context(), database, t.TempDir())
-	require.ErrorContains(t, err, "the ledger store has schema version 3, and this build knows version 4. Use a build that knows version 3")
+	require.ErrorContains(t, err, "the ledger store has schema version 3, and this build knows version 4. Use a build that knows version 3, or set BEEHEST_DATABASE_URL to the address of a new, empty database")
 }
 
 func TestBeginRound_APostgresInsertThatBreaksAKeyOnceIsTriedAgainAndReturnsTheRound(t *testing.T) {
