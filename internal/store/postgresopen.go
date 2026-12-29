@@ -106,7 +106,22 @@ func run(ctx context.Context, tx *sql.Tx, statements ...statement) error {
 	return nil
 }
 
-// schemaCurrent reports whether the store records the schema version of this build. A store with no table of versions or no row is new and gives false. A store of another version is refused.
+// hasIndexes reports whether the schema of beehest holds every index of names.
+func hasIndexes(ctx context.Context, tx *sql.Tx, names []string) (bool, error) {
+	if len(names) == 0 {
+		return true, nil
+	}
+
+	var found int
+
+	list, args := InList(1, names)
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pg_indexes WHERE schemaname = '`+config.PostgresSchema+`' AND indexname IN `+list, args...).Scan(&found)
+
+	return err == nil && found == len(names), err
+}
+
+// schemaCurrent reports whether the store records the schema version of this build and holds each index of Indexes.
+// A store with no table of versions or no row is new and gives false. A store of another version is refused.
 func schemaCurrent(ctx context.Context, tx *sql.Tx, file SQLiteFile) (bool, error) {
 	var exists bool
 
@@ -123,8 +138,9 @@ func schemaCurrent(ctx context.Context, tx *sql.Tx, file SQLiteFile) (bool, erro
 		return false, nil
 	case err == nil && version != int64(file.Version):
 		return false, fmt.Errorf("the %s store has schema version %d, and this build knows version %d. Use a build that knows version %d, or set BEEHEST_DATABASE_URL to the address of a new, empty database", file.Store, version, file.Version, version)
+	case err != nil:
+		return false, err
 	}
 
-	// The version row of this build gives true. Any other error of the read gives false and the error.
-	return err == nil, err
+	return hasIndexes(ctx, tx, file.Indexes)
 }
