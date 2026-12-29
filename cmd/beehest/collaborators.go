@@ -2,7 +2,8 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -815,11 +816,14 @@ func (p pulls) target(ctx context.Context, project, item, repo string) (opened, 
 	return p.numberOf(ctx, built, item)
 }
 
+// ownerTokenBytes is the number of bytes of the hash in an owner token.
+const ownerTokenBytes = 16
+
 // leases takes, renews and gives back the claim of an item in the claim store of its project.
 type leases struct {
 	projects map[string]config.Project
 	rows     func(context.Context, model.Project) (claimStore, error)
-	owner    func() string
+	owner    func(key string) string
 }
 
 // with opens the claim store of the named project, runs fn on the claims over it and closes the store.
@@ -843,9 +847,9 @@ func (l leases) with(ctx context.Context, name string, fn func(*claim.Claims) er
 	return errors.Join(err, rows.Close())
 }
 
-// Claim takes the item for a new owner and returns the token of that owner.
-func (l leases) Claim(ctx context.Context, project, item string) (string, error) {
-	owner := l.owner()
+// Claim takes the item for the owner that the key names and returns the token of that owner.
+func (l leases) Claim(ctx context.Context, project, item, key string) (string, error) {
+	owner := l.owner(key)
 
 	if err := l.with(ctx, project, func(claims *claim.Claims) error { return claims.Take(ctx, owner, item) }); err != nil {
 		return "", err
@@ -906,8 +910,12 @@ func (l leases) Renewed(ctx context.Context, project, owner, item string) (time.
 	return renewed, err
 }
 
-// ownerToken returns a new owner token: letters and digits, and no two calls alike.
-func ownerToken() string { return "beehest" + rand.Text() }
+// ownerToken returns the owner token of a key: letters and digits, the same for the same key. The token is public in the claim store and does not show the key.
+func ownerToken(key string) string {
+	sum := sha256.Sum256([]byte(key))
+
+	return "beehest" + hex.EncodeToString(sum[:ownerTokenBytes])
+}
 
 // itemLife is the lifecycle of an item: the claim from the claim store and the pull request from the forge.
 type itemLife struct {
