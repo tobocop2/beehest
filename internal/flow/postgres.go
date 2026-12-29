@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -19,9 +20,9 @@ const (
 	migrationLockKey = 4_131_306
 	// openMigrationTurn begins the transaction that holds the lock. It is read committed, so between two statements it holds no snapshot that an index build waits for,
 	// and no idle limit of the server ends it while the tables are made.
-	openMigrationTurn = freeWhenDead + `; BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL idle_in_transaction_session_timeout = 0`
+	openMigrationTurn = `BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL idle_in_transaction_session_timeout = 0; ` + freeWhenDead
 	// tryMigrationLock takes the lock until the transaction ends, or answers false at once. A statement that waited for the lock would hold the snapshot that the index build of the holder waits for.
-	tryMigrationLock = `SELECT pg_try_advisory_xact_lock($1)`
+	tryMigrationLock = `SELECT pg_try_advisory_xact_lock(`
 	// migrationPause is the time between two tries for the lock.
 	migrationPause = 100 * time.Millisecond
 )
@@ -110,7 +111,7 @@ func takeMigrationTurn(ctx context.Context, database config.Database) (*pgx.Conn
 	_, err = turn.Exec(ctx, openMigrationTurn)
 
 	for mine := false; err == nil && !mine; {
-		if err = turn.QueryRow(ctx, tryMigrationLock, migrationLockKey).Scan(&mine); err == nil && !mine {
+		if mine, err = tryTurn(ctx, turn); err == nil && !mine {
 			// The next try reports a context that ended.
 			time.Sleep(migrationPause)
 		}
@@ -123,6 +124,16 @@ func takeMigrationTurn(ctx context.Context, database config.Database) (*pgx.Conn
 	}
 
 	return turn, nil
+}
+
+// tryTurn asks for the lock once. It sends a plain query: a prepared one keeps its snapshot until the transaction ends, and the index build would wait for it.
+func tryTurn(ctx context.Context, turn *pgx.Conn) (bool, error) {
+	results, err := turn.PgConn().Exec(ctx, tryMigrationLock+strconv.Itoa(migrationLockKey)+")").ReadAll()
+	if err != nil {
+		return false, err
+	}
+
+	return string(results[0].Rows[0][0]) == "t", nil
 }
 
 // endMigrationTurn closes the connection of a turn, which frees the lock.
