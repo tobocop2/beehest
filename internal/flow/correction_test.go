@@ -85,10 +85,10 @@ func TestCorrection_ARefusedFileIsCorrectedInTheSameSession(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct{ body, reason string }{
-		"not json":     {badVerdict, notAnObject},
+		"not json":         {badVerdict, notAnObject},
 		"a missing output": {`{"other":"x"}`, `did not write the output "verdict"`},
-		"a list":       {`{"verdict":["ok"]}`, `the output "verdict" must be a string. Put a list or an object into the string as JSON text`},
-		"no file":      {"", noFile},
+		"a list":           {`{"verdict":["ok"]}`, `the output "verdict" must be a string. Put a list or an object into the string as JSON text`},
+		"no file":          {"", noFile},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
