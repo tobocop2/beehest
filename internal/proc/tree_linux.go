@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -210,6 +211,7 @@ func (h platformHooks) probe(ctx context.Context, capped bool) (expands bool, er
 
 	cmd := exec.CommandContext(ctx, h.run(), append(args, "--", "printf", "%s", "$$")...) //nolint:gosec // fixed arguments; the program name comes from the test hooks only
 	cmd.Env = busEnv()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	var out, problem bytes.Buffer
 
@@ -278,6 +280,7 @@ func (h platformHooks) stopScope(ctx context.Context, unit string) error {
 
 	cmd := exec.CommandContext(ctx, h.ctl(), KillArgs(unit+".scope")...) //nolint:gosec // fixed arguments; the unit name is made by this package
 	cmd.Env = busEnv()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = time.Second
 
 	out, err := cmd.CombinedOutput()

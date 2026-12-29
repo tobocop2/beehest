@@ -37,8 +37,10 @@ func underAGroupStop(t *testing.T, name, answer string, body func(t *testing.T, 
 	require.Contains(t, out.String(), "--- PASS: "+t.Name())
 }
 
-func TestProcessTable_AHangupOfTheGroupDoesNotEndPs(t *testing.T) { //nolint:paralleltest // the copy sets PATH
+func TestProcessTable_AHangupOfTheGroupDoesNotEndPs(t *testing.T) {
 	underAGroupStop(t, "ps", "echo '1 0 1 S'", func(t *testing.T, program string) {
+		t.Helper()
+
 		t.Setenv("PATH", filepath.Dir(program)+":/usr/bin:/bin")
 
 		table, err := processTable()

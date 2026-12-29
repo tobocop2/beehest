@@ -1,5 +1,5 @@
-# beehest status --follow that starts with SIGINT ignored goes on after an interrupt. The command that the view names then, kill with its process id,
-# stops it, and the run goes on.
+# beehest status --follow that starts with SIGINT ignored goes on after an interrupt. A kill with its process id, which sends SIGTERM, stops it, and the
+# run goes on.
 isolate
 exec git init -q -b main origin
 exec git -C origin add readme.txt
@@ -14,14 +14,14 @@ exec beehestreal item add local paint-door --title 'Paint the door' --body-file 
 
 exec beehestreal run paint-door local --workflow flow/wf.star &run&
 waitfile started
-exec sh -c 'echo $$ > view.pid; trap "" INT; exec beehestmain status paint-door --follow > view.out' &view&
+! exec sh -c 'echo $$ > view.pid; trap "" INT; exec beehestmain status paint-door --follow > view.out' &view&
 waitline view.out 'I paint'
 exec sh -c 'kill -INT "$(cat view.pid)"'
 # A stop takes effect at once, so a view that the signal stops is gone after this time.
 exec sleep 2
 exec sh -c 'kill -0 "$(cat view.pid)"'
 exec sh -c 'kill "$(cat view.pid)"'
-! wait view
+wait view
 exec sh -c ': > release'
 wait run
 stdout 'item paint-door finished'

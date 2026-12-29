@@ -510,6 +510,8 @@ type flowRig struct {
 	subagentsEdit bool
 	// interruptIgnored is what the command line gets when SIGINT was ignored at the start.
 	interruptIgnored bool
+	// hangupStops is what the command line gets when SIGHUP was not ignored at the start.
+	hangupStops bool
 }
 
 func newRig(t *testing.T) *flowRig {
@@ -587,7 +589,7 @@ func (rig *flowRig) execute(ctx context.Context, args ...string) (int, string, s
 		registered = cardsRegistry()
 	}
 
-	code := cli.Execute(ctx, append(args, "--config", rig.dir), cli.BuildInfo{Modules: modules(), Registry: registered, Version: "v9", Flow: rig.factory(), InterruptIgnored: rig.interruptIgnored}, rig.env, &stdout, &stderr)
+	code := cli.Execute(ctx, append(args, "--config", rig.dir), cli.BuildInfo{Modules: modules(), Registry: registered, Version: "v9", Flow: rig.factory(), InterruptIgnored: rig.interruptIgnored, HangupStops: rig.hangupStops}, rig.env, &stdout, &stderr)
 
 	return code, stdout.String(), stderr.String()
 }

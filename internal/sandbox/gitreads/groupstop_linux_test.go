@@ -6,12 +6,16 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/exectest"
 )
 
 func TestGitLibraries_AHangupOfTheGroupDoesNotEndTheLinker(t *testing.T) {
 	t.Parallel()
 
 	underAGroupStop(t, "linker", "exit 0", func(t *testing.T, program string) {
+		t.Helper()
+
 		// The name of the fake linker is short, so that it fits the program header of /bin/sh.
 		link := filepath.Join(shortDir(t), "ld")
 		require.NoError(t, os.Symlink(program, link))
@@ -20,4 +24,18 @@ func TestGitLibraries_AHangupOfTheGroupDoesNotEndTheLinker(t *testing.T) {
 
 		require.NoError(t, err)
 	})
+}
+
+func TestGitLibraries_ACancelEndsTheLinker(t *testing.T) {
+	t.Parallel()
+
+	folder := t.TempDir()
+	require.NoError(t, exectest.Held(folder, "linker", "exit 0"))
+
+	link := filepath.Join(shortDir(t), "ld")
+	require.NoError(t, os.Symlink(filepath.Join(folder, "linker"), link))
+
+	_, err := gitLibraries(exectest.CancelOnStart(t.Context(), folder), withInterpreter(t, link))
+
+	require.Error(t, err)
 }

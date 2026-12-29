@@ -56,13 +56,31 @@ func GroupStop(ctx context.Context, cmd *exec.Cmd, folder string) error {
 		return err
 	}
 
-	for ctx.Err() == nil && !exists(filepath.Join(folder, startedFile)) {
-		time.Sleep(startPoll)
-	}
+	awaitStart(ctx, folder)
 
 	group := -cmd.Process.Pid
 
 	return errors.Join(syscall.Kill(group, syscall.SIGHUP), syscall.Kill(group, syscall.SIGINT), Write(filepath.Join(folder, releaseFile), ""), cmd.Wait())
+}
+
+// CancelOnStart returns a context that ends when the held program in folder has started, as the context of a beehest command does at its stop.
+func CancelOnStart(ctx context.Context, folder string) context.Context {
+	stopped, stop := context.WithCancel(ctx)
+
+	go func() {
+		defer stop()
+
+		awaitStart(stopped, folder)
+	}()
+
+	return stopped
+}
+
+// awaitStart returns when the held program in folder has started, or ctx has ended.
+func awaitStart(ctx context.Context, folder string) {
+	for ctx.Err() == nil && !exists(filepath.Join(folder, startedFile)) {
+		time.Sleep(startPoll)
+	}
 }
 
 // startPoll is the time between two looks for the start of a held program.

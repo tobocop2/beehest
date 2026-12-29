@@ -207,6 +207,7 @@ func processTable() ([]process, error) {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "ps", "-A", "-o", "pid=,ppid=,pgid=,stat=")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = outputWait
 
 	out, err := cmd.Output()

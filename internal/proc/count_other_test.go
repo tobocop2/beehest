@@ -13,7 +13,7 @@ import (
 func TestUserProcesses_CountsTheProcessesOfTheUserWithTheSystemPs(t *testing.T) {
 	t.Parallel()
 
-	got, err := userProcesses()
+	got, err := userProcesses(t.Context())
 
 	require.NoError(t, err)
 	assert.Positive(t, got, "this test process is one of them")
@@ -22,7 +22,7 @@ func TestUserProcesses_CountsTheProcessesOfTheUserWithTheSystemPs(t *testing.T) 
 func TestCountByPs_FailsWhenPsCannotRun(t *testing.T) {
 	t.Parallel()
 
-	_, err := countByPs("/nonexistent/ps", os.Getuid())
+	_, err := countByPs(t.Context(), "/nonexistent/ps", os.Getuid())
 
 	require.Error(t, err)
 }

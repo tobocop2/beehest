@@ -40,10 +40,10 @@ func TestGroupStop_AProgramInTheGroupOfTheCommandDiesAndOneOutsideAnswers(t *tes
 			var out bytes.Buffer
 
 			// The command drops both signals itself, so it lives on; the held program gets the handling of its place.
-			cmd := exec.CommandContext(ctx, "sh", "-c", "trap : HUP INT; "+test.own, filepath.Join(folder, "held"))
+			cmd := exec.CommandContext(ctx, "sh", "-c", "trap : HUP INT; "+test.own, filepath.Join(folder, "held")) //nolint:gosec // both scripts are in the table above
 			cmd.Stdout = &out
 
-			_ = exectest.GroupStop(ctx, cmd, folder) // the result of a command that a signal ends is an error
+			t.Log(exectest.GroupStop(ctx, cmd, folder)) // a command that a signal ends returns an error
 
 			assert.Equal(t, test.want, out.String())
 		})
@@ -56,6 +56,19 @@ func TestGroupStop_ReturnsTheErrorOfACommandThatCannotStart(t *testing.T) {
 	err := exectest.GroupStop(t.Context(), exec.CommandContext(t.Context(), "/nonexistent/program"), t.TempDir())
 
 	require.ErrorContains(t, err, "/nonexistent/program")
+}
+
+func TestCancelOnStart_EndsTheContextOnceTheHeldProgramRuns(t *testing.T) {
+	t.Parallel()
+
+	folder := t.TempDir()
+	require.NoError(t, exectest.Held(folder, "held", "echo answered"))
+
+	out, err := exec.CommandContext(exectest.CancelOnStart(t.Context(), folder), filepath.Join(folder, "held")).Output() //nolint:gosec // the program that Held just wrote
+
+	require.Error(t, err)
+	assert.Empty(t, string(out))
+	assert.FileExists(t, filepath.Join(folder, "started"))
 }
 
 // The test is not parallel: it changes the arguments and the signals of the whole test process.

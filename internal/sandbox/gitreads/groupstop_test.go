@@ -42,9 +42,22 @@ func TestGitExecPath_AHangupOfTheGroupDoesNotEndGit(t *testing.T) {
 	t.Parallel()
 
 	underAGroupStop(t, "git", "echo /", func(t *testing.T, program string) {
+		t.Helper()
+
 		folder, err := gitExecPath(t.Context(), program, "/usr/bin:/bin")
 
 		require.NoError(t, err)
 		assert.Equal(t, "/", folder)
 	})
+}
+
+func TestGitExecPath_ACancelEndsGit(t *testing.T) {
+	t.Parallel()
+
+	folder := t.TempDir()
+	require.NoError(t, exectest.Held(folder, "git", "echo /"))
+
+	_, err := gitExecPath(exectest.CancelOnStart(t.Context(), folder), filepath.Join(folder, "git"), "/usr/bin:/bin")
+
+	require.Error(t, err)
 }
