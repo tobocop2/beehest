@@ -2,6 +2,7 @@ package flow
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,11 +24,13 @@ func TestCorrection_AnApprovalStaysAnApprovalWhenTheAgentFollowsTheRefusal(t *te
 	written := rig.h.agents.result
 	reviews := 0
 
+	var problems []error
+
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		result := written(request)
 
 		if reviews++; reviews == 1 {
-			rig.setOpen(t, promptOutput(request.Prompt), []string{})
+			problems = append(problems, rig.setOpen(promptOutput(request.Prompt), []string{}))
 		}
 
 		if request.Lost != nil {
@@ -37,7 +40,7 @@ func TestCorrection_AnApprovalStaysAnApprovalWhenTheAgentFollowsTheRefusal(t *te
 				text = "[]"
 			}
 
-			rig.setOpen(t, promptOutput(request.Prompt), text)
+			problems = append(problems, rig.setOpen(promptOutput(request.Prompt), text))
 		}
 
 		return result
@@ -46,23 +49,27 @@ func TestCorrection_AnApprovalStaysAnApprovalWhenTheAgentFollowsTheRefusal(t *te
 	_, err := rig.h.engine(t).RunFile(testItem, testProject, file, modeOff())
 
 	require.NoError(t, err)
+	require.NoError(t, errors.Join(problems...))
 	// The scoped review, its correction and the full review: no fix starts.
 	assert.Equal(t, []string{"opus", "opus", "opus"}, rig.models())
 }
 
-// setOpen sets the output open of the output file at path.
-func (rig *agentRig) setOpen(t *testing.T, path string, value any) {
+// setOpen sets the output open of the output file at path. The fake agent calls it, so it returns the error to the test.
+func (rig *agentRig) setOpen(path string, value any) error {
 	raw, err := os.ReadFile(filepath.Clean(path))
-	if !assert.NoError(t, err) {
-		return
+	if err != nil {
+		return err
 	}
 
 	outputs := map[string]any{}
-	assert.NoError(t, json.Unmarshal(raw, &outputs))
+	if err := json.Unmarshal(raw, &outputs); err != nil {
+		return err
+	}
 
 	outputs["open"] = value
-	text, err := json.Marshal(outputs)
-	assert.NoError(t, err)
 
+	text, err := json.Marshal(outputs)
 	rig.put(path, string(text))
+
+	return err
 }
