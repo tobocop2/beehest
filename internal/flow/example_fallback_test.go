@@ -216,9 +216,9 @@ func settingsWithNoWaiver(t *testing.T, steps map[string]map[string]any, keys []
 // withNewFamilies returns a copy of the step of the name, with the family of each key of that step set to "z".
 func withNewFamilies(name string, step map[string]any, keys [][]string) map[string]any {
 	copied := maps.Clone(step)
-	fallback, _ := copied["fallback"].(map[string]any)
-	if fallback != nil {
-		fallback = maps.Clone(fallback)
+	var fallback map[string]any
+	if got, ok := copied["fallback"].(map[string]any); ok {
+		fallback = maps.Clone(got)
 		copied["fallback"] = fallback
 	}
 
