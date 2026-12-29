@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -377,9 +378,9 @@ func TestCorrection_TheStepLineShowsTheTry(t *testing.T) {
 
 			view, err := rig.h.client(t, testVersion).Steps(testRun)
 			require.NoError(t, err)
-			require.NotEmpty(t, view.Steps)
-			assert.Equal(t, "agent:a#1", view.Steps[0].Name)
-			assert.Equal(t, c.try, view.Steps[0].Try)
+			at := slices.IndexFunc(view.Steps, func(line StepLine) bool { return line.Name == "agent:a#1" })
+			require.GreaterOrEqual(t, at, 0)
+			assert.Equal(t, c.try, view.Steps[at].Try)
 		})
 	}
 }

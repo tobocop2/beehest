@@ -692,20 +692,32 @@ func (s *script) attempt(name string, a agentArgs, in *PhaseInput, skills *[]str
 		return stepResult{}, err
 	}
 
+	in.carry(&ended, skills)
+
+	done, err := s.read(name, a, ended, try)
+	in.takeRefusal(a.file, start, ended, done)
+
+	return done, err
+}
+
+// carry keeps in in the start of the tracked files that the first try read, and gives the run the skills of each try so far.
+func (in *PhaseInput) carry(ended *PhaseOutput, skills *[]string) {
 	if in.StartTracked == nil {
 		in.StartTracked = ended.StartTracked
 	}
 
 	*skills = withSkills(*skills, ended.Skills)
 	ended.Skills = *skills
+}
 
-	done, err := s.read(name, a, ended, try)
-	if done.Note != "" && !done.Final {
-		// The login makes a start on another runner drop the session, which that runner does not hold.
-		in.Login, in.Refused = start.Login, correction(a.file, done.Note, cmp.Or(ended.Session, ended.ResumeOf))
+// takeRefusal leaves in in the correction of a run whose output file beehest refused, for the next try.
+func (in *PhaseInput) takeRefusal(file string, start PhaseInput, ended PhaseOutput, done stepResult) {
+	if done.Note == "" || done.Final {
+		return
 	}
 
-	return done, err
+	// The login makes a start on another runner drop the session, which that runner does not hold.
+	in.Login, in.Refused = start.Login, correction(file, done.Note, cmp.Or(ended.Session, ended.ResumeOf))
 }
 
 // withSkills adds to the skills of the earlier tries each skill of the last run that they lack.
