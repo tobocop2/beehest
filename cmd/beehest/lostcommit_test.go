@@ -1,0 +1,149 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/exectest"
+)
+
+// sharedURL is the address of the remote of the killed job's clone. The host reaches the bare repository behind it.
+const sharedURL = "git@example.test:org/repo.git"
+
+// otherRemote gives the clone of another job a remote that the host reads, and returns its bare repository.
+func otherRemote(t *testing.T, h shellHost, clone string) string {
+	t.Helper()
+
+	remote := filepath.Join(realTemp(t), "remote.git")
+	hostGit(t, h.home, "init", "-q", "--bare", remote)
+	require.NoError(t, os.WriteFile(filepath.Join(h.home, ".gitconfig"), fmt.Appendf(nil, "[url %q]\n\tinsteadOf = %s\n", remote, sharedURL), 0o600))
+	hostGit(t, clone, "remote", "add", "origin", sharedURL)
+
+	return remote
+}
+
+// beforeSecondLook runs the script on the host, once, before the second list of repositories that a look makes.
+func beforeSecondLook(t *testing.T, h shellHost, script string) {
+	t.Helper()
+
+	find, err := exec.LookPath("find")
+	require.NoError(t, err)
+
+	bin, _, _ := strings.Cut(h.path, ":")
+	require.NoError(t, exectest.Write(filepath.Join(bin, "find"), `#!/bin/sh
+if [ "$1" = -H ]; then
+  echo x >> "$HOME/looks"
+  if [ "$(wc -l < "$HOME/looks")" -eq 2 ]; then
+`+script+`
+  fi
+fi
+exec `+find+` "$@"
+`))
+}
+
+// warningsOf returns the lines of the log of the run that name the commit.
+func warningsOf(t *testing.T, r shellRun, commit string) []string {
+	t.Helper()
+
+	log, err := os.ReadFile(filepath.Join(r.opts.StateDir, "flow.log"))
+	require.NoError(t, err)
+
+	var found []string
+
+	for _, line := range strings.Split(string(log), "\n") {
+		if strings.Contains(line, commit) {
+			found = append(found, line)
+		}
+	}
+
+	return found
+}
+
+func TestRemoteCommand_ACommitThatALookNamedAndThatGoesAwayIsInTheLogOfTheRun(t *testing.T) {
+	t.Parallel()
+
+	const (
+		folder = `"$HOME/work/beehest-gate-other-abc"`
+		away   = `mv ` + folder + ` "$HOME/gone"`
+		push   = `git -C ` + folder + `/tree push -q ` + sharedURL + ` HEAD:refs/heads/done`
+		goOn   = `git -C ` + folder + `/tree -c user.name=t -c user.email=t@example.test commit -q --allow-empty -m next`
+	)
+
+	for name, test := range map[string]struct {
+		between string
+		lost    bool
+	}{
+		"the_next_job_deletes_the_folder":      {between: away, lost: true},
+		"the_commit_reaches_a_remote":          {between: push},
+		"its_job_pushes_and_deletes":           {between: push + "\n" + away},
+		"its_job_pushes_a_later_commit_on_top": {between: goOn + "\n" + push + "\n" + away},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newShellHost(t)
+			clone := jobClone(t, h, false)
+			commit := hostGit(t, clone, "rev-parse", "HEAD")
+			otherRemote(t, h, clone)
+			beforeSecondLook(t, h, test.between)
+
+			run := newShellRun(t, h, `
+command(name = "work", run = ["sh", "-c", "echo ran >> jobs"], host = "build", slots = "mutation")
+`)
+			run.table.runLog.use(run.engine.Logger())
+
+			require.NoError(t, run.attempt(t), "the step passes")
+
+			looks, err := os.ReadFile(filepath.Join(h.home, "looks"))
+			require.NoError(t, err)
+			require.Greater(t, strings.Count(string(looks), "x"), 1, "control: the look found the commit and looked again")
+
+			warnings := warningsOf(t, run, commit)
+			if !test.lost {
+				assert.Empty(t, warnings, "the commit is on a remote")
+
+				return
+			}
+
+			require.Len(t, warnings, 1)
+			assert.Contains(t, warnings[0], "WARN")
+			assert.Contains(t, warnings[0], clone)
+		})
+	}
+}
+
+func TestRemoteCommand_AResumeDoesNotWarnAgainForACommitThatWentAway(t *testing.T) {
+	t.Parallel()
+
+	h := newShellHost(t)
+	clone := jobClone(t, h, false)
+	commit := hostGit(t, clone, "rev-parse", "HEAD")
+	beforeSecondLook(t, h, `mv "$HOME/work/beehest-gate-other-abc" "$HOME/gone"`)
+
+	mark := filepath.Join(realTemp(t), "mark")
+	run := newShellRun(t, h, fmt.Sprintf(`
+command(name = "work", run = ["sh", "-c", "echo ran >> jobs"], host = "build", slots = "mutation")
+later = command(name = "later", run = ["test", "-f", %q])
+if later.rc != 0:
+    fail("not yet")
+`, mark))
+	run.table.runLog.use(run.engine.Logger())
+
+	require.ErrorContains(t, run.attempt(t), "not yet", "control: the run stops after the step on the host")
+	require.Len(t, warningsOf(t, run, commit), 1)
+	require.NoError(t, os.WriteFile(mark, nil, 0o600))
+
+	require.NoError(t, run.attempt(t))
+
+	jobs, err := os.ReadFile(filepath.Join(h.root(), "jobs"))
+	require.NoError(t, err)
+	assert.Equal(t, "ran\n", string(jobs), "control: the step on the host is from the record")
+	assert.Len(t, warningsOf(t, run, commit), 1)
+}
