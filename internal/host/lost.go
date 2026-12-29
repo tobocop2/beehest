@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"slices"
 
 	"github.com/tobocop2/beehest/internal/model"
@@ -17,17 +18,14 @@ const lostMessage = "a commit that no remote held is gone from the build host, a
 const holdsScript = `d=$(mktemp -d) || exit 1; git init -q --bare "$d" && git -C "$d" -c core.hooksPath=/dev/null fetch -q --depth=1 --no-tags -- "$1" "$2"; ` +
 	`s=$?; rm -rf -- "$d"; exit "$s"`
 
-// namedCommit is a commit that a look found with no remote that holds it, in one repository.
-type namedCommit struct{ repo, commit string }
-
 // sightings keeps what the looks of one end of a job named, so a commit that goes away between two looks does not go with no message.
 type sightings struct {
 	remotes map[string][]string // the URLs of the remotes of each repository, as the look read them
-	commits []namedCommit
+	commits map[string][]string // the commits of each repository that a look found with no remote that holds them
 }
 
 // watchSightings makes a scan keep what it names.
-func watchSightings(s *scanSettings) { s.seen = &sightings{remotes: map[string][]string{}} }
+func watchSightings(s *scanSettings) { s.seen = &sightings{remotes: map[string][]string{}, commits: map[string][]string{}} }
 
 // WithLostWarnings makes BankFolder and BankAfterJob write a warning to log for each commit that one of their looks named, that its repository
 // does not hold at the end, and that no remote gives back. shell is the command line of sh on the host.
@@ -49,8 +47,8 @@ func (s *sightings) name(items []Unbanked) {
 	}
 
 	for _, item := range items {
-		if named := (namedCommit{item.Repo, item.Commit}); named.commit != "" && !slices.Contains(s.commits, named) {
-			s.commits = append(s.commits, named)
+		if item.Commit != "" && !slices.Contains(s.commits[item.Repo], item.Commit) {
+			s.commits[item.Repo] = append(s.commits[item.Repo], item.Commit)
 		}
 	}
 }
@@ -62,23 +60,30 @@ func (s scanSettings) warnOfLost(ctx context.Context, git proc.Runner, private s
 		return
 	}
 
-	for _, named := range s.seen.commits {
-		if !s.stillThere(ctx, git, named, private) && ctx.Err() == nil {
-			s.log.WarnContext(ctx, lostMessage, "repository", named.repo, "commit", named.commit)
+	for _, repo := range slices.Sorted(maps.Keys(s.seen.commits)) {
+		s.warnOfLostIn(ctx, git, repo, private)
+	}
+}
+
+// warnOfLostIn writes the warnings of one repository. All its commits share one time budget, as its scan does, so a hung remote costs one budget.
+func (s scanSettings) warnOfLostIn(ctx context.Context, git proc.Runner, repo, private string) {
+	repoCtx, cancel := context.WithTimeout(ctx, s.budget)
+	defer cancel()
+
+	for _, commit := range s.seen.commits[repo] {
+		if !s.stillThere(repoCtx, git, repo, commit, private) && ctx.Err() == nil {
+			s.log.WarnContext(ctx, lostMessage, "repository", repo, "commit", commit)
 		}
 	}
 }
 
-// stillThere reports whether the repository holds the commit, or a remote of it, or private, gives it back. All calls share one time budget.
-func (s scanSettings) stillThere(ctx context.Context, git proc.Runner, named namedCommit, private string) bool {
-	ctx, cancel := context.WithTimeout(ctx, s.budget)
-	defer cancel()
-
-	if git.Run(ctx, []string{"-C", named.repo, "cat-file", "-e", named.commit + "^{commit}"}).ExitCode == 0 {
+// stillThere reports whether the repository holds the commit, or a remote of it, or private, gives it back.
+func (s scanSettings) stillThere(ctx context.Context, git proc.Runner, repo, commit, private string) bool {
+	if git.Run(ctx, []string{"-C", repo, "cat-file", "-e", commit + "^{commit}"}).ExitCode == 0 {
 		return true
 	}
 
-	return slices.ContainsFunc(append(slices.Clip(s.seen.remotes[named.repo]), private), func(url string) bool {
-		return model.RemoteHasHost(url) && s.shell.Run(ctx, []string{"-c", holdsScript, "sh", url, named.commit}).ExitCode == 0
+	return slices.ContainsFunc(append(slices.Clip(s.seen.remotes[repo]), private), func(url string) bool {
+		return model.RemoteHasHost(url) && s.shell.Run(ctx, []string{"-c", holdsScript, "sh", url, commit}).ExitCode == 0
 	})
 }

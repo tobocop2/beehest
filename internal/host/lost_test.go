@@ -9,12 +9,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // warnings is the log of a look, and the option that fills it.
@@ -126,6 +128,42 @@ func TestBankAfterJob_WarnsOnceOfACommitThatTwoLooksNamed(t *testing.T) { //noli
 
 	require.ErrorIs(t, host.BankAfterJob(t.Context(), tool("git"), between, tool("sh"), root, "", warn), host.ErrUnbanked)
 	assert.Equal(t, 1, strings.Count(log.String(), "commit="+tip), log.String())
+}
+
+// deadlines is sh on the host, and keeps the deadline of each call that asks a remote for a commit.
+type deadlines struct {
+	proc.Runner
+	of *[]time.Time
+}
+
+func (d deadlines) Run(ctx context.Context, args []string) model.CommandResult {
+	if strings.Contains(strings.Join(args, " "), " fetch ") {
+		deadline, _ := ctx.Deadline()
+		*d.of = append(*d.of, deadline)
+	}
+
+	return d.Runner.Run(ctx, args)
+}
+
+func TestBankAfterJob_AsksTheRemotesOfOneRepositoryInsideOneBudget(t *testing.T) { //nolint:paralleltest // sets the git environment
+	isolate(t)
+
+	root, folder, clone, _ := killedJob(t)
+	remoteOf(t, clone, originURL+".other")
+	git(t, clone, "checkout", "-b", "second")
+	commit(t, clone, "on a second branch")
+
+	var asked []time.Time
+
+	log := &bytes.Buffer{}
+	warn := host.WithLostWarnings(deadlines{Runner: tool("sh"), of: &asked}, slog.New(slog.NewTextHandler(log, nil)))
+	deletes := atSecondList(func() { require.NoError(t, os.RemoveAll(folder)) })
+
+	require.NoError(t, host.BankAfterJob(t.Context(), tool("git"), deletes, tool("sh"), root, "", warn))
+
+	assert.Equal(t, 2, strings.Count(log.String(), "level=WARN"), log.String())
+	require.Len(t, asked, 2, "control: each commit is asked for")
+	assert.Equal(t, asked[0], asked[1])
 }
 
 func TestBankAfterJob_WarnsOfNoCommitThatARemoteGivesBack(t *testing.T) { //nolint:paralleltest // sets the git environment
