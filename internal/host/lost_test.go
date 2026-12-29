@@ -403,3 +403,35 @@ func TestBankAfterJob_AsksARemoteForASha256Commit(t *testing.T) {
 	require.NoError(t, host.BankAfterJob(t.Context(), tool("git"), between, tool("sh"), root, "", warn))
 	assert.Empty(t, log.String())
 }
+
+// cancelingRemote is sh on a host whose remote ends the call of the engine when it is asked.
+type cancelingRemote struct {
+	proc.Runner
+	cancel context.CancelFunc
+}
+
+func (c cancelingRemote) Run(ctx context.Context, args []string) model.CommandResult {
+	if strings.Contains(strings.Join(args, " "), " fetch ") {
+		c.cancel()
+	}
+
+	return c.Runner.Run(ctx, args)
+}
+
+func TestBankAfterJob_WritesNoWarningWhenTheCallIsCanceledWhileARemoteIsAsked(t *testing.T) { //nolint:paralleltest // sets the git environment
+	isolate(t)
+
+	root, folder, clone, _ := killedJob(t)
+	remoteOf(t, clone, originURL+".other")
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	log := &bytes.Buffer{}
+	warn := host.WithLostWarnings(cancelingRemote{Runner: tool("sh"), cancel: cancel}, slog.New(slog.NewTextHandler(log, nil)))
+	between := atSecondList(func() { require.NoError(t, os.RemoveAll(folder)) })
+
+	require.NoError(t, host.BankAfterJob(ctx, tool("git"), between, tool("sh"), root, "", warn))
+
+	require.ErrorIs(t, ctx.Err(), context.Canceled, "control: the remote was asked")
+	assert.Empty(t, log.String())
+}
