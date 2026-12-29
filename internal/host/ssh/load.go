@@ -76,7 +76,7 @@ const (
 
 // loadScript reads the state, the load, the waiting jobs, the held slots and the disk of the host, and changes nothing. Its argument is the work root as the config names it: an absolute path, a path under the login folder, or empty for the login folder.
 // A slot is held when a flock probe of its file fails. /proc/locks only names the holder, and a holder that it does not name has pid 0.
-// /proc/locks names the process that took a lock. For a job of beehest that is the flock program, which ended at once, so openers names each process of a job that still has the file open.
+// /proc/locks names the process that took a lock. For a job of beehest that is the flock program, which ended at once, so openers names each process of a job that has the lock through a descriptor. A job that waits opens the file too, and has no lock.
 // A job writes its marker again at each try, so a marker that is old is left by a job that no signal could end with its trap, and it names no wait.
 // A slot file that cannot be probed stops the read with a line that names flock.
 const loadScript = `proc=/proc
@@ -94,6 +94,7 @@ if test -e "$d/$1` + canceledSuffix + `"; then echo ` + canceledWord + `; fi
 openers() {
 for fd in $(find -L "$proc"/[0-9]*/fd -maxdepth 1 -samefile "$1" 2>/dev/null); do
 p=${fd#"$proc"/}; p=${p%%/*}
+grep -qs '^lock:.* FLOCK ' "$proc/$p/fdinfo/${fd##*/}" || continue
 unit=$(sed -n '1s#.*/##p' "$proc/$p/cgroup" 2>/dev/null)
 case $unit in beehest-*) echo "$p $unit" ;; esac
 done

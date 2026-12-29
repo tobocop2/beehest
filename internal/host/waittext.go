@@ -90,7 +90,7 @@ func heldText(wait, unit string, holders []model.HostUnit) string {
 
 	text := wait + "; " + strings.Join(names, " and ") + has
 	if len(canceled) > 0 {
-		text += "; free it with `systemctl --user stop " + strings.Join(canceled, " ") + "` on the host"
+		text += "; free it with `systemctl --user stop " + strings.Join(canceled, " ") + "` on the host; if the place stays held after that, end the program of the job by hand"
 	}
 
 	return text
