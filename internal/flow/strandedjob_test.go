@@ -221,6 +221,38 @@ func TestStranded_AStopThatFailsIsAnErrorThatNamesTheJob(t *testing.T) {
 	assert.Equal(t, []string{"project-one"}, gate.ran())
 }
 
+func TestStranded_AStoreThatFailsRefusesTheNextJob(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct{ breaks, repairs, want string }{
+		"the list of the canceled jobs": {
+			`ALTER TABLE workflow_status RENAME COLUMN queue_name TO queue_away`, `ALTER TABLE workflow_status RENAME COLUMN queue_away TO queue_name`,
+			"read the canceled jobs of host:box",
+		},
+		"the steps of the canceled job": {
+			`ALTER TABLE operation_outputs RENAME TO outputs_away`, `ALTER TABLE outputs_away RENAME TO operation_outputs`,
+			"read the steps of",
+		},
+		"the mark of the answered stop": {
+			`CREATE TRIGGER refuse_stop_mark BEFORE UPDATE OF attributes ON workflow_status WHEN json_extract(NEW.attributes, '$.job_stopped') IS NOT NULL BEGIN SELECT RAISE(ABORT, 'no stop mark'); END`,
+			`DROP TRIGGER refuse_stop_mark`,
+			"mark the stop of the canceled job of run",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, _, _, engine := stranded(t, answered())
+			execOnStore(t, h, c.breaks)
+
+			err := engine.stopStranded(t.Context(), ExclusiveInput{HostKey: hostKeyPrefix + "box"})
+
+			execOnStore(t, h, c.repairs)
+			require.ErrorContains(t, err, c.want)
+		})
+	}
+}
+
 func TestStranded_ACommandOnTheHostIsRefusedToo(t *testing.T) {
 	t.Parallel()
 
