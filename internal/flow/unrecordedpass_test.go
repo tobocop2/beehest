@@ -239,8 +239,10 @@ func TestRetain_ASweepThatFailsWithEveryRunKeptSaysWhatItCouldNotDelete(t *testi
 	var logged bytes.Buffer
 
 	engine.logger = slog.New(slog.NewTextHandler(&logged, nil))
-	require.NoError(t, engine.inbox.Close())
+	working := engine.inbox
+	engine.inbox = brokenInbox(t)
 	engine.retain()
+	engine.inbox = working
 
 	assert.Contains(t, logged.String(), "cannot delete the finished runs and the messages of runs that are gone")
 }
