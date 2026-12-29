@@ -20,13 +20,13 @@ type lateLife struct {
 	took   string
 }
 
-func (l *lateLife) Claim(ctx context.Context, project, item string) (string, error) {
+func (l *lateLife) Claim(ctx context.Context, project, item, key string) (string, error) {
 	if before := l.before; before != nil {
 		l.before = nil
 		before()
 	}
 
-	owner, err := l.fakeLifecycle.Claim(ctx, project, item)
+	owner, err := l.fakeLifecycle.Claim(ctx, project, item, key)
 	l.took = owner
 
 	return owner, err

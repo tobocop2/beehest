@@ -278,7 +278,7 @@ func (f e2eFiles) event(name, item string) error {
 	return errJoin(err, log.Close())
 }
 
-func (f e2eFiles) Claim(_ context.Context, _, item string) (string, error) {
+func (f e2eFiles) Claim(_ context.Context, _, item, _ string) (string, error) {
 	return "owner", f.event("claim", item)
 }
 
