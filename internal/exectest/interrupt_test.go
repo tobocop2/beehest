@@ -1,7 +1,7 @@
 package exectest_test
 
 import (
-	"errors"
+	"flag"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -16,7 +16,7 @@ import (
 )
 
 // The test is not parallel: it changes what the whole test process does on SIGINT.
-func TestTakeInterrupt_AStandInCanTrapSIGINTAlsoWhenTheTestProcessIgnoresIt(t *testing.T) {
+func TestTakeInterrupt_AStandInCanTrapSIGINTAlsoWhenTheTestProcessIgnoresIt(t *testing.T) { //nolint:paralleltest // it changes the signals of the process
 	signal.Ignore(os.Interrupt)
 	t.Cleanup(func() { signal.Reset(os.Interrupt) })
 
@@ -34,12 +34,12 @@ func TestTakeInterrupt_AStandInCanTrapSIGINTAlsoWhenTheTestProcessIgnoresIt(t *t
 	assert.Equal(t, "trapped\nend\n", trap())
 }
 
-// endsOnInterruptVariable makes the test below the process that takes the interrupt and then sends itself one.
-const endsOnInterruptVariable = "EXECTEST_ENDS_ON_INTERRUPT"
+// endsOnInterrupt is the argument that makes the test below the process that takes the interrupt and then sends itself one.
+const endsOnInterrupt = "ends-on-interrupt"
 
 // The test is not parallel: it changes what the whole test process does on SIGINT.
-func TestTakeInterrupt_ATestProcessThatDoesNotIgnoreSIGINTStillEndsOnIt(t *testing.T) {
-	if os.Getenv(endsOnInterruptVariable) != "" {
+func TestTakeInterrupt_ATestProcessThatDoesNotIgnoreSIGINTStillEndsOnIt(t *testing.T) { //nolint:paralleltest // it changes the signals of the process
+	if flag.Arg(0) == endsOnInterrupt {
 		exectest.TakeInterrupt()
 		require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGINT))
 		// The signal comes on another thread, so the end of the process takes a moment.
@@ -53,12 +53,11 @@ func TestTakeInterrupt_ATestProcessThatDoesNotIgnoreSIGINTStillEndsOnIt(t *testi
 	signal.Notify(signals, os.Interrupt)
 	t.Cleanup(func() { signal.Stop(signals) })
 
-	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$") //nolint:gosec // this test program with its own test name
-	child.Env = append(os.Environ(), endsOnInterruptVariable+"=1")
+	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$", endsOnInterrupt) //nolint:gosec // this test program with its own test name
 
 	var exit *exec.ExitError
 
-	require.True(t, errors.As(child.Run(), &exit), "the child ran to its end")
+	require.ErrorAs(t, child.Run(), &exit, "the child ran to its end")
 
 	status, ok := exit.Sys().(syscall.WaitStatus)
 	require.True(t, ok)
