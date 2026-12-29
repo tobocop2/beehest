@@ -437,12 +437,12 @@ func claimsEntries(bd proc.Runner, state func() (string, error), database func()
 }
 
 // hostEntries returns the host provider entries. forges finds the forge of a project, for the clone URL of a set-up. state returns the state folder, which holds the sockets of the shared ssh connections.
-// The ssh host runs over remote, with the logger of log and the extra options.
+// Each host logs to the logger of log. The ssh host runs over remote, with the extra options.
 func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (string, error), log *runLog, remote proc.Runner, extra ...ssh.Option) map[model.HostProvider]hostAdapter {
 	return map[model.HostProvider]hostAdapter{
 		skypilot.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(skypilot.Block()), Idle: true, StartsWithOwnerCredentials: true}},
-			build:        func(project model.Project) (host.Host, error) { return newSkyPilotHost(project, forges) },
+			build:        skyPilotBuild(forges, log),
 			sentinels:    []error{skypilot.ErrConfig, link.ErrConfig},
 		},
 		ssh.Name: {
@@ -454,9 +454,22 @@ func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (
 		},
 		slurm.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(slurm.Block())}},
-			build:        func(project model.Project) (host.Host, error) { return newSlurmHost(project, state, remote) },
+			build:        slurmBuild(state, remote, log),
 			sentinels:    []error{link.ErrConfig},
 		},
+	}
+}
+
+// skyPilotBuild and slurmBuild give the builders of the two hosts, each with the logger that log holds at the time of the build.
+func skyPilotBuild(forges func(model.Project) (forge.Forge, error), log *runLog) func(model.Project) (host.Host, error) {
+	return func(project model.Project) (host.Host, error) {
+		return newSkyPilotHost(project, forges, skypilot.WithLogger(log.logger()))
+	}
+}
+
+func slurmBuild(state func() (string, error), remote proc.Runner, log *runLog) func(model.Project) (host.Host, error) {
+	return func(project model.Project) (host.Host, error) {
+		return newSlurmHost(project, state, remote, slurm.WithLogger(log.logger()))
 	}
 }
 
@@ -576,19 +589,19 @@ func skyPilotOptions(project model.Project, forges func(model.Project) (forge.Fo
 }
 
 // newSkyPilotHost builds the host of a SkyPilot cluster.
-func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Forge, error)) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
-	return newSkyPilotHostWithin(project, forges, skyTimeout)
+func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Forge, error), extra ...skypilot.Option) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
+	return newSkyPilotHostWithin(project, forges, skyTimeout, extra...)
 }
 
 // newSkyPilotHostWithin is newSkyPilotHost with the time limit of one sky call. It is also the time that a launch has to make the machine.
-func newSkyPilotHostWithin(project model.Project, forges func(model.Project) (forge.Forge, error), limit time.Duration) (host.Host, error) { //nolint:ireturn // as newSkyPilotHost
+func newSkyPilotHostWithin(project model.Project, forges func(model.Project) (forge.Forge, error), limit time.Duration, extra ...skypilot.Option) (host.Host, error) { //nolint:ireturn // as newSkyPilotHost
 	options, err := skyPilotOptions(project, forges)
 	if err != nil {
 		return nil, err
 	}
 
 	sky, launch := skyRunners(*project.Host, limit)
-	options = append(options, skypilot.WithLaunchRunner(launch))
+	options = append(append(options, skypilot.WithLaunchRunner(launch)), extra...)
 
 	h, err := skypilot.New(project.BuildHost, *project.Host, sky, proc.NewExecRunner("ssh", ""), options...)
 	if err != nil {
@@ -650,8 +663,8 @@ func sshHostOn(project model.Project, state func() (string, error), runner proc.
 }
 
 // newSlurmHost builds the host of a Slurm cluster that the owner provides, reached at its head node over a runner of the ssh command line. It runs no ssh: the first call is Up.
-func newSlurmHost(project model.Project, state func() (string, error), runner proc.Runner) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
-	h, err := slurm.NewHost(project.BuildHost, *project.Host, runner, slurm.WithControlFolder(folderOf(state)))
+func newSlurmHost(project model.Project, state func() (string, error), runner proc.Runner, extra ...slurm.Option) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
+	h, err := slurm.NewHost(project.BuildHost, *project.Host, runner, append([]slurm.Option{slurm.WithControlFolder(folderOf(state))}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
