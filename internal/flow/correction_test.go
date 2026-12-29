@@ -212,9 +212,10 @@ func TestCorrection_ALongReasonIsCutAndSaysSo(t *testing.T) {
 	var shown lockedBuffer
 
 	rig.h.opts.Progress = &shown
-	long := `{"verdict":{"v":"` + strings.Repeat("x", 100_000) + `"}}`
+	// The reason names the property that the schema refuses, so the agent sets its length.
+	long := `{"verdict":{"` + strings.Repeat("x", 100_000) + `":1}}`
 	record := rig.answers([]string{long}, costing(1))
-	flow := bodyFlow("a = " + agentCallText(`outputs = {"verdict": {"type": "integer"}}, output_tries = 2, `) + "\n")
+	flow := bodyFlow("a = " + agentCallText(`outputs = {"verdict": {"type": "object", "additionalProperties": False}}, output_tries = 2, `) + "\n")
 
 	_, err := rig.run(t, flow, againPrompt)
 
