@@ -166,10 +166,15 @@ func TestClaimKey_EachRunHasItsOwnKeyAndKeepsIt(t *testing.T) {
 
 	first, second := ItemInput{}.startedIn("dir"), ItemInput{}.startedIn("dir")
 
-	assert.Equal(t, first.claimKey("item-12-r1"), first.claimKey("item-12-r1"))
-	assert.NotEqual(t, first.claimKey("item-12-r1"), second.claimKey("item-12-r1"), "two stores can hold the same run id")
-	assert.NotEqual(t, first.claimKey("item-12-r1"), first.claimKey("item-12-r2"), "a fork copies the input")
-	assert.NotEqual(t, ItemInput{}.claimKey("item-12-r1"), ItemInput{}.claimKey("item-12-r1"), "a run with no recorded key never shares a claim")
+	key := first.claimKey("item-12-r1")
+
+	assert.Equal(t, key, first.claimKey("item-12-r1"))
+	assert.NotEqual(t, key, second.claimKey("item-12-r1"), "two stores can hold the same run id")
+	assert.NotEqual(t, key, first.claimKey("item-12-r2"), "a fork copies the input")
+
+	unkeyed := ItemInput{}.claimKey("item-12-r1")
+
+	assert.NotEqual(t, unkeyed, ItemInput{}.claimKey("item-12-r1"), "a run with no recorded key never shares a claim")
 }
 
 // spawnOnceFlow runs one child in a run of its own.
