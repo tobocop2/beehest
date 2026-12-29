@@ -200,8 +200,8 @@ func TestNewEngine_ARefusedOpenClosesTheWorkflowStore(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(copied, databaseFile+"-wal"), "SQLite removes the file when the last connection closes")
 }
 
-// threePassFlow runs the run of the round item and then pass 1 and pass 2.
-const threePassFlow = `def main(item):
+// roundOfThreeRuns runs the run of the round item and then pass 1 and pass 2.
+const roundOfThreeRuns = `def main(item):
     if round_pass().number < 2:
         next_pass()
 `
@@ -215,7 +215,7 @@ func TestNewEngine_ALedgerThatLacksOnlyALaterPassIsRefused(t *testing.T) {
 	require.NoError(t, engine.Launch())
 
 	client := h.client(t, testVersion)
-	_, err = engine.RunFile(testRound, testProject, writeFlow(t, threePassFlow), modeOff())
+	_, err = engine.RunFile(testRound, testProject, writeFlow(t, roundOfThreeRuns), modeOff())
 	require.NoError(t, err)
 	pollRunState(t, client, passID(testRoundBase, 1, 2), runDone)
 	require.NoError(t, engine.Shutdown(t.Context()))
