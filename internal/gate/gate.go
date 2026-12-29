@@ -627,17 +627,14 @@ func (g Gate) remote(ctx context.Context, request Request, tree State) (Result, 
 // wait waits for the host job and maps its state to a result for head. The log of a failed job is evidence: it holds the void line of a pin mismatch,
 // which no setting of the project predicts.
 func wait(ctx context.Context, host Remote, project model.Project, id model.JobID, head string) (Result, error) {
-	state, err := host.Wait(ctx, id)
+	state, waited, err := waitEnd(ctx, host, project, id)
 	if err != nil {
-		// A context that ends for another reason, such as a stop of the engine, leaves the job for the next wait.
-		if errors.Is(context.Cause(ctx), ErrCanceled) {
-			err = errors.Join(err, stopJob(ctx, host, project.BuildHost, id))
-		}
-
-		return Result{}, fmt.Errorf("wait for the gate on %s: %w", project.BuildHost, err)
+		return Result{}, err
 	}
 
 	result, err := verdict(ctx, project, head, state)
+	result.Report += waited
+
 	if err == nil {
 		result, err = fromLog(ctx, host, project, id, state, result)
 		result.Log = logPath(ctx, host, id)
@@ -646,6 +643,27 @@ func wait(ctx context.Context, host Remote, project model.Project, id model.JobI
 	result.Head, result.Host = head, project.BuildHost
 
 	return result, err
+}
+
+// waitEnd waits for the host job. It gives the state, and a line that says what the job waited for when `host.max_run` ended its wait.
+func waitEnd(ctx context.Context, host Remote, project model.Project, id model.JobID) (model.JobState, string, error) {
+	state, err := host.Wait(ctx, id)
+
+	waited, err := model.SplitWaited(err)
+	if waited != "" {
+		waited += ".\n"
+	}
+
+	if err == nil {
+		return state, waited, nil
+	}
+
+	// A context that ends for another reason, such as a stop of the engine, leaves the job for the next wait.
+	if errors.Is(context.Cause(ctx), ErrCanceled) {
+		err = errors.Join(err, stopJob(ctx, host, project.BuildHost, id))
+	}
+
+	return state, "", fmt.Errorf("wait for the gate on %s: %w", project.BuildHost, err)
 }
 
 // fromLog adds to the result of an ended job what its log says: why a failed job failed, and the test counts of a job that passed.

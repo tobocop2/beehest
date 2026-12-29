@@ -1,6 +1,7 @@
 package program
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,4 +33,17 @@ func TestHostOutput_AStoppedHostJobGivesTheWholeActionOfEachState(t *testing.T) 
 			assert.Contains(t, err.Error(), test.action, "the advice for state %s lost its action words", test.state)
 		})
 	}
+}
+
+func TestAwait_AHostJobThatReachedItsRunLimitWhileItWaitedSaysWhoHadThePlace(t *testing.T) {
+	t.Parallel()
+
+	waited := fmt.Errorf("wrapped: %w", &model.WaitedError{Wait: "waits for a slot; job beehest-old has the place"})
+	h := &fakeHost{state: model.JobTimedOut, waitErr: waited}
+
+	_, err := awaitOn(t.Context(), h, Request{Item: "x"}, "job-1")
+
+	require.ErrorIs(t, err, ErrHostJob)
+	assert.Contains(t, err.Error(), "Raise `host.max_run`")
+	assert.Contains(t, err.Error(), "job beehest-old has the place")
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -72,6 +73,8 @@ type Figures struct {
 	WholeHost *WholeHost `json:"whole_host,omitempty"`
 	// DiskLow is nil for a host that has its disk floor.
 	DiskLow *DiskLow `json:"disk_low,omitempty"`
+	// Waits holds each job that waits on the host.
+	Waits []JobWait `json:"waits,omitempty"`
 }
 
 // Drain says who keeps new jobs off the host, since when and why. A field that the marker does not name is missing.
@@ -87,6 +90,13 @@ type Drain struct {
 type WholeHost struct {
 	Job     string `json:"job,omitempty"`
 	Waiting bool   `json:"waiting"`
+}
+
+// JobWait is one job that waits on a build host: the run that submitted it, when its call has one, and what it waits for.
+type JobWait struct {
+	Job  string `json:"job"`
+	Run  string `json:"run,omitempty"`
+	Text string `json:"text"`
 }
 
 // Reading is the one value that the text and the JSON of beehest status print for a build host.
@@ -191,6 +201,7 @@ func figuresOf(load model.HostLoad, caps map[string]int) *Figures {
 		Waiting:       load.Waiting,
 		Slots:         slotUses(caps, load.Held),
 		WholeHost:     wholeOf(load.Whole),
+		Waits:         waitsOf(load),
 	}
 
 	if load.PressureKnown {
@@ -211,6 +222,29 @@ func wholeOf(use model.WholeHostUse) *WholeHost {
 	}
 
 	return &WholeHost{Job: use.Unit, Waiting: use.Waiting}
+}
+
+// waitsOf says for each waiting job what it waits for. A job with words that beehest does not read is left out.
+func waitsOf(load model.HostLoad) []JobWait {
+	var waits []JobWait
+
+	for _, wait := range load.Waits {
+		unit := strings.TrimSuffix(wait.Unit, ".service")
+
+		text := WaitText(unit, wait.For, load)
+		if text == "" {
+			continue
+		}
+
+		run, _, _ := strings.Cut(wait.Key, ":")
+		if wait.Key == noKey {
+			run = ""
+		}
+
+		waits = append(waits, JobWait{Job: unit, Run: run, Text: text})
+	}
+
+	return waits
 }
 
 // drainOf is the note of a drain as the status shows it.

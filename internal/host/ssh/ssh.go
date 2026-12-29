@@ -4,6 +4,7 @@
 package ssh
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -81,9 +82,13 @@ type Host struct {
 	clock  jobwait.Clock
 
 	readTimeout time.Duration
+	// log gets a line when a job starts to wait and when the job that has its place changes.
+	log *slog.Logger
 
 	mu   sync.Mutex
 	root string // the work root, once read
+	// waits holds, for each job that waits, what the host last said about its wait.
+	waits map[string]waitSeen
 }
 
 // settings are the production values that an Option replaces. They are for tests.
@@ -139,6 +144,7 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 
 	h.nonce, h.bank, h.readTimeout, h.clock = set.nonce, set.bank, set.readTimeout, set.clock
 	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.jobBank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
+	h.log = cmp.Or(set.log, slog.New(slog.DiscardHandler))
 
 	return h, nil
 }
@@ -573,7 +579,7 @@ func (h *Host) clearEnd(ctx context.Context, base, key string) error {
 // runUnit starts the transient unit that runs the command of spec.
 func (h *Host) runUnit(ctx context.Context, root, dir, unit string, spec model.JobSpec) error {
 	admission := host.Admission{MaxPressure: h.config.MaxMemoryPressure, TargetLoad: h.config.TargetLoad}
-	script := host.GuardedJob{Slot: spec.Slot, Admission: admission, State: dir, Unit: unit, Command: spec.Command}.Script()
+	script := host.GuardedJob{Slot: spec.Slot, Admission: admission, State: dir, Unit: unit, Command: spec.Command, Key: spec.Key}.Script()
 	encoded := base64.StdEncoding.EncodeToString([]byte(script))
 
 	words := []string{
@@ -621,7 +627,9 @@ func (h *Host) Wait(ctx context.Context, id model.JobID) (model.JobState, error)
 		return model.JobUnknown, err
 	}
 
-	return h.engine.Wait(ctx, job)
+	state, err := h.engine.Wait(ctx, job)
+
+	return state, cmp.Or(err, h.endedWaiting(job.ID, state))
 }
 
 // Cancel writes the marker of the cancel, stops the unit, waits until the processes are gone, banks the work and ends the unit.
@@ -804,6 +812,7 @@ func (s scheduler) Observe(ctx context.Context, job jobwait.Job) (model.JobState
 	state, err := r.state()
 	if err == nil {
 		err = s.record(ctx, base, r, state)
+		s.noteWait(ctx, job.ID, r, state)
 	}
 
 	return state, size, err

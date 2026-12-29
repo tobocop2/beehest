@@ -49,6 +49,15 @@ func printJobs(stdout io.Writer, figures *host.Figures) {
 			_, _ = fmt.Fprintf(stdout, "  %s%s%s\n", use.Class, hostColumns, job)
 		}
 	}
+
+	for _, wait := range figures.Waits {
+		who := "job " + wait.Job
+		if wait.Run != "" {
+			who += " of run " + wait.Run
+		}
+
+		_, _ = fmt.Fprintf(stdout, "  %s %s\n", who, wait.Text)
+	}
 }
 
 // closedLines says what keeps jobs off the host: the person of a drain, the disk floor, and the job that has the whole host or waits for it.
