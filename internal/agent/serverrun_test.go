@@ -123,7 +123,8 @@ func taken(port string) int {
 }
 
 // servedScript is a fake CLI with a server. "serve <port>" starts the server of the test binary in the mode of the file mode (serve), or exits 4 when the
-// file serverexit is beside the script. "models <url>" prints the file models and exits with the code in the file modelsexit, 0 when it is missing. Any
+// file serverexit is beside the script. "config <url>" prints the file config, which holds the model that the config names, and exits with the code in the
+// file configexit, 0 when it is missing. "models <url>" prints the file models and exits with the code in the file modelsexit, 0 when it is missing. Any
 // other call is the step: it writes the file early when its server has not announced, records its arguments, its environment and its input, and writes the
 // file reached when a connect to the port of its --server URL succeeds.
 const servedScript = `#!/bin/bash
@@ -132,6 +133,10 @@ case "$1" in
 serve)
   if [ -e "$here/serverexit" ]; then echo "the server failed" >&2; cat "$here/prints" >&2 2>/dev/null; code=$(cat "$here/serverexit"); exit "${code:-4}"; fi
   exec "$(cat "$here/server")" ` + serveArg + ` "$2" "$(cat "$here/mode" 2>/dev/null)" "$here" ;;
+config)
+  echo "$*" >> "$here/configasks"
+  cat "$here/config" 2>/dev/null
+  exit "$(cat "$here/configexit" 2>/dev/null || echo 0)" ;;
 models)
   echo "$*" >> "$here/asks"
   cat "$here/models"
@@ -172,6 +177,17 @@ func (cliServer) Serve(port int) []string { return []string{"serve", strconv.Ito
 func (cliServer) Attach(url string) []string { return []string{"--server", url} }
 
 func (cliServer) Models(url string) []string { return []string{"models", url} }
+
+func (cliServer) Config(url string) []string { return []string{"config", url} }
+
+// Named reads the model from the config answer, which holds the model alone, or nothing when the config names none.
+func (cliServer) Named(printed string) (string, error) {
+	if strings.HasPrefix(printed, unreadableAnswer) {
+		return "", errors.New("the config answer cannot be read")
+	}
+
+	return strings.TrimSpace(printed), nil
+}
 
 func (cliServer) Work(url string) [][]string { return [][]string{{"jobs", url}, {"active", url}} }
 
@@ -405,6 +421,54 @@ func TestRunner_AConfinedServedStepWithAProviderPortThatIsNoPortDoesNotStartAndN
 		assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
 		assert.Contains(t, got.Note, want)
 		assert.NotContains(t, got.Note, "made-up")
+	}
+}
+
+func TestRunner_AConfinedServedStepThatNamesNoModelGetsThePortOfTheProviderOfTheModelOfTheConfig(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	withServer(t, f, map[string]string{"config": "p/m\n", "models": "other/m http://127.0.0.1:7777\np/m http://127.0.0.1:9999/v1\n"})
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Contains(t, record(t, f.records, "configasks"), "config http://127.0.0.1:", "the runner asks a server of the CLI for the model of the config")
+
+	ports := serverPorts(enforcer)
+	require.Len(t, ports, 2, "one server answers the questions and one serves the step")
+	assert.Equal(t, []int{9999, ports[1]}, enforcer.plan.Loopback, "the step connects to the provider of the model of the config and to its server")
+	assert.NotContains(t, record(t, f.records, "args"), "--model", "the step still names no model")
+}
+
+func TestRunner_AConfinedServedStepWithNoModelAnywhereOpensNoPortAndAsksForNoModels(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	withServer(t, f, map[string]string{"models": "p/m http://127.0.0.1:9999/v1\n"})
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.NoFileExists(t, filepath.Join(f.records, "asks"))
+
+	ports := serverPorts(enforcer)
+	require.Len(t, ports, 2)
+	assert.Equal(t, []int{ports[1]}, enforcer.plan.Loopback, "the step connects to its server alone")
+}
+
+func TestRunner_AConfinedServedStepThatNamesNoModelDoesNotStartWhenItsConfigCannotBeRead(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	for name, row := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"the question fails":   {map[string]string{"configexit": "3"}, "ask the server of the CLI for its config: exit status 3"},
+		"the answer is no one": {map[string]string{"config": unreadableAnswer}, "the config answer cannot be read"},
+	} {
+		f, _ := confined(t, "")
+		withServer(t, f, row.files)
+
+		got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+		assert.Equal(t, agent.OutcomeNotStarted, got.Outcome, name)
+		assert.Contains(t, got.Note, row.want, name)
+		assert.NoFileExists(t, filepath.Join(f.records, "args"), name)
 	}
 }
 

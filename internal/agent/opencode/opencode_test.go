@@ -29,6 +29,7 @@ func TestAdapter_PassesTheConformanceSuite(t *testing.T) {
 			ListenLine: "server listening on http://127.0.0.1:46149", ListenURL: "http://127.0.0.1:46149",
 			TakenLine: "  [cause]: Error: Failed to start server. Is port 46149 in use?",
 			Models:    modelsAnswer(builtInEntry, stubEntry), Model: "stubprov/m", BaseURL: "http://127.0.0.1:18080/v1",
+			Config:      configAnswer(document(`{"model":{"providerID":"stubprov","model":"m"}}`)), Named: "stubprov/m",
 			IdleAnswers: []string{`{"data":[]}` + "\n", `{"data":{}}` + "\n"},
 			BusyAnswers: []string{`{"data":[{"kind":"shell","id":"sh_1","status":"running"}]}`, `{"data":{"ses_1":{"type":"running"}}}`},
 			BusyIDs:     []string{"ses_1", "sh_1"},

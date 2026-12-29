@@ -196,6 +196,53 @@ func TestProviderHost_AModelThatTheAnswerLacksStopsTheStep(t *testing.T) {
 	require.ErrorContains(t, err, "sandbox(network = [...])")
 }
 
+// configAnswer is the answer of the config route of OpenCode 2.6.7 with the documents, as a Linux host printed its shape.
+func configAnswer(documents ...string) string {
+	return `{"location":{"directory":"/w","project":{"id":"global","directory":"/","canonical":"/"}},"data":[` + strings.Join(documents, ",") + `]}` + "\n"
+}
+
+// document is the entry of a config file in the config answer, with its info.
+func document(info string) string {
+	return `{"type":"document","path":"/login/opencode/opencode.json","info":` + info + `}`
+}
+
+func TestServer_NamedReadsTheModelThatAStepWithNoModelRuns(t *testing.T) {
+	t.Parallel()
+
+	const (
+		top    = `{"model":{"providerID":"fake","model":"fake-model"}}`
+		build  = `{"agents":{"build":{"model":{"providerID":"other","model":"aaa"}}}}`
+		mine   = `{"default_agent":"mine","agents":{"mine":{"model":{"providerID":"own","model":"m"}},"build":{"model":{"providerID":"other","model":"aaa"}}}}`
+		slash  = `{"model":{"providerID":"openrouter","model":"vendor/m"}}`
+		folder = `{"type":"directory","path":"/login/opencode"}`
+	)
+
+	server := opencode.New().Profile().Server
+
+	for name, row := range map[string]struct {
+		answer, want string
+	}{
+		"no config file":                         {configAnswer(folder), ""},
+		"a config that names no model":           {configAnswer(document(`{}`)), ""},
+		"the model of the config":                {configAnswer(document(top), folder), "fake/fake-model"},
+		"a later document wins":                  {configAnswer(document(slash), document(top)), "fake/fake-model"},
+		"a later document with no model":         {configAnswer(document(top), document(`{}`)), "fake/fake-model"},
+		"a model name with a slash":              {configAnswer(document(slash)), "openrouter/vendor/m"},
+		"the model of the agent build wins":      {configAnswer(document(build), document(top)), "other/aaa"},
+		"the model of the default agent wins":    {configAnswer(document(mine), document(top)), "own/m"},
+		"a default agent of an inline document":  {configAnswer(document(mine), `{"type":"document","info":{"default_agent":"build"}}`), "other/aaa"},
+		"a default agent that names no model":    {configAnswer(document(top), document(`{"default_agent":"mine"}`)), "fake/fake-model"},
+	} {
+		got, err := server.Named(row.answer)
+
+		require.NoError(t, err, name)
+		assert.Equal(t, row.want, got, name)
+	}
+
+	_, err := server.Named("not json")
+	require.ErrorContains(t, err, "opencode api GET /api/config", "an answer that is not JSON names the call")
+}
+
 func TestServer_StartsServeOnThePortAndRunsTheStepAndTheModelsCallThroughIt(t *testing.T) {
 	t.Parallel()
 
@@ -206,6 +253,7 @@ func TestServer_StartsServeOnThePortAndRunsTheStepAndTheModelsCallThroughIt(t *t
 	assert.Equal(t, []string{"serve", "--port", "4101", "--hostname", "127.0.0.1"}, server.Serve(4101))
 	assert.Equal(t, []string{"--server", "http://127.0.0.1:4101"}, server.Attach("http://127.0.0.1:4101"))
 	assert.Equal(t, []string{"api", "GET", "/api/model", "--server", "http://127.0.0.1:4101"}, server.Models("http://127.0.0.1:4101"))
+	assert.Equal(t, []string{"api", "GET", "/api/config", "--server", "http://127.0.0.1:4101"}, server.Config("http://127.0.0.1:4101"))
 	assert.Equal(t, [][]string{
 		{"api", "GET", "/api/experimental/job", "--server", "http://127.0.0.1:4101"}, {"api", "GET", "/api/session/active", "--server", "http://127.0.0.1:4101"},
 	}, server.Work("http://127.0.0.1:4101"), "a job that ends wakes its session, so the jobs come first")

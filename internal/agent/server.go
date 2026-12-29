@@ -33,6 +33,10 @@ type Server interface {
 	Models(url string) []string
 	// BaseURL reads the base URL of model from what the Models call printed. For an answer that does not name the model with a base URL, its error wraps ErrModelNotNamed.
 	BaseURL(printed, model string) (string, error)
+	// Config returns the arguments that ask the server at url for its config.
+	Config(url string) []string
+	// Named reads the model of the config, as provider/model, from what the Config call printed: the model of a step that names none. It is "" when the config names none.
+	Named(printed string) (string, error)
 	// Work returns the arguments of each call that asks the server at url for its open work, in the order in which the calls run.
 	Work(url string) [][]string
 	// Open reads the id of each session that works and of each job in the background that is not over from what the Work calls printed. The id of a shell
@@ -449,14 +453,14 @@ func sibling(ctx context.Context, argv []string, cmd *exec.Cmd) *exec.Cmd {
 }
 
 // provided returns the confinement of the run with the provider host of the model added: a loopback host as a loopback port, any other host as a domain
-// of the proxy. A run that is not confined, or that names no model, keeps its confinement. It also returns a server that exited before it listened.
+// of the proxy. A run that is not confined, or that names no model where the config names none, keeps its confinement. It also returns a server that exited before it listened.
 func (s serving) provided(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (confinement, *started, error) {
-	if !s.confined || s.model == "" {
+	if !s.confined {
 		return s.c, nil, nil
 	}
 
 	base, ended, err := s.baseURL(ctx, cmd, stdout, stderr)
-	if err != nil || ended != nil {
+	if err != nil || ended != nil || base == "" {
 		return s.c, ended, err
 	}
 
@@ -520,8 +524,13 @@ func (s serving) printed(ctx context.Context, c confinement, cmd *exec.Cmd, args
 }
 
 // ask asks the server on port for its models (see printed) and returns the base URL of the model of the run.
-// It asks again while the answer does not name the model (see untilNamed).
+// It asks again while the answer does not name the model (see untilNamed). It returns "" for a run with no model (see named).
 func (s serving) ask(ctx context.Context, c confinement, cmd *exec.Cmd, port int) (string, error) {
+	name, err := s.named(ctx, c, cmd, port)
+	if err != nil || name == "" {
+		return "", err
+	}
+
 	return untilNamed(ctx, func() (string, error) {
 		// The note names the failure alone. The text of the CLI is for a run by hand.
 		printed, err := s.printed(ctx, c, cmd, s.server.Models(loopbackURL(port)))
@@ -529,8 +538,22 @@ func (s serving) ask(ctx context.Context, c confinement, cmd *exec.Cmd, port int
 			return "", fmt.Errorf("ask the server of the CLI for the models: %w", err)
 		}
 
-		return s.server.BaseURL(printed, s.model)
+		return s.server.BaseURL(printed, name)
 	})
+}
+
+// named returns the model of the run: the one that the step names, else the one that the server on port reads from the config of the CLI.
+func (s serving) named(ctx context.Context, c confinement, cmd *exec.Cmd, port int) (string, error) {
+	if s.model != "" {
+		return s.model, nil
+	}
+
+	printed, err := s.printed(ctx, c, cmd, s.server.Config(loopbackURL(port)))
+	if err != nil {
+		return "", fmt.Errorf("ask the server of the CLI for its config: %w", err)
+	}
+
+	return s.server.Named(printed)
 }
 
 // untilNamed calls once every serverPoll while its error is ErrModelNotNamed, and returns its first other answer. After serverWait from the first call it

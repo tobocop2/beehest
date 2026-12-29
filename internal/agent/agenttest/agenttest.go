@@ -86,6 +86,8 @@ type ServerSample struct {
 	TakenLine string
 	// Models is an answer of the Models call. It names Model, written as provider/model, with the base URL BaseURL.
 	Models, Model, BaseURL string
+	// Config is an answer of the Config call. It names the model Named, written as provider/model.
+	Config, Named string
 	// IdleAnswers are the answers of the Work calls when no work is open, one for each call, and BusyAnswers answers that name the open work BusyIDs, sorted.
 	IdleAnswers, BusyAnswers, BusyIDs []string
 }
@@ -276,6 +278,7 @@ func CheckServer(r Reporter, adapter agent.Adapter, sample ServerSample) {
 	checkArgsName(r, "Serve", server.Serve(serverPort), strconv.Itoa(serverPort))
 	checkArgsName(r, "Attach", server.Attach(serverURL), serverURL)
 	checkArgsName(r, "Models", server.Models(serverURL), serverURL)
+	checkArgsName(r, "Config", server.Config(serverURL), serverURL)
 
 	for _, args := range server.Work(serverURL) {
 		checkArgsName(r, "Work", args, serverURL)
@@ -284,6 +287,7 @@ func CheckServer(r Reporter, adapter agent.Adapter, sample ServerSample) {
 	checkListening(r, server, sample.ListenLine, sample.ListenURL)
 	checkPortTaken(r, server, sample.TakenLine)
 	checkBaseURL(r, server, sample)
+	checkNamed(r, server, sample)
 	checkOpen(r, server, sample)
 }
 
@@ -366,6 +370,23 @@ func checkPortTaken(r Reporter, server agent.Server, line string) {
 
 	expect(r, server.PortTaken(line), "PortTaken does not take the line %q of a port in use", line)
 	expect(r, !server.PortTaken(otherLine), "PortTaken takes an unrelated line for a port in use")
+}
+
+// checkNamed checks that Named reads the model of the sample from its config answer, and that a text which is no answer is an error.
+func checkNamed(r Reporter, server agent.Server, sample ServerSample) {
+	r.Helper()
+
+	if sample.Config == "" {
+		r.Errorf("the profile sets a Server, but the suite has no answer of the config call: pass WithServer")
+
+		return
+	}
+
+	got, err := server.Named(sample.Config)
+	expect(r, err == nil && got == sample.Named, "Named does not read the model %q from the config answer: it returns %q and %v", sample.Named, got, err)
+
+	_, err = server.Named(otherLine)
+	expect(r, err != nil, "Named gives no error for a text that is no config answer")
 }
 
 // checkBaseURL checks that BaseURL reads the model of the sample from its models answer, that a model which the answer does not name is the error that makes
