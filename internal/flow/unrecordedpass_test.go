@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -35,7 +36,7 @@ def main(item):
 `
 
 // moveAdvice reads the files that a refusal says to move away, and whether it says to move their side files too.
-var moveAdvice = regexp.MustCompile(`(?i)\bmove (.+?) away( with their -wal and -shm files)?`)
+var moveAdvice = regexp.MustCompile(`(?i)\bmove (.+?) away( with (?:its|their) -wal and -shm files)?`)
 
 // runTwoItems runs a round of two items to its end, with answer as the answer of the owner to item 22, and returns what the items of this round ran.
 func runTwoItems(t *testing.T, h *harness, answer string) []string {
@@ -197,4 +198,80 @@ func TestNewEngine_ARefusedOpenClosesTheWorkflowStore(t *testing.T) {
 	_, err = NewEngine(t.Context(), h.opts, h.deps())
 	require.ErrorIs(t, err, errUnrecordedPass)
 	assert.NoFileExists(t, filepath.Join(copied, databaseFile+"-wal"), "SQLite removes the file when the last connection closes")
+}
+
+func TestNewEngine_ALedgerThatLacksOnlyALaterPassIsRefused(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	require.Equal(t, []string{"w 21", "w 22 yes"}, runTwoItems(t, h, "yes"))
+	ledgerSQL(t, h, `DELETE FROM passes WHERE pass = 1`)
+
+	_, err := NewEngine(t.Context(), h.opts, h.deps())
+	require.ErrorIs(t, err, errUnrecordedPass)
+	assert.ErrorContains(t, err, "holds the run "+passID(testRoundBase, 1, 1))
+}
+
+func TestOpenWorkflows_AStoppedStartEndsTheCheckOfThePasses(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	require.Equal(t, []string{"w 21", "w 22 yes"}, runTwoItems(t, h, "yes"))
+
+	engine := idleEngine(t, h)
+	state, err := openStoreAt(h.opts.StateDir, filepath.EvalSymlinks)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, state.log.Close()) })
+
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+
+	probe := &Engine{logger: engine.logger}
+	err = probe.openWorkflows(stopped, h.opts, state, engine.ledger)
+	require.ErrorContains(t, err, "list the passes of the rounds")
+	assert.ErrorContains(t, err, context.Canceled.Error())
+}
+
+func TestRefuseUnrecordedPass_AFailedListOfTheRunsHidesThePasswordOfTheDatabase(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	engine, err := NewEngine(t.Context(), h.opts, h.deps())
+	require.NoError(t, err)
+
+	runs := engine.store()
+	require.NoError(t, engine.Shutdown(t.Context()))
+
+	// The password is a word of the error of a store that is shut down.
+	database, err := config.ParseDatabase("postgres://beehest:closed@db.example/beehest")
+	require.NoError(t, err)
+
+	err = refuseUnrecordedPass(t.Context(), runs, nil, database)
+	require.ErrorContains(t, err, "list the passes of the rounds")
+	assert.NotContains(t, err.Error(), "closed")
+}
+
+func TestNewEngine_AnInboxLeftBesideANewLedgerGivesNoOldMessage(t *testing.T) {
+	t.Parallel()
+
+	for name, keepRuns := range map[string]bool{"with_retention": false, "with_every_run_kept": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := roundOfNoRepository(t)
+			h.opts.KeepRuns = keepRuns
+			require.Equal(t, []string{"w 21", "w 22 old"}, runTwoItems(t, h, "old"))
+
+			kept := t.TempDir()
+			for _, file := range []string{ledger.FileName, databaseFile} {
+				for _, left := range []string{file, file + "-wal", file + "-shm"} {
+					if err := os.Rename(filepath.Join(h.opts.StateDir, left), filepath.Join(kept, left)); !errors.Is(err, fs.ErrNotExist) {
+						require.NoError(t, err)
+					}
+				}
+			}
+
+			assert.Equal(t, []string{"w 21", "w 22 new"}, runTwoItems(t, h, "new"), "the second item takes no answer of the old round")
+		})
+	}
 }

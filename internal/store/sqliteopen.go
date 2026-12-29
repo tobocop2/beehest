@@ -41,8 +41,6 @@ const (
 	WorkflowFile = "dbos.db"
 	// InboxFile is the name of the file of the messages in the state folder. With the retention off, a new run with the id of an old one takes the old messages.
 	InboxFile = "inbox.db"
-	// SideFiles ends the advice to move files away. A process that was killed leaves them, and a new file of the same name takes their rows.
-	SideFiles = "with their -wal and -shm files"
 )
 
 // SQLiteFile describes a SQLite file of the state folder and the schema it must hold.
@@ -103,16 +101,19 @@ func adviseDamaged(err error, away string) error {
 	return err
 }
 
-// away says which files a user moves away to start again: the file, or the file and each file of MoveWith with their side files.
-func (f SQLiteFile) away() string {
-	if len(f.MoveWith) == 0 {
-		return f.Name + " away"
+// Away names the files that a user moves away, each with its -wal and -shm files: a process that was killed leaves them, and a new file of the same name takes their rows.
+func Away(first string, others ...string) string {
+	if len(others) == 0 {
+		return first + " away with its -wal and -shm files"
 	}
 
-	last := len(f.MoveWith) - 1
+	last := len(others) - 1
 
-	return strings.Join(append([]string{f.Name}, f.MoveWith[:last]...), ", ") + " and " + f.MoveWith[last] + " away " + SideFiles
+	return strings.Join(append([]string{first}, others[:last]...), ", ") + " and " + others[last] + " away with their -wal and -shm files"
 }
+
+// away names the files that a user moves away to start again: the file and each file of MoveWith.
+func (f SQLiteFile) away() string { return Away(f.Name, f.MoveWith...) }
 
 // remade says what beehest makes after a user moved the files of away.
 func (f SQLiteFile) remade() string {
@@ -150,7 +151,7 @@ func placeFile(ctx context.Context, root *os.Root, file SQLiteFile) error {
 	case errors.Is(err, fs.ErrNotExist):
 		err = makeWalFile(ctx, root, file)
 	case err == nil && info.IsDir():
-		err = fmt.Errorf("%s is a folder. Move it away, and beehest makes a new file", file.Name)
+		err = fmt.Errorf("%s is a folder. Move %s, and beehest makes a new file", file.Name, Away(file.Name))
 	}
 
 	if err != nil {
