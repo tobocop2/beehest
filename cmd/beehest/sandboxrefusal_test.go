@@ -165,6 +165,10 @@ func TestCheckWorkflow_TheDryRunRefusesACodexFallbackInASandboxedProject(t *test
 	dir, home := t.TempDir(), t.TempDir()
 	putFile(t, dir, config.RunnersFileName, `runner(name = "a", agent = "claude")`+"\n"+`runner(name = "c", agent = "codex")`+"\n")
 	putFile(t, dir, "a.md", "hello\n")
+
+	bin := t.TempDir()
+	writeBwrapTo(t, bin) // the main runner is Claude, which needs bubblewrap on Linux
+
 	putFile(t, dir, "workflow.star", `def main(item):
     agent(model = "m", prompt = "a.md", name = "a", runner = "a", fallback = {"model": "f", "runner": "c", "free": True})
 `)
@@ -172,7 +176,7 @@ func TestCheckWorkflow_TheDryRunRefusesACodexFallbackInASandboxedProject(t *test
 	dryRun := func(sandboxed string) (int, string) {
 		putFile(t, dir, "projects/hello.star", `project(source = "~/work/repo", base_branch = "main", gate = "true", test_report = "reports/*.xml", sandbox = "`+sandboxed+`", vars = {"runner": "a"})`+"\n")
 
-		env := map[string]string{"HOME": home, "PATH": config.ProcessEnv()["PATH"]}
+		env := map[string]string{"HOME": home, "PATH": bin}
 		args := []string{"check", "workflow", "--dry-run", "--config", dir, "--project", "hello", filepath.Join(dir, "workflow.star")}
 
 		var out, errOut bytes.Buffer

@@ -14,6 +14,17 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
+func TestCheckWorkflow_TheHelpSaysThatTheDryRunJudgesTheSandbox(t *testing.T) {
+	t.Parallel()
+
+	var stdout, stderr bytes.Buffer
+
+	code := cli.Execute(context.Background(), []string{"check", "workflow", "--help"}, cli.BuildInfo{Version: "x"}, map[string]string{}, &stdout, &stderr)
+
+	require.Equal(t, 0, code, stderr.String())
+	assert.Contains(t, stdout.String(), "The dry run also refuses a step whose sandbox stops its runner or its fallback runner on this machine")
+}
+
 func TestCheckWorkflow_TheDryRunAsksTheSandboxCheckForTheRunnersOfTheConfig(t *testing.T) {
 	t.Parallel()
 

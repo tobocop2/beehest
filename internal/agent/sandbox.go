@@ -122,7 +122,8 @@ func sandboxProblem(spec Spec, p Profile, goos string) string {
 }
 
 // SandboxRefusal says why a run does not start for the sandbox of the spec, or for the sandbox that it lacks, or returns "" when neither stops it.
-// It reads only the sandbox, the enforcer and the runner of the spec. It does not start the CLI. A run and the dry run of a workflow both ask it.
+// It reads only the sandbox, the enforcer and the runner of the spec. It does not start the CLI, so it does not judge the version of the CLI.
+// The dry run of a workflow asks it. A run asks the two checks that it joins, each at its own place.
 func SandboxRefusal(spec Spec, p Profile, goos string) string {
 	return cmp.Or(sandboxProblem(spec, p, goos), serverSandboxProblem(spec, p))
 }

@@ -15,7 +15,7 @@ import (
 // noSandboxOnX refuses the runner x for a step with a sandbox, and a call that names no runner.
 func noSandboxOnX(runner string, boxed bool) string {
 	if boxed && (runner == "x" || runner == "") {
-		return "x has no sandbox"
+		return `x has no sandbox. Set sandbox = "off" in the project.`
 	}
 
 	return ""

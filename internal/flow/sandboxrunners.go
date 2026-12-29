@@ -1,9 +1,15 @@
 package flow
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
-// ownSandboxAdvice is the advice for a call whose own sandbox keyword gives the step its sandbox, which no setting of the project takes away.
-const ownSandboxAdvice = " The call sets sandbox itself, so also remove the sandbox keyword of the call."
+// noSandboxRemedy stands in each refusal whose remedy is to run the step with no sandbox.
+const noSandboxRemedy = `sandbox = "off"`
+
+// ownSandboxAdvice is the second half of that remedy for a call whose own sandbox keyword gives the step its sandbox, which no setting of the project takes away.
+const ownSandboxAdvice = " The call sets sandbox itself, so to run it with no sandbox, also remove the sandbox keyword of the call."
 
 // checkRunners refuses the call when a runner that is known before the render step cannot run it: for its skill, or for the sandbox of the step.
 func (s *script) checkRunners(a *agentArgs, login string) error {
@@ -40,8 +46,8 @@ func (a agentArgs) sandboxRefused(what, why string) error {
 		return nil
 	}
 
-	if a.box != nil && a.sandbox.set {
-		why += ownSandboxAdvice
+	if a.box != nil && a.sandbox.set && strings.Contains(why, noSandboxRemedy) {
+		why = strings.TrimSuffix(why, ".") + "." + ownSandboxAdvice
 	}
 
 	return fmt.Errorf("%s: %s", what, why)
