@@ -1,0 +1,35 @@
+# The read of the branch of a finished task fails once, and the remote answers the next call. The swarm lands the task, and no resume leaves the old failure.
+isolate
+swarmfakes
+subst flaky-git
+exec cp flaky-git fake/git
+chmod 755 fake/git
+
+exec beehestswarm item add swarm swarm-1 --title 'The swarm' --body-file backlog.txt
+exec sh run.sh
+
+grep -count=2 '^read$' reads.log
+grep -count=1 '^MergePR ' forge/calls.log
+exec git --git-dir=remote.git show main:a.txt
+exec grep -rhao '1 landed, 0 need a person, 0 not started' state
+
+-- run.sh --
+# A run that fails on the read is resumed once, as a person would do it.
+beehestswarm run swarm-1 swarm --workflow swarm/workflow.star && exit 0
+beehestswarm resume swarm-1 && beehestswarm run swarm-1 swarm --workflow swarm/workflow.star
+-- flaky-git --
+#!/bin/sh
+# The git of this script. A command step runs in a folder of its own, so only the branch read of the workflow is counted and fails.
+case "$PWD $1 $3" in
+*/beehest-command-*' ls-remote refs/heads/swarm-2')
+	echo read >> '@WORK@/reads.log'
+	if mkdir '@WORK@/failed-once' 2> /dev/null; then
+		echo 'fatal: unable to access the remote' >&2
+		exit 128
+	fi
+	;;
+esac
+PATH=${PATH#*:}
+exec git "$@"
+-- backlog.txt --
+P0	one	a.txt
