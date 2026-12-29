@@ -93,6 +93,7 @@ func TestLoadFolder_AnAgentThatLoopsStops(t *testing.T) { //nolint:paralleltest 
 
 	assert.Equal(t, 1000, cfg.Agents.MaxTurns)
 	assert.InDelta(t, 200, cfg.Agents.MaxRunBudgetUSD, 0)
+	assert.InDelta(t, 1000, cfg.Agents.MaxWeekBudgetUSD, 0, "a round does not start without a cap for the week")
 	assert.Contains(t, fmt.Sprint(cfg.Pools), "five_hour:85")
 	assert.Contains(t, fmt.Sprint(cfg.Pools), "seven_day:90")
 	assert.Equal(t, "240", fmt.Sprint(round["requeue_minutes"]), "each read of the queue runs an agent")

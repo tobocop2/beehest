@@ -101,11 +101,18 @@ func (p Programs) submitOn(ctx context.Context, h host.Host, request Request) (m
 // A beehest that starts again waits for the same jobs with the place that the engine restores, so the place does not depend on the submit.
 func awaitOn(ctx context.Context, h host.Host, request Request, id model.JobID) (Output, error) {
 	state, err := host.WaitJob(host.WithPlace(ctx, request.Place), h, id)
+
+	waited, err := model.SplitWaited(err)
 	if err != nil {
 		return Output{}, fmt.Errorf("%swait for the command of item %s on the host: %w", endedBefore(ctx, h, id, state), request.Item, err)
 	}
 
-	return withLog(ctx, h, id, state)
+	out, err := withLog(ctx, h, id, state)
+	if waited != "" && err != nil {
+		err = fmt.Errorf("%w. In this run %s", err, waited)
+	}
+
+	return out, err
 }
 
 // shownLogLines is the most lines of the log of a job that an error shows.

@@ -304,7 +304,7 @@ The total counts in full, or in a larger part, when a cost of the session is in 
 
 - A run that the engine lost before it reported its cost can count twice: at its cost cap, and in the total of the run that resumes its session.
 - A session of another item run has no record in this run.
-- A run that left a bad output file has a cost on record and no session.
+- A run whose edits the agent CLI refused has a cost on record and no session.
 - A Claude Code that does not report the cost of each turn does not show whether its total holds the earlier runs.
 - The step records or the ledger cannot be read.
 
@@ -858,7 +858,24 @@ One case needs two resumes. A cancel can arrive after a phase failed and before 
 
 #### A call whose output was refused
 
-A call whose last try left a refused output ends the run. The output file is missing or fails its check, the commit message is refused, or the agent CLI refused the edits. Each `beehest resume` then gives the call one new try. The records of the earlier tries stay, and the new try starts after them with a new agent. The prompt, the model and the settings of the new try are the ones that the workflow has now.
+A call whose last try left a refused output ends the run. The output file is missing or fails its check, the commit message is refused, or the agent CLI refused the edits. Each `beehest resume` then gives the call one new try. The records of the earlier tries stay, and the new try starts after them. It corrects a refused file as described below. After refused edits, it starts a new agent. The prompt, the model and the settings of the new try are the ones that the workflow has now. A session that resumes gets the correction text and not the prompt.
+
+#### The try that corrects a refused file
+
+A refused file costs the correction of the file and not the work again. This holds for each next try of `output_tries` and for the try that `beehest resume` adds.
+
+- The try goes on with the session of the refused run. Its prompt gives the reason, which is the text that the error shows.
+- The prompt does not say that the work is done, because beehest does not know it. It asks the agent to read the work tree and the file, to correct the file only if the work is complete, and to complete the work if it is not.
+- If the run named no session, or the session cannot resume, a new agent gets the prompt of the step with the reason after it.
+- A move to another login starts a new agent, because the session stays with its CLI.
+- A reason longer than 2000 characters is cut, and ends with `(cut)`.
+- Refused edits end the corrections. The try that a resume adds after them is a new agent with the prompt of the step.
+- The refused file stays for the correction, if it is a regular file with a content and within the size limit. Else the engine makes a new empty file.
+- The checks of the step do not change: the pin, the sandbox, `edits` and the scope compare with the start of the call.
+- Each run counts in each cap. The record of the refused run holds its session, so a CLI that reports the total of a session is not counted twice.
+- A provider limit or a lost engine during the correction keeps the reason beside its own text.
+- The output `skills` lists the skills of all tries.
+- The log gets one line for each refused file, with the step, the try and the reason. `beehest status` shows the number of the try as `try`.
 
 #### A finished call in a resume
 
@@ -1033,7 +1050,7 @@ A line of the list also shows these facts when the run has them. Each is a tab-s
 | `stopped at the <scope> cap $C, spent $S` | A cap holds an agent step of the open run back. The scope is `run`, `tree` or `week`. The step waits until the cap is raised and beehest restarts. |
 | `waits for the <kind> limit <window> of login <login> until <time>` | A provider limit holds an agent step of the open run. The step runs again after that time. |
 | `waits for the claim of item <id>` | The resumed run opens the run of that item again, and another run holds the claim of the item. The run goes on when it has the claim. |
-| `now <step>` | The step that an open run is in. A run that asks a question shows the question in place of the step and, when the `wait` has a `timeout`, `answer by <time>`. |
+| `now <step>` | The step that an open run is in, with `(try <n>)` after it when beehest refused the output file of the step. A run that asks a question shows the question in place of the step and, when the `wait` has a `timeout`, `answer by <time>`. |
 | `waits for a message on topic <topic> until <time>` | The open run is in a `recv` call. The time is the end of the wait, with the time left, as for `answer by`. |
 | `waits for the agent output of run <run> until <time>` | The open run is in a `stream` call that reads that child run. The time is the end of the wait, with the time left. |
 | `gate pass at <head>` or `gate fail at <head>` | The result of the newest gate that gave one, and the head it judged. A gate that ended with an error gives no result, so the result of an earlier gate stays. The step list shows that gate as `failed`. |
@@ -1077,7 +1094,7 @@ A finished run shows the fields of its result: `sent back to draft`, `ended`, `m
 `beehest status --json` prints one JSON object with the same data.
 
 - The `runs` array has one object for each run.
-- `schedules`, `days`, `agents_concurrency` (the limit of the agents queue, only with `agents.concurrency = "adaptive"`), `hosts` (one object for each build host that a project declares, with `name`, `provider`, `state`, `verdict`, `read_at`, `load`, `cores`, `memory_pressure`, `disk_free_bytes`, `waiting`, `slots`, `drain` for a drained host, `whole_host` for a job that has or wants the host alone, and, for a host that did not answer, `error`; see [hosts.md](hosts.md)), `poll` and `poll_not_scheduled` hold the sections that follow the runs. A section with no content is left out.
+- `schedules`, `days`, `agents_concurrency` (the limit of the agents queue, only with `agents.concurrency = "adaptive"`), `hosts` (one object for each build host that a project declares, with `name`, `provider`, `state`, `verdict`, `read_at`, `load`, `cores`, `memory_pressure`, `disk_free_bytes`, `waiting`, `slots`, `drain` for a drained host, `whole_host` for a job that has or wants the host alone, `waits` for the jobs that wait, and, for a host that did not answer, `error`; see [hosts.md](hosts.md)), `poll` and `poll_not_scheduled` hold the sections that follow the runs. A section with no content is left out.
 
 The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `schema`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `kept` (the folder that a fresh run of a round item moved the kept worktree to, see [workflow-files.md](workflow-files.md)), `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), the progress fields above, and `time_left_seconds` (negative after the deadline).
 
@@ -1129,6 +1146,7 @@ The line then shows the fields that decide the flow, when the step has them:
 - `stop`
 - `verdict`
 - `head`
+- `try`: beehest refused the output file of the agent step, and this is the number of the try that corrects it. It is left out for a step with one try.
 - `loop_note`: a resume kept the result of this agent step, and the step is in a loop. The text says how to check the result and how to run the step again with `beehest fork`. An ordinary resume shows it too, because the engine cannot tell the two cases apart.
 - for a gate with a result, `gate=pass` or `gate=fail` with the status of each gate step
 
@@ -1142,7 +1160,7 @@ A failed step shows its error. The last line is `run`: the state of the run (run
 - While the run waits for a spawned child, the last line is `step in progress` with no start time and no duration, and the field `waits_on` names the runs of the children that have not ended.
 - A step with no recorded start or end shows an empty column. A duration is never shown for an end that is before its start.
 
-`--json` prints one object for scripts. Its fields are `run`, `state`, `error` (left out when empty) and `steps`. Each step has `name`, `state` and, when it has them, `duration_seconds`, `waits_on`, `started`, `ended`, `error`, `exit_code`, `label`, `login`, `model`, `scope_off`, `stop`, `verdict`, `head`, `loop_note`, `passed`, `gate` (a list of `name` and `status`) and `fields`. `fields` is one object of the fields that the module of the slot class of the step gives, with the keys in the declared order and a zero count kept as `0`. For the class `mutation`, the counts `applied`, `killed`, `lived` and `timed_out` are keys of `fields` and not keys of the step. `fields` is left out for a step with no such fields.
+`--json` prints one object for scripts. Its fields are `run`, `state`, `error` (left out when empty) and `steps`. Each step has `name`, `state` and, when it has them, `duration_seconds`, `waits_on`, `started`, `ended`, `error`, `exit_code`, `label`, `login`, `model`, `scope_off`, `stop`, `verdict`, `head`, `try`, `loop_note`, `passed`, `gate` (a list of `name` and `status`) and `fields`. `fields` is one object of the fields that the module of the slot class of the step gives, with the keys in the declared order and a zero count kept as `0`. For the class `mutation`, the counts `applied`, `killed`, `lived` and `timed_out` are keys of `fields` and not keys of the step. `fields` is left out for a step with no such fields.
 
 #### `beehest status --item <item>`: the lanes of one item
 

@@ -58,6 +58,7 @@ To stop, end `beehest serve`. To give the items back, run `beehest round close i
 - **One agent step has at most 1000 turns.** A step that reaches the cap stops its item. The other items go on.
 - **One agent step spends at most 50 dollars.** A step that reaches the cap stops its item. A step that a crash or a stop of beehest ends counts at 50 dollars, because its real cost is not known. A step that the context cap ends counts the cost that Claude Code writes after the stop. A Claude Code before 2.1.346 writes none, and the step then counts at 50 dollars. Raise `max_budget_usd` to change it.
 - **One item spends at most 200 dollars,** counted at the prices of the API, also with a subscription. At the cap the item waits. Four steps that count at 50 dollars each reach the cap, whatever they really spent. To go on, raise `max_run_budget_usd` and start `beehest serve` again.
+- **The week cap is 1000 dollars for all items together,** counted at the prices of the API, also with a subscription. At the cap each new agent step waits. A round does not start without this cap. To go on, raise `max_week_budget_usd` and start `beehest serve` again.
 - **The round reads the queue again after four hours,** or when a run ends.
 - **A step that hangs has no time limit.** Its output does not grow in `beehest status <run> --follow`. Run `beehest cancel <item>`.
 

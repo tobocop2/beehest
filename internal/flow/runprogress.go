@@ -77,6 +77,8 @@ type RunProgress struct {
 	HostLosses int `json:"host_losses,omitempty"`
 	// Now is the step that an open run is in. It is empty for a finished run.
 	Now string `json:"now,omitempty"`
+	// Try is the try of the step in Now, see StepLine.Try.
+	Try int `json:"try,omitempty"`
 	// Deadline is the time that the wait of an open run ends. It is the zero time for a run that waits with no timeout, or does not wait.
 	Deadline time.Time `json:"deadline,omitzero"`
 	// Sleeping is true when the deadline is the wake time of a sleep call and not the end of a wait.
@@ -106,7 +108,7 @@ func (p RunProgress) NotesAt(now time.Time) []string {
 	notes := append(p.spentNotes(), p.stopNotes()...)
 
 	if p.Now != "" {
-		notes = append(notes, "now "+p.Now)
+		notes = append(notes, p.nowNote())
 	}
 
 	if !p.Deadline.IsZero() {
@@ -120,6 +122,15 @@ func (p RunProgress) NotesAt(now time.Time) []string {
 	}
 
 	return notes
+}
+
+// nowNote names the step that the run is in, with its try when the output file of the step was refused.
+func (p RunProgress) nowNote() string {
+	if p.Try == 0 {
+		return "now " + p.Now
+	}
+
+	return fmt.Sprintf("now %s (try %d)", p.Now, p.Try)
 }
 
 // loopNotes names the steps in a loop whose result a resume kept. A run with none has no note.
@@ -322,7 +333,7 @@ func (p *RunProgress) take(line StepLine, open bool) {
 	p.takeMarks(line)
 
 	if inGate || open && line.State == stepRunning {
-		p.Now = line.Name
+		p.Now, p.Try = line.Name, line.Try
 	}
 }
 

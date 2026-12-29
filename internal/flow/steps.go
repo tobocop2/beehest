@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -58,6 +59,8 @@ type StepLine struct {
 	WaitsOn  []string `json:"waits_on,omitempty"`
 	Error    string   `json:"error,omitempty"`
 	ExitCode *int     `json:"exit_code,omitempty"`
+	// Try is the try of an agent step whose output file was refused: 2 for the first correction. It is 0 for a step with one try.
+	Try int `json:"try,omitempty"`
 	// Fields are the extra fields that the module of the slot class of a command call reads from its output, in the order that the module declares them.
 	// It is empty for a call in no class, and for a class that has no line.
 	Fields step.Fields `json:"fields,omitempty"`
@@ -471,8 +474,20 @@ func (l *StepLine) readFields(registry step.Registry) {
 	l.Fields = fields
 }
 
+// takeTry reads the try of an agent step from the record that clears its output file, which each try makes before its agent starts.
+func (l *StepLine) takeTry(record string) {
+	_, sub, _ := strings.Cut(record, "/")
+
+	number, clears := strings.CutPrefix("/"+sub, clearSub)
+	if try, err := strconv.Atoi(number); clears && err == nil && try > 1 {
+		l.Try = try
+	}
+}
+
 // absorb adds the error and the decoded fields of one record to the line.
 func (l *StepLine) absorb(record dbos.StepInfo) {
+	l.takeTry(record.StepName)
+
 	if record.Error != nil && l.Error == "" {
 		l.Error, l.State = record.Error.Error(), stepFailed
 	}

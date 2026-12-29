@@ -147,7 +147,16 @@ func holderRows() map[string]slotRow {
 		info:  map[string]string{"3": "lock:\t1: FLOCK  ADVISORY  WRITE 4242 KEY1 0 EOF\n"},
 	}
 
+	// A waiting job opens the slot file for each try, and takes no lock.
+	opener := &plannedHolder{opens: map[string]string{"3": "SLOT1"}, info: map[string]string{"3": "pos:\t0\n"}}
+	locker := &plannedHolder{opens: map[string]string{"3": "SLOT1"}, info: map[string]string{"3": "pos:\t0\nlock:\t1: FLOCK  ADVISORY  WRITE 4242 KEY1 0 EOF\n"}}
+	both := map[int]string{1000: "0::/app.slice/beehest-waiter.service\n", 5000: "0::/app.slice/beehest-holder.service\n"}
+
 	return map[string]slotRow{
+		"a_job_that_only_has_the_slot_file_open_is_not_named": {locks: flockOne, holders: map[int]*plannedHolder{1000: opener}, cgroups: map[int]string{1000: both[1000]}, wantPID: 4242},
+
+		"the_job_with_the_lock_is_named_and_not_one_that_only_has_the_file_open": {locks: flockOne, holders: map[int]*plannedHolder{1000: opener, 5000: locker}, cgroups: both, wantPID: 5000, wantUnit: "beehest-holder"},
+
 		"a_line_with_the_key_of_slot_1_names_its_pid": {locks: flockOne, wantPID: 4242, wantVerdict: host.VerdictBusy},
 
 		"a_table_with_no_line_for_the_key_names_pid_0": {locks: "1: FLOCK  ADVISORY  WRITE 4242 KEY2 0 EOF\n", wantVerdict: host.VerdictBusy},

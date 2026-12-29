@@ -91,6 +91,16 @@ type LostRun struct {
 	Continue string `json:"continue"`
 }
 
+// then is the run that holds both this correction and a later loss or limit of the run that does it. The later session is the one to resume.
+// Either may be nil.
+func (r *LostRun) then(later *LostRun) *LostRun {
+	if r == nil || later == nil {
+		return cmp.Or(later, r)
+	}
+
+	return &LostRun{Session: later.Session, Note: r.Note + "\n\n" + later.Note, Continue: later.Continue + "\n\n" + r.Continue}
+}
+
 // session is the session to resume, or "" for no run.
 func (r *LostRun) session() string {
 	if r == nil {
@@ -508,6 +518,9 @@ type Deps struct {
 	// CapsCost says whether the agent CLI of a runner can cap the cost of a step. The refusal of a step under a cap advises max_budget_usd only for such a runner.
 	// A nil CapsCost means no runner can.
 	CapsCost func(runner string) bool
+	// SandboxCheck says why an agent step does not start on the runner for its sandbox, or returns "". boxed says whether the step has a sandbox, and an empty
+	// runner is a call that names none. Only a dry run sets it: in a run of an engine, the start of the agent refuses the step.
+	SandboxCheck func(runner string, boxed bool) string
 	// Slots resolves the slot class of a command call to the build host that runs it and the number of jobs of the class that the host runs at once.
 	// An empty cluster means the build host of the project. It refuses a class that the host does not name. A nil Slots means the build has no slot classes: a call with `slots` fails.
 	Slots func(project, cluster, class string) (SlotGrant, error)

@@ -5,7 +5,7 @@
 #   - the tests of scan-tests.tsv, always. They read the source, the documents or a golden list, so a change in one package can make a test of another red;
 #   - the tests of each package that holds a changed file. A changed .star file or a changed file in docs/ adds ./examples.
 #     A changed Go file, module file, file in examples/, recording of an agent or file in internal/ or cmd/ outside testdata adds ./cmd/beehest, whose end-to-end scripts run the built program.
-#     Its tests run in three parts, one after the other, because one run of all of them passes the time limit of a run on a small host;
+#     Its tests run in eight parts, one after the other, because one run of all of them passes the time limit of a run on a small host;
 #   - for a package of HEAVY, only the tests that the changed test files name;
 #   - the end-to-end scripts that changed, when ./cmd/beehest does not run;
 #   - for a changed file in scripts/ or .github/workflows/, the script <name>-test.sh, and the tests and end-to-end scripts that name the file.
@@ -277,8 +277,8 @@ fi
 
 if [ -n "$command" ]; then
 	e2e=
-	step command make -k test-run-cmd-1 test-run-cmd-2 test-run-cmd-3 CMD_SHARD_COUNT=3 GO_TEST_TIMEOUT=18m GO_TEST_PROCS_HEAVY="$(getconf _NPROCESSORS_ONLN)"
-	skips "$REPORTS/junit-cmd-1.xml" "$REPORTS/junit-cmd-2.xml" "$REPORTS/junit-cmd-3.xml"
+	step command make -k test-run-cmd-1 test-run-cmd-2 test-run-cmd-3 test-run-cmd-4 test-run-cmd-5 test-run-cmd-6 test-run-cmd-7 test-run-cmd-8 CMD_SHARD_COUNT=8 GO_TEST_TIMEOUT=18m GO_TEST_PROCS_HEAVY="$(getconf _NPROCESSORS_ONLN)"
+	skips "$REPORTS"/junit-cmd-[1-8].xml
 fi
 
 if [ -n "$e2e" ]; then

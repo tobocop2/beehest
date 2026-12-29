@@ -266,6 +266,9 @@ func TestPatch_AnOpenRunWhoseHolderStillRunsIsNotMovedByRun(t *testing.T) {
 	require.ErrorIs(t, err, errStranded)
 	require.ErrorContains(t, err, "claim lease")
 	assert.Equal(t, []string{"old"}, seen.all())
+
+	expireLease(h)
+	require.NoError(t, followMove(t, h.client(t, otherBuild), err))
 }
 
 func TestPatch_ARunThatHoldsAMarkerMovesToAnotherReleaseBuild(t *testing.T) {
