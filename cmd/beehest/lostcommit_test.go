@@ -143,21 +143,20 @@ func TestRemoteCommand_AResumeDoesNotWarnAgainForACommitThatWentAway(t *testing.
 		commit := hostGit(t, clone, "rev-parse", "HEAD")
 		beforeSecondLook(t, h, `mv "$HOME/work/beehest-gate-other-abc" "$HOME/gone"`)
 
-		mark := filepath.Join(realTemp(t), "mark")
-		run := newShellRunOn(t, h, fmt.Sprintf(`
+		run := newShellRunOn(t, h, `
 command(name = "work", run = ["sh", "-c", "echo ran >> jobs"], host = "build", slots = "mutation")
-later = command(name = "later", run = ["test", "-f", %q])
-if later.rc != 0:
-    fail("not yet")
-`, mark), database)
+fail("stop after the step on the host")
+`, database)
 		run.table.runLog.use(run.engine.Logger())
 
-		require.ErrorContains(t, run.attempt(t), "not yet", "control: the run stops after the step on the host")
+		require.ErrorContains(t, run.attempt(t), "stop after the step on the host")
 		require.Len(t, warningsOf(t, run, commit), 1)
-		require.NoError(t, os.WriteFile(mark, nil, 0o600))
 
 		run.resume(t)
-		require.NoError(t, run.attempt(t))
+		again := run.attempt(t)
+
+		require.ErrorContains(t, again, "stop after the step on the host", "control: the resume ran the script again, up to the same end")
+		require.NotContains(t, again.Error(), "beehest resume", "control: this is not the refusal of a run that was not reopened")
 
 		jobs, err := os.ReadFile(filepath.Join(h.root(), "jobs"))
 		require.NoError(t, err)
