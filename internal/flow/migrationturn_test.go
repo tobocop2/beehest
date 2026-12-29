@@ -170,7 +170,10 @@ func TestTakeMigrationTurn_ARefusedCommandLeavesNoSession(t *testing.T) {
 
 	require.NoError(t, admin.QueryRow(t.Context(), `SELECT current_database() || '_refused'`).Scan(&role))
 	execAll(t, admin, `CREATE ROLE `+role+` LOGIN PASSWORD 'refused'`, `REVOKE EXECUTE ON FUNCTION pg_try_advisory_xact_lock(bigint) FROM PUBLIC`)
-	t.Cleanup(func() { _, _ = admin.Exec(context.WithoutCancel(t.Context()), `DROP ROLE `+role) })
+	t.Cleanup(func() {
+		_, err := admin.Exec(context.WithoutCancel(t.Context()), `DROP ROLE `+role)
+		assert.NoError(t, err)
+	})
 
 	address, err := url.Parse(h.opts.Database.URL())
 	require.NoError(t, err)
@@ -182,7 +185,9 @@ func TestTakeMigrationTurn_ARefusedCommandLeavesNoSession(t *testing.T) {
 	_, err = takeMigrationTurn(t.Context(), poolOf(t, database))
 
 	require.ErrorContains(t, err, "permission denied")
-	soon(t, func() bool { return counted(t, admin, `SELECT count(*) FROM pg_stat_activity WHERE usename = $1`, role) == 0 }, "the refused command closes its connection")
+	soon(t, func() bool {
+		return counted(t, admin, `SELECT count(*) FROM pg_stat_activity WHERE usename = $1`, role) == 0
+	}, "the refused command closes its connection")
 }
 
 // The stores wait for their own lock inside a statement. A command that makes the tables of the library takes another lock.
