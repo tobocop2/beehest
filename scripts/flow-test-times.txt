@@ -2219,6 +2219,7 @@
 0.00 TestHeldLogins_ARowWithABadInputFailsTheWholeRead
 0.00 TestHeldLogins_ARunAndItsOwnPhaseHoldTheLoginOnce
 0.00 TestHeldLogins_TakenAndHeldLoginsJoinSortedWithoutRepeats
+0.10 TestHeldPlace_AGateBehindACanceledJobRunsOnTheSameJobWhenThePlaceIsFree
 0.00 TestHelperHoldsMoveLock
 0.00 TestHelperProcess
 7.11 TestHints_ACommandJobOfACanceledPassStartsAgainInTheNextPass

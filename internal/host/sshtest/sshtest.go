@@ -509,7 +509,7 @@ func (m *Machine) observe(words []string) model.CommandResult {
 	}
 
 	if m.Files[base+".waiting"] {
-		lines = append(lines, "beehest-waiting")
+		lines = append(lines, "beehest-waiting "+strings.TrimSpace(m.Texts[base+".waiting"]))
 	}
 
 	for _, state := range []string{"succeeded", "failed", "timed_out"} {

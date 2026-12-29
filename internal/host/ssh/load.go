@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,8 +35,8 @@ const (
 	loadAverageFields = 3
 	// heldFieldsNoUnit is the count of words of a held slot whose holder has no unit: the class, the lock number and the pid.
 	heldFieldsNoUnit = 3
-	// heldFieldsWithUnit is the count of words of a held slot with the last part of the cgroup of the holder after the pid.
-	heldFieldsWithUnit = 4
+	// heldFieldsCanceled is the count of words of a held slot with the last part of the cgroup of a canceled holder and canceledWord after the pid.
+	heldFieldsCanceled = 5
 	// heldUnitField is the index of the cgroup word of a held slot.
 	heldUnitField = 3
 )
@@ -54,8 +55,17 @@ const (
 	wholeTag     = "beehest-whole"
 	wholeHeld    = "held"
 	wholeWaiting = "waiting"
-	// maxWholeFields is the count of words of a whole line that names a unit.
-	maxWholeFields = 2
+	// wholeFieldsWithUnit is the count of words of a whole line that names a unit, and maxWholeFields that of one with canceledWord too.
+	wholeFieldsWithUnit = 2
+	maxWholeFields      = 3
+	// canceledWord ends the line of a job that beehest canceled.
+	canceledWord = "canceled"
+	// sharedTag is printed for each job that shares the lock of the whole host: the name of its unit.
+	sharedTag = "beehest-shared"
+	// waitsTag is printed for each job that waits: the name of its unit, then the words of its marker.
+	waitsTag = "beehest-waits"
+	// minWaitFields is the count of words of a waits line with what the job waits for: the unit, the key and one word.
+	minWaitFields = 3
 	// unitBytes is the most bytes that the read takes of the unit name in a lock file.
 	unitBytes = "200"
 	// cleanupTag is printed only when a cleanup wrote its record. The word for its age and the figures of the record follow it.
@@ -66,6 +76,8 @@ const (
 
 // loadScript reads the state, the load, the waiting jobs, the held slots and the disk of the host, and changes nothing. Its argument is the work root as the config names it: an absolute path, a path under the login folder, or empty for the login folder.
 // A slot is held when a flock probe of its file fails. /proc/locks only names the holder, and a holder that it does not name has pid 0.
+// /proc/locks names the process that took a lock. For a job of beehest that is the flock program, which ended at once, so openers names each process of a job that has the lock through a descriptor. A job that waits opens the file too, and has no lock.
+// A job writes its marker again at each try, so a marker that is old is left by a job that no signal could end with its trap, and it names no wait.
 // A slot file that cannot be probed stops the read with a line that names flock.
 const loadScript = `proc=/proc
 die() { echo "beehest-load: $1: $2" >&2; exit 3; }
@@ -76,6 +88,17 @@ case $root in '') root=$login ;; *) root=$login/${root#\~/} ;; esac ;;
 esac
 test -d "$root" || die root "$root is not a folder"
 d=$root/` + stateFolder + `
+canceled() {
+if test -e "$d/$1` + canceledSuffix + `"; then echo ` + canceledWord + `; fi
+}
+openers() {
+for fd in $(find -L "$proc"/[0-9]*/fd -maxdepth 1 -samefile "$1" 2>/dev/null); do
+p=${fd#"$proc"/}; p=${p%%/*}
+grep -qs '^lock:.* FLOCK ' "$proc/$p/fdinfo/${fd##*/}" || continue
+unit=$(sed -n '1s#.*/##p' "$proc/$p/cgroup" 2>/dev/null)
+case $unit in beehest-*) echo "$p $unit" ;; esac
+done
+}
 refuted() {
 case $1 in ''|*[!0-9]*|0*) return 1 ;; esac
 fds=$(ls "$proc/$1/fd" 2>/dev/null) || return 1
@@ -105,7 +128,8 @@ test -e "$1" || return 1
 { flock -s -n -E 200 7; } 7<"$1"; rc=$?
 test $rc -eq 0 && return 1
 test $rc -eq 200 || die flock "exit $rc"
-echo "` + wholeTag + ` $2 $(head -c ` + unitBytes + ` "$1" | tr -cd 'A-Za-z0-9._-')"
+by=$(head -c ` + unitBytes + ` "$1" | tr -cd 'A-Za-z0-9._-')
+echo "` + wholeTag + ` $2 $by $(canceled "$by")"
 }
 taken "$d/` + host.SlotsFolder + `/` + host.WholeLock + `" ` + wholeHeld + ` || taken "$d/` + host.SlotsFolder + `/` + host.TurnLock + `" ` + wholeWaiting + `
 ` + cleanupFolder + cleanupRecent + `now=$(date +%s)
@@ -122,8 +146,18 @@ test -e "$f" || continue
 test $rc -eq 0 && continue
 test $rc -eq 200 || die flock "exit $rc"
 who=$(holder "$f")
-echo "` + heldTag + ` $class $(basename "$f" .lock) ${who:-0}"
+by=${who#* }
+test -n "$by" || { by=$(openers "$f" | head -n 1); test -z "$by" || who=$by; by=${who#* }; }
+echo "` + heldTag + ` $class $(basename "$f" .lock) ${who:-0} $(canceled "${by%.service}")"
 done
+done
+whole="$d/` + host.SlotsFolder + `/` + host.WholeLock + `"
+test ! -e "$whole" || for unit in $(openers "$whole" | awk '{ print $2 }' | sort -u); do
+echo "` + sharedTag + ` $unit $(canceled "${unit%.service}")"
+done
+for f in $(cd "$d" 2>/dev/null && find . -maxdepth 1 -name '*` + host.WaitingSuffix + `' -mmin -5); do
+unit=${f#./}
+echo "` + waitsTag + ` ${unit%` + host.WaitingSuffix + `} $(head -c ` + unitBytes + ` "$d/$f" 2>/dev/null | tr -cd '[:alnum:][:punct:] ')"
 done
 echo ` + diskTag + `
 df -P -k "$root"
@@ -225,7 +259,7 @@ func parseLines(load *model.HostLoad, text string) error {
 
 	for _, line := range model.NonEmptyLines(text) {
 		tag, rest, _ := strings.Cut(line, " ")
-		if seen[tag] && tag != heldTag {
+		if seen[tag] && !slices.Contains([]string{heldTag, sharedTag, waitsTag}, tag) {
 			return fmt.Errorf("%w: %q twice", ErrLoadText, tag)
 		}
 
@@ -260,8 +294,22 @@ func parseLine(load *model.HostLoad, tag string, fields []string) error {
 		return parsePressure(load, fields)
 	case waitingTag:
 		return parseCount(&load.Waiting, 0, fields)
+	}
+
+	return parseJobLine(load, tag, fields)
+}
+
+// parseJobLine reads a line about one job, and hands every other line on.
+func parseJobLine(load *model.HostLoad, tag string, fields []string) error {
+	switch tag {
 	case heldTag:
 		return parseHeld(load, fields)
+	case sharedTag:
+		return parseShared(load, fields)
+	case waitsTag:
+		parseWaits(load, fields)
+
+		return nil
 	}
 
 	return parseClosed(load, tag, fields)
@@ -322,9 +370,56 @@ func parseWhole(load *model.HostLoad, fields []string) error {
 	}
 
 	load.Whole = model.WholeHostUse{Held: fields[0] == wholeHeld, Waiting: fields[0] == wholeWaiting}
-	if len(fields) == maxWholeFields {
+	if len(fields) >= wholeFieldsWithUnit {
 		load.Whole.Unit = unitOfCgroup(fields[1])
 	}
+
+	return parseCanceled(&load.Whole.Canceled, fields[min(len(fields), wholeFieldsWithUnit):])
+}
+
+// parseShared reads one job that shares the lock of the whole host. A name that is no job unit is left out.
+func parseShared(load *model.HostLoad, fields []string) error {
+	if len(fields) == 0 {
+		return ErrLoadText
+	}
+
+	job := model.HostUnit{Unit: unitOfCgroup(fields[0])}
+	if job.Unit == "" {
+		return nil
+	}
+
+	if err := parseCanceled(&job.Canceled, fields[1:]); err != nil {
+		return err
+	}
+
+	load.Shared = append(load.Shared, job)
+
+	return nil
+}
+
+// parseWaits reads one job that waits. A marker with no words yet, which the job is writing, and a file that names no job unit are left out.
+func parseWaits(load *model.HostLoad, fields []string) {
+	if len(fields) < minWaitFields {
+		return
+	}
+
+	wait := model.HostWait{Unit: unitOfCgroup(fields[0] + serviceSuffix), Key: fields[1], For: fields[2:]}
+	if wait.Unit != "" {
+		load.Waits = append(load.Waits, wait)
+	}
+}
+
+// parseCanceled reads the word that can end the line of a job.
+func parseCanceled(target *bool, words []string) error {
+	if len(words) == 0 {
+		return nil
+	}
+
+	if len(words) > 1 || words[0] != canceledWord {
+		return ErrLoadText
+	}
+
+	*target = true
 
 	return nil
 }
@@ -396,7 +491,7 @@ func parsePressure(load *model.HostLoad, fields []string) error {
 // parseHeld reads one held slot: the class, the lock number, the pid of the holder and the unit, which is missing when the holder ended.
 // A pid that is 0, negative or not a number means the kernel names no holder: the slot is held and the holder pid stays 0.
 func parseHeld(load *model.HostLoad, fields []string) error {
-	if len(fields) < heldFieldsNoUnit || len(fields) > heldFieldsWithUnit || !model.SlotClassPattern.MatchString(fields[0]) {
+	if len(fields) < heldFieldsNoUnit || len(fields) > heldFieldsCanceled || !model.SlotClassPattern.MatchString(fields[0]) {
 		return ErrLoadText
 	}
 
@@ -408,13 +503,24 @@ func parseHeld(load *model.HostLoad, fields []string) error {
 
 	holder.PID = holderPID(fields[2])
 
-	if len(fields) == heldFieldsWithUnit {
-		holder.Unit = unitOfCgroup(fields[heldUnitField])
+	if err := nameHolder(&holder, fields[heldUnitField:]); err != nil {
+		return err
 	}
 
 	load.Held = append(load.Held, holder)
 
 	return nil
+}
+
+// nameHolder reads the words after the pid of a held slot: the unit, and canceledWord for a canceled one. Both can be missing.
+func nameHolder(holder *model.SlotHolder, words []string) error {
+	if len(words) == 0 {
+		return nil
+	}
+
+	holder.Unit = unitOfCgroup(words[0])
+
+	return parseCanceled(&holder.Canceled, words[1:])
 }
 
 // holderPID returns the pid that the text names, or 0 when the text is not a pid above 0.

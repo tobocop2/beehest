@@ -311,3 +311,16 @@ func TestSteps_AResumedHostJobThatDiedGivesEveryStepUnknownForTheHeadItWasSubmit
 func allUnknown() []gate.Step {
 	return []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}
 }
+
+func TestSteps_AHostJobThatReachedItsRunLimitWhileItWaitedSaysWhoHadThePlace(t *testing.T) {
+	t.Parallel()
+
+	remote := &fakeRemote{state: model.JobTimedOut, waitErr: &model.WaitedError{Wait: "waits for a slot; job beehest-old has the place"}}
+	g := build(&fakeShell{}, &fakeTree{states: []gate.State{clean(headA)}}, remote)
+
+	result, err := g.Run(t.Context(), hostRequest(hostProject()))
+
+	require.NoError(t, err)
+	assert.Contains(t, result.Report, "Raise `host.max_run`")
+	assert.Contains(t, result.Report, "job beehest-old has the place")
+}
