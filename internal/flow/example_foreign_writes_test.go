@@ -86,13 +86,6 @@ func foreignWriteCases() []foreignWriteCase {
 
 			return foreignWriteRun{rig: rig.agentRig, writer: writer, file: file}
 		}},
-		{"a hold note of the plan", "Needs the owner. The question", func(t *testing.T) foreignWriteRun {
-			t.Helper()
-
-			rig, writer, file := holdingRigAnswered(t, "plan", foreignHoldNote, func(int) string { return "approve" }, designReviewLimit, "[]", false)
-
-			return foreignWriteRun{rig: rig.agentRig, writer: writer, file: file}
-		}},
 		{"a hold note of a fix lane", "Needs the owner. The question", func(t *testing.T) foreignWriteRun {
 			t.Helper()
 
@@ -129,6 +122,13 @@ func foreignWriteCases() []foreignWriteCase {
 			rig, file := exampleRigWithFindings(t, changesThrough(1), findingsOf(map[int]string{1: severityFinding("", "pre-existing", foreignAgentMarker)}))
 
 			return withWriter(rig, file)
+		}},
+		{"a hold note of the plan", "Needs the owner. The question", func(t *testing.T) foreignWriteRun {
+			t.Helper()
+
+			rig, writer, file := holdingRigAnswered(t, "plan", foreignHoldNote, func(int) string { return "approve" }, designReviewLimit, "[]", false)
+
+			return foreignWriteRun{rig: rig.agentRig, writer: writer, file: file}
 		}},
 	}
 }

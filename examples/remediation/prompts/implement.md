@@ -4,15 +4,15 @@ The agent before you reached its context cap and stopped. Start from its note be
 
 {{ .handoff }}
 
-{{ end }}{{ if .plan_script }}## The acceptance script of the plan
+{{ end }}{{ if index . "plan_script" }}## The acceptance script of the plan
 
 The plan wrote the script below and ran it at the base. Its result at the base is in the plan.
 **Save it as a file in the repository, at a path that fits the project, and commit it with your change.** Change nothing in it, and never write a second copy.
-{{ if .allow_paths }}This run allows changes only in these paths, so save it under one of them:{{ range .allow_paths }} `{{ . }}`{{ end }}. When none fits, write the output `hold`.
+{{ if index . "allow_paths" }}This run allows changes only in these paths, so save it under one of them:{{ range index . "allow_paths" }} `{{ . }}`{{ end }}. When none fits, write the output `hold`.
 {{ end }}It is an acceptance script of this item: run it as the section below says, also when the run names another one.
 
 ~~~~
-{{ .plan_script }}
+{{ index . "plan_script" }}
 ~~~~
 
 {{ end }}## Acceptance: the script decides, before the code and after it
