@@ -79,15 +79,49 @@ func followAdvice(t *testing.T, dir string, message error) {
 	}
 }
 
+// refusedCase is one state of testFile that a build refuses.
+type refusedCase struct {
+	statements []string
+	broken     func(*testing.T, string)
+	says       string
+	killedOnly bool
+}
+
+// followRefusal opens the state of the case, does what the message says and reads the new file.
+func followRefusal(t *testing.T, tc refusedCase, held bool) {
+	t.Helper()
+
+	var dir string
+
+	if held {
+		dir, _ = writtenStore(t, tc.statements...)
+	} else {
+		dir = killedStore(t, tc.statements...)
+	}
+
+	if tc.broken != nil {
+		tc.broken(t, dir)
+	}
+
+	_, err := store.OpenSQLite(t.Context(), dir, testSpec())
+	require.ErrorContains(t, err, tc.says)
+	followAdvice(t, dir, err)
+
+	fresh, err := store.OpenSQLite(t.Context(), dir, testSpec())
+	require.NoError(t, err, "the new file is not the old one")
+
+	t.Cleanup(func() { require.NoError(t, fresh.Close()) })
+
+	var rows int
+
+	require.NoError(t, fresh.QueryRowContext(t.Context(), `SELECT count(*) FROM t`).Scan(&rows))
+	assert.Zero(t, rows, "the new file holds no row of the old one")
+}
+
 func TestOpenSQLite_AUserWhoFollowsTheMessageFindsNoOldRow(t *testing.T) {
 	t.Parallel()
 
-	cases := map[string]struct {
-		statements []string
-		broken     func(*testing.T, string)
-		says       string
-		killedOnly bool
-	}{
+	cases := map[string]refusedCase{
 		"a_file_of_another_schema_version": {
 			statements: []string{`UPDATE beehest_schema SET version = 9`},
 			says:       "schema version 9",
@@ -104,11 +138,11 @@ func TestOpenSQLite_AUserWhoFollowsTheMessageFindsNoOldRow(t *testing.T) {
 			broken: func(t *testing.T, dir string) {
 				t.Helper()
 
-				file, err := os.OpenFile(filepath.Join(dir, testFile), os.O_WRONLY, 0o600)
+				data, err := fs.ReadFile(os.DirFS(dir), testFile)
 				require.NoError(t, err)
 
-				_, err = file.WriteAt([]byte(strings.Repeat("x", 100)), 0)
-				require.NoError(t, errors.Join(err, file.Close()))
+				copy(data, strings.Repeat("x", 100))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, testFile), data, 0o600))
 			},
 			says: "If the file is damaged",
 		},
@@ -133,32 +167,7 @@ func TestOpenSQLite_AUserWhoFollowsTheMessageFindsNoOldRow(t *testing.T) {
 
 			t.Run(fmt.Sprintf("%s_held_%t", name, held), func(t *testing.T) {
 				t.Parallel()
-
-				var dir string
-
-				if held {
-					dir, _ = writtenStore(t, tc.statements...)
-				} else {
-					dir = killedStore(t, tc.statements...)
-				}
-
-				if tc.broken != nil {
-					tc.broken(t, dir)
-				}
-
-				_, err := store.OpenSQLite(t.Context(), dir, testSpec())
-				require.ErrorContains(t, err, tc.says)
-				followAdvice(t, dir, err)
-
-				fresh, err := store.OpenSQLite(t.Context(), dir, testSpec())
-				require.NoError(t, err, "the new file is not the old one")
-
-				t.Cleanup(func() { require.NoError(t, fresh.Close()) })
-
-				var rows int
-
-				require.NoError(t, fresh.QueryRowContext(t.Context(), `SELECT count(*) FROM t`).Scan(&rows))
-				assert.Zero(t, rows, "the new file holds no row of the old one")
+				followRefusal(t, tc, held)
 			})
 		}
 	}
