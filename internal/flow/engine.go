@@ -83,6 +83,9 @@ type Options struct {
 	MaxTreeBudget float64
 	// MaxWeekBudget is agents.max_week_budget_usd: the dollars that the agent steps of all items may spend in any seven days. 0 means no cap.
 	MaxWeekBudget float64
+	// UncappedRound says why no new run of a round starts, and what to do: the config sets no cap that limits a round and does not allow one without.
+	// Empty lets a round start. A run of a round that is open goes on in each case.
+	UncappedRound string
 	// FreeModels holds the models that the config declares free. An earlier unknown cost of such a model does not stop a capped step. Nil means none.
 	FreeModels map[string]bool
 	// MaxSpawnDepth is the depth of the deepest items queue: the highest max_spawn_depth of the projects. 0 means config.DefaultMaxSpawnDepth.
@@ -272,6 +275,8 @@ type Engine struct {
 	maxTreeBudget float64
 	// maxWeekBudget is Options.MaxWeekBudget.
 	maxWeekBudget float64
+	// uncappedRound is Options.UncappedRound.
+	uncappedRound string
 	// freeModels is Options.FreeModels.
 	freeModels map[string]bool
 	// reviewPoll is the time between two review polls. 0 means no poll.
@@ -416,7 +421,7 @@ func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry
 	redact := runRedactor(opts.Env)
 
 	engine := &Engine{
-		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, maxWaiting: opts.MaxWaiting, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact,
+		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, maxWaiting: opts.MaxWaiting, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, uncappedRound: opts.UncappedRound, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact,
 		procs: &groups{path: groupsFile(state.dir), stop: proc.StopScope}, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
 	engine.logger, engine.outage = newStoreLogger(state.log, redact, opts.Database)
@@ -1034,7 +1039,7 @@ func (e *Engine) UsesOf(ctx context.Context, login string, since time.Time) ([]p
 func (e *Engine) asClient() *Client {
 	give := ReleaseDeps{Lifecycle: e.deps.Lifecycle, Beats: e.deps.Beats, Trees: e.deps.Trees, Clock: e.deps.Clock, Repository: e.deps.Repository, Merge: e.deps.Merge}
 
-	return &Client{registry: e.registry, checker: e.checker, flow: e.ctx, version: e.version, dir: e.dir, places: e.places, inbox: e.inbox, give: give, logger: e.logger, redact: e.redact}
+	return &Client{registry: e.registry, checker: e.checker, flow: e.ctx, version: e.version, dir: e.dir, places: e.places, inbox: e.inbox, give: give, logger: e.logger, redact: e.redact, uncappedRound: e.uncappedRound}
 }
 
 // resumedByLaunch reports whether the Launch of this engine resumed the run and the run ended since.
