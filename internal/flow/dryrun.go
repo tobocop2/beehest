@@ -65,6 +65,8 @@ type dryChoice struct {
 	skills []string
 	// skillCheck judges the skills that the agent calls declare. It is nil for a run that checks none.
 	skillCheck func(skills []string) string
+	// sandboxCheck judges the sandbox of the runner of each agent call. It is nil for a run that checks none.
+	sandboxCheck func(runner string, boxed bool) string
 	// declared holds the skills that the agent calls of the run declare.
 	declared *declaredSkills
 	// registry is the registry of the step modules of the run. It gives the dry answer of each slot class.
@@ -103,6 +105,12 @@ func WithRunnerSkillLoads(loads map[string]bool) DryOption {
 // The text that check returns is printed after the steps, and a non-empty text fails the run. An empty text passes.
 func WithSkillCheck(check func(skills []string) string) DryOption {
 	return func(c *dryChoice) { c.skillCheck = check }
+}
+
+// WithSandboxCheck gives the dry run a check of the sandbox of each agent call. The run calls check for the runner of the call, which is empty when the call
+// names none, and for its fallback runner. boxed says whether the step has a sandbox. A text that check returns fails the call, as the step of a run fails.
+func WithSandboxCheck(check func(runner string, boxed bool) string) DryOption {
+	return func(c *dryChoice) { c.sandboxCheck = check }
 }
 
 // WithSpawnDepth gives the dry run the max_spawn_depth of a project, so that a spawn past the cap of the project fails as it does in a real run.
@@ -396,7 +404,7 @@ func dryDeps(tree, head, item string, chosen dryChoice) Deps {
 		Waits:  dryWaits{script: chosen.script},
 		Agents: agents, Gate: gate, GateAt: func(string) Gate { return gate }, Logins: dryLogins{}, Lifecycle: dryLifecycle{}, Beats: dryBeats{},
 		Forge: dryForge{head: head}, Rounds: dryRounds{}, Trees: dryTrees{dir: tree}, Commands: dryCommands{registry: chosen.registry, remote: chosen.remote}, Items: dryItems{item: item},
-		Writer: dryWriter{}, Reader: dryReader{}, Merge: dryMerger{}, Batch: dryBatch{tree: tree, head: head}, Queue: dryQueue{}, Hosts: dryHosts{}, Preflight: dryPreflight{}, Slots: drySlots, SkillLine: drySkillLine,
+		Writer: dryWriter{}, Reader: dryReader{}, Merge: dryMerger{}, Batch: dryBatch{tree: tree, head: head}, Queue: dryQueue{}, Hosts: dryHosts{}, Preflight: dryPreflight{}, Slots: drySlots, SkillLine: drySkillLine, SandboxCheck: chosen.sandboxCheck,
 		Facts: func(string) model.Project {
 			return model.Project{Source: tree, Vars: chosen.vars, MaxSpawnDepth: chosen.spawnDepth, RunnerSkillLoads: chosen.runnerSkillLoads}
 		},
