@@ -16,6 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // heldSession gives the CLI of each adapter the session sid, in the form that the adapter looks for, and returns the environment of the engine.
@@ -54,7 +55,7 @@ func exportOf(t *testing.T, _ agent.Adapter, _ string) map[string]string {
 func TestReplayOf_ACorrectionResumesTheSessionOfEachCLIThatCanResumeIt(t *testing.T) {
 	t.Parallel()
 
-	for name, c := range map[string]struct {
+	for name, c := range map[model.Agent]struct {
 		held    heldSession
 		resumed bool
 	}{
@@ -64,7 +65,7 @@ func TestReplayOf_ACorrectionResumesTheSessionOfEachCLIThatCanResumeIt(t *testin
 		// Gemini keeps a session file by time, so beehest starts a new agent with the reason in its prompt.
 		gemini.Name: {transcriptOf, false},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(string(name), func(t *testing.T) {
 			t.Parallel()
 
 			home := t.TempDir()
