@@ -125,6 +125,8 @@ func TestRemoteCommand_AResumeDoesNotWarnAgainForACommitThatWentAway(t *testing.
 	t.Parallel()
 
 	storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
+		t.Helper()
+
 		h := newShellHost(t)
 		clone := jobClone(t, h, false)
 		commit := hostGit(t, clone, "rev-parse", "HEAD")
