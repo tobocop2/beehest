@@ -146,7 +146,8 @@ func (p initPlan) report(written []string, opts initOptions) string {
 	}
 
 	if p.choice.newFile {
-		lines = append(lines, "No dollar cap is set. Set max_run_budget_usd in "+filepath.Join(p.folder, config.RunnersFileName)+".")
+		lines = append(lines, "No dollar cap is set. Set max_run_budget_usd in "+filepath.Join(p.folder, config.RunnersFileName)+".",
+			"A round also needs max_week_budget_usd or allow_uncapped_rounds = True in that file.")
 	}
 
 	return strings.Join(append(lines, "Next: beehest doctor"), "\n") + "\n"

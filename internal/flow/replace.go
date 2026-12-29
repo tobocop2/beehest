@@ -120,5 +120,10 @@ func (c *Client) replaceHeld(item, project string, debounced bool) error {
 		return nil
 	}
 
+	// The new run that follows the cancel is refused first, so no refused start cancels a run.
+	if err := refuseUncappedRound(c.uncappedRound, item); err != nil {
+		return err
+	}
+
 	return c.cancelHeld(context.Background(), item, last)
 }

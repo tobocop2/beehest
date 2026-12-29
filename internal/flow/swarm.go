@@ -420,6 +420,10 @@ func (e *Engine) refuseOpenPass(id string) error {
 
 // startOf plans the start of the run run of an item: its login and its place in the items queue. A start one level below in past the cap of the project is refused.
 func (e *Engine) startOf(ctx context.Context, in ItemInput, id, run string, taken []string) (spawnedRun, error) {
+	if err := refuseUncappedRound(e.uncappedRound, id); err != nil {
+		return spawnedRun{}, err
+	}
+
 	if limit := e.spawnCap(in.Project); in.Depth+1 > limit {
 		return spawnedRun{}, fmt.Errorf("item %s would run at depth %d, and the project has a cap of %d. Raise max_spawn_depth in the project file, or spawn fewer levels", id, in.Depth+1, limit)
 	}
