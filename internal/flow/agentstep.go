@@ -909,16 +909,16 @@ func (s *script) clearOutput(name string, a agentArgs, in PhaseInput, try int) e
 // included, is at that name by then.
 // A call that declares no outputs and does not commit has no output file and no folder, so it touches nothing.
 // The step stays recorded for such a call, so the step numbers of a run recorded before this rule still replay.
-// With keep, a regular file with a content within the limit stays, for the run that corrects it.
+// With keep, the new file holds the content of a regular old file within the limit, for the run that corrects it.
 func (a agentArgs) emptyOutput(keep bool) error {
 	if len(a.wanted()) == 0 {
 		return nil
 	}
 
+	var kept []byte
+
 	if keep {
-		if raw, problem := readOutputFile(a.file); problem == "" && len(raw) > 0 {
-			return nil
-		}
+		kept, _ = readOutputFile(a.file)
 	}
 
 	if err := os.RemoveAll(a.file); err != nil {
@@ -930,7 +930,9 @@ func (a agentArgs) emptyOutput(keep bool) error {
 		return fmt.Errorf("make the empty output file: %w", err)
 	}
 
-	return file.Close()
+	_, err = file.Write(kept)
+
+	return errors.Join(err, file.Close())
 }
 
 // dollars writes an amount of dollars with at most four decimals and no trailing zero.

@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -122,6 +123,38 @@ func TestCorrection_ARefusedFileIsCorrectedInTheSameSession(t *testing.T) {
 			assert.Equal(t, seen[0].request.Model, seen[1].request.Model)
 		})
 	}
+}
+
+func TestCorrection_TheKeptFileIsANewFileSoALinkToTheOldOneStaysAsItWas(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	record := &starts{}
+	other := filepath.Join(t.TempDir(), "other")
+
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		path := outputPath(request.Prompt)
+		if record.take(request) == 1 {
+			rig.put(path, badVerdict)
+			assert.NoError(t, os.Link(path, other))
+
+			return exited
+		}
+
+		rig.put(path, goodVerdict)
+
+		return exited
+	}
+
+	_, err := rig.run(t, showVerdict(verdictTwice), againPrompt)
+
+	require.NoError(t, err)
+	require.Len(t, record.all(), 2)
+	assert.Equal(t, badVerdict, record.all()[1].file)
+
+	raw, err := os.ReadFile(other)
+	require.NoError(t, err)
+	assert.Equal(t, badVerdict, string(raw))
 }
 
 func TestCorrection_ARunWithNoSessionStartsFreshWithTheFaultInItsPrompt(t *testing.T) {
