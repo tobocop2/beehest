@@ -24,6 +24,9 @@ import (
 const missingKill = `kill() { case "$1 $2 $3" in "-s KILL --") echo "$4" >> "$KILLS"; ` +
 	`if [ ! -e "$KILLS.missed" ] && command kill -s 0 -- "$4" 2>/dev/null; then : > "$KILLS.missed"; return 0; fi ;; esac; command kill "$@"; }; `
 
+// noProgram is the `kill` of a wrap whose each KILL to a group finds no program. It writes each KILL that it is asked for to the file of KILLS.
+const noProgram = `kill() { case "$1 $2 $3" in "-s KILL --") echo "$4" >> "$KILLS"; return 1 ;; esac; command kill "$@"; }; `
+
 // wrapShell is the `sh` of the job: the shell of the wrap gets missingKill before its text, and each other shell is /bin/sh.
 const wrapShell = `#!/bin/sh
 case "$2" in
@@ -140,6 +143,7 @@ func TestStepLimited_NoKillFollowsAKillThatFoundNoProgram(t *testing.T) {
 	t.Parallel()
 
 	w := newWrappedStep(t, time.Second, "sleep 60", nil)
+	w.cmd.Env = append(w.cmd.Env, "MISSING_KILL="+noProgram)
 
 	var exit *exec.ExitError
 
@@ -150,6 +154,7 @@ func TestStepLimited_NoKillFollowsAKillThatFoundNoProgram(t *testing.T) {
 	require.NoError(t, err)
 
 	groups := strings.Fields(string(kills))
+	require.NotEmpty(t, groups, "the wrap sent no KILL")
 	assert.Len(t, groups, len(uniq(groups)), "a group whose KILL found no program got one more")
 }
 
