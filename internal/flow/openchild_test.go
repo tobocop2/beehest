@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -85,6 +86,27 @@ func (g *writeGate) RewindWorkflow(_ dbos.Client, id string, opts ...dbos.Rewind
 	return dbos.RewindWorkflow[any](g.Context, id, opts...)
 }
 
+// written returns the writes that reached the gate so far.
+func (g *writeGate) written() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	return slices.Clone(g.wrote)
+}
+
+// rewindsOf counts the rewinds of a run in the writes of two engines.
+func rewindsOf(id string, first, second []string) int {
+	n := 0
+
+	for _, write := range slices.Concat(first, second) {
+		if write == "rewind "+id {
+			n++
+		}
+	}
+
+	return n
+}
+
 // openCrashFlow has a child that ends well, and two children that fail once, before the run fails.
 func openCrashFlow() string {
 	return bodyFlow("command(run = [\"before\"])\n"+fmt.Sprintf(staleFan, "good", `"23"`, "w", "")+
@@ -139,11 +161,23 @@ func TestOpenChild_AStopAtEachWriteOpensEachChildOnce(t *testing.T) {
 					})
 
 					receive(t, gate.reached)
+
+					// A stop in the middle of the step of an open child runs that step again, so the stop waits for its end.
+					if left > slices.Index(writes, "rewind "+childOne) {
+						waitOn(t, condition(func() bool { return rig.status(t, childOne) == dbos.WorkflowStatusSuccess }))
+					}
+
 					require.NoError(t, stopped.Shutdown(t.Context()))
 					require.Equal(t, writes[:left+1], gate.wrote)
 
-					rig.engine = rig.h.engineWith(t, func(e *Engine) { e.deps.Lifecycle = life })
+					again := newWriteGate(len(writes))
+					rig.engine = rig.h.engineWith(t, func(e *Engine) {
+						e.deps.Lifecycle = life
+						again.over(e)
+					})
 					require.NoError(t, rig.ends(t, testRun))
+					require.Equal(t, 1, rewindsOf(childOne, writes[:left], again.written()), "the opens of 21")
+					require.Equal(t, 1, rewindsOf(childTwo, writes[:left], again.written()), "the opens of 22")
 					require.Equal(t, 1, rig.ran(testItem, "before"), "the finished step of the run")
 					require.Equal(t, 1, rig.childStarts("23", 0), "the finished child")
 					require.Equal(t, 2, rig.childStarts("21", 1), "the starts of 21")
