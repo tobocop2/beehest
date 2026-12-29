@@ -135,7 +135,7 @@ func TestTakeClaim_ReportsARunWhoseInputIsNotReadable(t *testing.T) {
 
 	client := newHarness(t).client(t, testVersion)
 
-	_, _, err := client.takeClaim(testItem, run{Status: dbos.WorkflowStatus{ID: "item-12-r1", Input: "not json"}})
+	_, _, err := client.takeClaim(t.Context(), testItem, run{Status: dbos.WorkflowStatus{ID: "item-12-r1", Input: "not json"}})
 
 	require.ErrorContains(t, err, "read the input of run item-12-r1")
 }
