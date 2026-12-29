@@ -1,0 +1,362 @@
+package flow
+
+import (
+	"context"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent"
+)
+
+const (
+	badVerdict   = "verdict: ok"
+	notAnObject  = "is not a JSON object"
+	verdictTwice = `outputs = ["verdict"], output_tries = 2, `
+)
+
+// agentStart is what one start of a fake agent got: its request, the text of the output file and the dollars that the run holds for the session that it goes on.
+type agentStart struct {
+	request AgentRequest
+	file    string
+	paid    float64
+}
+
+// starts records the starts of the fake agent of a rig.
+type starts struct {
+	mu   sync.Mutex
+	seen []agentStart
+}
+
+func (s *starts) all() []agentStart {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return append([]agentStart(nil), s.seen...)
+}
+
+// take records a start and returns its number, from 1.
+func (s *starts) take(request AgentRequest) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	found := agentStart{request: request}
+
+	if raw, err := os.ReadFile(request.OutputFile); err == nil {
+		found.file = string(raw)
+	}
+
+	if request.Lost != nil {
+		found.paid = request.Paid(request.Lost.Session)
+	}
+
+	s.seen = append(s.seen, found)
+
+	return len(s.seen)
+}
+
+// answers makes start number n write bodies[n-1] to its output file and end with ends[n-1]. A later start takes the last of each. An empty body writes nothing.
+func (r *agentRig) answers(bodies []string, ends ...agent.Result) *starts {
+	record := &starts{}
+
+	r.h.agents.result = func(request AgentRequest) agent.Result {
+		n := record.take(request)
+		if body := bodies[min(n, len(bodies))-1]; body != "" {
+			r.put(outputPath(request.Prompt), body)
+		}
+
+		return ends[min(n, len(ends))-1]
+	}
+
+	return record
+}
+
+func showVerdict(more string) string {
+	return bodyFlow("a = " + agentCallText(more) + `command(run = ["show", a.verdict])` + "\n")
+}
+
+func TestCorrection_ARefusedFileIsCorrectedInTheSameSession(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct{ body, reason string }{
+		"not json":     {badVerdict, notAnObject},
+		"a missing output": {`{"other":"x"}`, `did not write the output "verdict"`},
+		"a list":       {`{"verdict":["ok"]}`, `the output "verdict" must be a string. Put a list or an object into the string as JSON text`},
+		"no file":      {"", noFile},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newAgentRig(t)
+			record := rig.answers([]string{c.body, goodVerdict}, costing(1))
+
+			_, err := rig.run(t, showVerdict(verdictTwice), againPrompt)
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{"show ok"}, rig.h.commands.ran())
+
+			seen := record.all()
+			require.Len(t, seen, 2)
+			assert.Nil(t, seen[0].request.Lost)
+
+			lost := seen[1].request.Lost
+			require.NotNil(t, lost)
+			assert.Equal(t, "sess-1", lost.Session)
+
+			for _, text := range []string{lost.Continue, lost.Note} {
+				assert.Contains(t, text, c.reason)
+				assert.Contains(t, text, seen[1].request.OutputFile)
+			}
+
+			assert.Contains(t, lost.Continue, "do not do the step again")
+			assert.Equal(t, c.body, seen[1].file, "the refused file is there to correct")
+			assert.InDelta(t, 1, seen[1].paid, 0, "the session holds the cost of the refused run")
+			assert.Equal(t, seen[0].request.Prompt, seen[1].request.Prompt)
+			assert.Equal(t, seen[0].request.Login, seen[1].request.Login)
+			assert.Equal(t, seen[0].request.Model, seen[1].request.Model)
+		})
+	}
+}
+
+func TestCorrection_ARunWithNoSessionStartsFreshWithTheFaultInItsPrompt(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	silent := costing(1)
+	silent.Session = ""
+	record := rig.answers([]string{badVerdict, goodVerdict}, silent)
+
+	_, err := rig.run(t, showVerdict(verdictTwice), againPrompt)
+
+	require.NoError(t, err)
+
+	seen := record.all()
+	require.Len(t, seen, 2)
+	assert.Nil(t, seen[1].request.Lost)
+	assert.True(t, strings.HasPrefix(seen[1].request.Prompt, seen[0].request.Prompt))
+	assert.Contains(t, seen[1].request.Prompt, notAnObject)
+}
+
+func TestCorrection_AFileThatStaysWrongFailsWithTheLastReasonAndLogsEachRefusal(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+
+	var shown lockedBuffer
+
+	rig.h.opts.Progress = &shown
+	rig.answers([]string{badVerdict, `{"other":"x"}`}, exited)
+
+	_, err := rig.run(t, showVerdict(verdictTwice), againPrompt)
+
+	require.ErrorContains(t, err, `did not write the output "verdict"`)
+
+	lines := refusalLines(shown.String())
+	require.Len(t, lines, 2)
+	assert.Contains(t, lines[0], "step agent:a#1, try 1: beehest refused the output file: ")
+	assert.Contains(t, lines[0], notAnObject)
+	assert.Contains(t, lines[1], "step agent:a#1, try 2: beehest refused the output file: ")
+	assert.Contains(t, lines[1], `did not write the output "verdict"`)
+}
+
+func refusalLines(text string) []string {
+	var lines []string
+
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, "refused the output file") {
+			lines = append(lines, line)
+		}
+	}
+
+	return lines
+}
+
+func TestCorrection_AFileThatIsNoPlainFileIsRemovedBeforeTheCorrection(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	record := &starts{}
+
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		path := outputPath(request.Prompt)
+		if record.take(request) == 1 {
+			assert.NoError(t, os.Remove(path))
+			assert.NoError(t, os.Mkdir(path, 0o750))
+
+			return exited
+		}
+
+		rig.put(path, goodVerdict)
+
+		return exited
+	}
+
+	_, err := rig.run(t, showVerdict(verdictTwice), againPrompt)
+
+	require.NoError(t, err)
+
+	seen := record.all()
+	require.Len(t, seen, 2)
+	assert.Empty(t, seen[1].file)
+	require.NotNil(t, seen[1].request.Lost)
+	assert.Contains(t, seen[1].request.Lost.Continue, "is not a regular file")
+}
+
+func TestCorrection_AProviderLimitInTheCorrectionKeepsTheFault(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	rig.h.wall = func() time.Time { return limitReset.Add(-30 * time.Millisecond) }
+	record := rig.answers([]string{badVerdict, "", goodVerdict}, costing(1), limited(limitReset, 1), costing(1))
+
+	_, err := rig.run(t, showVerdict(verdictTwice), againPrompt)
+
+	require.NoError(t, err)
+
+	seen := record.all()
+	require.Len(t, seen, 3)
+
+	lost := seen[2].request.Lost
+	require.NotNil(t, lost)
+	assert.Equal(t, "sess-limited", lost.Session)
+
+	for _, text := range []string{lost.Continue, lost.Note} {
+		assert.Contains(t, text, notAnObject)
+		assert.Contains(t, text, "rate limit")
+	}
+
+	assert.Equal(t, badVerdict, seen[2].file)
+}
+
+func TestCorrection_AnEngineKilledInTheCorrectionKeepsTheFault(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct{ named, session string }{
+		"the lost agent named its session": {"sess-2", "sess-2"},
+		"the lost agent named none":        {"", "sess-1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			eachStore(t, func(t *testing.T, rig *agentRig) {
+				t.Helper()
+
+				record := rig.answers([]string{badVerdict, "", goodVerdict}, costing(1))
+				rig.h.agents.hangAt = 2
+				rig.h.agents.named = c.named
+
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+
+				killed, err := NewEngine(ctx, rig.h.opts, rig.h.deps())
+				require.NoError(t, err)
+				require.NoError(t, killed.Launch())
+
+				flow := flowFile(t, showVerdict(verdictTwice), againPrompt)
+				go func() {
+					_, _ = killed.RunFile(testItem, testProject, flow, modeOff()) //nolint:errcheck // the engine stops while the run is open
+				}()
+
+				waitOn(t, waiting[struct{}]{what: "the agent of the correction to run", read: func() (struct{}, bool, error) {
+					return struct{}{}, len(rig.h.agents.seen()) == 2, nil
+				}})
+				stop()
+				require.NoError(t, killed.Shutdown(t.Context()))
+
+				last := rig.h.engine(t)
+				handle, err := dbos.RetrieveWorkflow[ItemResult](last.ctx, testRun)
+				require.NoError(t, err)
+
+				_, err = resultOfHandle(t, last.ctx, handle)
+				require.NoError(t, err)
+
+				seen := record.all()
+				require.Len(t, seen, 3)
+
+				lost := seen[2].request.Lost
+				require.NotNil(t, lost)
+				assert.Equal(t, c.session, lost.Session)
+				assert.Contains(t, lost.Continue, notAnObject)
+				assert.Contains(t, lost.Note, notAnObject)
+				assert.Equal(t, []string{"show ok"}, rig.h.commands.ran())
+			})
+		})
+	}
+}
+
+func TestCorrection_AResumeOfARefusedRunCorrectsItsFile(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	record := rig.answers([]string{badVerdict, goodVerdict}, costing(1))
+	engine, client := rig.failedOnce(t, showVerdict(`outputs = ["verdict"], `), againPrompt, notAnObject)
+
+	_, err := resumeAndJoin(t, engine, client)
+	require.NoError(t, err)
+
+	seen := record.all()
+	require.Len(t, seen, 2)
+	require.NotNil(t, seen[1].request.Lost)
+	assert.Equal(t, "sess-1", seen[1].request.Lost.Session)
+	assert.Contains(t, seen[1].request.Lost.Continue, notAnObject)
+	assert.Equal(t, badVerdict, seen[1].file)
+}
+
+func TestCorrection_TheSkillsOfTheResultAreThoseOfEachTry(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	first, second := costing(1), costing(1)
+	first.Skills, second.Skills = []string{"tdd", "review"}, []string{"review", "docs"}
+	rig.answers([]string{badVerdict, goodVerdict}, first, second)
+	flow := bodyFlow("a = " + agentCallText(verdictTwice) + `command(run = ["show", ",".join(a.skills)])` + "\n")
+
+	_, err := rig.run(t, flow, againPrompt)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"show tdd,review,docs"}, rig.h.commands.ran())
+}
+
+func TestCorrection_TheStepLineShowsTheTry(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		bodies []string
+		try    int
+	}{
+		"accepted at once": {[]string{goodVerdict}, 0},
+		"corrected":        {[]string{badVerdict, goodVerdict}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newAgentRig(t)
+			rig.answers(c.bodies, exited)
+
+			_, err := rig.run(t, showVerdict(verdictTwice), againPrompt)
+			require.NoError(t, err)
+
+			view, err := rig.h.client(t, testVersion).Steps(testRun)
+			require.NoError(t, err)
+			require.NotEmpty(t, view.Steps)
+			assert.Equal(t, "agent:a#1", view.Steps[0].Name)
+			assert.Equal(t, c.try, view.Steps[0].Try)
+		})
+	}
+}
+
+func TestRunProgress_NotesNameTheTryOfTheStepThatRuns(t *testing.T) {
+	t.Parallel()
+
+	var progress RunProgress
+
+	progress.take(StepLine{Name: "agent:a#1", State: stepRunning, Try: 2}, true)
+
+	assert.Contains(t, progress.Notes(), "now agent:a#1 (try 2)")
+}

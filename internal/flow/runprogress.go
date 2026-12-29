@@ -75,6 +75,8 @@ type RunProgress struct {
 	HostLosses int `json:"host_losses,omitempty"`
 	// Now is the step that an open run is in. It is empty for a finished run.
 	Now string `json:"now,omitempty"`
+	// Try is the try of the step in Now, see StepLine.Try.
+	Try int `json:"try,omitempty"`
 	// Deadline is the time that the wait of an open run ends. It is the zero time for a run that waits with no timeout, or does not wait.
 	Deadline time.Time `json:"deadline,omitzero"`
 	// Sleeping is true when the deadline is the wake time of a sleep call and not the end of a wait.

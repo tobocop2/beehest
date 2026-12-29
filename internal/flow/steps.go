@@ -58,6 +58,8 @@ type StepLine struct {
 	WaitsOn  []string `json:"waits_on,omitempty"`
 	Error    string   `json:"error,omitempty"`
 	ExitCode *int     `json:"exit_code,omitempty"`
+	// Try is the try of an agent step whose output file was refused: 2 for the first correction. It is 0 for a step with one try.
+	Try int `json:"try,omitempty"`
 	// Fields are the extra fields that the module of the slot class of a command call reads from its output, in the order that the module declares them.
 	// It is empty for a call in no class, and for a class that has no line.
 	Fields step.Fields `json:"fields,omitempty"`
