@@ -380,8 +380,9 @@ func (c *Client) refusedRun(row dbos.WorkflowStatus) (bool, error) {
 	return slices.ContainsFunc(rows, endedOnRefusal), nil
 }
 
-// endedOnRefusal reports whether the recorded failure of the row is one of two refusals: a job that did not run because the program of a canceled job still ran,
-// or a gate whose folder was not the commit to judge and that dropped no red result. A row whose record cannot be read holds none.
+// endedOnRefusal reports whether the recorded failure of the row is one of three refusals: a job that did not run because the program of a canceled job still ran,
+// a merge or a command job that did not run because its run had lost the claim, or a gate whose folder was not the commit to judge and that dropped no red result.
+// A row whose record cannot be read holds none.
 func endedOnRefusal(row dbos.WorkflowStatus) bool {
 	var out ExclusiveOutput
 
@@ -392,7 +393,7 @@ func endedOnRefusal(row dbos.WorkflowStatus) bool {
 	failure := out.Failure.err(productionKnown())
 	_, judges := gateInputOf(row.Input)
 
-	return errors.Is(failure, errProgramRuns) || judges && droppedNoRed(failure)
+	return errors.Is(failure, errProgramRuns) || errors.Is(failure, errClaimLost) || judges && droppedNoRed(failure)
 }
 
 // reopensOnResume reports whether a resume of the parent reopens the child: a failed child, a holder of a lease that a cancel ended, and an item run that a gather raise or a move canceled.
@@ -728,7 +729,7 @@ func (c *Client) reopenCanceledPhase(id string, opts ...dbos.RewindWorkflowOptio
 
 	// A gate that runs on a build host waits for a build job. The job goes back to work first, so the gate that replays finds it queued.
 	// A gate that a person held keeps its job canceled: the release of the gate reopens it.
-	if child.Name == exclusiveName && !heldBeforeMove(child) {
+	if child.Name == exclusiveName && !gateStillHeld(child) {
 		if err := c.reopenCanceledPhases(id, opts...); err != nil {
 			return err
 		}
@@ -862,18 +863,19 @@ func gateRewindTarget(row dbos.WorkflowStatus) (queue, partition string, err err
 		return slotQueueName(class, in.SlotCount), in.HostKey, nil
 	}
 
-	if heldBeforeMove(row) {
+	if gateStillHeld(row) {
 		return heldQueueName, in.Project, nil
 	}
 
 	return exclusiveQueueName, in.Project, nil
 }
 
-// heldBeforeMove reports whether a gate that a person held was canceled by a move. The mark of the move holds the queue that the gate had, and a row canceled by an older library holds none.
-func heldBeforeMove(row dbos.WorkflowStatus) bool {
-	mark, marked := moveMarkOf(row)
+// gateStillHeld reports whether the row is a gate that a person held: it is on the queue that no engine serves, and a cancel keeps the queue of a row.
+// A merge that waits for its run is on that queue too (leaveForRun), and it is no held gate.
+func gateStillHeld(row dbos.WorkflowStatus) bool {
+	_, gate := gateInputOf(row.Input)
 
-	return row.Name == exclusiveName && marked && mark.Queue == heldQueueName
+	return gate && row.QueueName == heldQueueName
 }
 
 // phaseRewindTarget returns the queue and the partition key that a rewound phase goes back to: the queue of its step and the partition of its login.
