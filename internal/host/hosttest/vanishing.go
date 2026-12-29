@@ -39,8 +39,10 @@ func (v *vanishing) Run(ctx context.Context, args []string) model.CommandResult 
 		}
 
 		return model.CommandResult{Stdout: "commit\t" + VanishedCommit + "\t\t\trefs/heads/main\n"}
-	case strings.Contains(words, "--get-regexp"), strings.Contains(words, "cat-file"):
+	case strings.Contains(words, "--get-regexp"):
 		return model.CommandResult{ExitCode: 1}
+	case strings.Contains(words, "cat-file"):
+		return model.CommandResult{ExitCode: 4} // the repository answers that it does not hold the commit
 	}
 
 	return v.inner.Run(ctx, args)

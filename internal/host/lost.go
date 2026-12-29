@@ -10,13 +10,27 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
-// lostMessage is the warning for a commit that a look named and that nothing holds any more.
+// lostMessage is the warning for a commit that a look named and that nothing holds any more: the repository and each remote answered that they do not hold it.
 const lostMessage = "a commit that no remote held is gone from the build host, and no remote of its repository gives it back: the work can be lost"
 
-// holdsScript asks the remote at $1 for the commit $2, into a new repository that it deletes again. Its exit code is 0 only when the remote gives the commit.
+// unaskedMessage is the warning for a commit that is gone from the repository when a remote did not answer, so that remote can hold it.
+const unaskedMessage = "a commit that no remote held is gone from the build host, and a remote of its repository could not be asked for it: the work can be lost"
+
+// The answers of hasScript and holdsScript. Any other exit code, such as 255 of ssh for a dropped link or the code of a call that ran out of time, is no answer.
+const (
+	answerHolds    = 0
+	answerHoldsNot = 4
+)
+
+// hasScript asks the repository at $1 for the commit $2. A folder that is gone holds nothing. A repository that is there and cannot be read gives no answer.
+const hasScript = `[ -e "$1" ] || exit 4; cd "$1" && git rev-parse --git-dir >/dev/null 2>&1 || exit 3; git cat-file -e "$2^{commit}" 2>/dev/null && exit 0; exit 4`
+
+// holdsScript asks the remote at $1 for the commit $2, into a new repository that it deletes again. The repository takes the object format of the commit.
+// The remote does not hold the commit when the fetch fails and the remote still lists its refs. A remote that does not list them gives no answer.
 // A commit that is below the tip of a branch counts too, so a commit that someone pushed more work on top of is not lost.
-const holdsScript = `d=$(mktemp -d) || exit 1; cd "$d" && git init -q --bare . && git -c core.hooksPath=/dev/null fetch -q --depth=1 --no-tags -- "$1" "$2"; ` +
-	`s=$?; rm -rf -- "$d"; exit "$s"`
+const holdsScript = `d=$(mktemp -d) || exit 3; s=3; cd "$d" && git init -q --bare $([ ${#2} = 64 ] && echo --object-format=sha256) . && ` +
+	`{ git -c core.hooksPath=/dev/null fetch -q --depth=1 --no-tags -- "$1" "$2" && s=0 || { git ls-remote -q -- "$1" >/dev/null && s=4; }; }; ` +
+	`rm -rf -- "$d"; exit "$s"`
 
 // sightings keeps what the looks of one end of a job named, so a commit that goes away between two looks does not go with no message.
 type sightings struct {
@@ -30,7 +44,7 @@ func watchSightings(s *scanSettings) {
 }
 
 // WithLostWarnings makes BankFolder and BankAfterJob write a warning to log for each commit that one of their looks named, that its repository
-// does not hold at the end, and that no remote gives back. shell is the command line of sh on the host.
+// answers it does not hold at the end, and that no remote gives back. shell is the command line of sh on the host.
 func WithLostWarnings(shell proc.Runner, log *slog.Logger) ScanOption {
 	return func(s *scanSettings) { s.shell, s.log = shell, log }
 }
@@ -57,35 +71,60 @@ func (s *sightings) name(items []Unbanked) {
 
 // warnOfLost writes the warnings of WithLostWarnings. A commit that a push of the look sent to private is not lost.
 // A canceled call asks nothing, because no command runs on its context.
-func (s scanSettings) warnOfLost(ctx context.Context, git proc.Runner, private string) {
+func (s scanSettings) warnOfLost(ctx context.Context, private string) {
 	if s.log == nil {
 		return
 	}
 
 	for _, repo := range slices.Sorted(maps.Keys(s.seen.commits)) {
-		s.warnOfLostIn(ctx, git, repo, private)
+		s.warnOfLostIn(ctx, repo, private)
 	}
 }
 
 // warnOfLostIn writes the warnings of one repository. All its commits share one time budget, as its scan does, so a hung remote costs one budget.
-func (s scanSettings) warnOfLostIn(ctx context.Context, git proc.Runner, repo, private string) {
+// The repository is asked about all its commits before any remote, so a hung remote takes no time from those questions.
+func (s scanSettings) warnOfLostIn(ctx context.Context, repo, private string) {
 	repoCtx, cancel := context.WithTimeout(ctx, s.budget)
 	defer cancel()
 
+	var gone []string
+
 	for _, commit := range s.seen.commits[repo] {
-		if !s.stillThere(repoCtx, git, repo, commit, private) && ctx.Err() == nil {
-			s.log.WarnContext(ctx, lostMessage, "repository", repo, "commit", commit)
+		if s.ask(repoCtx, hasScript, repo, commit) == answerHoldsNot {
+			gone = append(gone, commit)
+		}
+	}
+
+	for _, commit := range gone {
+		message := s.warningFor(repoCtx, repo, commit, private)
+		if message != "" && ctx.Err() == nil {
+			s.log.WarnContext(ctx, message, "repository", repo, "commit", commit)
 		}
 	}
 }
 
-// stillThere reports whether the repository holds the commit, or a remote of it, or private, gives it back.
-func (s scanSettings) stillThere(ctx context.Context, git proc.Runner, repo, commit, private string) bool {
-	if git.Run(ctx, []string{"-C", repo, "cat-file", "-e", commit + "^{commit}"}).ExitCode == 0 {
-		return true
+// warningFor returns the warning for a commit that is gone from its repository, or nothing when a remote of it, or private, gives the commit back.
+func (s scanSettings) warningFor(ctx context.Context, repo, commit, private string) string {
+	message := lostMessage
+
+	for _, url := range append(slices.Clip(s.seen.remotes[repo]), private) {
+		if !model.RemoteHasHost(url) {
+			continue
+		}
+
+		switch s.ask(ctx, holdsScript, url, commit) {
+		case answerHolds:
+			return ""
+		case answerHoldsNot:
+		default:
+			message = unaskedMessage
+		}
 	}
 
-	return slices.ContainsFunc(append(slices.Clip(s.seen.remotes[repo]), private), func(url string) bool {
-		return model.RemoteHasHost(url) && s.shell.Run(ctx, []string{"-c", holdsScript, "sh", url, commit}).ExitCode == 0
-	})
+	return message
+}
+
+// ask runs one of the two scripts on the host and returns its exit code.
+func (s scanSettings) ask(ctx context.Context, script, where, commit string) int {
+	return s.shell.Run(ctx, []string{"-c", script, "sh", where, commit}).ExitCode
 }

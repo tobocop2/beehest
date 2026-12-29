@@ -242,3 +242,163 @@ func TestBankAfterJob_ACanceledLookWritesNoWarning(t *testing.T) { //nolint:para
 	require.Error(t, host.BankAfterJob(ctx, tool("git"), ends, tool("sh"), root, "", warn))
 	assert.Empty(t, log.String(), "the look cannot ask a remote, so it does not say that the commit is lost")
 }
+
+// dropped answers as ssh does for a machine that is gone, once *down is set.
+type dropped struct {
+	proc.Runner
+	down *bool
+}
+
+func (d dropped) Run(ctx context.Context, args []string) model.CommandResult {
+	if *d.down {
+		return model.CommandResult{ExitCode: 255, Stderr: "ssh: connect to host build: Connection timed out"}
+	}
+
+	return d.Runner.Run(ctx, args)
+}
+
+func TestBankAfterJob_WritesNoWarningForAMachineThatGoesAwayAfterTheFirstList(t *testing.T) { //nolint:paralleltest // sets the git environment
+	for name, look := range map[string]func(ctx context.Context, git, find, probe proc.Runner, root, folder string, warn host.ScanOption) error{ //nolint:paralleltest // each subtest sets the git environment
+		"the_work_root": func(ctx context.Context, git, find, probe proc.Runner, root, _ string, warn host.ScanOption) error {
+			return host.BankAfterJob(ctx, git, find, probe, root, "", warn)
+		},
+		"the_folder_of_a_job": func(ctx context.Context, git, find, _ proc.Runner, _, folder string, warn host.ScanOption) error {
+			return host.BankFolder(ctx, git, find, tool("test"), folder, "", warn)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+
+			root, folder, clone, tip := killedJob(t)
+			down := false
+			find := dropped{Runner: atLists(map[int]func(){2: func() { down = true }}), down: &down}
+			shell := dropped{Runner: tool("sh"), down: &down}
+			log := &bytes.Buffer{}
+			warn := host.WithLostWarnings(shell, slog.New(slog.NewTextHandler(log, nil)))
+
+			require.Error(t, look(t.Context(), dropped{Runner: tool("git"), down: &down}, find, shell, root, folder, warn))
+
+			assert.True(t, down, "control: the link dropped during the look")
+			assert.Equal(t, tip, git(t, clone, "rev-parse", "HEAD"), "control: the commit is there")
+			assert.Empty(t, log.String())
+		})
+	}
+}
+
+// hungRemote is sh on a host whose remote never answers a fetch.
+type hungRemote struct{ proc.Runner }
+
+func (h hungRemote) Run(ctx context.Context, args []string) model.CommandResult {
+	if strings.Contains(strings.Join(args, " "), " fetch ") {
+		<-ctx.Done()
+
+		return model.CommandResult{ExitCode: model.ExitTimedOut, TimedOut: true}
+	}
+
+	return h.Runner.Run(ctx, args)
+}
+
+// prune drops main from the clone, so that the repository holds its commits no more.
+func prune(t *testing.T, clone string) {
+	t.Helper()
+	git(t, clone, "branch", "-D", "main")
+	git(t, clone, "reflog", "expire", "--expire=now", "--all")
+	git(t, clone, "gc", "-q", "--prune=now")
+}
+
+func TestBankAfterJob_AHungRemoteHidesNoAnswerOfTheRepository(t *testing.T) { //nolint:paralleltest // sets the git environment
+	isolate(t)
+
+	root, _, clone, first := killedJob(t)
+	git(t, clone, "branch", "older")
+	commit(t, clone, "second")
+	second := git(t, clone, "rev-parse", "HEAD")
+	git(t, clone, "checkout", "-q", "--orphan", "zzz")
+	commit(t, clone, "stays")
+	stays := git(t, clone, "rev-parse", "HEAD")
+	remoteOf(t, clone, originURL+".other")
+
+	gone := atSecondList(func() {
+		git(t, clone, "branch", "-D", "older")
+		prune(t, clone)
+	})
+	log := &bytes.Buffer{}
+	warn := host.WithLostWarnings(hungRemote{tool("sh")}, slog.New(slog.NewTextHandler(log, nil)))
+
+	err := host.BankAfterJob(t.Context(), tool("git"), gone, tool("sh"), root, "", warn, host.WithRepoBudget(3*time.Second))
+
+	require.ErrorIs(t, err, host.ErrUnbanked, "control: one commit stays")
+	assert.Equal(t, 2, strings.Count(log.String(), "could not be asked"), log.String())
+	assert.Contains(t, log.String(), "commit="+first)
+	assert.Contains(t, log.String(), "commit="+second)
+	assert.NotContains(t, log.String(), stays)
+}
+
+func TestBankAfterJob_SaysWhetherEachRemoteAnswered(t *testing.T) { //nolint:paralleltest // sets the git environment
+	for name, test := range map[string]struct { //nolint:paralleltest // each subtest sets the git environment
+		answers bool
+		says    string
+	}{
+		"the_remote_answers_that_it_has_no_such_commit": {answers: true, says: "no remote of its repository gives it back"},
+		"the_remote_does_not_answer":                    {answers: false, says: "could not be asked"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+
+			root, folder, clone, _ := killedJob(t)
+			remote := remoteOf(t, clone, originURL+".other")
+			log, warn := warnings()
+			between := atSecondList(func() {
+				require.NoError(t, os.RemoveAll(folder))
+
+				if !test.answers {
+					require.NoError(t, os.RemoveAll(remote))
+				}
+			})
+
+			require.NoError(t, host.BankAfterJob(t.Context(), tool("git"), between, tool("sh"), root, "", warn))
+
+			assert.Equal(t, 1, strings.Count(log.String(), "level=WARN"), log.String())
+			assert.Contains(t, log.String(), test.says)
+		})
+	}
+}
+
+func TestBankAfterJob_WritesNoWarningForARepositoryThatCannotBeRead(t *testing.T) { //nolint:paralleltest // sets the git environment
+	isolate(t)
+
+	root, _, clone, _ := killedJob(t)
+	log, warn := warnings()
+	// The folder of the clone stays. git cannot read a repository with no HEAD.
+	breaks := atSecondList(func() { require.NoError(t, os.Remove(filepath.Join(clone, ".git", "HEAD"))) })
+
+	require.Error(t, host.BankAfterJob(t.Context(), tool("git"), breaks, tool("sh"), root, "", warn))
+	assert.Empty(t, log.String())
+}
+
+func TestBankAfterJob_AsksARemoteForASha256Commit(t *testing.T) { //nolint:paralleltest // sets the git environment
+	isolate(t)
+
+	root, _ := workRoot(t)
+	folder := filepath.Join(root, "beehest-gate-dead-256")
+	clone := filepath.Join(folder, "tree")
+	require.NoError(t, os.MkdirAll(clone, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, model.JobMarker), nil, 0o600))
+	git(t, clone, "init", "--object-format=sha256")
+	commit(t, clone, "work")
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	git(t, t.TempDir(), "init", "--bare", "--object-format=sha256", remote)
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	require.NoError(t, os.WriteFile(config, []byte("[url \""+remote+"\"]\n\tinsteadOf = "+originURL+".256\n"), 0o600))
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	git(t, clone, "remote", "add", "origin", originURL+".256")
+
+	log, warn := warnings()
+	between := atSecondList(func() {
+		git(t, clone, "push", "-q", "origin", "HEAD:refs/heads/done")
+		require.NoError(t, os.RemoveAll(folder))
+	})
+
+	require.NoError(t, host.BankAfterJob(t.Context(), tool("git"), between, tool("sh"), root, "", warn))
+	assert.Empty(t, log.String())
+}
