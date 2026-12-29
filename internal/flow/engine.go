@@ -312,8 +312,8 @@ type Engine struct {
 	procs   *groups
 	tickEnd chan struct{}
 	tickRun sync.WaitGroup
-	// places holds the agents that this engine runs. maxReviewConcurrent is Options.MaxReviewConcurrent, and adaptiveLimit is the limit that the adaptive agents queue holds.
-	places              agentPlaces
+	// slots holds the agents that this engine runs. maxReviewConcurrent is Options.MaxReviewConcurrent, and adaptiveLimit is the limit that the adaptive agents queue holds.
+	slots               agentSlots
 	maxReviewConcurrent int
 	adaptiveLimit       atomic.Int64
 	// noticeCtx is the context of the notices of the runs that ended, and endNotices cancels it. noticing is true while a turn sends them.

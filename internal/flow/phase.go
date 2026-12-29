@@ -264,19 +264,19 @@ func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, in PhaseI
 
 	defer context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })()
 
-	place, err := e.takeAgentPlace(agentCtx, in)
+	slot, err := e.takeAgentSlot(agentCtx, in)
 	if err != nil {
 		return PhaseOutput{}, err
 	}
 
 	defer e.noticeAgentStop(agentCtx, in)()
 
-	return e.endOrStopLimit(agentCtx, place, func() (PhaseOutput, error) {
+	return e.endOrStopLimit(agentCtx, slot, func() (PhaseOutput, error) {
 		return e.runPlaced(ctx, agentCtx, holder, in, lost)
 	})
 }
 
-// runPlaced runs the agent of a phase that has its place, and judges its end.
+// runPlaced runs the agent of a phase that has its slot, and judges its end.
 func (e *Engine) runPlaced(ctx, agentCtx context.Context, holder *attempt, in PhaseInput, lost *LostRun) (PhaseOutput, error) {
 	defer e.endGroups(holder)
 

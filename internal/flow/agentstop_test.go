@@ -108,8 +108,8 @@ func (r stuckRig) ended(t *testing.T, item string, state RunState) string {
 	return failure
 }
 
-// refusal is the error of a step of item 22 behind the agent of item 21.
-const refusal = "the agent of item 21 in run item-21-r1 was told to stop, did not stop within 2s and still runs, so this agent step does not start beside it. Stop the process of that agent. Run beehest resume 22 "
+// stuckRefusal is the error of a step of item 22 behind the agent of item 21.
+const stuckRefusal = "the agent of item 21 in run item-21-r1 was told to stop, did not stop within 2s and still runs, so this agent step does not start beside it. Stop the process of that agent. Run beehest resume 22 "
 
 // A canceled agent that ignores its cancel fills its login. The step behind it ends with an error at the stop limit, and a resume runs it once the agent has stopped.
 func TestPhase_AStepBehindACanceledAgentThatDoesNotStopEndsWithAnErrorThatNamesIt(t *testing.T) {
@@ -124,11 +124,11 @@ func TestPhase_AStepBehindACanceledAgentThatDoesNotStopEndsWithAnErrorThatNamesI
 			rig.agents(t, 1)
 			rig.cancelAndName(t, "21", first)
 
-			require.ErrorContains(t, receive(t, rig.start("22")).err, refusal)
+			require.ErrorContains(t, receive(t, rig.start("22")).err, stuckRefusal)
 			assert.Len(t, rig.h.agents.seen(), 1, "no agent starts beside the one that still runs")
 
 			require.NoError(t, rig.client.Resume("22"), "a resume while the agent still runs")
-			assert.Contains(t, rig.ended(t, "22", runFailed), refusal)
+			assert.Contains(t, rig.ended(t, "22", runFailed), stuckRefusal)
 			assert.Len(t, rig.h.agents.seen(), 1)
 
 			rig.free["21"]()
@@ -184,7 +184,7 @@ func TestPhase_ACanceledAgentThatDoesNotStopCountsForTheLimitOfAllLogins(t *test
 				return
 			}
 
-			require.ErrorContains(t, second.err, refusal)
+			require.ErrorContains(t, second.err, stuckRefusal)
 			assert.Len(t, rig.h.agents.seen(), 1)
 		})
 	}

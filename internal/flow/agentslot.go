@@ -10,26 +10,26 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
-// agentPlace is the queue and the login of an agent of this engine. item and run name it.
+// agentSlot is the queue and the login of an agent of this engine. item and run name it.
 // stuck is true for an agent that was told to stop and did not stop within the stop limit.
-type agentPlace struct {
+type agentSlot struct {
 	queue, login, item, run string
 	stuck                   bool
 }
 
-// agentPlaces holds the agents that this engine runs, also the ones whose step ended at the stop limit and gave its place back to the queue of the library.
-type agentPlaces struct {
+// agentSlots holds the agents that this engine runs, also the ones whose step ended at the stop limit and gave its slot back to the queue of the library.
+type agentSlots struct {
 	mu      sync.Mutex
-	running map[*agentPlace]bool
+	running map[*agentSlot]bool
 }
 
-// placeCount counts the agents of one login or of one queue. stuck is one of those that did not stop.
-type placeCount struct {
+// agentSlotCount counts the agents of one login or of one queue. stuck is one of those that did not stop.
+type agentSlotCount struct {
 	all, stopless int
-	stuck         agentPlace
+	stuck         agentSlot
 }
 
-func (c *placeCount) add(a *agentPlace) {
+func (c *agentSlotCount) add(a *agentSlot) {
 	c.all++
 
 	if a.stuck {
@@ -40,11 +40,11 @@ func (c *placeCount) add(a *agentPlace) {
 
 // take lists a when its login runs fewer than perLogin agents and its queue fewer than inAll. It also returns an agent that did not stop,
 // when such agents fill one of the two limits by themselves, so that no wait helps.
-func (p *agentPlaces) take(a *agentPlace, perLogin, inAll int) (taken bool, stuck *agentPlace) {
+func (p *agentSlots) take(a *agentSlot, perLogin, inAll int) (taken bool, stuck *agentSlot) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	var login, queue placeCount
+	var login, queue agentSlotCount
 
 	for other := range p.running {
 		if other.queue == a.queue {
@@ -66,7 +66,7 @@ func (p *agentPlaces) take(a *agentPlace, perLogin, inAll int) (taken bool, stuc
 	}
 
 	if p.running == nil {
-		p.running = map[*agentPlace]bool{}
+		p.running = map[*agentSlot]bool{}
 	}
 
 	p.running[a] = true
@@ -74,14 +74,14 @@ func (p *agentPlaces) take(a *agentPlace, perLogin, inAll int) (taken bool, stuc
 	return true, nil
 }
 
-func (p *agentPlaces) markStuck(a *agentPlace) {
+func (p *agentSlots) markStuck(a *agentSlot) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	a.stuck = true
 }
 
-func (p *agentPlaces) leave(a *agentPlace) {
+func (p *agentSlots) leave(a *agentSlot) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -100,17 +100,17 @@ func (e *Engine) limitInAll(queue string) int {
 	}
 }
 
-// takeAgentPlace returns when the agent of the phase has a place. A working agent is waited for. An agent that did not stop is not: when such agents fill
+// takeAgentSlot returns when the agent of the phase has a slot. A working agent is waited for. An agent that did not stop is not: when such agents fill
 // a limit, the step ends with an error that names one of them.
-func (e *Engine) takeAgentPlace(ctx context.Context, in PhaseInput) (*agentPlace, error) {
-	place := &agentPlace{queue: agentQueueName(in.NoEdits), login: in.Login, item: in.Item, run: in.Run}
+func (e *Engine) takeAgentSlot(ctx context.Context, in PhaseInput) (*agentSlot, error) {
+	slot := &agentSlot{queue: agentQueueName(in.NoEdits), login: in.Login, item: in.Item, run: in.Run}
 
 	for {
-		taken, stuck := e.places.take(place, e.perLogin, e.limitInAll(place.queue))
+		taken, stuck := e.slots.take(slot, e.perLogin, e.limitInAll(slot.queue))
 
 		switch {
 		case taken:
-			return place, nil
+			return slot, nil
 		case stuck != nil:
 			return nil, e.programRuns(in.Run, "the agent of item %s in run %s was told to stop, did not stop within %s and still runs, so this agent step does not start beside it. Stop the process of that agent", stuck.item, stuck.run, e.stopLimit())
 		}
@@ -121,26 +121,26 @@ func (e *Engine) takeAgentPlace(ctx context.Context, in PhaseInput) (*agentPlace
 	}
 }
 
-// agentEnd is how the body of an agent step ended.
-type agentEnd struct {
+// agentReturn is how the body of an agent step ended.
+type agentReturn struct {
 	out      PhaseOutput
 	err      error
 	panicked any
 }
 
-// endOrStopLimit runs body, and returns at its end, or at the stop limit after the end of told. A body that goes on past the limit keeps its place
+// endOrStopLimit runs body, and returns at its end, or at the stop limit after the end of told. A body that goes on past the limit keeps its slot
 // until it returns, and the step ends with an error. An engine that stops waits for the end of body, so the step records no failure of its own.
-func (e *Engine) endOrStopLimit(told context.Context, place *agentPlace, body func() (PhaseOutput, error)) (PhaseOutput, error) {
-	ends := make(chan agentEnd, 1)
+func (e *Engine) endOrStopLimit(told context.Context, slot *agentSlot, body func() (PhaseOutput, error)) (PhaseOutput, error) {
+	ends := make(chan agentReturn, 1)
 
 	go func() {
-		var end agentEnd
+		var end agentReturn
 
 		defer func() { ends <- end }()
-		defer e.places.leave(place)
+		defer e.slots.leave(slot)
 		defer func() {
 			if cause := recover(); cause != nil {
-				e.logger.Error("the agent step panicked", "item", place.item, "run", place.run, "panic", cause, "stack", string(debug.Stack()))
+				e.logger.Error("the agent step panicked", "item", slot.item, "run", slot.run, "panic", cause, "stack", string(debug.Stack()))
 				end.panicked = cause
 			}
 		}()
@@ -162,14 +162,14 @@ func (e *Engine) endOrStopLimit(told context.Context, place *agentPlace, body fu
 
 		return end.result()
 	case <-time.After(e.stopLimit()):
-		e.places.markStuck(place)
+		e.slots.markStuck(slot)
 
-		return PhaseOutput{}, e.programRuns(place.run, "the agent of item %s in run %s was told to stop, did not stop within %s and still runs. Stop the process of that agent", place.item, place.run, e.stopLimit())
+		return PhaseOutput{}, e.programRuns(slot.run, "the agent of item %s in run %s was told to stop, did not stop within %s and still runs. Stop the process of that agent", slot.item, slot.run, e.stopLimit())
 	}
 }
 
 // result returns what the body returned. A panic of the body goes on in the step, which the library records.
-func (a agentEnd) result() (PhaseOutput, error) {
+func (a agentReturn) result() (PhaseOutput, error) {
 	if a.panicked != nil {
 		panic(a.panicked) //nolint:forbidigo // the panic of the body, moved back to the goroutine of the step
 	}

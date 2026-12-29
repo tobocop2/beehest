@@ -11,10 +11,10 @@ import (
 
 // heldAgents is the number of agents that the engine runs.
 func heldAgents(engine *Engine) int {
-	engine.places.mu.Lock()
-	defer engine.places.mu.Unlock()
+	engine.slots.mu.Lock()
+	defer engine.slots.mu.Unlock()
 
-	return len(engine.places.running)
+	return len(engine.slots.running)
 }
 
 // An engine that stops waits for the agent past the stop limit, so the step gets the end of its agent and records no failure of the limit.
@@ -33,7 +33,7 @@ func TestPhase_AnEngineThatStopsWaitsForTheAgentPastTheStopLimit(t *testing.T) {
 	ended := make(chan error, 1)
 
 	go func() {
-		_, err := engine.endOrStopLimit(told, &agentPlace{}, func() (PhaseOutput, error) {
+		_, err := engine.endOrStopLimit(told, &agentSlot{}, func() (PhaseOutput, error) {
 			<-release
 
 			return PhaseOutput{}, nil
