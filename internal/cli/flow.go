@@ -294,6 +294,7 @@ func (f flowCommands) engineOptions(cfg config.Config, state string) flow.Option
 	return flow.Options{
 		StateDir: state, Version: f.version, MaxConcurrent: cfg.Agents.MaxConcurrent, MaxReviewConcurrent: cfg.Agents.MaxReviewConcurrent, MaxWaiting: cfg.Agents.Waiting(), PerLogin: cfg.Agents.PerLogin, Concurrency: cfg.Agents.Concurrency, Env: f.env,
 		MaxBudget: cfg.Agents.MaxBudgetUSD, MaxRunBudget: cfg.Agents.MaxRunBudgetUSD, MaxTreeBudget: cfg.Agents.MaxTreeBudgetUSD, MaxWeekBudget: cfg.Agents.MaxWeekBudgetUSD, MaxSpawnDepth: deepestSpawn(cfg.Projects),
+		UncappedRound:      uncappedRound(cfg),
 		ReviewPoll:         time.Duration(cfg.Agents.ReviewPollMinutes) * time.Minute,
 		ReviewLookbackDays: cfg.Agents.ReviewLookbackDays,
 		Retention:          time.Duration(cfg.Agents.RetentionDays) * 24 * time.Hour,
@@ -359,7 +360,7 @@ const runLong = "Take one item through its workflow.\nName the project when the 
 	"If an earlier run of the item is open, beehest run continues it with the file that the run pinned. For an item with rounds, the command waits for the pass that is open when it starts. A later pass of the round runs on, and a new beehest run <item> joins it. Press Ctrl-C to stop the command: the run stays open, and beehest run continues it. A second Ctrl-C during the stop exits at once with code 130. " +
 	"If the run has already ended when the stop begins, the next Ctrl-C exits at once with the exit code of the run: 0 for a finished run, 1 for a failed or stopped run.\n" +
 	"If the last run failed, beehest run refuses and names the step that failed. Run beehest resume, then beehest run. If the resume refuses the run, run beehest cancel, then beehest run: the cancel ends the failed run, and the next run starts a new attempt.\n" +
-	"After a finished or a canceled run, beehest run starts a new run.\n" +
+	"After a finished or a canceled run, beehest run starts a new run. A round needs max_week_budget_usd or allow_uncapped_rounds in runners.star, else it does not start.\n" +
 	"With --" + onOpenFlag + " replace, an open run of the item is canceled with its children, as beehest cancel does, and the next attempt starts. The run that the command starts pins the workflow file that the command names. An item with rounds that has an open pass is the exception: the command joins the pass, cancels nothing and keeps the file that the pass pinned. A failed run is still refused, and so is an open run of another project.\n" +
 	"With --" + debounceFlag + " <duration>, the start waits that long. A later start of the item in the window takes the place of this one: one run starts, with the workflow file of the last start. A start after the window makes a new run. The hold ends 10 windows after the first start. With --" + onOpenFlag + " replace, the first start cancels the open run at once. An open pass is again the exception: the start joins it.\n\n" +
 	"If another engine holds the state folder, beehest run gives the item to that engine and waits for the result. " +

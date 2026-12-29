@@ -94,6 +94,8 @@ type Client struct {
 	version string
 	// maxRunBudget is Options.MaxRunBudget, the cap that the status shows the spent sum against.
 	maxRunBudget float64
+	// uncappedRound is Options.UncappedRound.
+	uncappedRound string
 	// registry holds the builtins of the step modules, so the client groups the steps of a run by the builtins that the engine runs.
 	registry step.Registry
 	// checker pins a workflow file against the table of the registry.
@@ -132,7 +134,7 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 		return nil, err
 	}
 
-	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, database: opts.Database, places: newPlaceStore(opts.Database, state.dir), inbox: inbox.At(opts.Database, state.dir), configDigest: opts.ConfigDigest, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
+	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, uncappedRound: opts.UncappedRound, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, database: opts.Database, places: newPlaceStore(opts.Database, state.dir), inbox: inbox.At(opts.Database, state.dir), configDigest: opts.ConfigDigest, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
 	if err := client.connect(ctx, state); err != nil {
 		return nil, errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), state.log.Close())
 	}

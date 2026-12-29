@@ -38,11 +38,17 @@ func main() {
 
 	syscall.Umask(privateUmask)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := stopContext()
 	env := config.ProcessEnv()
 	code := cli.Execute(ctx, os.Args[1:], buildInfo(env, resolveVersion(version, debug.ReadBuildInfo), flowFactory()), env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
+}
+
+// stopContext returns a context that ends at a stop signal. It takes SIGINT also when beehest was started with it ignored, as a script does for a program in
+// the background: a program that beehest starts then gets the default SIGINT, on which an agent at a limit writes its cost.
+func stopContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 }
 
 // buildInfo wires the adapters, the doctor and the item list to the command line, with the flow given.

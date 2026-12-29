@@ -169,11 +169,31 @@ func TestClient_ResumeOnThisFileRefusesARunWhoseHolderStillRuns(t *testing.T) {
 
 	require.ErrorIs(t, err, errStranded)
 	require.ErrorContains(t, err, "claim lease")
-	require.ErrorContains(t, err, "beehest resume "+testItem+" again with the same flags")
+	require.ErrorContains(t, err, "then run beehest resume "+testItem+" --on-this-file")
+	require.NotContains(t, err.Error(), "--on-this-build", "the run is of this build")
 	assert.Empty(t, h.life.releasedBy(), "the run that still works keeps its claim")
 
 	_, found := pinAttributeOf(t, client, testRun)
 	assert.False(t, found, "a refused adoption writes no pin")
+
+	expireLease(h)
+	require.NoError(t, followMove(t, client, err))
+}
+
+func TestClient_ResumeOnThisBuildAndFileOfARunWhoseHolderStillRunsNamesBothFlags(t *testing.T) {
+	t.Parallel()
+
+	h, _, other := strandedHarness(t)
+	h.flowIs(t, waitFlow+"\n# edited\n")
+	h.beats.setRenewed(time.Now())
+
+	err := other.ResumeOnThisBuildAndFile(testItem)
+
+	require.ErrorIs(t, err, errStranded)
+	require.ErrorContains(t, err, "then run beehest resume "+testItem+" --on-this-build --on-this-file")
+
+	expireLease(h)
+	require.NoError(t, followMove(t, other, err))
 }
 
 func TestClient_ResumeOnThisFileShowsTheErrorOfAFileThatCannotBePinned(t *testing.T) {

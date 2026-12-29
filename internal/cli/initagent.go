@@ -128,7 +128,7 @@ func runnerLine(agent InitAgent) string {
 
 // runnersText is the text of a new runners.star, with the dollar cap in a comment.
 func runnersText(agent InitAgent, modelName string) string {
-	text := runnerLine(agent) + "\n\n# A dollar cap for each run. It is off until you remove the \"#\".\n# agents(max_run_budget_usd = 5)\n"
+	text := runnerLine(agent) + "\n\n# A dollar cap for each run and for the week. Both are off until you remove the \"#\".\n# A round does not start without the cap for the week. For a local model or a subscription,\n# replace that cap with allow_uncapped_rounds = True.\n# agents(max_run_budget_usd = 5, max_week_budget_usd = 50)\n"
 	if !agent.NeedsPrice {
 		return text
 	}

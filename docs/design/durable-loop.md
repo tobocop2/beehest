@@ -399,6 +399,15 @@ A CLI with no budget option refuses the run, unless it reports the dollars of ea
 - The retention of the runs (`agents.retention_days`) never changes the sum, because the ledger is a separate file.
 - The sum covers beehest recorded costs only. The usage windows of a subscription are not read.
 
+#### A round needs a cap
+
+A round chains passes and starts many items. A round does not start unless `agents.max_week_budget_usd` is set, or `agents.allow_uncapped_rounds` is true. The message names both and the file to write them in.
+
+- The other three caps do not limit a round. Each step, item run and pass starts its own sum, so their total grows with each pass.
+- The refusal covers each new run of a round: `beehest run`, `beehest round continue`, `beehest round restart`, `beehest fork`, `--on-open replace`, and a `spawn` of a round item. A refused start cancels no run.
+- A run of a round that is open goes on: `beehest run` and `beehest round continue` join it, an engine recovers it, its passes chain, and `beehest resume` continues it. A stop in the middle of a round loses the work of its lanes.
+- A run of one item is not a round and needs no cap.
+
 **The stop in the status.** `beehest status <run id> --json` shows `cap_stop` with `scope` (`run`, `tree` or `week`), `cap_usd`, `spent_usd` and `note` on the run, and on the line of the held agent step, while the run reads `running`. The stop goes away when a phase of the step finds no stop at its look, before its agent ends.
 
 **The wait for a provider limit in the status.** While an agent step waits for a provider limit to reset, `beehest status <run id> --json` shows `limit_wait` with `limit`, `login` and `wait_until` on the run and on the line of the step. The run reads `running`.
