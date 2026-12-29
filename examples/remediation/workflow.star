@@ -362,15 +362,21 @@ def _families(step):
 
     return [step["family"]]
 
-def _meeting_family(review, other):
-    # The key of the review step that names a family that the other step shares: "family" for the family of the review step, "fallback.family" for the family of its fallback, or "" when the sets do not meet.
-    if review["family"] in _families(other):
-        return "family"
+def _meeting_keys(step, other):
+    # The family keys of step whose family the other step has too: "family", "fallback.family", both, or none when the sets do not meet.
+    theirs = _families(other)
+    keys = ["family"] if step["family"] in theirs else []
+    if "fallback" in step and step["fallback"]["family"] in theirs:
+        keys.append("fallback.family")
 
-    if "fallback" in review and review["fallback"]["family"] in _families(other):
-        return "fallback.family"
+    return keys
 
-    return ""
+def _remedy(prefix, keys):
+    # The words of a refusal for the keys to change together: one key, or "both" and two keys.
+    if len(keys) == 1:
+        return prefix + keys[0]
+
+    return "both %s and %s" % (prefix + keys[0], prefix + keys[1])
 
 def _names_family(step):
     # True when the project wrote a family for the step: its own, or one in a fallback.
@@ -386,8 +392,8 @@ def _review_family(steps, given, waiver, stated, at = "", against = None):
     # A step that names a fallback is of two families, its own and the family of its fallback: the sets of the review step and of an implementer step must not meet.
     used = False
     for other in IMPLEMENTER_STEPS:
-        key = _meeting_family(steps["review"], other_steps[other])
-        if key == "":
+        keys = _meeting_keys(steps["review"], other_steps[other])
+        if not keys:
             continue
 
         reason = waiver
@@ -395,8 +401,12 @@ def _review_family(steps, given, waiver, stated, at = "", against = None):
             reason = DEFAULT_WAIVER
 
         if reason.strip() == "":
-            family = steps["review"]["family"] if key == "family" else steps["review"]["fallback"]["family"]
-            _round_refuse(at + "steps.review." + key, "is %r, the family of the %s step%s. Review on another family: set vars.round.%ssteps.review.%s or vars.round.%ssteps.%s.family, or state the reason in vars.round.review_family_waiver." % (family, other, of, at, key, other_at, other))
+            family = steps["review"]["family"] if keys[0] == "family" else steps["review"]["fallback"]["family"]
+            whose = "family" if family == other_steps[other]["family"] else "family of the fallback"
+            # Each way out names every key of one side that meets, so that the change of those keys ends the refusal of this pair.
+            own = _remedy("vars.round.%ssteps.review." % at, keys)
+            theirs = _remedy("vars.round.%ssteps.%s." % (other_at, other), _meeting_keys(other_steps[other], steps["review"]))
+            _round_refuse(at + "steps.review." + keys[0], "is %r, the %s of the %s step%s. Review on another family: set %s or %s, or state the reason in vars.round.review_family_waiver." % (family, whose, other, of, own, theirs))
 
         used = True
 

@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// An agent call that takes its runner from a step of the settings must take the fallback of the same step.
-func TestExampleFallback_EachAgentCallThatNamesTheRunnerOfAStepPassesItsFallback(t *testing.T) {
+// An agent call of workflow.star that takes its runner from a step of the settings must take the fallback of the same step.
+func TestExampleFallback_EachAgentCallOfWorkflowStarThatNamesTheRunnerOfAStepPassesItsFallback(t *testing.T) {
 	t.Parallel()
 
 	source, err := os.ReadFile("workflow.star")
