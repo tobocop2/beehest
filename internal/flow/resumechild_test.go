@@ -151,6 +151,25 @@ func forkedStale(t *testing.T, base *agentRig, body, end string) (*staleRig, str
 	return rig, id
 }
 
+// TestResumeChild_AForkPlansALaterSpawnAgainWithTheChildOfItsOrigin has two spawn calls. The resume of the fork goes back to the start of the first child, so it plans the second call again.
+func TestResumeChild_AForkPlansALaterSpawnAgainWithTheChildOfItsOrigin(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		body := "one = spawn(items = [\"21\"], entry = \"w\")\ntwo = spawn(items = [\"22\"], entry = \"w\")\ndone = gather(one.runs + two.runs)\n"
+		rig, id := forkedStale(t, base, body, fmt.Sprintf(staleFail, "done"))
+
+		require.NoError(t, rig.client.Resume(testItem))
+		require.NoError(t, rig.ends(t, id), "the run")
+
+		for item, child := range map[string]string{"21": childOne, "22": childTwo} {
+			require.NoError(t, rig.ends(t, child), "the child of the first run")
+			require.Equal(t, 2, rig.childStarts(item, 1))
+		}
+	})
+}
+
 // resumeFork resumes a fork whose child 21 failed in the run that it was forked from. changed puts a changed file in place, and refused gives a plain resume first, which refuses that file.
 func resumeFork(t *testing.T, base *agentRig, end string, changed, refused bool) {
 	t.Helper()

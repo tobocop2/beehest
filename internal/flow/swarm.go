@@ -355,17 +355,21 @@ func (by spawner) goesOn(last run, policy workflow.OnOpen) (bool, error) {
 	return policy != workflow.OnOpenReplace, nil
 }
 
-// ownOpenRun is the run of the item that the spawning run started, that its script does not hold and that goes on, and says whether there is one.
+// ownOpenRun is the run of the item that the spawning run, or a run that it was forked from, started, that its script does not hold and that goes on, and says whether there is one.
 // A resume goes back to an early step and plans the later spawn calls again. Their runs are open then, or the start opens them again.
 // With on_open="replace" an open run is replaced, as each open run is. An open run that another build stored is refused: no engine of this build starts it.
 func (e *Engine) ownOpenRun(in ItemInput, id string, policy workflow.OnOpen, by spawner) (spawnedRun, bool, error) {
 	last, found, err := latestRun(e.store(), id)
-	if err != nil || !found || last.Status.ParentWorkflowID != by.run || (!last.terminal() && last.Status.ApplicationVersion != e.version) ||
+	if err != nil || !found || (!last.terminal() && last.Status.ApplicationVersion != e.version) ||
 		slices.ContainsFunc(by.returned, func(one spawnedRun) bool { return one.Run == last.Status.ID }) {
 		return spawnedRun{}, false, err
 	}
 
 	if on, err := by.goesOn(last, policy); err != nil || !on {
+		return spawnedRun{}, false, err
+	}
+
+	if own, err := e.owns(by.run, last.Status); err != nil || !own {
 		return spawnedRun{}, false, err
 	}
 
