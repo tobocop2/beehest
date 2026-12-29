@@ -56,8 +56,13 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 
 	defer release()
 
+	how := "SIGTERM or Ctrl-C"
+	if f.interruptIgnored {
+		how = "SIGTERM"
+	}
+
 	// A failed write to stderr has no recovery.
-	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "beehest serve: the engine runs; stop it with SIGTERM or Ctrl-C")
+	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "beehest serve: the engine runs; stop it with "+how)
 
 	select {
 	case <-signals:

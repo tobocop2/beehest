@@ -325,6 +325,7 @@ func TestServe_AnInterruptThatWasIgnoredAtTheStartStopsNothing(t *testing.T) { /
 
 	got := <-done
 	assert.Equal(t, 0, got.code, got.stderr)
+	assert.Contains(t, got.stderr, "stop it with SIGTERM\n", "the line does not name Ctrl-C, which stops nothing here")
 }
 
 func TestRun_AnInterruptThatWasIgnoredAtTheStartDoesNotEndASlowShutdown(t *testing.T) { //nolint:paralleltest // a signal reaches every running command
