@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"maps"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -123,6 +125,127 @@ func TestExampleFallback_AnImplementFallbackOnARunnerWithNoSkillLineIsRefusedBef
 
 			require.ErrorContains(t, err, "the fallback runner oc-free of step implement has no line that loads a skill before the first turn")
 			require.Empty(t, rig.h.agents.seen(), "no agent started")
+		})
+	}
+}
+
+// reviewRemedy finds the two ways out that the refusal offers beside the waiver: the keys of the review step, and the keys of the other step.
+var reviewRemedy = regexp.MustCompile(`Review on another family: set (.+) or (.+), or state the reason`)
+
+var familyKey = regexp.MustCompile(`vars\.round\.steps\.(\w+)\.((?:fallback\.)?family)`)
+
+// A review step and an implementer step can meet on a family through either fallback. Each way out that the refusal names must end in settings that pass.
+func TestExampleSettings_EachRemedyOfTheReviewFamilyRefusalPasses(t *testing.T) {
+	t.Parallel()
+
+	entry := func(family, fallbackFamily string) map[string]any {
+		got := map[string]any{}
+		if family != "" {
+			got = map[string]any{"model": "m-" + family, "runner": "oc-go", "family": family}
+		}
+
+		if fallbackFamily != "" {
+			got["fallback"] = fallbackEntry(map[string]any{"family": fallbackFamily})
+		}
+
+		return got
+	}
+
+	cases := []struct {
+		name          string
+		review, other map[string]any
+		step          string
+		want          []string
+	}{
+		{"no fallback", entry("", ""), entry("claude", ""), "implement", []string{"the family of the implement step", "set vars.round.steps.review.family or vars.round.steps.implement.family, or state"}},
+		{"the other fallback", entry("", ""), entry("x", "claude"), "implement", []string{"the family of the fallback of the implement step", "vars.round.steps.implement.fallback.family"}},
+		{"both families of the other step", entry("r", ""), entry("r", "r"), "implement", []string{"vars.round.steps.implement.family", "vars.round.steps.implement.fallback.family"}},
+		{"crossed families", entry("r", "s"), entry("s", "r"), "implement", []string{"vars.round.steps.implement.family", "vars.round.steps.implement.fallback.family"}},
+		{"the review fallback", entry("r", "s"), entry("s", ""), "implement", []string{`is "s"`, "vars.round.steps.review.fallback.family"}},
+		{"the fallback of the fix step", entry("r", ""), entry("x", "r"), "fix", []string{"the family of the fallback of the fix step", "vars.round.steps.fix.fallback.family"}},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			// settings builds the round again for each remedy, with each named key set to a family that no other step has.
+			settings := func(keys [][]string) (string, error) {
+				changed := map[string]any{}
+
+				for name, step := range map[string]map[string]any{"review": c.review, c.step: c.other} {
+					copied := maps.Clone(step)
+					if fallback, ok := copied["fallback"].(map[string]any); ok {
+						copied["fallback"] = maps.Clone(fallback)
+					}
+
+					for _, key := range keys {
+						if key[1] != name {
+							continue
+						}
+
+						if key[2] == "family" {
+							copied["family"] = "z"
+						} else {
+							copied["fallback"].(map[string]any)["family"] = "z"
+						}
+					}
+
+					if len(copied) > 0 {
+						changed[name] = copied
+					}
+				}
+
+				return settingsOf(t, roundVars(with(roundSettings(), map[string]any{"steps": changed, "review_family_waiver": ""})))
+			}
+
+			shown, err := settings(nil)
+			require.Error(t, err)
+
+			refusal := shown + err.Error()
+			for _, word := range c.want {
+				require.Contains(t, refusal, word)
+			}
+
+			remedies := reviewRemedy.FindStringSubmatch(refusal)
+			require.NotEmpty(t, remedies, refusal)
+
+			for _, remedy := range remedies[1:] {
+				keys := familyKey.FindAllStringSubmatch(remedy, -1)
+				require.NotEmpty(t, keys, remedy)
+
+				_, err := settings(keys)
+				require.NoError(t, err, "the remedy %q of %q", remedy, refusal)
+			}
+		})
+	}
+}
+
+// A step with only a fallback counts as a step that names its family, so the default waiver does not cover the pair.
+func TestExampleSettings_AStepWithOnlyAFallbackNamesItsFamily(t *testing.T) {
+	t.Parallel()
+
+	steps := map[string]any{"implement": map[string]any{"fallback": fallbackEntry(map[string]any{"family": "claude"})}}
+
+	_, err := settingsOf(t, roundVars(with(roundSettings(), map[string]any{"steps": steps, "review_family_waiver": ""})))
+	require.ErrorContains(t, err, "steps.review.family")
+}
+
+// Only the value True makes a fallback free.
+func TestExampleSettings_AFallbackWhoseFreeIsNotTrueIsRefused(t *testing.T) {
+	t.Parallel()
+
+	for name, value := range map[string]any{"one": 1, "a word": "yes", "nothing": nil} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fallback := fallbackEntry(nil)
+			fallback["free"] = value
+
+			shown, err := settingsOf(t, implementWith(fallback))
+			require.Error(t, err)
+			require.Contains(t, shown+err.Error(), "fallback.free")
+			require.Contains(t, shown+err.Error(), "paid")
 		})
 	}
 }
