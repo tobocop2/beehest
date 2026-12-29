@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,8 +34,8 @@ def main(item):
     gather(spawn(items = ["22"], entry = "second", name = "two"), name = "two")
 `
 
-// moveAdvice reads the files that a refusal says to move away.
-var moveAdvice = regexp.MustCompile(`(?i)\bmove (.+?) away`)
+// moveAdvice reads the files that a refusal says to move away, and whether it says to move their side files too.
+var moveAdvice = regexp.MustCompile(`(?i)\bmove (.+?) away( with their -wal and -shm files)?`)
 
 // runTwoItems runs a round of two items to its end, with answer as the answer of the owner to item 22, and returns what the items of this round ran.
 func runTwoItems(t *testing.T, h *harness, answer string) []string {
@@ -78,6 +80,17 @@ func doAsRefused(t *testing.T, h *harness, refusal error) {
 
 	for _, name := range strings.Split(strings.ReplaceAll(advice[1], " and ", ", "), ", ") {
 		require.NoError(t, os.Rename(filepath.Join(h.opts.StateDir, name), filepath.Join(kept, name)))
+
+		if advice[2] == "" {
+			continue
+		}
+
+		// The client of the first round still holds its files, so they are there as after a process that was killed.
+		for _, side := range []string{name + "-wal", name + "-shm"} {
+			if err := os.Rename(filepath.Join(h.opts.StateDir, side), filepath.Join(kept, side)); !errors.Is(err, fs.ErrNotExist) {
+				require.NoError(t, err)
+			}
+		}
 	}
 }
 

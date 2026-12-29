@@ -10,6 +10,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/inbox"
 	"github.com/tobocop2/beehest/internal/ledger"
+	trackerstore "github.com/tobocop2/beehest/internal/store"
 )
 
 // errUnrecordedPass is returned when the workflow store holds a pass of a round that the ledger has no row for.
@@ -56,6 +57,6 @@ func unrecordedPass(database config.Database, id string) error {
 			errUnrecordedPass, database.Host(), id)
 	}
 
-	return fmt.Errorf("%w: %s holds the run %s. A new round would stop at that run and start no more items. Move %s and %s away",
-		errUnrecordedPass, databaseFile, id, databaseFile, inbox.FileName)
+	return fmt.Errorf("%w: %s holds the run %s. A new round would stop at that run and start no more items. Move %s and %s away %s",
+		errUnrecordedPass, databaseFile, id, databaseFile, inbox.FileName, trackerstore.SideFiles)
 }

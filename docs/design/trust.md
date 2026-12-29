@@ -322,7 +322,7 @@ The package `internal/ledger` owns `<state folder>/ledger.db`, a SQLite file wit
 
 An agent step inserts its `spend` row with plain SQL when the agent starts, with the cost cap of the run as its cost, or with a `NULL` cost for a run that has no cap. It sets the reported cost when the agent exits. A run id and a step number repeat across a rewind, so only the execution id gives a row its identity. The fix cap counts the `fix` rows of a pull request. The tree budget sums the cost by tree, and an unknown cost fails the check unless the config declares its model free.
 
-The ledger numbers the rounds and their passes, so it goes with the workflow store. A build refuses a ledger of another schema version. On SQLite, the refusal says to move `ledger.db`, `dbos.db` and `inbox.db` away together. On Postgres, it says to set `BEEHEST_DATABASE_URL` to a new database. An engine also refuses to start if the workflow store holds a pass of a round that the ledger has no row for. A new round beside such a pass would stop at it and start no more items.
+The ledger numbers the rounds and their passes, so it goes with the workflow store. A build refuses a ledger of another schema version. On SQLite, the refusal says to move `ledger.db`, `dbos.db` and `inbox.db` away together, with their `-wal` and `-shm` files. On Postgres, it says to set `BEEHEST_DATABASE_URL` to a new database. An engine also refuses to start if the workflow store holds a pass of a round that the ledger has no row for. A new round beside such a pass would stop at it and start no more items.
 
 ### The round record and the round commands
 

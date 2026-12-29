@@ -41,6 +41,8 @@ const (
 	WorkflowFile = "dbos.db"
 	// InboxFile is the name of the file of the messages in the state folder. With the retention off, a new run with the id of an old one takes the old messages.
 	InboxFile = "inbox.db"
+	// SideFiles ends the advice to move files away. A process that was killed leaves them, and a new file of the same name takes their rows.
+	SideFiles = "with their -wal and -shm files"
 )
 
 // SQLiteFile describes a SQLite file of the state folder and the schema it must hold.
@@ -76,7 +78,7 @@ func OpenSQLite(ctx context.Context, dir string, file SQLiteFile) (*sql.DB, erro
 	if err == nil {
 		err = prepareSQLite(ctx, db, file)
 		if err != nil {
-			err = errors.Join(adviseDamaged(err, file.moved()), db.Close())
+			err = errors.Join(adviseDamaged(err, file.away()), db.Close())
 		}
 	}
 
@@ -88,31 +90,31 @@ func OpenSQLite(ctx context.Context, dir string, file SQLiteFile) (*sql.DB, erro
 }
 
 // adviseDamaged adds the advice to move the file away when SQLite reports a damaged file or a file that is not a database. Every other error keeps its own cause.
-func adviseDamaged(err error, moved string) error {
+func adviseDamaged(err error, away string) error {
 	var sqliteErr *sqlite.Error
 
 	if errors.As(err, &sqliteErr) {
 		switch sqliteErr.Code() & primaryCodeMask {
 		case sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB:
-			return fmt.Errorf("%w. If the file is damaged, move %s away and start again", err, moved)
+			return fmt.Errorf("%w. If the file is damaged, move %s and start again", err, away)
 		}
 	}
 
 	return err
 }
 
-// moved names the files that a user moves away to start again: the file and each file of MoveWith.
-func (f SQLiteFile) moved() string {
+// away says which files a user moves away to start again: the file, or the file and each file of MoveWith with their side files.
+func (f SQLiteFile) away() string {
 	if len(f.MoveWith) == 0 {
-		return f.Name
+		return f.Name + " away"
 	}
 
 	last := len(f.MoveWith) - 1
 
-	return strings.Join(append([]string{f.Name}, f.MoveWith[:last]...), ", ") + " and " + f.MoveWith[last]
+	return strings.Join(append([]string{f.Name}, f.MoveWith[:last]...), ", ") + " and " + f.MoveWith[last] + " away " + SideFiles
 }
 
-// remade says what beehest makes after a user moved the files of moved away.
+// remade says what beehest makes after a user moved the files of away.
 func (f SQLiteFile) remade() string {
 	if len(f.MoveWith) == 0 {
 		return "a new file"
@@ -319,13 +321,13 @@ func refuseHeader(file SQLiteFile, header int64) error {
 		return refuseVersion(file, header)
 	}
 
-	return fmt.Errorf("the file has no schema version for the store %s, and its SQLite header holds version %d. It is a file of another store, or a damaged file. Move %s away, and beehest makes %s",
-		file.Store, header, file.moved(), file.remade())
+	return fmt.Errorf("the file has no schema version for the store %s, and its SQLite header holds version %d. It is a file of another store, or a damaged file. Move %s, and beehest makes %s",
+		file.Store, header, file.away(), file.remade())
 }
 
 // refuseVersion refuses a file of a schema version that the build does not take, and names the fix.
 func refuseVersion(file SQLiteFile, version int64) error {
-	return fmt.Errorf("the file has schema version %d, and this build knows version %d. Use a build that knows version %d, or move %s away", version, file.Version, version, file.moved())
+	return fmt.Errorf("the file has schema version %d, and this build knows version %d. Use a build that knows version %d, or move %s", version, file.Version, version, file.away())
 }
 
 // upToDate reports whether the file holds every owned table and the version of the build. It takes no write lock.
@@ -382,7 +384,7 @@ func refuseForeign(ctx context.Context, tx *sql.Tx, file SQLiteFile) error {
 
 	err := tx.QueryRowContext(ctx, query, args...).Scan(&foreign)
 	if err == nil {
-		return fmt.Errorf("the file holds %q, which beehest does not own. Move %s away, and beehest makes %s", foreign, file.moved(), file.remade())
+		return fmt.Errorf("the file holds %q, which beehest does not own. Move %s, and beehest makes %s", foreign, file.away(), file.remade())
 	}
 
 	if errors.Is(err, sql.ErrNoRows) {

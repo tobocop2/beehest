@@ -188,8 +188,8 @@ func TestOpenSQLite_ARefusalNamesEveryFileThatMovesWithTheFile(t *testing.T) {
 		with []string
 		want string
 	}{
-		"one_other_file":  {[]string{"a.db"}, "Move test.db and a.db away, and beehest makes new files"},
-		"two_other_files": {[]string{"a.db", "b.db"}, "Move test.db, a.db and b.db away, and beehest makes new files"},
+		"one_other_file":  {[]string{"a.db"}, "Move test.db and a.db away with their -wal and -shm files, and beehest makes new files"},
+		"two_other_files": {[]string{"a.db", "b.db"}, "Move test.db, a.db and b.db away with their -wal and -shm files, and beehest makes new files"},
 	}
 
 	for name, tc := range cases {
@@ -218,7 +218,7 @@ func TestOpenSQLite_TheAdviceForADamagedFileNamesEveryFileThatMovesWithIt(t *tes
 	spec.MoveWith = []string{"a.db"}
 
 	_, err := store.OpenSQLite(t.Context(), dir, spec)
-	require.ErrorContains(t, err, "move test.db and a.db away")
+	require.ErrorContains(t, err, "move test.db and a.db away with their -wal and -shm files")
 }
 
 func TestOpenSQLite_AnOlderBuildRefusesAnUpgradedFileAsOneOfANewerVersion(t *testing.T) {
