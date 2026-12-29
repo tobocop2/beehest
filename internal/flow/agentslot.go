@@ -44,17 +44,7 @@ func (p *agentSlots) take(a *agentSlot, perLogin, inAll int) (taken bool, stuck 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	var login, queue agentSlotCount
-
-	for other := range p.running {
-		if other.queue == a.queue {
-			queue.add(other)
-
-			if other.login == a.login {
-				login.add(other)
-			}
-		}
-	}
+	login, queue := p.countBeside(a)
 
 	switch {
 	case login.stopless >= perLogin:
@@ -72,6 +62,21 @@ func (p *agentSlots) take(a *agentSlot, perLogin, inAll int) (taken bool, stuck 
 	p.running[a] = true
 
 	return true, nil
+}
+
+// countBeside counts the agents of the login of a and of its queue. The caller holds the lock.
+func (p *agentSlots) countBeside(a *agentSlot) (login, queue agentSlotCount) {
+	for other := range p.running {
+		if other.queue == a.queue {
+			queue.add(other)
+
+			if other.login == a.login {
+				login.add(other)
+			}
+		}
+	}
+
+	return login, queue
 }
 
 func (p *agentSlots) markStuck(a *agentSlot) {
@@ -128,9 +133,8 @@ type agentReturn struct {
 	panicked any
 }
 
-// endOrStopLimit runs body, and returns at its end, or at the stop limit after the end of told. A body that goes on past the limit keeps its slot
-// until it returns, and the step ends with an error. An engine that stops waits for the end of body, so the step records no failure of its own.
-func (e *Engine) endOrStopLimit(told context.Context, slot *agentSlot, body func() (PhaseOutput, error)) (PhaseOutput, error) {
+// startAgentBody runs body in its own goroutine and sends how it ended. The slot is free when body returns, also with a panic.
+func (e *Engine) startAgentBody(ctx context.Context, slot *agentSlot, body func() (PhaseOutput, error)) <-chan agentReturn {
 	ends := make(chan agentReturn, 1)
 
 	go func() {
@@ -140,13 +144,21 @@ func (e *Engine) endOrStopLimit(told context.Context, slot *agentSlot, body func
 		defer e.slots.leave(slot)
 		defer func() {
 			if cause := recover(); cause != nil {
-				e.logger.Error("the agent step panicked", "item", slot.item, "run", slot.run, "panic", cause, "stack", string(debug.Stack()))
+				e.logger.ErrorContext(ctx, "the agent step panicked", "item", slot.item, "run", slot.run, "panic", cause, "stack", string(debug.Stack()))
 				end.panicked = cause
 			}
 		}()
 
 		end.out, end.err = body()
 	}()
+
+	return ends
+}
+
+// endOrStopLimit runs body, and returns at its end, or at the stop limit after the end of told. A body that goes on past the limit keeps its slot
+// until it returns, and the step ends with an error. An engine that stops waits for the end of body, so the step records no failure of its own.
+func (e *Engine) endOrStopLimit(told context.Context, slot *agentSlot, body func() (PhaseOutput, error)) (PhaseOutput, error) {
+	ends := e.startAgentBody(context.WithoutCancel(told), slot, body)
 
 	select {
 	case end := <-ends:
