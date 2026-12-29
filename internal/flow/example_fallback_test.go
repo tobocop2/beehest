@@ -169,56 +169,70 @@ func TestExampleSettings_EachRemedyOfTheReviewFamilyRefusalPasses(t *testing.T) 
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			// settings builds the round again for each remedy, with each named key set to a family that no other step has.
-			settings := func(keys [][]string) (string, error) {
-				changed := map[string]any{}
-
-				for name, step := range map[string]map[string]any{"review": c.review, c.step: c.other} {
-					copied := maps.Clone(step)
-					if fallback, ok := copied["fallback"].(map[string]any); ok {
-						copied["fallback"] = maps.Clone(fallback)
-					}
-
-					for _, key := range keys {
-						if key[1] != name {
-							continue
-						}
-
-						if key[2] == "family" {
-							copied["family"] = "z"
-						} else {
-							copied["fallback"].(map[string]any)["family"] = "z"
-						}
-					}
-
-					if len(copied) > 0 {
-						changed[name] = copied
-					}
-				}
-
-				return settingsOf(t, roundVars(with(roundSettings(), map[string]any{"steps": changed, "review_family_waiver": ""})))
-			}
-
-			shown, err := settings(nil)
-			require.Error(t, err)
-
-			refusal := shown + err.Error()
-			for _, word := range c.want {
-				require.Contains(t, refusal, word)
-			}
-
-			remedies := reviewRemedy.FindStringSubmatch(refusal)
-			require.NotEmpty(t, remedies, refusal)
-
-			for _, remedy := range remedies[1:] {
-				keys := familyKey.FindAllStringSubmatch(remedy, -1)
-				require.NotEmpty(t, keys, remedy)
-
-				_, err := settings(keys)
-				require.NoError(t, err, "the remedy %q of %q", remedy, refusal)
-			}
+			requireEachRemedyPasses(t, map[string]map[string]any{"review": c.review, c.step: c.other}, c.want)
 		})
 	}
+}
+
+// requireEachRemedyPasses requires that the steps are refused with the wanted words, and that each way out of the refusal passes.
+func requireEachRemedyPasses(t *testing.T, steps map[string]map[string]any, want []string) {
+	t.Helper()
+
+	shown, err := settingsWithNoWaiver(t, steps, nil)
+	require.Error(t, err)
+
+	refusal := shown + err.Error()
+	for _, word := range want {
+		require.Contains(t, refusal, word)
+	}
+
+	remedies := reviewRemedy.FindStringSubmatch(refusal)
+	require.NotEmpty(t, remedies, refusal)
+
+	for _, remedy := range remedies[1:] {
+		keys := familyKey.FindAllStringSubmatch(remedy, -1)
+		require.NotEmpty(t, keys, remedy)
+
+		_, err := settingsWithNoWaiver(t, steps, keys)
+		require.NoError(t, err, "the remedy %q of %q", remedy, refusal)
+	}
+}
+
+// settingsWithNoWaiver reads the settings of the steps, with each named key set to a family that no other step has.
+func settingsWithNoWaiver(t *testing.T, steps map[string]map[string]any, keys [][]string) (string, error) {
+	t.Helper()
+
+	changed := map[string]any{}
+
+	for name, step := range steps {
+		if copied := withNewFamilies(name, step, keys); len(copied) > 0 {
+			changed[name] = copied
+		}
+	}
+
+	return settingsOf(t, roundVars(with(roundSettings(), map[string]any{"steps": changed, "review_family_waiver": ""})))
+}
+
+// withNewFamilies returns a copy of the step of the name, with the family of each key of that step set to "z".
+func withNewFamilies(name string, step map[string]any, keys [][]string) map[string]any {
+	copied := maps.Clone(step)
+	fallback, _ := copied["fallback"].(map[string]any)
+	if fallback != nil {
+		fallback = maps.Clone(fallback)
+		copied["fallback"] = fallback
+	}
+
+	for _, key := range keys {
+		switch {
+		case key[1] != name:
+		case key[2] == "family":
+			copied["family"] = "z"
+		default:
+			fallback["family"] = "z"
+		}
+	}
+
+	return copied
 }
 
 // A step with only a fallback counts as a step that names its family, so the default waiver does not cover the pair.
