@@ -131,6 +131,8 @@ func (e *Engine) waitingNotices() ([]ledger.Notice, error) {
 
 // sendNotices sends the notices whose oldest run ended wait ago or earlier. A notice goes out before its row is deleted, so a crash between the two sends it again.
 func (e *Engine) sendNotices(wait time.Duration) {
+	e.recordGivenUp()
+
 	rows, err := e.waitingNotices()
 	if err != nil || len(rows) == 0 {
 		e.warnNotices(err)
@@ -267,6 +269,10 @@ func (e *Engine) runEndOf(row ledger.Notice, status dbos.WorkflowStatus) (one ru
 		return one, false
 	}
 
+	if one.run.givenUp() {
+		return e.givenUpEnd(one)
+	}
+
 	switch state := settledState(one.run); state {
 	case runRunning, runQueued:
 		return one, true
@@ -340,7 +346,10 @@ func (e *Engine) noticeText(group []runEnd) string {
 	first := group[0]
 	happened := "failed"
 
-	if first.state == runStopped {
+	switch {
+	case first.run.givenUp():
+		happened = "stopped for good"
+	case first.state == runStopped:
 		happened = "stopped before it was done"
 	}
 
