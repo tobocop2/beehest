@@ -14,7 +14,7 @@ const VanishedCommit = "1111111111111111111111111111111111111111"
 
 // Vanishing is the command line of a build host whose one repository, tree under folder, holds VanishedCommit with no remote at the first look
 // and holds no commit after that. A call that is not one of the look goes to inner.
-func Vanishing(inner proc.Runner, folder string) proc.Runner {
+func Vanishing(inner proc.Runner, folder string) proc.Runner { //nolint:ireturn // the fake stands for the runner contract
 	return &vanishing{inner: inner, folder: folder}
 }
 
