@@ -117,17 +117,24 @@ func (c *Client) restartStop() itemStop {
 }
 
 // stopStranded cancels the run of the round of the base with its children when it is open under another build: no build of this version can finish it. stopped says whether it canceled a run.
+// An open run of this build is joined by the start that follows. In every other case that start makes a new run, so it is refused here, before any cancel, when no cap limits the round.
 func (c *Client) stopStranded(ctx context.Context, base string) (bool, error) {
 	last, err := c.roundRun(base)
-	if errors.Is(err, errNoRun) {
-		return false, nil
-	}
+	found := !errors.Is(err, errNoRun)
 
-	if err != nil {
+	if found && err != nil {
 		return false, err
 	}
 
-	if last.terminal() || last.Status.ApplicationVersion == c.version {
+	if found && !last.terminal() && last.Status.ApplicationVersion == c.version {
+		return false, nil
+	}
+
+	if err := refuseUncappedRound(c.uncappedRound, model.KeyItem(base)); err != nil {
+		return false, err
+	}
+
+	if !found || last.terminal() {
 		return false, nil
 	}
 
@@ -246,6 +253,7 @@ func roundRunOf(client storeView, base string) (run, error) {
 }
 
 // startPlan is the plan of a start of the item. A start that continues a run joins that run and reads no other. For a round item it also reads the run of the round as round close and round restart do, so a start joins the open pass of this build.
+// A plan that starts a new run of a round is refused when no cap limits the round.
 func (c *Client) startPlan(last run, found bool, in ItemInput, resumed bool) (attemptPlan, error) {
 	if in.Continues != "" {
 		return c.continuedPlan(in)
@@ -256,7 +264,12 @@ func (c *Client) startPlan(last run, found bool, in ItemInput, resumed bool) (at
 		return plan, err
 	}
 
-	return c.passPlan(in.Item, plan)
+	plan, err = c.passPlan(in.Item, plan)
+	if err != nil || plan.Join != "" {
+		return plan, err
+	}
+
+	return plan, refuseUncappedRound(c.uncappedRound, in.Item)
 }
 
 // passPlan joins the open pass of the round when the plan starts a new attempt of a round item. An open pass of another build is refused and names round restart.

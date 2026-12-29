@@ -538,6 +538,42 @@ func TestWait_BanksTheFolderOfTheJobOrTheWholeLoginFolder(t *testing.T) {
 	}
 }
 
+func TestWait_AJobWithNoFolderIsNotRefusedForTheFolderOfAJobThatRuns(t *testing.T) {
+	t.Parallel()
+
+	const folder = "/home/lane/beehest-gate-one-abc"
+
+	for name, tc := range map[string]struct {
+		live    string
+		refused bool
+	}{
+		"the other job runs":    {live: folder + "\x00"},
+		"the other job is gone": {refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, sky, ssh := newJobHost(t)
+			sky.Plan(queuedJob(7, "gate-n1", "SUCCEEDED"), "queue")
+			ssh.Plan("/home/lane\n", "pwd")
+			ssh.Plan(folder+"/tree/.git\x00", "find")
+			ssh.PlanResult(model.CommandResult{ExitCode: 128}, "git")
+			ssh.PlanContaining(tc.live, model.JobMarker)
+
+			state, err := h.Wait(t.Context(), lostJobID)
+
+			assert.Equal(t, model.JobSucceeded, state)
+
+			if tc.refused {
+				require.ErrorIs(t, err, host.ErrUnbanked)
+				assert.ErrorContains(t, err, folder+"/tree")
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
 func TestWait_ABankOfAFolderThatCannotBeProbedIsAnError(t *testing.T) {
 	t.Parallel()
 

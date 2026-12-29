@@ -23,8 +23,8 @@ import (
 const (
 	clone = defaultRoot + "/beehest-gate-demo-a1b2c3"
 	sweep = `( for bh_d in ` + defaultRoot + `/beehest-gate-*/; do bh_d=${bh_d%/}; [ -d "$bh_d" ] && [ ! -L "$bh_d" ] && [ -f "$bh_d/.beehest-job" ] || continue; ` +
-		`( flock -n 8 && rm -rf -- "$bh_d" ) 8<"$bh_d"; done; : )`
-	hostCommand = sweep + ` && trap 'echo beehest-gate-done; rm -rf ` + clone + `' EXIT && trap 'exit 143' HUP INT TERM && rm -rf ` + clone + ` && mkdir ` + clone +
+		`( flock -n 8 && rm -rf -- "$bh_d/tree" && rm -rf -- "$bh_d" ) 8<"$bh_d"; done; : )`
+	hostCommand = sweep + ` && trap 'echo beehest-gate-done; rm -rf ` + clone + `/tree && rm -rf ` + clone + `' EXIT && trap 'exit 143' HUP INT TERM && rm -rf ` + clone + `/tree && rm -rf ` + clone + ` && mkdir ` + clone +
 		` && exec 8<` + clone + ` && flock -n 8 && : > ` + clone + `/.beehest-job && cd ` + clone +
 		` && git clone -- https://github.com/owner/name.git tree && cd tree && ` +
 		`git checkout --detach a1b2c3 && [ "$(git rev-parse HEAD)" = a1b2c3 ] && ` +
@@ -120,8 +120,8 @@ func TestRun_AWorkRootWithASpaceAndADollarIsQuotedEverywhereThePathIsUsed(t *tes
 	require.True(t, strings.HasPrefix(folder, "/home/o b$x/beehest-gate-demo-a1b2c3-"), folder)
 
 	path := "'" + folder + "'"
-	assert.Contains(t, remote.submitted[0].Command, `trap 'echo beehest-gate-done; rm -rf '\''`+folder+`'\''' EXIT`)
-	assert.Contains(t, remote.submitted[0].Command, ` && rm -rf `+path+` && mkdir `+path+` && exec 8<`+path+` && flock -n 8 && : > `+path+`/.beehest-job && cd `+path+` && git clone`)
+	assert.Contains(t, remote.submitted[0].Command, `trap 'echo beehest-gate-done; rm -rf '\''`+folder+`'\''/tree && rm -rf '\''`+folder+`'\''' EXIT`)
+	assert.Contains(t, remote.submitted[0].Command, ` && rm -rf `+path+`/tree && rm -rf `+path+` && mkdir `+path+` && exec 8<`+path+` && flock -n 8 && : > `+path+`/.beehest-job && cd `+path+` && git clone`)
 	assert.Contains(t, remote.submitted[0].Command, `for bh_d in '/home/o b$x'/beehest-gate-*/; do`)
 }
 

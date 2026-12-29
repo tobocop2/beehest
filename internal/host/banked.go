@@ -142,15 +142,26 @@ func Bank(ctx context.Context, git proc.Runner, repos []string, private string, 
 	scan := newScan(opts)
 
 	missing, err := banked(ctx, git, scan.budget, repos, nil)
-	if err != nil || len(missing) == 0 {
+	if err != nil {
 		return err
+	}
+
+	return settle(ctx, git, scan, missing, private)
+}
+
+// settle pushes the missing commits to private and checks again. With nothing missing it does nothing.
+// Without a usable private remote, or when work is still missing after the push, it refuses.
+func settle(ctx context.Context, git proc.Runner, scan scanSettings, missing []Unbanked, private string) error {
+	if len(missing) == 0 {
+		return nil
 	}
 
 	if !model.RemoteHasHost(private) {
 		return fmt.Errorf("%w: %s. Set `host.private_remote` to a remote with a host part, or push the work", ErrUnbanked, describe(missing))
 	}
 
-	if missing, err = pushAndCheck(ctx, git, scan.budget, missing, private); err != nil || len(missing) == 0 {
+	missing, err := pushAndCheck(ctx, git, scan.budget, missing, private)
+	if err != nil || len(missing) == 0 {
 		return err
 	}
 

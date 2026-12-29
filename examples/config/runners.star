@@ -39,6 +39,8 @@ pool(
 # max_tree_budget_usd caps the same sum for the root run and every run it spawns. A spawned run uses the cap of its root. A step that a cap stops waits:
 # raise the cap (or set it to 0) and restart beehest to resume it.
 # max_week_budget_usd caps the dollars that the agent steps of all items spend in any seven days. A step that started exactly seven days ago counts. The sum reads the ledger, so retention_days does not change it. Two steps that start at once can both start under the cap.
+# A round does not start without max_week_budget_usd. For a local model or a subscription, allow_uncapped_rounds = True lets
+# a round start with no cap. The other caps do not limit a round, because each step, item run and pass starts its own sum.
 # A step can set a lower cap for itself with max_budget_usd in its agent() call.
 # context_window_tokens is the context window of the agent model in tokens (default 200000; 0 means unknown). The max_context_percent keyword of an
 # agent() call stops the step with the output stop "context" when the context of the run reaches that share of the window.
@@ -70,6 +72,7 @@ agents(
     # max_run_budget_usd = 20,
     # max_tree_budget_usd = 100,
     # max_week_budget_usd = 300,
+    # allow_uncapped_rounds = False,
     # review_poll_minutes = 60,
     # review_lookback_days = 3,
     # retention_days = 7,
