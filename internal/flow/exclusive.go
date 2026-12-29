@@ -212,17 +212,17 @@ func (e *Engine) endCall(out *ExclusiveOutput, err error) (ExclusiveOutput, erro
 // trackGate makes the attempt of a gate, a merge or a command job. The tick cancels it, and a run that reopens the job waits for its end first (stopJob).
 // DBOS does not interrupt a step that runs, so a gate that a newer head or a person canceled stops when the tick cancels its context, and a wait
 // for the proof of a lost job reads the proof once more (lostStopped). The tick cancels a gate with the cause that stops the job on the host.
-// A stop of the engine ends the context with no such cause, so the job goes on for the next engine. A merge and a command job keep their context:
-// the tick does not cancel them. The returned function ends the run: it cancels the context of a gate and marks the run as ended.
+// A stop of the engine ends the context with no such cause, so the job goes on for the next engine. A job with no cutCause keeps its context:
+// the tick does not cancel it. The returned function ends the run: it cancels the context that the run got here and marks the run as ended.
 func (e *Engine) trackGate(parent dbos.Context, in ExclusiveInput) (dbos.Context, *attempt, func()) { //nolint:ireturn // the context of a run is the interface of the workflow library
-	run, cancel := parent, context.CancelCauseFunc(func(error) {})
-	if in.Kind == kindGate {
+	run, cancel, cause := parent, context.CancelCauseFunc(func(error) {}), e.cutCause(in)
+	if cause != nil {
 		run, cancel = dbos.WithCancelCause(parent)
 	}
 
 	a := &attempt{ended: make(chan struct{}), cutOff: make(chan struct{}), gate: true}
 	a.cancel = func() {
-		cancel(errGateCut)
+		cancel(cause)
 		close(a.cutOff)
 	}
 
@@ -233,6 +233,21 @@ func (e *Engine) trackGate(parent dbos.Context, in ExclusiveInput) (dbos.Context
 	return run, a, func() {
 		cancel(nil)
 		close(a.ended)
+	}
+}
+
+// errWaitCut is the cause that ends the wait of a canceled command for its job on a build host. It does not stop the job: the job keeps its place on the host, and a resume waits for it again.
+var errWaitCut = errors.New("the command was canceled, so it no longer waits for its job on the build host")
+
+// cutCause is the cause that a cancel gives the context of the job, or nil for a merge and a command on this machine, which keep their context.
+func (e *Engine) cutCause(in ExclusiveInput) error {
+	switch {
+	case in.Kind == kindGate:
+		return errGateCut
+	case in.Kind == kindCommand && splitsHostJob(e.deps.Commands.HostJobs(), in):
+		return errWaitCut
+	default:
+		return nil
 	}
 }
 

@@ -278,7 +278,7 @@ func waitingCommand(t *testing.T) (*harness, *upHosts, *openJobs, *Engine, *leas
 	return h, hosts, jobs, engine, clk, run
 }
 
-func TestStranded_TheJobOfACanceledCommandGoesOnAndTheResumeWaitsForItAgain(t *testing.T) {
+func TestStranded_ACancelEndsTheWaitOfACommandAndTheResumeWaitsForTheSameJob(t *testing.T) {
 	t.Parallel()
 
 	h, hosts, jobs, engine, _, run := waitingCommand(t)
@@ -286,7 +286,7 @@ func TestStranded_TheJobOfACanceledCommandGoesOnAndTheResumeWaitsForItAgain(t *t
 	require.NoError(t, dbos.CancelWorkflows(engine.ctx, []string{testRun}, dbos.WithCancelChildren()))
 	h.tick(t)
 	require.Error(t, receive(t, run).err)
-	assert.Empty(t, jobs.cut, "the cancel does not cut the wait, as it does not stop the job")
+	require.ErrorIs(t, receive(t, jobs.cut), errWaitCut, "the cancel ends the wait and does not stop the job")
 
 	require.NoError(t, receive(t, queueHostGate(engine, "project-two", "2", "A", "box")).err)
 	assert.Empty(t, hosts.stopsAgain(), "no one stops the job of a command: its lock on the host keeps its place")
@@ -299,7 +299,7 @@ func TestStranded_TheJobOfACanceledCommandGoesOnAndTheResumeWaitsForItAgain(t *t
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"x"}, jobs.submits, "the resume submits no second job")
-	assert.Equal(t, []model.JobID{"job-1", "job-1"}, jobs.awaits, "the resume waits for the job that still runs, beside the wait of the canceled run")
+	assert.Equal(t, []model.JobID{"job-1", "job-1"}, jobs.awaits, "the resume waits for the job that still runs")
 }
 
 func TestStranded_TheJobOfACommandKeepsItsPlaceAfterItsRunLostTheClaimAndTheResumeReadsItsEnd(t *testing.T) {

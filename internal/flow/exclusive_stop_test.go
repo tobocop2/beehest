@@ -11,6 +11,8 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/host"
 )
 
 // stopsTheEngine is a command that stops the engine on its first run and fails with the stop: the call fails while the engine stops. Every later run succeeds.
@@ -139,6 +141,22 @@ func TestTrackGate_OnlyAGateGetsAContextThatTheEndOfTheRunCancels(t *testing.T) 
 
 		assert.Equal(t, tracked, run.Err() != nil, "the end of a run of kind %s cancels its context only when the kind is tracked", kind)
 	}
+}
+
+func TestTrackGate_ACancelOfACommandOnABuildHostEndsItsWaitAndNotItsJob(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.commands.jobs = &fakeHostJobs{}
+	engine := h.opened(t)
+
+	run, a, end := engine.trackGate(engine.ctx, ExclusiveInput{Kind: kindCommand, HostKey: "box", Request: CommandRequest{Host: "box"}})
+	defer end()
+
+	a.cancel()
+
+	require.ErrorIs(t, context.Cause(run), errWaitCut)
+	assert.NotErrorIs(t, context.Cause(run), host.ErrCanceled, "that cause stops the job on the host")
 }
 
 func TestExclusiveStop_ACallThatPanicsFailsItsRunAndLeavesTheEngineRunning(t *testing.T) {

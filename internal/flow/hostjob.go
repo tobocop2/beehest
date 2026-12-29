@@ -60,7 +60,7 @@ func (e *Engine) claimedSubmit(ctx context.Context, jobs HostJobRunner, in Exclu
 
 // awaitHostJob waits for the host job of a command call and removes the secrets of the run from what it printed.
 // It asks for no claim: a wait writes nothing, and the job goes on when its run loses the claim. The run of the call then keeps its place and records the real end, which a resume reads.
-// After a cancel the wait goes on too, so the work of the job is saved at its end. A resume in that time waits for the same job in an execution of its own, and only that one records a result.
+// A cancel ends the wait and not the job (errWaitCut), so a resume waits for the same job at once and does not reach the stop limit.
 func (e *Engine) awaitHostJob(ctx context.Context, jobs HostJobRunner, in ExclusiveInput, job model.JobID) (CommandOutput, error) {
 	out, err := jobs.Await(ctx, in.placed(), job)
 	out.Stdout, out.Stderr = e.redact(out.Stdout), e.redact(out.Stderr)
