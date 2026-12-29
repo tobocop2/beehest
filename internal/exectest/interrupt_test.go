@@ -1,10 +1,13 @@
 package exectest_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"os/signal"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,4 +32,35 @@ func TestTakeInterrupt_AStandInCanTrapSIGINTAlsoWhenTheTestProcessIgnoresIt(t *t
 	exectest.TakeInterrupt()
 
 	assert.Equal(t, "trapped\nend\n", trap())
+}
+
+// endsOnInterruptVariable makes the test below the process that takes the interrupt and then sends itself one.
+const endsOnInterruptVariable = "EXECTEST_ENDS_ON_INTERRUPT"
+
+// The test is not parallel: it changes what the whole test process does on SIGINT.
+func TestTakeInterrupt_ATestProcessThatDoesNotIgnoreSIGINTStillEndsOnIt(t *testing.T) {
+	if os.Getenv(endsOnInterruptVariable) != "" {
+		exectest.TakeInterrupt()
+		require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGINT))
+		// The signal comes on another thread, so the end of the process takes a moment.
+		time.Sleep(5 * time.Second)
+
+		return
+	}
+
+	// A signal that this process takes is the default one in its child, also when this process was started with SIGINT ignored.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt)
+	t.Cleanup(func() { signal.Stop(signals) })
+
+	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$") //nolint:gosec // this test program with its own test name
+	child.Env = append(os.Environ(), endsOnInterruptVariable+"=1")
+
+	var exit *exec.ExitError
+
+	require.True(t, errors.As(child.Run(), &exit), "the child ran to its end")
+
+	status, ok := exit.Sys().(syscall.WaitStatus)
+	require.True(t, ok)
+	assert.True(t, status.Signaled() && status.Signal() == syscall.SIGINT, exit.String())
 }
