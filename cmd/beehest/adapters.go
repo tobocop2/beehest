@@ -443,7 +443,7 @@ func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (
 		skypilot.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(skypilot.Block()), Idle: true, StartsWithOwnerCredentials: true}},
 			build:        skyPilotBuild(forges, log),
-			sentinels: []error{skypilot.ErrConfig, link.ErrConfig},
+			sentinels:    []error{skypilot.ErrConfig, link.ErrConfig},
 		},
 		ssh.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block()), Admission: true, WholeHost: true, Cleanup: true}},
@@ -455,7 +455,7 @@ func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (
 		slurm.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(slurm.Block())}},
 			build:        slurmBuild(state, remote, log),
-			sentinels: []error{link.ErrConfig},
+			sentinels:    []error{link.ErrConfig},
 		},
 	}
 }
