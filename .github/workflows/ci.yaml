@@ -20,7 +20,7 @@ permissions:
 # cmd/beehest into parts. The test-shards jobs run the parts and the shards, and the test job wants the coverage profile of each. The matrix
 # of test-shards has one job for each part of cmd/beehest and one for each three flow shards. Job 1 also runs the other packages.
 env:
-  FLOW_SHARD_COUNT: "39"
+  FLOW_SHARD_COUNT: "45"
   CMD_SHARD_COUNT: "3"
   # A flow shard runs as many tests at one time as it has procs. With one proc each, the three shards of a job left a 4-core runner idle and
   # each shard took almost twice the time. The runs of the parts of cmd/beehest keep their four procs.
@@ -85,7 +85,7 @@ jobs:
       - name: Agent rules
         run: make governance-verify
 
-  # The race tests need more CPU time than one 4-core runner gives in the 30 minute limit of a job, so sixteen jobs run them. The slice of a job
+  # The race tests need more CPU time than one 4-core runner gives in the 30 minute limit of a job, so eighteen jobs run them. The slice of a job
   # (make GO_TEST_SLICE) is its share of the go test runs. Each run starts when its job starts to test, and it ends at the go test timeout of
   # 18 minutes (GO_TEST_TIMEOUT) at the latest. The job limit of 35 minutes is that timeout plus 17 minutes for the setup and the build, so
   # a hung run is stopped by its own timeout, which prints the goroutines, and not by the job limit.
@@ -97,7 +97,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slice: ["1/16", "2/16", "3/16", "4/16", "5/16", "6/16", "7/16", "8/16", "9/16", "10/16", "11/16", "12/16", "13/16", "14/16", "15/16", "16/16"]
+        slice: ["1/18", "2/18", "3/18", "4/18", "5/18", "6/18", "7/18", "8/18", "9/18", "10/18", "11/18", "12/18", "13/18", "14/18", "15/18", "16/18", "17/18", "18/18"]
     # The store tests run on SQLite and on Postgres. Each Postgres run makes its own database on this server and drops it at the end.
     services:
       postgres:
@@ -160,7 +160,7 @@ jobs:
             reports/junit-*.xml
           if-no-files-found: error
 
-  # The check that the pull request needs. It merges the profiles of the sixteen jobs and runs the coverage gate and the smoke test.
+  # The check that the pull request needs. It merges the profiles of the eighteen jobs and runs the coverage gate and the smoke test.
   test:
     needs: [test-shards, casefold]
     if: ${{ always() && !github.event.pull_request.draft }}

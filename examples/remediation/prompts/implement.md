@@ -4,6 +4,17 @@ The agent before you reached its context cap and stopped. Start from its note be
 
 {{ .handoff }}
 
+{{ end }}{{ if index . "plan_script" }}## The acceptance script of the plan
+
+The plan wrote the script below and ran it at the base. Its result at the base is in the plan.
+**Save it as a file in the repository, at a path that fits the project, and commit it with your change.** Change nothing in it, and never write a second copy.
+{{ if index . "allow_paths" }}This run allows changes only in these paths, so save it under one of them:{{ range index . "allow_paths" }} `{{ . }}`{{ end }}. When none fits, write the output `hold`.
+{{ end }}It is an acceptance script of this item: run it as the section below says, also when the run names another one.
+
+~~~~
+{{ index . "plan_script" }}
+~~~~
+
 {{ end }}## Acceptance: the script decides, before the code and after it
 
 **Run the acceptance script before your first edit and compare with the result at the base.** A
@@ -193,6 +204,7 @@ silently discards other uncommitted edits.
 **Run the skills in order.** `{{ skill "plan-vs-conventions" }}` for a change past one file, `{{ skill "cross-cutting-api-change" }}` for a new variant, field or entry point, then `{{ skill .facts.vars.review_skill }}` iterated to zero before the gate, with the round count in the report.
 **`{{ skill .facts.vars.review_skill }}` is the floor of every lane, never the whole answer.** Choose the other skills from what the item is, not from habit: a change of output, of a dependency floor or of a harness each asks for more.
 **A ruling of the owner binds the item.** Read the rulings file that the run names. Never reverse a ruling: if you think that it is wrong, write the output `hold` with your evidence and stop.
+**An answer of a person binds the item too.** The key `answers` of the data file {{ .data_file }}, when it is there, holds each question of this run with its answer. Read it and follow it.
 
 ## Project rules
 

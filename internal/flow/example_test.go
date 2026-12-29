@@ -263,7 +263,7 @@ func laneKind(request AgentRequest) string {
 // The file holds no value for any other name, so the engine runs the step again on the missing output while output_tries allows,
 // then fails the run, until this table knows it.
 func (rig *agentRig) putDeclared(request AgentRequest) {
-	clean := map[string]string{"regressions": "0", "parked": "[]", "uncaused": "[]", "hold": "", "findings": "[]", "resolved": "[]", "wontfix": "[]", "new_behavior": "no", "report": cleanLaneReport(laneKind(request))}
+	clean := map[string]string{"regressions": "0", "parked": "[]", "uncaused": "[]", "hold": "", "acceptance_script": "", "findings": "[]", "resolved": "[]", "wontfix": "[]", "new_behavior": "no", "report": cleanLaneReport(laneKind(request))}
 	answer := map[string]string{}
 
 	clean["pr_title"], clean["pr_text"] = "a title", "a body"

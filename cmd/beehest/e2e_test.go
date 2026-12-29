@@ -744,9 +744,9 @@ if [ "$step" = domain ]; then
 fi
 if [ "$step" = plan ]; then
   if [ -e new-behavior ]; then
-    printf '{"regressions":"0","new_behavior":"%s"}\n' "$(sed -n 1p new-behavior)" > "$(field write)"
+    printf '{"regressions":"0","new_behavior":"%s","hold":"","acceptance_script":""}\n' "$(sed -n 1p new-behavior)" > "$(field write)"
   else
-    printf '{"regressions":"0"}\n' > "$(field write)"
+    printf '{"regressions":"0","hold":"","acceptance_script":""}\n' > "$(field write)"
   fi
 fi
 if [ "$step" = design ]; then

@@ -35,14 +35,14 @@ def asked_people(people, id):
     """The keywords of a wait that only `people` can answer, each with a comment on the issue `id`. One answer is enough. An empty list gives no keyword, so the wait takes an answer with no name."""
     return {"to": people, "via": int(id)} if people else {}
 
-def hold_item(name, id, raw, forbid_text = [], shown = "", people = []):
+def hold_item(name, id, raw, forbid_text = [], shown = "", people = [], key = "hold-note"):
     """Puts the item on hold with the note that an agent wrote, waits for an answer, and returns a struct with note (the text of the note), answer (the option that a person chose) and by (who chose it).
 
     by holds the names whose answer the forge proved, joined with commas. It is empty when the record names nobody, and then a caller must not say who answered.
     people lists the logins that may answer, each with a comment on the issue id. It is empty for a wait that takes an answer from `beehest answer`, which records no name.
 
     raw is the JSON text of one object with the keys question, options (a list of at least two different texts) and recommendation. A note that lacks one of them is refused
-    with an error that names the field, and then the call writes no comment and no status. A good note is written with item_comment under the key hold-note.
+    with an error that names the field, and then the call writes no comment and no status. A good note is written with item_comment under key. A run writes one comment for each key, so a caller that asks more than once gives each question its own key.
     The call then waits with the options as choices, and an answer that is no option is refused. The wait sets the status hold when it is open and takes an answer, so status shows the question and the choices as soon as the item reads hold. After the answer it sets the status open, so the next guard read does not stop the run.
     name makes the step names of the call unique. forbid_text is passed to item_comment.
     shown is the text of the comment when it is not empty: the note is still checked, but the comment holds `shown` and not the note. The call still returns the text of the note.
@@ -60,7 +60,7 @@ def hold_item(name, id, raw, forbid_text = [], shown = "", people = []):
 
     # A wait that asks people takes its answer from their comment, so only a wait with no people names the command.
     how = "" if people else "\n\nTo answer, run: beehest answer %s <number of the option>" % id
-    item_comment(name = name + "-note", id = id, key = "hold-note", text = (shown if shown != "" else text) + how, forbid_text = forbid_text)
+    item_comment(name = name + "-note", id = id, key = key, text = (shown if shown != "" else text) + how, forbid_text = forbid_text)
     ruling = wait(text, name = name + "-answer", choices = options, holds = id, **asked_people(people, id))
     item_status(name = name + "-open", id = id, status = "open")
     return struct(note = text, answer = ruling.answer, by = ", ".join(sorted(ruling.verified or {})))
