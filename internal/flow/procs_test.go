@@ -396,30 +396,37 @@ func TestGroups_KillAllKillsEveryRecordedGroup(t *testing.T) {
 	requireDies(t, second)
 }
 
-// A stop of a scope can hang, so the group of the row dies before it starts.
+// A stop of a scope can hang, so the group of the row dies before it: the group is dead while the stop of the scope still waits.
 func TestGroups_KillAllKillsTheGroupBeforeItStopsTheScope(t *testing.T) {
 	t.Parallel()
 
 	g := newGroups(t)
-
-	var stops int
-
-	pid := startSleeper(t)
+	waits, release := make(chan struct{}), make(chan struct{})
 	g.stop = func(context.Context, string) error {
-		stops++
-
-		assert.Eventually(t, func() bool { return !alive(pid) }, eventTimeout, groupPoll, "the group is dead when the stop of the scope starts")
+		close(waits)
+		<-release
 
 		return nil
 	}
+	letGo := sync.OnceFunc(func() { close(release) })
 
+	defer letGo()
+
+	pid := startSleeper(t)
 	require.NoError(t, g.add(t.Context(), &attempt{id: "a"}, pid, "beehest-a"))
 
-	_, err := g.killAll(t.Context())
+	ended := make(chan error, 1)
 
-	require.NoError(t, err)
-	assert.Equal(t, 1, stops, "the scope was stopped once")
+	go func() {
+		_, err := g.killAll(t.Context())
+		ended <- err
+	}()
+
+	waitOn(t, waiting[struct{}]{what: "the stop of the scope", ch: waits})
 	requireDies(t, pid)
+
+	letGo()
+	require.NoError(t, waitOn(t, waiting[error]{what: "the end of killAll", ch: ended}))
 }
 
 func TestGroups_KillAllStopsEachScopeWhileItsRowIsStillInTheFileThenEmptiesTheFile(t *testing.T) {
