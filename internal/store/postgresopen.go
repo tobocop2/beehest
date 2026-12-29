@@ -69,7 +69,7 @@ func beginPostgres(ctx context.Context, database config.Database) (*sql.DB, *sql
 	return db, tx, nil
 }
 
-// migratePostgres reads the schema version first and refuses a store of another version. A current store runs no statement that writes, so a role with no right to create anything opens it,
+// migratePostgres reads the schema version and the indexes first and refuses a store of another version. A current store runs no statement that writes, so a role with no right to create anything opens it,
 // and no statement waits for the table locks of a writer. A store that is not current takes the lock, makes the schema and the table of the schema versions,
 // reads the version again, runs the statements of the schema and records the version. A store that has no row is new: Postgres holds no state of an older build, so no upgrade statement runs.
 func migratePostgres(ctx context.Context, tx *sql.Tx, file SQLiteFile) error {
