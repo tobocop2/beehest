@@ -1259,6 +1259,8 @@ The line shows no next due time. The library counts the first tick of a fixed de
 
 `beehest cancel <item>` cancels the open run and the phases it started. The release of the worktree and the claim runs outside the cancelled workflow.
 
+A run that `beehest fork` made reads the item runs of each run that it was forked from, as its resume does. So its cancel stops them, and `--on-this-file` is refused while one of them runs. A cancel leaves a child that another open run of the item started or copied the start of.
+
 - If an engine runs, it does the release on its next tick, after the agent groups of the run are dead. This holds also for a run that the engine does not execute, such as a run that `beehest resume --on-this-build` moved to another build: the engine reads the cancel marks on each tick.
 - If no engine runs, `beehest cancel` does the release itself.
 - The cancel mark records the claim token that the run holds at the cancel. The release gives back that token. It removes the token file and clears the mark of the run only while they still name that token, under a lock on the owners folder that every write of a token file or a mark also takes. The attribute update has no compare, so the lock stays. A `beehest resume` that takes the item inside the release keeps its token, and the mark of a later cancel stays.
