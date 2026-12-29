@@ -12,6 +12,9 @@ import (
 // VanishedCommit is the commit that the host of Vanishing holds at its first look.
 const VanishedCommit = "1111111111111111111111111111111111111111"
 
+// holdsNot is the exit code with which the question for a commit answers that the repository does not hold it.
+const holdsNot = 4
+
 // Vanishing is the command line of a build host whose one repository, tree under folder, holds VanishedCommit with no remote at the first look
 // and holds no commit after that. A call that is not one of the look goes to inner.
 func Vanishing(inner proc.Runner, folder string) proc.Runner { //nolint:ireturn // the fake stands for the runner contract
@@ -42,7 +45,7 @@ func (v *vanishing) Run(ctx context.Context, args []string) model.CommandResult 
 	case strings.Contains(words, "--get-regexp"):
 		return model.CommandResult{ExitCode: 1}
 	case strings.Contains(words, "cat-file"):
-		return model.CommandResult{ExitCode: 4} // the repository answers that it does not hold the commit
+		return model.CommandResult{ExitCode: holdsNot}
 	}
 
 	return v.inner.Run(ctx, args)

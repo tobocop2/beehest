@@ -376,7 +376,7 @@ func TestBankAfterJob_WritesNoWarningForARepositoryThatCannotBeRead(t *testing.T
 	assert.Empty(t, log.String())
 }
 
-func TestBankAfterJob_AsksARemoteForASha256Commit(t *testing.T) { //nolint:paralleltest // sets the git environment
+func TestBankAfterJob_AsksARemoteForASha256Commit(t *testing.T) {
 	isolate(t)
 
 	root, _ := workRoot(t)
