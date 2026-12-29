@@ -39,7 +39,7 @@ const (
 const (
 	// WorkflowFile is the name of the file of the workflow store in the state folder. A new ledger beside an old one repeats the ids of its runs.
 	WorkflowFile = "dbos.db"
-	// InboxFile is the name of the file of the messages in the state folder. A new run with the id of an old one takes the old messages.
+	// InboxFile is the name of the file of the messages in the state folder. With the retention off, a new run with the id of an old one takes the old messages.
 	InboxFile = "inbox.db"
 )
 

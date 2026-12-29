@@ -109,6 +109,8 @@ func TestNewEngine_AnUpdateThatFollowsItsRefusalRunsARoundOfTwoItemsToItsEnd(t *
 
 				h := newOn(t)
 				h.repository = func(string) bool { return false }
+				// With the retention off, no start deletes the messages of runs that are gone, so a new run would read an old answer.
+				h.opts.KeepRuns = true
 				require.Equal(t, []string{"w 21", "w 22 old"}, runTwoItems(t, h, "old"))
 				broken(t, h)
 
