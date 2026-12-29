@@ -1,9 +1,11 @@
 package flow
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -224,6 +226,22 @@ func TestNewEngine_ALedgerThatLacksOnlyALaterPassIsRefused(t *testing.T) {
 	_, err = NewEngine(t.Context(), h.opts, h.deps())
 	require.ErrorIs(t, err, errUnrecordedPass)
 	assert.ErrorContains(t, err, "holds the run "+passID(testRoundBase, 1, 2), "the row of pass 1 is still there")
+}
+
+func TestRetain_ASweepThatFailsWithEveryRunKeptSaysWhatItCouldNotDelete(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.opts.KeepRuns = true
+	engine := idleEngine(t, h)
+
+	var logged bytes.Buffer
+
+	engine.logger = slog.New(slog.NewTextHandler(&logged, nil))
+	require.NoError(t, engine.inbox.Close())
+	engine.retain()
+
+	assert.Contains(t, logged.String(), "cannot delete the finished runs and the messages of runs that are gone")
 }
 
 func TestOpenWorkflows_AStoppedStartEndsTheCheckOfThePasses(t *testing.T) {
