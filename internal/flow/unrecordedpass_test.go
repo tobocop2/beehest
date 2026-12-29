@@ -225,7 +225,7 @@ func TestNewEngine_ALedgerThatLacksOnlyALaterPassIsRefused(t *testing.T) {
 
 	_, err = NewEngine(t.Context(), h.opts, h.deps())
 	require.ErrorIs(t, err, errUnrecordedPass)
-	assert.ErrorContains(t, err, "holds the run "+passID(testRoundBase, 1, 2), "the row of pass 1 is still there")
+	require.ErrorContains(t, err, "holds the run "+passID(testRoundBase, 1, 2), "the row of pass 1 is still there")
 	assert.ErrorContains(t, err, "Move dbos.db and inbox.db away with their -wal and -shm files")
 }
 
