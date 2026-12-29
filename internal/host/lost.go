@@ -15,7 +15,7 @@ const lostMessage = "a commit that no remote held is gone from the build host, a
 
 // holdsScript asks the remote at $1 for the commit $2, into a new repository that it deletes again. Its exit code is 0 only when the remote gives the commit.
 // A commit that is below the tip of a branch counts too, so a commit that someone pushed more work on top of is not lost.
-const holdsScript = `d=$(mktemp -d) || exit 1; git init -q --bare "$d" && git -C "$d" -c core.hooksPath=/dev/null fetch -q --depth=1 --no-tags -- "$1" "$2"; ` +
+const holdsScript = `d=$(mktemp -d) || exit 1; cd "$d" && git init -q --bare . && git -c core.hooksPath=/dev/null fetch -q --depth=1 --no-tags -- "$1" "$2"; ` +
 	`s=$?; rm -rf -- "$d"; exit "$s"`
 
 // sightings keeps what the looks of one end of a job named, so a commit that goes away between two looks does not go with no message.
