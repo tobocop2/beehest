@@ -26,10 +26,10 @@ func TestSandboxRefusalOf_OnlyARefusalThatOffersNoSandboxSaysToRemoveTheKeyword(
 	const advice = " The call sets sandbox itself, so to run it with no sandbox, also remove the sandbox keyword of the call."
 
 	type setup struct {
-		agent                                  model.Agent
-		goos                                   string
+		agent                        model.Agent
+		goos                         string
 		noFolder, noHome, noEnforcer bool
-		nilEnforcer                            bool
+		nilEnforcer                  bool
 	}
 
 	cases := map[string]struct {
