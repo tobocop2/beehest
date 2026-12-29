@@ -191,10 +191,10 @@ func TestGroups_EndKillsAProvenGroupAfterTheContextEnded(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	killed, err := g.end(ctx, g.rows[0])
+	end := g.end(ctx, g.rows[0])
 
-	require.NoError(t, err)
-	require.True(t, killed, "a shutdown whose context ended still reads the start time and kills")
+	require.NoError(t, end.failed)
+	require.True(t, end.killed, "a shutdown whose context ended still reads the start time and kills")
 	requireDies(t, pid)
 }
 
@@ -281,7 +281,7 @@ func writeUnitRow(t *testing.T, g *groups, pid int, started, unit string) {
 	require.NoError(t, os.WriteFile(g.path, []byte(strconv.Itoa(pid)+rowSeparator+started+rowSeparator+unit+"\n"), pgidFileMode))
 }
 
-func TestGroups_ReapStopsTheUnitOfARowThenKillsTheGroup(t *testing.T) {
+func TestGroups_ReapKillsTheGroupOfARowAndStopsItsUnit(t *testing.T) {
 	t.Parallel()
 
 	g := newGroups(t)
@@ -395,7 +395,8 @@ func TestGroups_KillAllKillsEveryRecordedGroup(t *testing.T) {
 	requireDies(t, second)
 }
 
-func TestGroups_KillAllStopsEachScopeBeforeItKillsTheGroup(t *testing.T) {
+// A stop of a scope can hang, so the group of the row dies before it starts.
+func TestGroups_KillAllKillsTheGroupBeforeItStopsTheScope(t *testing.T) {
 	t.Parallel()
 
 	g := newGroups(t)
@@ -406,7 +407,7 @@ func TestGroups_KillAllStopsEachScopeBeforeItKillsTheGroup(t *testing.T) {
 	g.stop = func(context.Context, string) error {
 		stops++
 
-		requireStayAlive(t, "the group stayed alive for the whole window after the stop began, so no kill came before the stop", pid)
+		requireDies(t, pid)
 
 		return nil
 	}
@@ -425,11 +426,19 @@ func TestGroups_KillAllStopsEachScopeWhileItsRowIsStillInTheFileThenEmptiesTheFi
 
 	g := newGroups(t)
 
-	var units, inFile []string
+	var (
+		mu            sync.Mutex
+		units, inFile []string
+	)
 
 	g.stop = func(_ context.Context, unit string) error {
 		data, err := os.ReadFile(g.path)
-		require.NoError(t, err)
+		if err != nil {
+			return err
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
 
 		units = append(units, unit)
 		if strings.Contains(string(data), rowSeparator+unit+"\n") {
@@ -451,8 +460,8 @@ func TestGroups_KillAllStopsEachScopeWhileItsRowIsStillInTheFileThenEmptiesTheFi
 
 	require.NoError(t, err)
 	require.NoError(t, done.failed)
-	assert.Equal(t, []string{"beehest-a", "beehest-c"}, units, "each scope stops once, and a row with no scope calls no stop")
-	assert.Equal(t, units, inFile, "each row was in the file when its stop ran")
+	assert.ElementsMatch(t, []string{"beehest-a", "beehest-c"}, units, "each scope stops once, and a row with no scope calls no stop")
+	assert.ElementsMatch(t, units, inFile, "each row was in the file when its stop ran")
 	data, err := os.ReadFile(g.path)
 	require.NoError(t, err)
 	assert.Empty(t, data)
