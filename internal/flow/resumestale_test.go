@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -326,42 +327,108 @@ func TestResumeStale_ARunningChildKeepsTheRunOffTheNewFile(t *testing.T) {
 }
 
 // TestResumeStale_TheRefusalNamesCommandsThatWork reads the way on of the refusal beside a running child, or the child of a child, and runs each command that it names.
-// The build that started the child gives the cancel, and the build that was refused gives the resume.
+// The build that started the child gives the cancel, and the build that was refused gives the resume, with the flags that the text names.
 func TestResumeStale_TheRefusalNamesCommandsThatWork(t *testing.T) {
 	t.Parallel()
 
-	for build, end := range map[string]string{
-		testVersion: "Run beehest cancel %s to end it",
-		otherBuild:  "End it with beehest cancel %s on the build that started it",
+	const (
+		here  = "Run beehest cancel %s to end it"
+		there = "End it with beehest cancel %s on the build that started it"
+	)
+
+	for name, c := range map[string]besideAChild{
+		"child 21":                       {"21", testVersion, testVersion, "--on-this-file", here},
+		"child of a child":               {"22", testVersion, testVersion, "--on-this-file", here},
+		"run and child of another build": {"21", otherBuild, testVersion, "--on-this-build --on-this-file", there},
+		"child of another build":         {"21", testVersion, otherBuild, "--on-this-file", there},
 	} {
-		for _, item := range []string{"21", "22"} {
-			t.Run(build+", child "+item, func(t *testing.T) {
-				t.Parallel()
-				eachStore(t, func(t *testing.T, base *agentRig) {
-					t.Helper()
-
-					rig := newHeldRig(t, base, item)
-
-					move := rig.client.ResumeOnThisFile
-					if build == otherBuild {
-						move = rig.h.client(t, otherBuild).ResumeOnThisBuildAndFile
-					}
-
-					err := move(testItem)
-					require.EqualError(t, err, rig.refusal()+". "+fmt.Sprintf(end, item)+", or wait until it ends. Then run beehest resume 12 again with the same flags")
-
-					named := namedCommand.FindAllStringSubmatch(err.Error(), -1)
-					require.Len(t, named, 2)
-					require.Equal(t, []string{"cancel", "resume"}, []string{named[0][1], named[1][1]})
-
-					require.NoError(t, rig.client.Cancel(named[0][2]))
-					close(rig.free)
-					require.Error(t, rig.ends(t, rig.run()))
-					require.NoError(t, move(named[1][2]))
-				})
-			})
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, c.follow)
+		})
 	}
+}
+
+// besideAChild is a move of the run of item 12 that is refused while the run of item runs below it. mover is the build of the move and child the build
+// that started the run of item. The refusal ends with end, the way on for that run, and with a resume with flags.
+type besideAChild struct {
+	item, mover, child, flags, end string
+}
+
+func (c besideAChild) follow(t *testing.T, base *agentRig) {
+	t.Helper()
+
+	rig := newHeldRig(t, base, c.item)
+	mover, canceler := rig.client, rig.client
+
+	if c.mover == otherBuild {
+		mover = rig.h.client(t, otherBuild)
+	}
+
+	store, childStore := mover.flow, canceler.flow
+
+	if c.child == otherBuild {
+		canceler = rig.h.client(t, otherBuild)
+		childStore = canceler.flow
+		mover.flow = (&forkFault{list: onBuild(rig.run(), canceler.version)}).over(store)
+		canceler.flow = (&forkFault{list: onBuild(rig.run(), canceler.version)}).over(childStore)
+	}
+
+	move := mover.ResumeOnThisFile
+	if c.mover == otherBuild {
+		move = mover.ResumeOnThisBuildAndFile
+	}
+
+	err := move(testItem)
+	require.EqualError(t, err, rig.refusal()+". "+fmt.Sprintf(c.end, c.item)+", or wait until it ends. Then run beehest resume 12 "+c.flags)
+
+	require.NoError(t, canceler.Cancel(c.item))
+
+	mover.flow, canceler.flow = store, childStore
+
+	close(rig.free)
+	require.Error(t, rig.ends(t, rig.run()))
+	require.NoError(t, followMove(t, mover, err))
+
+	if c.mover == testVersion {
+		require.NoError(t, rig.ends(t, testRun))
+		rig.onNewFile(t, c.item)
+
+		return
+	}
+
+	row, err := mover.row(testRun)
+	require.NoError(t, err)
+	require.Equal(t, mover.version, row.ApplicationVersion, "the run moved")
+	require.Equal(t, dbos.WorkflowStatusEnqueued, row.Status, "the run goes on")
+}
+
+// onBuild gives the row with the id another build, as a store that holds a run and its child of two builds.
+func onBuild(id, version string) func([]dbos.WorkflowStatus, error) ([]dbos.WorkflowStatus, error) {
+	return func(rows []dbos.WorkflowStatus, err error) ([]dbos.WorkflowStatus, error) {
+		for i := range rows {
+			if rows[i].ID == id {
+				rows[i].ApplicationVersion = version
+			}
+		}
+
+		return rows, err
+	}
+}
+
+// namedMove is a resume of a text with the flags of its move.
+var namedMove = regexp.MustCompile(`beehest resume (\S+)((?: --on-this-(?:build|file))+)`)
+
+// followMove runs the resume that the text of err names, with the flags that it names, as beehest resume does.
+func followMove(t *testing.T, client *Client, err error) error {
+	t.Helper()
+
+	named := namedMove.FindStringSubmatch(err.Error())
+	require.NotNil(t, named, "the text names no resume with flags: %v", err)
+
+	_, resumed := client.ResumeRun(named[1], strings.Contains(named[2], "--on-this-build"), strings.Contains(named[2], "--on-this-file"))
+
+	return resumed
 }
 
 // TestResumeStale_ARepeatOfAMovePaysNothingAgain repeats the move on a run that went on over the new file and then failed at a command of its own, and on such a run that the user canceled.

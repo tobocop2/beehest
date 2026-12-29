@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -44,6 +45,9 @@ type ScanOption func(*scanSettings)
 
 type scanSettings struct {
 	budget time.Duration
+	shell  proc.Runner // with log, set by WithLostWarnings
+	log    *slog.Logger
+	seen   *sightings // what the looks of BankFolder or BankAfterJob named
 }
 
 // WithRepoBudget sets the time that the scan gives to each repository, shared by all its git calls. A value of zero or less keeps DefaultRepoBudget.
@@ -69,14 +73,14 @@ func newScan(opts []ScanOption) scanSettings {
 // A remote that cannot be read holds nothing. A repository whose git call fails, or whose time budget ends, is listed as one unbanked entry, and the scan goes on.
 // The error is the error of ctx: a canceled scan has no answer.
 func Banked(ctx context.Context, git proc.Runner, repos []string, extra ...string) ([]Unbanked, error) {
-	return banked(ctx, git, DefaultRepoBudget, repos, extra)
+	return banked(ctx, git, newScan(nil), repos, extra)
 }
 
-func banked(ctx context.Context, git proc.Runner, budget time.Duration, repos, extra []string) ([]Unbanked, error) {
+func banked(ctx context.Context, git proc.Runner, scan scanSettings, repos, extra []string) ([]Unbanked, error) {
 	var missing []Unbanked
 
 	for _, repo := range repos {
-		missing = append(missing, scanRepo(ctx, git, repo, extra, budget)...)
+		missing = append(missing, scanRepo(ctx, git, repo, extra, scan)...)
 
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -87,15 +91,15 @@ func banked(ctx context.Context, git proc.Runner, budget time.Duration, repos, e
 }
 
 // scanRepo reads one repository inside its own budget. A failed call or an ended budget leaves one unreadable entry in place of the repository.
-func scanRepo(ctx context.Context, git proc.Runner, repo string, extra []string, budget time.Duration) []Unbanked {
-	repoCtx, cancel := context.WithTimeout(ctx, budget)
+func scanRepo(ctx context.Context, git proc.Runner, repo string, extra []string, scan scanSettings) []Unbanked {
+	repoCtx, cancel := context.WithTimeout(ctx, scan.budget)
 	defer cancel()
 
-	items, err := unbankedIn(repoCtx, git, repo, extra)
+	items, err := unbankedIn(repoCtx, git, repo, extra, scan.seen)
 
 	switch {
 	case repoCtx.Err() != nil:
-		err = fmt.Errorf("the time budget of %s ended", budget)
+		err = fmt.Errorf("the time budget of %s ended", scan.budget)
 	case err == nil:
 		return items
 	}
@@ -103,13 +107,13 @@ func scanRepo(ctx context.Context, git proc.Runner, repo string, extra []string,
 	return []Unbanked{{Repo: repo, Ref: unreadableRef, Reason: err.Error()}}
 }
 
-func unbankedIn(ctx context.Context, git proc.Runner, repo string, extra []string) ([]Unbanked, error) {
+func unbankedIn(ctx context.Context, git proc.Runner, repo string, extra []string, seen *sightings) ([]Unbanked, error) {
 	local, err := localCommits(ctx, git, repo)
 	if err != nil {
 		return nil, err
 	}
 
-	remote, err := remoteCommits(ctx, git, repo, extra)
+	remote, err := remoteCommits(ctx, git, repo, extra, seen)
 	if err != nil {
 		return nil, err
 	}
@@ -139,9 +143,11 @@ func unbankedIn(ctx context.Context, git proc.Runner, repo string, extra []strin
 // Each repository also gets one budget for all its pushes: a hung push ends the call as a refusal.
 // The budget ends the local wait only. A git process that runs on a remote host through ssh may go on after the wait ends.
 func Bank(ctx context.Context, git proc.Runner, repos []string, private string, opts ...ScanOption) error {
-	scan := newScan(opts)
+	return bank(ctx, git, repos, private, newScan(opts))
+}
 
-	missing, err := banked(ctx, git, scan.budget, repos, nil)
+func bank(ctx context.Context, git proc.Runner, repos []string, private string, scan scanSettings) error {
+	missing, err := banked(ctx, git, scan, repos, nil)
 	if err != nil {
 		return err
 	}
@@ -156,11 +162,13 @@ func settle(ctx context.Context, git proc.Runner, scan scanSettings, missing []U
 		return nil
 	}
 
+	scan.seen.name(missing)
+
 	if !model.RemoteHasHost(private) {
 		return fmt.Errorf("%w: %s. Set `host.private_remote` to a remote with a host part, or push the work", ErrUnbanked, describe(missing))
 	}
 
-	missing, err := pushAndCheck(ctx, git, scan.budget, missing, private)
+	missing, err := pushAndCheck(ctx, git, scan, missing, private)
 	if err != nil || len(missing) == 0 {
 		return err
 	}
@@ -169,14 +177,14 @@ func settle(ctx context.Context, git proc.Runner, scan scanSettings, missing []U
 }
 
 // pushAndCheck pushes the commits of the readable repositories, reads those repositories again, and returns what is still missing, with the unreadable entries.
-func pushAndCheck(ctx context.Context, git proc.Runner, budget time.Duration, missing []Unbanked, private string) ([]Unbanked, error) {
+func pushAndCheck(ctx context.Context, git proc.Runner, scan scanSettings, missing []Unbanked, private string) ([]Unbanked, error) {
 	readable, unreadable := splitUnreadable(missing)
 
-	if err := push(ctx, git, budget, readable, private); err != nil {
+	if err := push(ctx, git, scan.budget, readable, private); err != nil {
 		return nil, err
 	}
 
-	again, err := banked(ctx, git, budget, repoNames(readable), []string{private})
+	again, err := banked(ctx, git, scan, repoNames(readable), []string{private})
 
 	return slices.Concat(unreadable, again), err
 }
@@ -380,16 +388,18 @@ func worktreeCommits(ctx context.Context, git proc.Runner, repo string) ([]Unban
 	return found, nil
 }
 
-// remoteCommits lists the commits that the remotes with a host part report as heads or tags.
-func remoteCommits(ctx context.Context, git proc.Runner, repo string, extra []string) ([]string, error) {
-	out, err := configuredRemotes(ctx, git, repo)
+// remoteCommits lists the commits that the remotes with a host part, and the extra URLs, report as heads or tags. seen keeps the remotes of the repository.
+func remoteCommits(ctx context.Context, git proc.Runner, repo string, extra []string, seen *sightings) ([]string, error) {
+	urls, err := configuredRemotes(ctx, git, repo)
 	if err != nil {
 		return nil, err
 	}
 
+	seen.sawRemotes(repo, urls)
+
 	var commits []string
 
-	for _, remote := range append(out, extra...) {
+	for _, remote := range slices.Concat(urls, extra) {
 		if model.RemoteHasHost(remote) {
 			commits = append(commits, listRemote(ctx, git, repo, remote)...)
 		}

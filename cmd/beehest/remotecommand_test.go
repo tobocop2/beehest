@@ -155,6 +155,13 @@ type shellRun struct {
 func newShellRun(t *testing.T, h shellHost, body string) shellRun {
 	t.Helper()
 
+	return newShellRunOn(t, h, body, config.Database{})
+}
+
+// newShellRunOn is newShellRun with the store in database. The zero Database keeps the store in the state folder. Each edit changes what the engine is built from.
+func newShellRunOn(t *testing.T, h shellHost, body string, database config.Database, edits ...func(*flow.Deps)) shellRun {
+	t.Helper()
+
 	base := realTemp(t)
 	seed, source := filepath.Join(base, "seed"), filepath.Join(base, "source.git")
 	require.NoError(t, os.Mkdir(seed, 0o700))
@@ -165,23 +172,23 @@ func newShellRun(t *testing.T, h shellHost, body string) shellRun {
 	script := filepath.Join(base, "candidate.sh")
 	require.NoError(t, os.WriteFile(script, []byte(candidateScript), 0o600))
 
-	r := shellRun{source: source, file: filepath.Join(base, "workflow.star")}
+	r := shellRun{source: source, file: filepath.Join(base, "workflow.star"), opts: flow.Options{Database: database}}
 	text := fmt.Sprintf("CANDIDATE = %q\nSOURCE = %q\n\ndef main(item):\n    %s\n", script, source, strings.ReplaceAll(strings.TrimSpace(body), "\n", "\n    "))
 	require.NoError(t, os.WriteFile(r.file, []byte(text), 0o600))
 
-	r.launch(t, h, base)
+	r.launch(t, h, base, edits...)
 
 	return r
 }
 
 // launch starts the engine of the run command over the build host h. Only the clock of the host and the pace of the queue are fast.
-func (r *shellRun) launch(t *testing.T, h shellHost, base string) {
+func (r *shellRun) launch(t *testing.T, h shellHost, base string, edits ...func(*flow.Deps)) {
 	t.Helper()
 
-	r.opts = flow.Options{StateDir: filepath.Join(base, "state"), Version: "v1", MaxConcurrent: 1, MaxReviewConcurrent: 1, Env: map[string]string{}}
+	r.opts = flow.Options{StateDir: filepath.Join(base, "state"), Version: "v1", MaxConcurrent: 1, MaxReviewConcurrent: 1, Env: map[string]string{}, Database: r.opts.Database}
 	require.NoError(t, os.Mkdir(r.opts.StateDir, 0o700))
 
-	items, err := local.Open(t.Context(), config.Database{}, r.opts.StateDir, "p", time.Now)
+	items, err := local.Open(t.Context(), r.opts.Database, r.opts.StateDir, "p", time.Now)
 	require.NoError(t, err)
 	require.NoError(t, items.Add(t.Context(), "12", "an item", "its body"))
 	require.NoError(t, items.Close())
@@ -201,6 +208,10 @@ func (r *shellRun) launch(t *testing.T, h shellHost, base string) {
 
 	r.deps = depsOn(r.cfg, r.opts, newLogins(r.cfg, r.opts), r.table)
 	r.deps.Clock.Poll = swarmPoll
+
+	for _, edit := range edits {
+		edit(&r.deps)
+	}
 
 	r.engine, err = flow.NewEngine(t.Context(), withModules(r.opts), r.deps)
 	require.NoError(t, err)
