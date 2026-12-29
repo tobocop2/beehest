@@ -334,7 +334,14 @@ func TestOpenChild_AClaimThatStaysHeldFailsTheRunAndTheNextResumeGoesOn(t *testi
 		t.Helper()
 
 		rig, life := busyRig(t, base, 50*time.Millisecond)
-		require.ErrorContains(t, rig.ends(t, testRun), "item 21 is held by another run")
+		receive(t, life.asked)
+
+		handle, err := dbos.RetrieveWorkflow[ItemResult](rig.engine.ctx, testRun)
+		require.NoError(t, err)
+
+		// The window leaves room for a loaded machine, and it is far below the wait of an engine that ignores its limit.
+		ended := waitOnFor(t, passWait(rig.engine.ctx, handle), 2*releaseTimeout)
+		require.ErrorContains(t, ended.err, "item 21 is held by another run")
 		require.Equal(t, 1, rig.childStarts("21", 1), "no start without the claim")
 
 		close(life.free)
