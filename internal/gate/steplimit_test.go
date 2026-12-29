@@ -35,8 +35,9 @@ esac
 exec /bin/sh "$@"
 `
 
-// leftProgram starts a program that ignores TERM, and writes its id to the file of LEFT.
-const leftProgram = `(trap "" TERM; exec sleep 60) >/dev/null 2>&1 & echo $! > "$LEFT"`
+// leftProgram starts a program that ignores TERM, and writes its id to the file of LEFT. The program gets the ignored TERM at its fork, so no TERM can
+// reach it before it ignores the signal.
+const leftProgram = `trap "" TERM; sleep 60 >/dev/null 2>&1 & c=$!; trap - TERM; echo "$c" > "$LEFT"`
 
 // wrappedStep starts the command of a step with a time limit under wrapShell, with the scripts of tools first on the PATH.
 type wrappedStep struct {
