@@ -194,7 +194,7 @@ At the start of a run, the engine pins the SHA-256 of the workflow file and of e
 - A child that failed runs again on the new file, at each level of children, also after a plain `beehest resume` that refused the file. A child that finished keeps its result.
 - A failed child that the edited file no longer starts also runs again. It runs, and costs, at each resume while it fails, and no step reads its result.
 - `--on-this-file` also runs a child again that `beehest cancel` ended, even when the edited file no longer starts that child. A plain `beehest resume` leaves it cancelled.
-- A run that ended is refused while a run below it still runs, at each level of children: the result of that run can come from the old file. Wait until it ends, or run `beehest cancel` for its item, then run the command again.
+- A run that ended is refused while a run below it still runs, at each level of children: the result of that run can come from the old file. Wait until it ends, or run `beehest cancel` for its item on the build that started it, then run the command again.
 
 #### Change a step before the reached step: `patched`
 
