@@ -18,7 +18,11 @@ func TestKillGroupID_NamesAProcessThatStillRunsAfterTheKillAndSignalsNone(t *tes
 
 	err := proc.KillGroupID(cmd.Process.Pid)
 
+	var left *proc.LeftError
+
+	require.ErrorAs(t, err, &left)
 	require.ErrorContains(t, err, "stop them yourself: "+strconv.Itoa(other.Process.Pid))
+	require.NoError(t, left.Unwrap(), "the looks ran past their end")
 	requireEnds(t, cmd)
 	require.NoError(t, other.Process.Signal(syscall.SIGTERM))
 	requireEnds(t, other)
