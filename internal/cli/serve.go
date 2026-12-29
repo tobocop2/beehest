@@ -46,9 +46,7 @@ func (f flowCommands) serveCommand() *cobra.Command {
 // serve opens the engine, launches it and waits for a signal or for the loss of the database, then shuts the engine down.
 // The command takes the signals itself: the first one stops the engine, and a second one ends a stop that takes too long.
 func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
-	signals := make(chan os.Signal, 2) //nolint:mnd // one for the stop and one for the second signal that ends it
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-
+	signals := f.stopSignals()
 	defer signal.Stop(signals)
 
 	engine, release, err := f.launchServing(cmd, flag)
@@ -58,8 +56,7 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 
 	defer release()
 
-	// A failed write to stderr has no recovery.
-	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "beehest serve: the engine runs; stop it with SIGTERM or Ctrl-C")
+	f.sayServing(cmd.ErrOrStderr())
 
 	select {
 	case <-signals:
@@ -67,6 +64,29 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 	}
 
 	return stopEngine(f.ctx, engine, signals)
+}
+
+// sayServing says that the engine runs and how to stop it.
+func (f flowCommands) sayServing(stderr io.Writer) {
+	how := "SIGTERM or Ctrl-C"
+	if f.interruptIgnored {
+		how = "SIGTERM"
+	}
+
+	// A failed write to stderr has no recovery.
+	_, _ = fmt.Fprintln(stderr, "beehest serve: the engine runs; stop it with "+how)
+}
+
+// stopSignals returns a channel that gets each signal that stops run or serve.
+func (f flowCommands) stopSignals() chan os.Signal {
+	signals := make(chan os.Signal, 2) //nolint:mnd // one for the stop and one for the second signal that ends it
+	signal.Notify(signals, syscall.SIGTERM)
+
+	if !f.interruptIgnored {
+		signal.Notify(signals, os.Interrupt)
+	}
+
+	return signals
 }
 
 // launchServing opens the engine in serve mode and launches it. A failed launch shuts the engine down.

@@ -508,6 +508,8 @@ type flowRig struct {
 	cards bool
 	// subagentsEdit makes each agent of the registry one whose subagents can edit files in a step with no edits.
 	subagentsEdit bool
+	// interruptIgnored is what the command line gets when SIGINT was ignored at the start.
+	interruptIgnored bool
 }
 
 func newRig(t *testing.T) *flowRig {
@@ -585,7 +587,7 @@ func (rig *flowRig) execute(ctx context.Context, args ...string) (int, string, s
 		registered = cardsRegistry()
 	}
 
-	code := cli.Execute(ctx, append(args, "--config", rig.dir), cli.BuildInfo{Modules: modules(), Registry: registered, Version: "v9", Flow: rig.factory()}, rig.env, &stdout, &stderr)
+	code := cli.Execute(ctx, append(args, "--config", rig.dir), cli.BuildInfo{Modules: modules(), Registry: registered, Version: "v9", Flow: rig.factory(), InterruptIgnored: rig.interruptIgnored}, rig.env, &stdout, &stderr)
 
 	return code, stdout.String(), stderr.String()
 }
