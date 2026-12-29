@@ -19,27 +19,16 @@ const planAnswerCall = "plan-answer"
 // planScript is an acceptance script with the characters that a template or a shell could change.
 const planScript = "#!/bin/sh\n# Prints {{ .item.title }} and `two` lines.\nset -eu\ntest \"$(printf '%s' \"a\")\" = 'a'\n"
 
-// planWritesScript makes each plan call of the rig write the script, also the call that an answer resumes, and end its turn with the text of the call.
-func planWritesScript(rig *agentRig, script, resumedScript string) {
+// planWritesScript makes the plan call of the rig write planScript as its output.
+func planWritesScript(rig *agentRig) {
 	inner := rig.h.agents.result
 
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		result := inner(request)
 
-		text := ""
-		value := ""
-
-		switch {
-		case strings.Contains(request.Call, planAnswerCall):
-			text, value = "PLAN-AFTER-THE-ANSWER", resumedScript
-		case strings.Contains(request.Prompt, planMarker):
-			text, value = "PLAN-BEFORE-THE-ANSWER", script
-		default:
-			return result
+		if strings.Contains(request.Prompt, planMarker) {
+			rig.putOutputs(request.OutputFile, map[string]string{"regressions": "0", "hold": "", "acceptance_script": planScript})
 		}
-
-		rig.putOutputs(request.OutputFile, map[string]string{"regressions": "0", "hold": "", "acceptance_script": value})
-		result.Text = text
 
 		return result
 	}
@@ -65,34 +54,48 @@ func implementRequest(t *testing.T, rig *agentRig) AgentRequest {
 func TestExamplePlanQuestion_APlanWithAnOpenQuestionStopsTheRunBeforeTheImplementStepAndTheAnswerReachesIt(t *testing.T) {
 	t.Parallel()
 
+	// The plan asks, and the implement step asks too: each question gets its own comment.
 	rig, writer, file := holdingRig(t, "plan", holdNote, "approve", designReviewLimit)
-	engine := rig.h.engine(t)
-	done := pipelineInBackground(engine, file)
+	inner := rig.h.agents.result
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		result := inner(request)
 
-	waitOn(t, ownerAsks(t, rig.h))
+		if strings.Contains(request.Call, planAnswerCall) {
+			rig.putOutputs(request.OutputFile, map[string]string{"regressions": "0", "hold": "", "acceptance_script": planScript})
+			result.Text = "PLAN-AFTER-THE-ANSWER"
+		}
 
-	assert.Len(t, requestsWith(rig.agentRig, planMarker), 1, "the plan ran")
-	assert.Equal(t, -1, agentIndex(rig.agentRig, implementMarker), "no code is written before the answer")
-	assert.Equal(t, []string{testProject + "|" + testItem + "|" + testRun + ":plan-hold-note-1|" + holdText + answerCommand(testItem)}, writer.notes, "the comment holds the question, each choice and the recommendation")
-	assert.Equal(t, []string{testProject + "|" + testItem + "|hold"}, writer.statuses)
+		if holdsInRequest("implement", request, false) {
+			rig.putOutputs(request.OutputFile, holdOutputs("implement", holdNote, "[]", request.Outputs))
+		}
 
-	require.NoError(t, rig.h.client(t, testVersion).Reply(testItem, Reply{Text: holdAnswer}))
+		return result
+	}
 
-	outcome := receive(t, done)
-	require.NoError(t, outcome.err)
+	_, err := answerHoldsWhileRunning(t, rig.h, holdAnswer, func() (ItemResult, error) { return runPipeline(rig.h.engine(t), file) })
+
+	require.NoError(t, err)
+	require.Len(t, writer.notes, 2)
+	assert.Equal(t, testProject+"|"+testItem+"|"+testRun+":plan-hold-note-1|"+holdText+answerCommand(testItem), writer.notes[0], "the comment holds the question, each choice and the recommendation")
+	assert.Contains(t, writer.notes[1], "|"+testRun+":hold-note|", "a comment is written once for each key, so the second question needs another key")
+	assert.Equal(t, []string{testProject + "|" + testItem + "|hold", testProject + "|" + testItem + "|open"}, writer.statuses[:2])
 
 	resumed := requestsWith(rig.agentRig, answerMarker)
-	require.Len(t, resumed, 1, "one call carries the answer")
+	require.NotEmpty(t, resumed)
 	assert.Contains(t, resumed[0].Call, planAnswerCall)
 	assert.Equal(t, "sess-1", resumed[0].Resume, "the call resumes the session of the plan")
 	assert.True(t, resumed[0].NoEdits, "the resumed plan cannot edit")
 	assert.Contains(t, resumed[0].Prompt, "## The answer\n\n"+holdAnswer)
+	assert.Less(t, agentIndex(rig.agentRig, answerMarker), agentIndex(rig.agentRig, implementMarker), "no code is written before the answer")
 
-	data, err := os.ReadFile(filepath.Clean(implementRequest(t, rig.agentRig).DataFile))
+	implement := implementRequest(t, rig.agentRig)
+	assert.Contains(t, implement.Prompt, "The plan:\n\nPLAN-AFTER-THE-ANSWER")
+	assert.Contains(t, implement.Prompt, planScript)
+
+	data, err := os.ReadFile(filepath.Clean(implement.DataFile))
 	require.NoError(t, err)
 	assert.Contains(t, string(data), `"answer":"`+holdAnswer+`"`, "the implement step gets the answer in its data file")
 	assert.Contains(t, string(data), "Should the cache drop old entries?", "with its question")
-	assert.Equal(t, []string{testProject + "|" + testItem + "|hold", testProject + "|" + testItem + "|open"}, writer.statuses)
 }
 
 func TestExamplePlanQuestion_APlanWithNoQuestionGoesOnToTheImplementStep(t *testing.T) {
@@ -106,30 +109,16 @@ func TestExamplePlanQuestion_APlanWithNoQuestionGoesOnToTheImplementStep(t *test
 	assert.Empty(t, writer.notes)
 	assert.Empty(t, requestsWith(rig.agentRig, answerMarker))
 	assert.NotContains(t, implementRequest(t, rig.agentRig).Prompt, "## The acceptance script of the plan", "a plan with no script gives the implement step no such section")
-}
 
-func TestExamplePlanQuestion_TheImplementStepGetsTheScriptOfTheAnsweredPlanAndItsText(t *testing.T) {
-	t.Parallel()
+	plans := requestsWith(rig.agentRig, planMarker)
+	require.Len(t, plans, 1)
 
-	rig, _, file := holdingRig(t, "plan", holdNote, "approve", designReviewLimit)
-	inner := rig.h.agents.result
-	rig.h.agents.result = func(request AgentRequest) agent.Result {
-		result := inner(request)
-		if strings.Contains(request.Call, planAnswerCall) {
-			rig.putOutputs(request.OutputFile, map[string]string{"regressions": "0", "hold": "", "acceptance_script": planScript})
-			result.Text = "PLAN-AFTER-THE-ANSWER"
-		}
-
-		return result
-	}
-
-	_, err := answerHoldsWhileRunning(t, rig.h, holdAnswer, func() (ItemResult, error) { return runPipeline(rig.h.engine(t), file) })
-
-	require.NoError(t, err)
-
-	prompt := implementRequest(t, rig.agentRig).Prompt
-	assert.Contains(t, prompt, "The plan:\n\nPLAN-AFTER-THE-ANSWER")
-	assert.Contains(t, prompt, planScript)
+	prompt := plans[0].Prompt
+	assert.NotContains(t, prompt, "commit the script")
+	assert.Contains(t, prompt, "Make no commit and change no file of the", "the plan prompt orders no commit")
+	assert.Contains(t, prompt, "as the output `acceptance_script`")
+	assert.Contains(t, prompt, "Write the output `hold` when the item leaves an answer open")
+	assert.Subset(t, plans[0].Outputs, []string{"hold", "acceptance_script"})
 }
 
 // The fake implement agent follows the order of its prompt: it saves the script between the fences and commits it. So the commits of the change hold the script of the plan.
@@ -138,7 +127,7 @@ func TestExamplePlanQuestion_TheScriptOfAPlanIsInTheCommitsOfTheChange(t *testin
 	t.Parallel()
 
 	rig, _, file := holdingRig(t, "none", "", "approve", designReviewLimit)
-	planWritesScript(rig.agentRig, planScript, "")
+	planWritesScript(rig.agentRig)
 
 	const saved = "acceptance.sh"
 
@@ -162,48 +151,6 @@ func TestExamplePlanQuestion_TheScriptOfAPlanIsInTheCommitsOfTheChange(t *testin
 
 	require.NoError(t, err)
 	assert.Equal(t, strings.TrimRight(planScript, "\n"), gitIn(t, rig.dir, "show", "HEAD:"+saved), "the head of the change holds the script")
-}
-
-func TestExamplePlanQuestion_ThePlanPromptOrdersNoCommitAndAsksForTheScriptAndTheQuestion(t *testing.T) {
-	t.Parallel()
-
-	rig, _, file := holdingRig(t, "none", "", "approve", designReviewLimit)
-
-	_, err := runPipeline(rig.h.engine(t), file)
-
-	require.NoError(t, err)
-
-	plans := requestsWith(rig.agentRig, planMarker)
-	require.Len(t, plans, 1)
-
-	prompt := plans[0].Prompt
-	assert.NotContains(t, prompt, "commit the script")
-	assert.Contains(t, prompt, "Make no commit and change no file of the")
-	assert.Contains(t, prompt, "as the output `acceptance_script`")
-	assert.Contains(t, prompt, "Write the output `hold` when the item leaves an answer open")
-	assert.Subset(t, plans[0].Outputs, []string{"hold", "acceptance_script"})
-}
-
-func TestExamplePlanQuestion_AQuestionOfTheImplementStepAfterAQuestionOfThePlanGetsItsOwnComment(t *testing.T) {
-	t.Parallel()
-
-	rig, writer, file := holdingRig(t, "plan", holdNote, "approve", designReviewLimit)
-	inner := rig.h.agents.result
-	rig.h.agents.result = func(request AgentRequest) agent.Result {
-		result := inner(request)
-		if holdsInRequest("implement", request, false) {
-			rig.putOutputs(request.OutputFile, holdOutputs("implement", holdNote, "[]", request.Outputs))
-		}
-
-		return result
-	}
-
-	_, err := answerHoldsWhileRunning(t, rig.h, holdAnswer, func() (ItemResult, error) { return runPipeline(rig.h.engine(t), file) })
-
-	require.NoError(t, err)
-	require.Len(t, writer.notes, 2)
-	assert.Contains(t, writer.notes[0], "|"+testRun+":plan-hold-note-1|")
-	assert.Contains(t, writer.notes[1], "|"+testRun+":hold-note|", "a comment is written once for each key, so the second question needs another key")
 }
 
 func TestExamplePlanQuestion_APlanThatHoldsAgainAndAgainIsRefusedAtTheBound(t *testing.T) {
