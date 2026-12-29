@@ -27,6 +27,7 @@ type moveSpy struct {
 	failSet     bool
 	failPin     bool
 	failClear   bool
+	failNote    bool // fails the note that a resume writes before its rewind
 	failCancel  bool
 	failRewind  bool
 	conflicts   int    // the number of rewinds that another write of the run undoes
@@ -61,7 +62,12 @@ func (s *moveSpy) SetWorkflowAttributes(_ dbos.Client, id string, attributes map
 		return errSpy
 	}
 
-	if (attributes[moveAttribute] == nil && s.failClear) || (attributes[moveAttribute] != nil && s.failSet) {
+	// Only a write that names the mark sets or clears it. A nil mark clears it.
+	if mark, marks := attributes[moveAttribute]; marks && ((mark == nil && s.failClear) || (mark != nil && s.failSet)) {
+		return errSpy
+	}
+
+	if _, isNote := attributes[resumeAttribute]; isNote && s.failNote {
 		return errSpy
 	}
 
@@ -676,6 +682,69 @@ func TestMove_AReopenThatFailsLeavesTheMarksOfAMoverThatDied(t *testing.T) {
 
 	require.ErrorContains(t, client.ResumeOnThisBuild(testItem), "claim of item")
 	assert.Equal(t, dbos.WorkflowStatusCancelled, exactRun(t, client).Status)
+}
+
+// deadMoverRig is a run that failed with two failed children, with no engine up and a changed file. The run carries the mark of a mover that died, so a move onto the file has a mark to clear.
+func deadMoverRig(t *testing.T, base *agentRig) *staleRig {
+	t.Helper()
+
+	rig := newStaleRig(t, base, openCrashFlow(), map[string]int{"21": 1, "22": 1})
+	require.NoError(t, rig.engine.Shutdown(t.Context()))
+
+	row, err := rig.client.row(testRun)
+	require.NoError(t, err)
+	require.NoError(t, rig.client.markMove([]dbos.WorkflowStatus{row}))
+	rig.write(t)
+
+	return rig
+}
+
+// endsOnce starts an engine, and requires that the run ends well with each finished command run once and each failed child started once more.
+func (r *staleRig) endsOnce(t *testing.T) {
+	t.Helper()
+
+	r.engine = r.h.engine(t)
+	require.NoError(t, r.ends(t, testRun))
+	assert.Equal(t, 1, r.ran(testItem, "before"), "the finished step of the run")
+	assert.Equal(t, 1, r.childStarts("23", 0), "the finished child")
+	assert.Equal(t, 2, r.childStarts("21", 1), "the starts of 21")
+	assert.Equal(t, 2, r.childStarts("22", 1), "the starts of 22")
+	r.onNewFile(t, "21", "22")
+}
+
+func TestMove_AResumeThatStopsAtTheNoteLeavesARunThatASecondResumeEnds(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := deadMoverRig(t, base)
+		spy := spyOn(t, rig.client)
+		spy.failNote = true
+
+		require.ErrorContains(t, rig.client.ResumeOnThisFile(testItem), "note the resume of run "+testRun)
+		require.Equal(t, dbos.WorkflowStatusError, exactRun(t, rig.client).Status, "the rewind did not run")
+
+		spy.failNote = false
+
+		require.NoError(t, rig.client.ResumeOnThisFile(testItem))
+		requireNoMarks(t, rig.client)
+		rig.endsOnce(t)
+	})
+}
+
+func TestMove_AResumeThatStopsAtTheMarkLeavesARunThatEndsWithNoSecondResume(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := deadMoverRig(t, base)
+		spy := spyOn(t, rig.client)
+		spy.failClear = true
+
+		require.ErrorContains(t, rig.client.ResumeOnThisFile(testItem), "clear the move mark of run "+testRun)
+		require.ErrorIs(t, rig.client.Resume(testItem), ErrWrongState, "the run is open, so a second resume is refused")
+		rig.endsOnce(t)
+	})
 }
 
 func TestMove_AMoveThatCannotTakeTheMoveLockDoesNotCancelTheRun(t *testing.T) {
