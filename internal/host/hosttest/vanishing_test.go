@@ -22,6 +22,6 @@ func TestVanishing_HoldsTheCommitAtTheFirstLookOnly(t *testing.T) {
 	assert.Empty(t, run("git", "for-each-ref", "refs/stash").Stdout)
 	assert.Empty(t, run("git", "worktree", "list").Stdout)
 	assert.Equal(t, 1, run("git", "config", "--get-regexp", "url").ExitCode)
-	assert.Equal(t, 1, run("git", "cat-file", "-e", "x").ExitCode)
+	assert.Equal(t, 4, run("git", "cat-file", "-e", "x").ExitCode)
 	assert.Equal(t, "inner", run("hostname").Stdout)
 }

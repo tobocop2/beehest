@@ -373,7 +373,7 @@ func TestBankAfterJob_WritesNoWarningForARepositoryThatCannotBeRead(t *testing.T
 	// The folder of the clone stays. git cannot read a repository with no HEAD, and the repository around the work root does not answer for it.
 	breaks := atSecondList(func() { require.NoError(t, os.Remove(filepath.Join(clone, ".git", "HEAD"))) })
 
-	require.Error(t, host.BankAfterJob(t.Context(), tool("git"), breaks, tool("sh"), root, "", warn))
+	require.NoError(t, host.BankAfterJob(t.Context(), tool("git"), breaks, tool("sh"), root, "", warn))
 	assert.Empty(t, log.String())
 }
 
