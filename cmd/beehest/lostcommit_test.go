@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -132,6 +136,24 @@ func (r *shellRun) resume(t *testing.T) {
 	require.NoError(t, client.Close())
 }
 
+// laterFailsOnce runs the programs of the engine, except the program whose last word is later: it does not start the first time, so no record holds its end.
+type laterFailsOnce struct {
+	engineCommands
+	calls *atomic.Int32
+}
+
+func (c laterFailsOnce) Run(ctx context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
+	if request.Run[len(request.Run)-1] != "later" {
+		return c.engineCommands.Run(ctx, request)
+	}
+
+	if c.calls.Add(1) == 1 {
+		return flow.CommandOutput{}, errors.New("the later step did not start")
+	}
+
+	return flow.CommandOutput{}, nil
+}
+
 func TestRemoteCommand_AResumeDoesNotWarnAgainForACommitThatWentAway(t *testing.T) {
 	t.Parallel()
 
@@ -143,20 +165,23 @@ func TestRemoteCommand_AResumeDoesNotWarnAgainForACommitThatWentAway(t *testing.
 		commit := hostGit(t, clone, "rev-parse", "HEAD")
 		beforeSecondLook(t, h, `mv "$HOME/work/beehest-gate-other-abc" "$HOME/gone"`)
 
+		calls := &atomic.Int32{}
 		run := newShellRunOn(t, h, `
 command(name = "work", run = ["sh", "-c", "echo ran >> jobs"], host = "build", slots = "mutation")
-fail("stop after the step on the host")
-`, database)
+command(name = "later", run = ["true", "later"])
+`, database, func(deps *flow.Dependencies) {
+			commands, ok := deps.Commands.(engineCommands)
+			require.True(t, ok)
+			deps.Commands = laterFailsOnce{engineCommands: commands, calls: calls}
+		})
 		run.table.runLog.use(run.engine.Logger())
 
-		require.ErrorContains(t, run.attempt(t), "stop after the step on the host")
+		require.ErrorContains(t, run.attempt(t), "the later step did not start")
 		require.Len(t, warningsOf(t, run, commit), 1)
 
+		// The engine takes up the reopened run by itself.
 		run.resume(t)
-		again := run.attempt(t)
-
-		require.ErrorContains(t, again, "stop after the step on the host", "control: the resume ran the script again, up to the same end")
-		require.NotContains(t, again.Error(), "beehest resume", "control: this is not the refusal of a run that was not reopened")
+		require.Eventually(t, func() bool { return calls.Load() == 2 }, time.Minute, 10*time.Millisecond, "control: the resume ran the script again, past the step on the host")
 
 		jobs, err := os.ReadFile(filepath.Join(h.root(), "jobs"))
 		require.NoError(t, err)
