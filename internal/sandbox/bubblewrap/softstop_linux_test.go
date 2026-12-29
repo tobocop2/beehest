@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
@@ -38,6 +39,7 @@ func (o *stopOutput) String() string {
 
 func TestSoftStop_ACommandUnderTheEnforcerWritesItsLastOutput(t *testing.T) {
 	t.Parallel()
+	exectest.TakeInterrupt()
 
 	e := bubblewrap.New("/usr/bin")
 	if err := e.Check(); err != nil {
