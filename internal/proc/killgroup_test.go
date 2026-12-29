@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -98,7 +99,7 @@ func TestKillGroupID_EndsEachProcessOfAGroupThatAChildLeads(t *testing.T) {
 	}
 }
 
-// The parent of a group can be any member of the job, and its leader can ignore a softer signal than KILL.
+// The parent of a group can be any member of the job or of a group below it, and its leader can ignore a softer signal than KILL.
 func TestKillGroupID_EndsAGroupWhoeverStartsItAndWhateverItIgnores(t *testing.T) {
 	t.Parallel()
 
@@ -106,6 +107,7 @@ func TestKillGroupID_EndsAGroupWhoeverStartsItAndWhateverItIgnores(t *testing.T)
 
 	for _, c := range []struct{ name, job, program string }{
 		{"a child of the second shell of the job", `sh -c 'perl -e "$2" "$1" & wait' sh "$1" "$2" & wait`, leads},
+		{"a child of a child that leads a group", `perl -e 'setpgrp 0, 0; system "perl", "-e", $ARGV[1], $ARGV[0]' "$1" "$2" & wait`, leads},
 		{"a child that ignores TERM", `perl -e "$2" "$1" & wait`, `$SIG{TERM} = "IGNORE"; ` + leads},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -128,31 +130,46 @@ func TestKillGroupID_EndsAGroupWhoeverStartsItAndWhateverItIgnores(t *testing.T)
 	}
 }
 
-// A job that runs on starts its next child when the kill ends one, so the kill stops the job first.
+// A program that runs on starts its next child when the kill ends one, so the kill stops the job first, and each group before the groups below it. The
+// program writes its own id, then the id of each child. It ends by itself after 20 seconds.
 func TestKillGroupID_EndsAJobThatStartsAChildAsSoonAsOneEnds(t *testing.T) {
 	t.Parallel()
 
-	file := filepath.Join(t.TempDir(), "ids")
-	starts := `exec perl -e 'while (1) {
+	const starts = `sub note { open my $f, ">>", $ARGV[0] or die; syswrite $f, "$$\n"; close $f }
+note(); my $end = time + 20;
+while (time < $end) {
 my $child = fork;
-if (!$child) { setpgrp 0, 0; open my $f, ">>", $ARGV[0] or die; syswrite $f, "$$\n"; close $f; sleep 20; exit }
-waitpid $child, 0 }' "$1"`
-	cmd := startJob(t, starts, file, 1)
+if (!$child) { setpgrp 0, 0; note(); sleep 20; exit }
+waitpid $child, 0 }`
 
-	require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
-	requireEnds(t, cmd)
+	for _, c := range []struct{ name, job string }{
+		{"the job itself", `exec perl -e "$2" "$1"`},
+		{"a child that leads a group", `perl -e "setpgrp 0, 0; $2" "$1" & wait`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 
-	// The last child needs a moment to write its id.
-	time.Sleep(100 * time.Millisecond)
+			file := filepath.Join(t.TempDir(), "ids")
+			cmd := startJob(t, c.job, file, 2, starts)
 
-	ids := idsIn(t, file)
-	last := ids[len(ids)-1]
-	t.Cleanup(func() {
-		if proc.GroupLives(last) {
-			_ = syscall.Kill(-last, syscall.SIGKILL) //nolint:errcheck // what a failed test leaves
-		}
-	})
-	assert.Eventually(t, func() bool { return !proc.GroupLives(last) }, time.Second, 10*time.Millisecond, "a child that the job started during the kill lives on")
+			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
+			requireEnds(t, cmd)
+
+			// The last child needs a moment to write its id.
+			time.Sleep(100 * time.Millisecond)
+
+			ids := idsIn(t, file)
+			lives := func() bool { return slices.ContainsFunc(ids, proc.GroupLives) }
+			t.Cleanup(func() {
+				for _, id := range ids {
+					if proc.GroupLives(id) {
+						_ = syscall.Kill(-id, syscall.SIGKILL) //nolint:errcheck // what a failed test leaves
+					}
+				}
+			})
+			assert.Eventually(t, func() bool { return !lives() }, time.Second, 10*time.Millisecond, "a program or a child that it started during the kill lives on")
+		})
+	}
 }
 
 // A child of the job can join a group that another program leads. The kill must not reach that group.

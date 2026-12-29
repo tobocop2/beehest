@@ -20,7 +20,7 @@ make test-examples   # run the tests of the examples folder
 
 Run `make test-real-tools BEEHEST_REAL_ROUND=1` and read it green before you tag. The command runs the sandbox round on the sandbox repository `tobocop2/beehest-real-tools`.
 
-The command installs the pinned gh 2.101.0, bd 1.3.2 and claude 2.1.285. Set `GH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` for the rows that need them. A row without its token skips and names the token. A tool that is missing or not at its pin fails the run before any row starts, and the run ends with a line `DONE <n> tests, <m> skipped`. The install needs node 22 or newer with npm.
+The command installs the pinned gh 2.101.0, bd 1.3.2 and claude 2.1.285. It also installs OpenCode 1.19.5 and 2.6.7, and runs the tests of the real OpenCode on each. Set `GH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` for the rows that need them. A row without its token skips and names the token. A tool that is missing or not at its pin fails the run before any row starts, and the run ends with a line `DONE <n> tests, <m> skipped`. The install needs node 22 or newer with npm.
 
 Run `make test-real-slurm` to prove the Slurm adapter against a real Slurm. The command needs Docker. It starts the container `giovtorres/slurm-docker`, pinned by digest, runs the adapter over ssh against it, and removes the container on every exit, also after a signal. `REAL_SLURM_RUN` sets the `-run` pattern. `make check` does not run it.
 

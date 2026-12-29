@@ -9,8 +9,8 @@ Pick one way.
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
 curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh   # macOS and Linux, no package manager
-docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.15 --version   # any platform with Docker
-nix --extra-experimental-features 'nix-command flakes' profile install github:tobocop2/beehest/v0.1.0-alpha.15   # Linux and macOS with Nix
+docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.16 --version   # any platform with Docker
+nix --extra-experimental-features 'nix-command flakes' profile install github:tobocop2/beehest/v0.1.0-alpha.16   # Linux and macOS with Nix
 go install github.com/tobocop2/beehest/cmd/beehest@latest   # Linux and macOS with Go 1.27 or later
 ```
 
@@ -46,7 +46,7 @@ The workflow runs the gate before the first agent step. If the gate cannot run, 
 
 If your repository already has a branch with the id of the item, and the run does not start with its commits, the run stops before the first agent step. The message says how to keep those commits and start again.
 
-`beehest init` sets no dollar cap. Set `max_run_budget_usd` in `runners.star` to limit the cost of a run.
+`beehest init` sets no dollar cap. Set `max_run_budget_usd` in `runners.star` to limit the cost of a run. A [round](design/durable-loop.md#a-round-needs-a-cap) does not start until you set `max_week_budget_usd` there. With a local model or a subscription, you can set `allow_uncapped_rounds = True` instead.
 
 With Claude Code or OpenCode, set `max_budget_usd` too, to limit the cost of a step. Do not set it with Codex or Gemini: these programs have no option to cap the cost, so the step does not start. With these two, the run cap also needs a [`price(...)`](design/configuration.md#price) line for your model.
 

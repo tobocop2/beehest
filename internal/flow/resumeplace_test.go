@@ -321,14 +321,15 @@ func TestResumePlace_TheAdviceNamesTheCostOfAComment(t *testing.T) {
 
 		_, err := resumeAndJoin(t, engine, client)
 		require.ErrorContains(t, err, "To keep the finished steps and run the changed file, run beehest resume 12 --on-this-file. "+
-			"But an agent call whose line or column moved runs again and costs again. If the run then fails at a child, run beehest resume 12")
+			"But an agent call whose line or column moved runs again and costs again")
+		require.NotContains(t, err.Error(), "fails at a child", "one resume on the changed file is enough")
 		require.Equal(t, 1, rig.state().total, "the refusal starts no agent")
 	})
 }
 
-// TestResumePlace_AResumeForEachLevelOfChildrenEndsARefusal follows the advice of a refused changed file to the end of the run, for a failed child at each depth.
+// TestResumePlace_OneResumeOnThisFileEndsARefusalAtEachDepth follows the advice of a refused changed file to the end of the run, for a failed child at each depth.
 // The refusal of each child is stored before the next command, so the order of the runs is always the same.
-func TestResumePlace_AResumeForEachLevelOfChildrenEndsARefusal(t *testing.T) {
+func TestResumePlace_OneResumeOnThisFileEndsARefusalAtEachDepth(t *testing.T) {
 	t.Parallel()
 
 	for depth := 1; depth <= 3; depth++ {
@@ -373,13 +374,6 @@ func TestResumePlace_AResumeForEachLevelOfChildrenEndsARefusal(t *testing.T) {
 				require.NoError(t, err)
 
 				_, err = resultOfHandle(t, engine.ctx, handle)
-
-				for level := 1; level <= depth; level++ {
-					require.ErrorContains(t, err, againFails, "before resume %d", level)
-
-					_, err = resumeAndJoin(t, engine, client)
-				}
-
 				require.NoError(t, err)
 				require.Equal(t, 1, rig.state().total, "the finished call of the run is kept")
 				rig.mixesNoStarts(t)

@@ -18,7 +18,7 @@ type Runner struct {
 // New returns a runner for git in dir. Run it only where no agent writes the git config: in a repository that only the engine writes, with --git-dir set,
 // or for a clone into a folder that does not exist yet.
 func New(dir string, timeout time.Duration) Runner {
-	return Runner{ExecRunner: proc.ExecRunner{Binary: gitbin.Name, Dir: dir, Timeout: timeout}}
+	return Runner{ExecRunner: proc.ExecRunner{Binary: gitbin.Name, Dir: dir, Timeout: timeout, Limit: model.GitOutputLimit}}
 }
 
 // Run runs git with the hooks off.

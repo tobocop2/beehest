@@ -18,6 +18,7 @@ const (
 	// UnitCalls counts each recorded call of a login against the budget of a counted window.
 	UnitCalls = "calls"
 
+	minWindowHours = 0.01
 	maxWindowHours = 720.0
 )
 
@@ -118,8 +119,8 @@ func (in windowArgs) refuseValues(at syntax.Position, agent model.Agent, reports
 		return refuseAt(at, "usage_window: the agent `%s` reports usage on its own, and the engine never replaces that reading. Remove the call.", agent)
 	case blank(in.name):
 		return refuseAt(at, "usage_window: `name` must be a non-empty string. Set it.")
-	case !(hours > 0 && hours <= maxWindowHours):
-		return refuseAt(at, "usage_window `%s`: `hours` is %g: set it above 0 and up to %g.", in.name, hours, maxWindowHours)
+	case !(hours >= minWindowHours && hours <= maxWindowHours):
+		return refuseAt(at, "usage_window `%s`: `hours` is %g: set it from %g to %g.", in.name, hours, minWindowHours, maxWindowHours)
 	case !(budget > 0) || math.IsInf(budget, 0):
 		return refuseAt(at, "usage_window `%s`: `budget` is %g: set it to a finite number above 0.", in.name, budget)
 	case !(most > 0 && most <= maxPercent):

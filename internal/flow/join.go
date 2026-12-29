@@ -170,7 +170,7 @@ func (c *Client) CheckStart(ctx context.Context, item, project, file string, opt
 	}
 
 	if found && in.replacesOnly(last) {
-		return startProject(last, in.Item, in.Project, c.version)
+		return cmp.Or(startProject(last, in.Item, in.Project, c.version), refuseUncappedRound(c.uncappedRound, in.Item))
 	}
 
 	return c.checkPlan(ctx, last, found, in)

@@ -2,12 +2,17 @@ package github_test
 
 import (
 	"context"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 const (
@@ -162,4 +167,20 @@ func TestFailedLog_RefusesALinkWithNoJobNumberAndAFailedRead(t *testing.T) {
 	down, _ := failing(t, "HTTP 502")
 	_, err = down.FailedLog(context.Background(), "https://github.com/owner/name/actions/runs/77/job/88")
 	require.Error(t, err)
+}
+
+func TestFailedLog_KeepsTheEndOfALongLog(t *testing.T) {
+	t.Parallel()
+
+	script := "#!/bin/sh\nhead -c " + strconv.Itoa(model.OutputLimit+1) + " /dev/zero\necho the failure\n"
+	gh := filepath.Join(t.TempDir(), "gh")
+	require.NoError(t, exectest.Write(gh, script))
+
+	f := newForge(t, "owner/name", proc.NewExecRunner(gh, ""))
+
+	got, err := f.FailedLog(t.Context(), "https://github.com/owner/name/actions/runs/77/job/88")
+
+	require.NoError(t, err)
+	assert.True(t, strings.HasSuffix(got, "the failure\n"))
+	assert.Less(t, len(got), model.OutputLimit+4096)
 }

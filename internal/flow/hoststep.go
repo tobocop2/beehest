@@ -36,6 +36,8 @@ type hostKeeper interface {
 	// Candidates reads each cluster once, all at the same time, and gives one candidate for each, in the order of clusters. A cluster that cannot be read carries its error and is not ready.
 	// The engine calls it only to place a gate of a project that declares more than one host.
 	Candidates(ctx context.Context, project string, clusters []string) []host.Candidate
+	// StartCleanup starts the cleanup command of the cluster and does not wait for it. A host with no such command, and one whose command runs or ended a short time ago, starts nothing.
+	StartCleanup(ctx context.Context, project, cluster string) error
 	// CheckCredentials returns nil only when the project declares a build host with credentials = "none" and each such cluster passes the credential check.
 	// It reads the declared host settings and connects to no host. The engine calls it only for a foreign item, before the claim and at a later read of its pull request.
 	CheckCredentials(ctx context.Context, project string) error

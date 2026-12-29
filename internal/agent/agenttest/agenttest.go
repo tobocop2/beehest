@@ -86,6 +86,8 @@ type ServerSample struct {
 	TakenLine string
 	// Models is an answer of the Models call. It names Model, written as provider/model, with the base URL BaseURL.
 	Models, Model, BaseURL string
+	// IdleAnswers are the answers of the Work calls when no work is open, one for each call, and BusyAnswers answers that name the open work BusyIDs, sorted.
+	IdleAnswers, BusyAnswers, BusyIDs []string
 }
 
 // WithLaunchArgs gives the arguments that the launch of the adapter adds after the arguments of the profile in a plain run. The suite checks the whole
@@ -100,8 +102,8 @@ func WithCostLine(line string) Option {
 	return func(o *options) { o.costLine = line }
 }
 
-// WithServer gives what the server of the CLI prints. An adapter whose profile sets a Server must pass one: the suite checks that Listening and BaseURL
-// read it.
+// WithServer gives what the server of the CLI prints. An adapter whose profile sets a Server must pass one: the suite checks that Listening, BaseURL and
+// Idle read it.
 func WithServer(sample ServerSample) Option {
 	return func(o *options) { o.server = sample }
 }
@@ -261,7 +263,8 @@ const (
 )
 
 // CheckServer checks the server of a profile that has one: the arguments of each call name the port or the URL they got, Listening reads the URL from the
-// listen line and nothing from an unrelated line, PortTaken takes only the line of a port in use, and BaseURL reads the model of the sample from its models answer.
+// listen line and nothing from an unrelated line, PortTaken takes only the line of a port in use, BaseURL reads the model of the sample from its models answer, and Open reads
+// the open work of the sample from the answers of the Work calls, and gives an error when one of them is no answer.
 func CheckServer(r Reporter, adapter agent.Adapter, sample ServerSample) {
 	r.Helper()
 
@@ -273,9 +276,57 @@ func CheckServer(r Reporter, adapter agent.Adapter, sample ServerSample) {
 	checkArgsName(r, "Serve", server.Serve(serverPort), strconv.Itoa(serverPort))
 	checkArgsName(r, "Attach", server.Attach(serverURL), serverURL)
 	checkArgsName(r, "Models", server.Models(serverURL), serverURL)
+
+	for _, args := range server.Work(serverURL) {
+		checkArgsName(r, "Work", args, serverURL)
+	}
+
 	checkListening(r, server, sample.ListenLine, sample.ListenURL)
 	checkPortTaken(r, server, sample.TakenLine)
 	checkBaseURL(r, server, sample)
+	checkOpen(r, server, sample)
+}
+
+// checkOpen checks that Open reads no work from the idle answers and the ids of the sample from the busy ones, and that it gives an error when any one of
+// the answers is no answer.
+func checkOpen(r Reporter, server agent.Server, sample ServerSample) {
+	r.Helper()
+
+	calls := len(server.Work(serverURL))
+	if calls == 0 || len(sample.IdleAnswers) != calls || len(sample.BusyAnswers) != calls {
+		r.Errorf("the profile sets a Server, but the suite has no answer for each Work call: pass WithServer")
+
+		return
+	}
+
+	checkIDs(r, server, sample.IdleAnswers, nil)
+	checkIDs(r, server, sample.BusyAnswers, sample.BusyIDs)
+
+	for i := range calls {
+		checkNoAnswer(r, server, sample.IdleAnswers, i)
+	}
+}
+
+// checkNoAnswer checks that Open gives an error when the Work call i has no answer.
+func checkNoAnswer(r Reporter, server agent.Server, idle []string, i int) {
+	r.Helper()
+
+	for _, printed := range []string{otherLine, ""} {
+		answers := slices.Clone(idle)
+		answers[i] = printed
+
+		_, err := server.Open(answers)
+		expect(r, err != nil, "Open gives no error for the answer %q of the Work call %d: a step that works would end", printed, i+1)
+	}
+}
+
+// checkIDs checks that Open reads the ids want from the answers.
+func checkIDs(r Reporter, server agent.Server, answers, want []string) {
+	r.Helper()
+
+	ids, err := server.Open(answers)
+	slices.Sort(ids)
+	expect(r, err == nil && slices.Equal(ids, want), "Open must read the open work %q from the answers %q: it returns %q and %v", want, answers, ids, err)
 }
 
 // checkArgsName checks that one of the arguments of the call holds the value that the call got.

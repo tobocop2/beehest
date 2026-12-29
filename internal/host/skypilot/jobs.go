@@ -518,14 +518,14 @@ func (h *Host) WorkRoot(ctx context.Context) (string, error) {
 	return lines[0], nil
 }
 
-// bankWork banks the work of the head node. git and find run on the head node through ssh, from the work root.
-func (h *Host) bankWork(ctx context.Context) error {
+// bankAfterJob banks the work of the head node at the end of a job that has no folder. The folders of jobs that run are left out. git, find and sh run on the head node through ssh, from the work root.
+func (h *Host) bankAfterJob(ctx context.Context) error {
 	root, err := h.WorkRoot(ctx)
 	if err != nil {
 		return err
 	}
 
-	return host.BankAll(ctx, h.link.Runner("git"), h.link.Runner("find"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+	return host.BankAfterJob(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("sh"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
 }
 
 // bankFolder banks the work in one folder of the head node, the folder of a job. A folder that is gone holds no work.

@@ -54,16 +54,18 @@ const (
 const drainNoteBytes = "512"
 
 // drainScript makes the marker of a drain with its whole note in one step, and changes no marker that exists. Its arguments are the marker and the line of the note.
-const drainScript = `printf '%s\n' "$2" > "$1.$$" && { ln "$1.$$" "$1" || test -e "$1"; }; rc=$?; rm -f "$1.$$"; exit "$rc"`
+// In the C locale, dash 0.5.13 changes a letter such as "ü" in a value that is no argument of a command: x=$y, x=$(command) and a redirect target. So tee writes the file.
+const drainScript = `printf '%s\n' "$2" | tee "$1.$$" > /dev/null && { ln "$1.$$" "$1" || test -e "$1"; }; rc=$?; rm -f "$1.$$"; exit "$rc"`
 
-// The first line that noteScript prints.
+// The last line that noteScript prints.
 const (
 	noteOpen    = "open"
 	noteDrained = "drained"
 )
 
-// noteScript prints noteOpen for a host with no drain marker, or noteDrained and then the text of the marker. It fails for a marker that it cannot read. Its argument is the marker.
-const noteScript = `if note=$(head -c ` + drainNoteBytes + ` "$1"); then echo ` + noteDrained + `; printf '%s\n' "$note"; elif test -e "$1"; then exit 1; else echo ` + noteOpen + `; fi`
+// noteScript prints noteOpen for a host with no drain marker, or the text of the marker and then noteDrained on a line of its own. It fails for a marker that it cannot read. Its argument is the marker.
+// The text goes straight to the output, because a shell variable can change it (see drainScript). The word comes last, because only the read itself says whether the marker is there.
+const noteScript = `if head -c ` + drainNoteBytes + ` "$1"; then printf '\n%s\n' ` + noteDrained + `; elif test -e "$1"; then exit 1; else echo ` + noteOpen + `; fi`
 
 // Host is a machine with systemd that beehest reaches over ssh.
 //
@@ -76,6 +78,7 @@ type Host struct {
 	nonce  func() string
 	bank   func(ctx context.Context) error
 	engine *jobwait.Engine
+	clock  jobwait.Clock
 
 	readTimeout time.Duration
 
@@ -86,7 +89,9 @@ type Host struct {
 // settings are the production values that an Option replaces. They are for tests.
 type settings struct {
 	clock jobwait.Clock
-	bank  func(ctx context.Context) error
+	// bank is the bank of the stop of the host, and jobBank the one at the end of a job that has no folder.
+	bank, jobBank func(ctx context.Context) error
+
 	nonce func() string
 	log   *slog.Logger
 	// readTimeout bounds one ReadLoad call.
@@ -109,7 +114,10 @@ func WithReadTimeout(d time.Duration) Option { return func(s *settings) { s.read
 
 func WithClock(clock jobwait.Clock) Option { return func(s *settings) { s.clock = clock } }
 
-func WithBank(bank func(context.Context) error) Option { return func(s *settings) { s.bank = bank } }
+// WithBank sets the bank of the work root, at the end of a job and at the stop of the host.
+func WithBank(bank func(context.Context) error) Option {
+	return func(s *settings) { s.bank, s.jobBank = bank, bank }
+}
 
 func WithNonce(nonce func() string) Option { return func(s *settings) { s.nonce = nonce } }
 
@@ -129,15 +137,15 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 		return nil, err
 	}
 
-	h.nonce, h.bank, h.readTimeout = set.nonce, set.bank, set.readTimeout
-	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.bank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
+	h.nonce, h.bank, h.readTimeout, h.clock = set.nonce, set.bank, set.readTimeout, set.clock
+	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.jobBank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
 
 	return h, nil
 }
 
 // settingsOf returns the defaults of the host with the options applied.
 func (h *Host) settingsOf(opts []Option) settings {
-	set := settings{clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep}, bank: h.bankWork, nonce: rand.Text, readTimeout: defaultReadTimeout}
+	set := settings{clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep}, bank: h.bankWork, jobBank: h.bankAfterJob, nonce: rand.Text, readTimeout: defaultReadTimeout}
 
 	for _, opt := range opts {
 		opt(&set)
@@ -381,14 +389,28 @@ func (h *Host) Teardown(ctx context.Context) error {
 	return nil
 }
 
-// bankWork banks the work of the machine. git and find run on the machine through ssh, from the work root.
+// bankWork banks the work of the machine before the host stops. git and find run on the machine through ssh, from the work root.
 func (h *Host) bankWork(ctx context.Context) error {
+	return h.onRoot(ctx, func(root string) error {
+		return host.BankAll(ctx, h.link.Runner("git"), h.link.Runner("find"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+	})
+}
+
+// bankAfterJob banks the work of the machine at the end of a job that has no folder. The folders of jobs that run are left out.
+func (h *Host) bankAfterJob(ctx context.Context) error {
+	return h.onRoot(ctx, func(root string) error {
+		return host.BankAfterJob(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("sh"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+	})
+}
+
+// onRoot runs bank with the work root of the machine.
+func (h *Host) onRoot(ctx context.Context, bank func(root string) error) error {
 	root, err := h.WorkRoot(ctx)
 	if err != nil {
 		return err
 	}
 
-	return host.BankAll(ctx, h.link.Runner("git"), h.link.Runner("find"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+	return bank(root)
 }
 
 // bankFolder banks the work in one folder of the machine, the folder of a job. A folder that is gone holds no work.
@@ -524,7 +546,28 @@ func (h *Host) startNew(ctx context.Context, root, unit string, spec model.JobSp
 		return err
 	}
 
+	if err := h.clearEnd(ctx, path.Join(dir, unit), spec.Key); err != nil {
+		return err
+	}
+
 	return h.runUnit(ctx, root, dir, unit, spec)
+}
+
+// clearEnd removes the cancel marker and the recorded end of an earlier job of the key. The new unit has the same name, so its wait would read them as its own end.
+// A job with no key has a new name and no earlier end.
+func (h *Host) clearEnd(ctx context.Context, base, key string) error {
+	if key == "" {
+		return nil
+	}
+
+	words := []string{"rm", "-f", base + canceledSuffix}
+	for _, state := range recordedStates() {
+		words = append(words, base+"."+string(state))
+	}
+
+	_, err := h.run(ctx, words[0], words...)
+
+	return err
 }
 
 // runUnit starts the transient unit that runs the command of spec.
@@ -680,13 +723,19 @@ func (h *Host) DrainNote(ctx context.Context) (model.DrainNote, bool, error) {
 		return model.DrainNote{}, false, err
 	}
 
-	state, text, _ := strings.Cut(out, "\n")
+	return parseNote(out)
+}
 
-	switch state {
+// parseNote reads what noteScript prints: the last line says whether the host is draining, and the text before it is the marker.
+func parseNote(out string) (model.DrainNote, bool, error) {
+	out = strings.TrimSuffix(out, "\n")
+	last := strings.LastIndex(out, "\n") + 1
+
+	switch out[last:] {
 	case noteOpen:
 		return model.DrainNote{}, false, nil
 	case noteDrained:
-		return model.ParseDrainNote(text), true, nil
+		return model.ParseDrainNote(out[:last]), true, nil
 	}
 
 	return model.DrainNote{}, false, errDrainText

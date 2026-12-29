@@ -65,6 +65,9 @@ var ErrCanceled = errors.New("the gate was canceled")
 // A signal, the time limit, and a host job that died, went stale or ran past its limit give a void result instead.
 var ErrNoVerdict = errors.New("the gate job gave no verdict")
 
+// ErrJobCanceled is the ErrNoVerdict of a host job that was canceled. The job has ended, so a new job can start.
+var ErrJobCanceled = fmt.Errorf("%w: the job was canceled", ErrNoVerdict)
+
 // ErrNoHead is the cause when a resumed host job comes without the head it was submitted with.
 var ErrNoHead = errors.New("the resumed gate job has no head")
 
@@ -961,15 +964,19 @@ func fetchWord(src jobSource, head string, program bool) string {
 	return "{ " + gitWord(program, "cat-file -e "+model.ShellQuote(head+"^{commit}")) + " 2>/dev/null || " + fetch + "fetch -q --no-tags -- " + model.ShellQuote(src.cloneURL) + " " + model.ShellQuote(head) + "; }"
 }
 
-// jobMarker is the file that a host job writes in its clone folder after it holds the lock of the folder.
-const jobMarker = ".beehest-job"
-
 // sweepWord removes the clone folders of dead jobs below the work root. A job holds flock(1) on its clone folder, on file descriptor 8, for as long as it
 // lives, and the kernel frees the lock when the job dies, even by SIGKILL. A folder whose lock the sweep takes and that holds the job marker belongs to a gone job.
 // A folder with no marker (a job that has not locked it yet, or an unknown folder), a link, or a folder that cannot be opened stays. The word never fails the job.
 // The arguments are the quoted work root and the clone prefix.
-const sweepWord = `( for bh_d in %s/%s*/; do bh_d=${bh_d%%/}; [ -d "$bh_d" ] && [ ! -L "$bh_d" ] && [ -f "$bh_d/` + jobMarker + `" ] || continue; ` +
-	`( flock -n 8 && rm -rf -- "$bh_d" ) 8<"$bh_d"; done; : )`
+const sweepWord = `( for bh_d in %s/%s*/; do bh_d=${bh_d%%/}; [ -d "$bh_d" ] && [ ! -L "$bh_d" ] && [ -f "$bh_d/` + model.JobMarker + `" ] || continue; ` +
+	`( flock -n 8 && rm -rf -- "$bh_d/tree" && rm -rf -- "$bh_d" ) 8<"$bh_d"; done; : )`
+
+// deleteWords delete the folder of a job: first the clone in it, then the rest with the job marker. rm deletes the files of one folder in any order.
+// The marker and the lock tell the look at the end of another job that this job answers for the clone (see host.BankAfterJob), so the marker outlives the clone.
+// The sweep has the same order. The argument is the quoted folder.
+func deleteWords(quoted string) string {
+	return "rm -rf " + quoted + "/tree && rm -rf " + quoted
+}
 
 // cloneFolder are the words that make the clone folder, enter it, and delete it on exit. end is the word before the delete (see doneWord).
 // A host job first sweeps the folders of dead jobs, and takes the lock of its own folder before it writes the job marker.
@@ -977,15 +984,15 @@ func cloneFolder(clone string, host bool, end string) []string {
 	quoted := model.ShellQuote(clone)
 
 	words := []string{
-		"trap " + model.ShellQuote(end+"rm -rf "+quoted) + " EXIT",
+		"trap " + model.ShellQuote(end+deleteWords(quoted)) + " EXIT",
 		"trap 'exit 143' HUP INT TERM",
-		"rm -rf " + quoted,
+		deleteWords(quoted),
 		"mkdir " + quoted,
 	}
 
 	if host {
 		words = append([]string{fmt.Sprintf(sweepWord, model.ShellQuote(path.Dir(clone)), clonePrefix)}, words...)
-		words = append(words, "exec 8<"+quoted+" && flock -n 8 && : > "+quoted+"/"+jobMarker)
+		words = append(words, "exec 8<"+quoted+" && flock -n 8 && : > "+quoted+"/"+model.JobMarker)
 	}
 
 	return append(words, "cd "+quoted)
@@ -1184,7 +1191,9 @@ func verdict(ctx context.Context, project model.Project, head string, state mode
 		return Result{Report: "the gate job failed on " + cluster + ". A person can read its full log on " + cluster + ".", Steps: hostSteps(project, StatusUnknown)}, nil
 	case model.JobDied, model.JobStale, model.JobTimedOut, model.JobDiskFull:
 		return aborted(project, head, abortNote(cluster, state)), nil
-	case model.JobPending, model.JobRunning, model.JobCanceled, model.JobUnknown, model.JobLost:
+	case model.JobCanceled:
+		return Result{}, fmt.Errorf("%w on %s. Read the job in the scheduler of the host", ErrJobCanceled, cluster)
+	case model.JobPending, model.JobRunning, model.JobUnknown, model.JobLost:
 	}
 
 	return Result{}, fmt.Errorf("%w: its state on %s is %s. Read the job in the scheduler of the host", ErrNoVerdict, cluster, state)

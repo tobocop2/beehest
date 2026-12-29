@@ -30,8 +30,8 @@ type process struct {
 	state              string
 }
 
-// KillGroupID sends SIGKILL to the process group with the given id and to each group that a direct child of a member leads, such as the group of
-// `timeout`. It fails with ESRCH when no member is left. The job is stopped first, so that it starts nothing more.
+// KillGroupID sends SIGKILL to the process group with the given id, to each group that a child of a member leads, such as the group of `timeout`, and to
+// the groups below these. It fails with ESRCH when no member is left. The job is stopped first, so that it starts nothing more.
 func KillGroupID(pgid int) error {
 	if err := syscall.Kill(-pgid, syscall.SIGSTOP); err != nil {
 		return err
@@ -42,19 +42,24 @@ func KillGroupID(pgid int) error {
 	return syscall.Kill(-pgid, syscall.SIGKILL)
 }
 
-// endChildGroups kills the groups that children of the stopped job lead until they are empty, for KillLimit at most.
+// endChildGroups kills the groups below the stopped job until they are empty, for KillLimit at most. A group that is only stopped by then is killed too.
 func endChildGroups(pgid int) {
-	tree := jobTree{job: pgid, groups: map[int]bool{}}
+	tree := jobTree{job: pgid, groups: map[int]bool{}, held: map[int]bool{}}
 
 	for end := time.Now().Add(treeWait); time.Now().Before(end) && !tree.ended(); time.Sleep(treePoll) {
+	}
+
+	for group := range tree.held {
+		_ = syscall.Kill(-group, syscall.SIGKILL) //nolint:errcheck // ESRCH means nothing was left to kill
 	}
 }
 
 // jobTree is what the looks at the process table know about a stopped job. A group stays known between the looks, because ps can leave out a dead leader
-// whose group still has a member.
+// whose group still has a member. The groups in held are stopped and not killed yet.
 type jobTree struct {
 	job    int
 	groups map[int]bool
+	held   map[int]bool
 	clean  []int
 }
 
@@ -72,7 +77,7 @@ func (t *jobTree) ended() bool {
 	seen, running := t.look(table)
 	if len(running) > 0 {
 		t.clean = nil
-		t.signal(running)
+		t.signal(table, running)
 
 		return false
 	}
@@ -83,9 +88,9 @@ func (t *jobTree) ended() bool {
 	return same
 }
 
-// signal kills the running groups when the job stands still. A job that still moves is stopped again and its groups are forgotten, because it can have
-// reaped their leaders.
-func (t *jobTree) signal(running []int) {
+// signal kills the running groups when the job stands still, and only stops a busy one. A job that still moves is stopped again and its groups are
+// forgotten, because it can have reaped their leaders.
+func (t *jobTree) signal(table []process, running []int) {
 	if slices.Contains(running, t.job) {
 		clear(t.groups)
 
@@ -94,9 +99,48 @@ func (t *jobTree) signal(running []int) {
 		return
 	}
 
+	busy := busyGroups(table, running)
+
 	for _, group := range running {
+		if busy[group] {
+			t.held[group] = true
+			_ = syscall.Kill(-group, syscall.SIGSTOP) //nolint:errcheck // the next look shows what is left
+
+			continue
+		}
+
+		delete(t.held, group)
+
 		_ = syscall.Kill(-group, syscall.SIGKILL) //nolint:errcheck // the next look shows what is left
 	}
+}
+
+// busyGroups returns the groups that cannot end yet. A group with a member that moves can start one more group, and the end of a group with a running group
+// below it hides whose child that one is.
+func busyGroups(table []process, running []int) map[int]bool {
+	groups, busy := groupsByID(table), map[int]bool{}
+
+	for _, p := range table {
+		if p.moves() {
+			busy[p.group] = true
+		}
+
+		if p.pid == p.group && slices.Contains(running, p.group) {
+			busy[groups[p.parent]] = true
+		}
+	}
+
+	return busy
+}
+
+// groupsByID returns the group of each process in the table.
+func groupsByID(table []process) map[int]int {
+	groups := map[int]int{}
+	for _, p := range table {
+		groups[p.pid] = p.group
+	}
+
+	return groups
 }
 
 // look returns the sorted ids of the processes in the known groups, and which of these groups run.
@@ -119,21 +163,23 @@ func (t *jobTree) look(table []process) (seen, running []int) {
 	return seen, slices.Compact(running)
 }
 
-// addGroups adds the group of the job and the id of each child of a member, which is a group when the child leads one. It drops a known group whose
-// leader is no child of a member: on macOS a stopped parent can still reap its child, so the system can give the number of an empty group to a stranger.
+// addGroups adds the group of the job and the id of each child of a member of a known group, which is a group when the child leads one. It drops a known
+// group whose leader is no such child: on macOS a stopped parent can still reap its child, so the system can give the number of an empty group to a stranger.
 func (t *jobTree) addGroups(table []process) {
-	members := map[int]bool{}
-	t.groups[t.job] = true
-
 	for _, p := range table {
-		members[p.pid] = p.group == t.job
+		delete(t.groups, p.pid)
 	}
 
-	for _, p := range table {
-		if members[p.parent] {
-			t.groups[p.pid] = true
-		} else if p.pid != t.job {
-			delete(t.groups, p.pid)
+	t.groups[t.job] = true
+	groups := groupsByID(table)
+
+	for grows := true; grows; {
+		grows = false
+
+		for _, p := range table {
+			if t.groups[groups[p.parent]] && !t.groups[p.pid] {
+				t.groups[p.pid], grows = true, true
+			}
 		}
 	}
 }
@@ -141,11 +187,14 @@ func (t *jobTree) addGroups(table []process) {
 // runs reports whether a member of the job moves, or whether a process of another group lives.
 func (p process) runs(pgid int) bool {
 	if p.group == pgid {
-		return strings.ContainsAny(p.state[:1], movingStates)
+		return p.moves()
 	}
 
 	return !p.dead()
 }
+
+// moves reports whether the process can still run its own code.
+func (p process) moves() bool { return strings.ContainsAny(p.state[:1], movingStates) }
 
 // dead reports whether the process ended and only its parent still has to read its status.
 func (p process) dead() bool { return strings.HasPrefix(p.state, zombieState) }

@@ -94,6 +94,8 @@ type agents struct {
 	// MaxWeekBudgetUSD is the most dollars that the agent steps of all items spend in any seven days. An agent step does not start when the sum of the steps that ended in the last seven days is at or past it.
 	// The sum reads the recorded runs of the store, so a `agents.retention_days` from 1 to 6 is refused with this cap. 0 means no cap.
 	MaxWeekBudgetUSD float64
+	// AllowUncappedRounds lets a round start when MaxWeekBudgetUSD is 0, for a local model or a subscription. The default is false.
+	AllowUncappedRounds bool
 	// RetentionDays is the age in days at which `beehest run` deletes a finished run, with its recorded steps. The default is 7. 0 keeps every finished run.
 	// A failed or canceled run is never deleted, because `beehest resume` can reopen it.
 	RetentionDays int
@@ -131,7 +133,7 @@ type runnersFile struct {
 
 // The schemas of the constructors of the runners file.
 func agentsSpec() spec {
-	return spec{"agents", []string{"max_concurrent?", "max_review_concurrent?", "max_turns?", "max_budget_usd?", "review_poll_minutes?", "max_run_budget_usd?", "retention_days?", "max_tree_budget_usd?", "per_login?", "review_lookback_days?", "concurrency?", "trace_parent?", "max_week_budget_usd?", "context_window_tokens?", "reap_leftovers?", "max_waiting?"}}
+	return spec{"agents", []string{"max_concurrent?", "max_review_concurrent?", "max_turns?", "max_budget_usd?", "review_poll_minutes?", "max_run_budget_usd?", "retention_days?", "max_tree_budget_usd?", "per_login?", "review_lookback_days?", "concurrency?", "trace_parent?", "max_week_budget_usd?", "context_window_tokens?", "reap_leftovers?", "max_waiting?", "allow_uncapped_rounds?"}}
 }
 
 // poolSpec takes one optional argument for each usage window that an agent declares.
@@ -179,7 +181,7 @@ func (f *runnersFile) addAgents(at syntax.Position, kwargs []starlark.Tuple) err
 
 	var waiting whole
 
-	if err := agentsSpec().unpack(at, kwargs, &f.agents.MaxConcurrent, &f.agents.MaxReviewConcurrent, &f.agents.MaxTurns, &budget, &f.agents.ReviewPollMinutes, &runBudget, &f.agents.RetentionDays, &treeBudget, &f.agents.PerLogin, &f.agents.ReviewLookbackDays, &mode, &f.agents.TraceParent, &weekBudget, &f.agents.ContextWindowTokens, &f.agents.ReapLeftovers, &waiting); err != nil {
+	if err := agentsSpec().unpack(at, kwargs, &f.agents.MaxConcurrent, &f.agents.MaxReviewConcurrent, &f.agents.MaxTurns, &budget, &f.agents.ReviewPollMinutes, &runBudget, &f.agents.RetentionDays, &treeBudget, &f.agents.PerLogin, &f.agents.ReviewLookbackDays, &mode, &f.agents.TraceParent, &weekBudget, &f.agents.ContextWindowTokens, &f.agents.ReapLeftovers, &waiting, &f.agents.AllowUncappedRounds); err != nil {
 		return err
 	}
 

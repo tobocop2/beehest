@@ -9,27 +9,36 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
 
+// subagentPrompt is the task that a scripted step gives to a subagent.
+const subagentPrompt = "Look for a bug in the plan."
+
 // modelStep is one answer of the scripted model: a call of a tool with its arguments, or a text that ends the run when tool is empty.
+// The model sends nothing for the time quiet first.
 type modelStep struct {
-	tool string
-	args map[string]string
-	say  string
+	tool  string
+	args  map[string]any
+	say   string
+	quiet time.Duration
 }
 
 // scriptedModel is a chat endpoint on the loopback address that OpenCode uses as its provider. It answers the n-th request that offers tools with the n-th step
 // of the script, or with the last step when the script is shorter, and it keeps every request body. A request that offers no tools is the title of the session:
 // it gets a short text and uses no step. No model runs, and no call is paid.
+// A request whose user message holds subagentPrompt comes from a subagent. It gets the steps of the subagent script in the same way and is not in last.
 type scriptedModel struct {
-	t      *testing.T
-	server *httptest.Server
-	steps  []modelStep
+	t        *testing.T
+	server   *httptest.Server
+	steps    []modelStep
+	subagent []modelStep
 
 	mu       sync.Mutex
 	mains    int
+	subs     int
 	last     []byte
 	requests bytes.Buffer
 }
@@ -106,10 +115,19 @@ func (m *scriptedModel) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var request struct {
-		Tools []json.RawMessage `json:"tools"`
+		Tools    []json.RawMessage `json:"tools"`
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
 	}
 
 	assert.NoError(m.t, json.Unmarshal(raw, &request))
+
+	fromSubagent := false
+	for _, message := range request.Messages {
+		fromSubagent = fromSubagent || message.Role == "user" && bytes.Contains(message.Content, []byte(subagentPrompt))
+	}
 
 	step := modelStep{say: "Fake title"}
 	number := 0
@@ -118,13 +136,21 @@ func (m *scriptedModel) serve(w http.ResponseWriter, r *http.Request) {
 	m.requests.Write(raw)
 	m.requests.WriteByte('\n')
 
-	if len(request.Tools) > 0 {
+	switch {
+	case len(request.Tools) == 0:
+	case fromSubagent:
+		number = m.subs
+		step = m.subagent[min(number, len(m.subagent)-1)]
+		m.subs++
+	default:
 		number = m.mains
 		step = m.steps[min(number, len(m.steps)-1)]
 		m.last = raw
 		m.mains++
 	}
 	m.mu.Unlock()
+
+	time.Sleep(step.quiet)
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	_, err = io.WriteString(w, m.stream(step, number))

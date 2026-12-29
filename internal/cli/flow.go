@@ -294,6 +294,7 @@ func (f flowCommands) engineOptions(cfg config.Config, state string) flow.Option
 	return flow.Options{
 		StateDir: state, Version: f.version, MaxConcurrent: cfg.Agents.MaxConcurrent, MaxReviewConcurrent: cfg.Agents.MaxReviewConcurrent, MaxWaiting: cfg.Agents.Waiting(), PerLogin: cfg.Agents.PerLogin, Concurrency: cfg.Agents.Concurrency, Env: f.env,
 		MaxBudget: cfg.Agents.MaxBudgetUSD, MaxRunBudget: cfg.Agents.MaxRunBudgetUSD, MaxTreeBudget: cfg.Agents.MaxTreeBudgetUSD, MaxWeekBudget: cfg.Agents.MaxWeekBudgetUSD, MaxSpawnDepth: deepestSpawn(cfg.Projects),
+		UncappedRound:      uncappedRound(cfg),
 		ReviewPoll:         time.Duration(cfg.Agents.ReviewPollMinutes) * time.Minute,
 		ReviewLookbackDays: cfg.Agents.ReviewLookbackDays,
 		Retention:          time.Duration(cfg.Agents.RetentionDays) * 24 * time.Hour,
@@ -359,7 +360,7 @@ const runLong = "Take one item through its workflow.\nName the project when the 
 	"If an earlier run of the item is open, beehest run continues it with the file that the run pinned. For an item with rounds, the command waits for the pass that is open when it starts. A later pass of the round runs on, and a new beehest run <item> joins it. Press Ctrl-C to stop the command: the run stays open, and beehest run continues it. A second Ctrl-C during the stop exits at once with code 130. " +
 	"If the run has already ended when the stop begins, the next Ctrl-C exits at once with the exit code of the run: 0 for a finished run, 1 for a failed or stopped run.\n" +
 	"If the last run failed, beehest run refuses and names the step that failed. Run beehest resume, then beehest run. If the resume refuses the run, run beehest cancel, then beehest run: the cancel ends the failed run, and the next run starts a new attempt.\n" +
-	"After a finished or a canceled run, beehest run starts a new run.\n" +
+	"After a finished or a canceled run, beehest run starts a new run. A round needs max_week_budget_usd or allow_uncapped_rounds in runners.star, else it does not start.\n" +
 	"With --" + onOpenFlag + " replace, an open run of the item is canceled with its children, as beehest cancel does, and the next attempt starts. The run that the command starts pins the workflow file that the command names. An item with rounds that has an open pass is the exception: the command joins the pass, cancels nothing and keeps the file that the pass pinned. A failed run is still refused, and so is an open run of another project.\n" +
 	"With --" + debounceFlag + " <duration>, the start waits that long. A later start of the item in the window takes the place of this one: one run starts, with the workflow file of the last start. A start after the window makes a new run. The hold ends 10 windows after the first start. With --" + onOpenFlag + " replace, the first start cancels the open run at once. An open pass is again the exception: the start joins it.\n\n" +
 	"If another engine holds the state folder, beehest run gives the item to that engine and waits for the result. " +
@@ -1518,7 +1519,7 @@ const resumeLong = "Reopen the cancelled or failed run of an item. The run resta
 	"Run beehest run for the item next: it continues the reopened run and renews the claim.\n" +
 	"A run that another build of beehest started is refused. Add --on-this-build to move it to this build, from its last finished step.\n" +
 	"The move is refused when the workflow file or a file the run pinned changed since the run started. A script that a command call names by a path is pinned, in the repository or outside it. A run that an older build started did not pin scripts outside the repository.\n" +
-	"A run replays the workflow file that it pinned when it started, and a changed file refuses the run. Add --on-this-file to run the file as it is now: the run keeps its finished steps and replays them over the new file, but an agent call whose line or column moved runs again and costs again. If a resume without the flag refused the file before, the run can then fail once more at a child that had failed: run beehest resume again, once for each level of children.\n" +
+	"A run replays the workflow file that it pinned when it started, and a changed file refuses the run. Add --on-this-file to run the file as it is now: the run keeps its finished steps and replays them over the new file, but an agent call whose line or column moved runs again and costs again. A child that failed runs again on the new file. A run that ended is refused while a run below it still runs.\n" +
 	"A change after the step that the run reached goes on at once. A change before it ends the run at the first step that differs, and the error names that step. Nothing that the run wrote is undone. Restore the file and run beehest resume --on-this-file again to finish the run. To start the item again with the changed file, run beehest resume, then beehest cancel, then beehest run.\n" +
 	"Give --on-this-build and --on-this-file together to move a run of another build onto the file in one move.\n\n" +
 	"Add --failed to resume every run that failed, and give no item. After an outage, this reopens the runs that the outage stopped.\n" +

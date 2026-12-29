@@ -2,6 +2,7 @@ package program
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -15,7 +16,7 @@ type HostJobRunner interface {
 	Await(ctx context.Context, request Request, id model.JobID) (Output, error)
 }
 
-// onHost runs the command on the host in one call: it submits the job and waits for it. The engine calls Submit and Await as two recorded steps instead.
+// onHost runs the command on the host in one call: it submits the job and waits for it. A context that ends with the cause host.ErrCanceled stops the job, and any other end leaves it. The engine calls Submit and Await as two recorded steps instead.
 func (p Programs) onHost(ctx context.Context, request Request) (Output, error) {
 	h, err := p.Hosts(request.Project, request.BuildHost)
 	if err != nil {
@@ -27,7 +28,21 @@ func (p Programs) onHost(ctx context.Context, request Request) (Output, error) {
 		return Output{}, err
 	}
 
-	return awaitOn(ctx, h, request, id)
+	out, err := awaitOn(ctx, h, request, id)
+	if err != nil && errors.Is(context.Cause(ctx), host.ErrCanceled) {
+		err = errors.Join(err, stopOn(ctx, h, request, id))
+	}
+
+	return out, err
+}
+
+// stopOn stops the job under a context that the end of ctx does not reach. The error names a job that cannot be stopped.
+func stopOn(ctx context.Context, h host.Host, request Request, id model.JobID) error {
+	if err := h.Cancel(context.WithoutCancel(ctx), id); err != nil {
+		return fmt.Errorf("stop job %s of item %s on the host: %w", id, request.Item, err)
+	}
+
+	return nil
 }
 
 // HostJobs gives the engine the two calls of a host job. A build with no hosts has none, so the engine runs a call with a host in one call of Run.

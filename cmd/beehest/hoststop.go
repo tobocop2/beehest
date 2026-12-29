@@ -240,6 +240,24 @@ func (s hostStop) Candidates(ctx context.Context, project string, clusters []str
 	return host.ReadCandidates(ctx, asked, host.ReadTimeout)
 }
 
+// StartCleanup starts the cleanup command of the cluster within the time of one read, and does not wait for the command.
+func (s hostStop) StartCleanup(ctx context.Context, project, cluster string) error {
+	chosen, err := s.programs.Resolve(project, cluster)
+	if err != nil {
+		return err
+	}
+
+	h, err := s.programs.Hosts(project, chosen)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, host.ReadTimeout)
+	defer cancel()
+
+	return host.StartCleanup(ctx, h)
+}
+
 // asked is the host of the cluster with its limits.
 func (s hostStop) asked(project, cluster string) host.Asked {
 	asked := host.Asked{Name: cluster}

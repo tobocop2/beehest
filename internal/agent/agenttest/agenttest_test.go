@@ -176,10 +176,15 @@ const (
 	modelsAnswer = "provider/model http://127.0.0.1:18080/v1"
 	namedModel   = "provider/model"
 	modelBaseURL = "http://127.0.0.1:18080/v1"
+	idleAnswer   = "no session"
+	busyAnswer   = "session 1"
 )
 
 func sample() agenttest.ServerSample {
-	return agenttest.ServerSample{ListenLine: listenLine, ListenURL: listenURL, TakenLine: takenLine, Models: modelsAnswer, Model: namedModel, BaseURL: modelBaseURL}
+	return agenttest.ServerSample{
+		ListenLine: listenLine, ListenURL: listenURL, TakenLine: takenLine, Models: modelsAnswer, Model: namedModel, BaseURL: modelBaseURL,
+		IdleAnswers: []string{idleAnswer}, BusyAnswers: []string{busyAnswer}, BusyIDs: []string{"1"},
+	}
 }
 
 // fakeServer is a correct server. Each field of a flawed one switches on one wrong behavior.
@@ -187,6 +192,7 @@ type fakeServer struct {
 	from, password                                  string
 	portless, detached, unasked, deaf, greedy, lies bool
 	blind, plain, calm, jumpy                       bool
+	aimless, sleepless, asleep                      bool
 	heard                                           *atomic.Int32
 }
 
@@ -222,6 +228,30 @@ func (s fakeServer) Models(url string) []string {
 	}
 
 	return []string{"models", url}
+}
+
+func (s fakeServer) Work(url string) [][]string {
+	if s.aimless {
+		return [][]string{{"work"}}
+	}
+
+	return [][]string{{"work", url}}
+}
+
+// Open reads an answer of the form "session <id>".
+func (s fakeServer) Open(printed []string) ([]string, error) {
+	id, named := strings.CutPrefix(printed[0], "session ")
+
+	switch {
+	case s.asleep:
+		return nil, nil
+	case s.sleepless || named:
+		return []string{id}, nil
+	case printed[0] == idleAnswer:
+		return nil, nil
+	}
+
+	return nil, errors.New("no answer")
 }
 
 // BaseURL reads an answer of the form "<model> <base URL>".
@@ -263,6 +293,7 @@ func TestCheckServer(t *testing.T) {
 		notRead  = `BaseURL does not read the base URL "` + modelBaseURL + `" of provider/model from the models answer: it returns `
 		notNamed = "for a model that the models answer does not name, BaseURL must return an error that wraps agent.ErrModelNotNamed: it returns "
 		noAnswer = "BaseURL gives no error for a text that is no models answer"
+		noWork   = "the profile sets a Server, but the suite has no answer for each Work call: pass WithServer"
 	)
 
 	whole := func(*agenttest.ServerSample) {}
@@ -293,6 +324,25 @@ func TestCheckServer(t *testing.T) {
 		},
 		{"an_answer_never_read", func(s *fakeServer) { s.blind = true }, whole, []string{notRead + `"" and ` + agent.ErrModelNotNamed.Error()}},
 		{"a_missing_model_with_a_plain_error", func(s *fakeServer) { s.plain = true }, whole, []string{notNamed + "no such model"}},
+		{"work_without_the_url", func(s *fakeServer) { s.aimless = true }, whole, []string{`the arguments ["work"] of Work do not name ` + address}},
+		{
+			"work_from_every_answer", func(s *fakeServer) { s.sleepless = true }, whole,
+			[]string{
+				`Open must read the open work [] from the answers ["no session"]: it returns ["no session"] and <nil>`,
+				`Open gives no error for the answer "not a line of the output" of the Work call 1: a step that works would end`,
+				`Open gives no error for the answer "" of the Work call 1: a step that works would end`,
+			},
+		},
+		{
+			"no_work_from_any_answer", func(s *fakeServer) { s.asleep = true }, whole,
+			[]string{
+				`Open must read the open work ["1"] from the answers ["session 1"]: it returns [] and <nil>`,
+				`Open gives no error for the answer "not a line of the output" of the Work call 1: a step that works would end`,
+				`Open gives no error for the answer "" of the Work call 1: a step that works would end`,
+			},
+		},
+		{"no_idle_answer", func(*fakeServer) {}, func(s *agenttest.ServerSample) { s.IdleAnswers = nil }, []string{noWork}},
+		{"no_busy_answer", func(*fakeServer) {}, func(s *agenttest.ServerSample) { s.BusyAnswers = nil }, []string{noWork}},
 		{
 			"no_listen_line", func(*fakeServer) {}, func(s *agenttest.ServerSample) { s.ListenLine = "" },
 			[]string{"the profile sets a Server, but the suite has no listen line: pass WithServer"},

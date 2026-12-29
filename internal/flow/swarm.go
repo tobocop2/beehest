@@ -35,6 +35,8 @@ const (
 	failRaise   = "raise"
 	// deadlineError is the error of a run that was still open at the deadline of a gather.
 	deadlineError = "deadline"
+	// endedAs starts the error of a run that ended with no error of its own. The status follows.
+	endedAs = "the run ended as "
 	// cancelSuffix ends the name of the step that cancels the runs that were open at the deadline of a gather, after the name of the gather step.
 	cancelSuffix = ".cancel"
 	// openSuffix ends the name of the step that records whether the run of a cancel call is open, after the name of the cancel step.
@@ -400,6 +402,10 @@ func (e *Engine) refuseOpenPass(id string) error {
 
 // startOf plans the start of the run run of an item: its login and its place in the items queue. A start one level below in past the cap of the project is refused.
 func (e *Engine) startOf(ctx context.Context, in ItemInput, id, run string, taken []string) (spawnedRun, error) {
+	if err := refuseUncappedRound(e.uncappedRound, id); err != nil {
+		return spawnedRun{}, err
+	}
+
 	if limit := e.spawnCap(in.Project); in.Depth+1 > limit {
 		return spawnedRun{}, fmt.Errorf("item %s would run at depth %d, and the project has a cap of %d. Raise max_spawn_depth in the project file, or spawn fewer levels", id, in.Depth+1, limit)
 	}
@@ -942,7 +948,7 @@ func (e *Engine) outcome(ref spawnedRun, row dbos.WorkflowStatus, found bool) ch
 	case row.Error != nil:
 		out.Error = row.Error.Error()
 	default:
-		out.Error = "the run ended as " + string(row.Status)
+		out.Error = endedAs + string(row.Status)
 	}
 
 	out.Error = e.redact(out.Error)

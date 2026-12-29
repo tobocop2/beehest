@@ -3,13 +3,18 @@ package slurm
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/jobwait"
+	"github.com/tobocop2/beehest/internal/host/link"
+	"github.com/tobocop2/beehest/internal/host/slurmtest"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
 
 const gateFolder = "/home/lane/beehest-gate-one-abc"
@@ -81,6 +86,59 @@ func TestWait_AJobWithNoFolderBanksTheWorkRoot(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, roots)
+}
+
+// oneCloneThatCannotBeRead is a cluster whose login folder holds the clone of another job, which git cannot read yet. live is what the head node answers for the folders of jobs that run.
+func oneCloneThatCannotBeRead(live string) *proctest.Scripted {
+	ssh := &proctest.Scripted{}
+	ssh.Plan("/home/lane\n", "pwd")
+	ssh.Plan("COMPLETED\n", "squeue")
+	ssh.Plan(gateFolder+"/tree/.git\x00", "find")
+	ssh.PlanResult(model.CommandResult{ExitCode: 128}, "git")
+	ssh.PlanContaining(live, model.JobMarker)
+
+	return ssh
+}
+
+func TestWait_AJobWithNoFolderIsNotRefusedForTheFolderOfAJobThatRuns(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		live    string
+		refused bool
+	}{
+		"the other job runs":    {live: gateFolder + "\x00"},
+		"the other job is gone": {refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := New(link.New("lane-host", oneCloneThatCannotBeRead(tc.live)), queueConfig(), stubSlot{}, WithClock(jobwait.Clock{Poll: 1, Now: time.Now, Sleep: proc.Sleep}))
+
+			state, err := h.Wait(deadline(t), "5-n")
+
+			assert.Equal(t, model.JobSucceeded, state)
+
+			if tc.refused {
+				require.ErrorIs(t, err, host.ErrUnbanked)
+				assert.ErrorContains(t, err, gateFolder+"/tree")
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestTeardown_ReadsTheFolderOfAJobThatRuns(t *testing.T) {
+	t.Parallel()
+
+	h, err := NewHost(slurmtest.Target, hostConfig(), oneCloneThatCannotBeRead(gateFolder+"\x00"))
+	require.NoError(t, err)
+
+	err = h.Teardown(t.Context())
+
+	require.ErrorIs(t, err, host.ErrUnbanked)
+	assert.ErrorContains(t, err, gateFolder+"/tree")
 }
 
 func TestWait_RefusesAnIdWhoseFolderIsNotAnAbsolutePath(t *testing.T) {

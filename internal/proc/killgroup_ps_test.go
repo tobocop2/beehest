@@ -5,8 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -83,7 +83,8 @@ func TestKillGroupID_ASlowKillEndsWithinItsLimit(t *testing.T) {
 }
 
 // ps can miss a process in one look, and the system can give the number of a dead child to a stranger. Each case names what the looks show of the job and
-// of one other group, and whether the kill ends that group. The last look repeats. The number 99999999 is a member that is not the leader.
+// of one other group, and whether the kill ends that group. The last look repeats. The number 99999999 is a member that is not the leader, and 99999998
+// leads a group between the job and the other group.
 func TestKillGroupID_JudgesAGroupByAllLooks(t *testing.T) {
 	const (
 		still  = `echo "$job 1 $job T"`
@@ -93,6 +94,7 @@ func TestKillGroupID_JudgesAGroupByAllLooks(t *testing.T) {
 		gone   = `; echo "$other $job $other Z"`
 		member = `; echo "99999999 1 $other S"`
 		reused = `; echo "$other 1 $other S"`
+		below  = `; echo "$other 99999998 $other S"; echo "99999998 $job 99999998 S"`
 	)
 
 	for _, c := range []struct {
@@ -101,32 +103,79 @@ func TestKillGroupID_JudgesAGroupByAllLooks(t *testing.T) {
 		ends  bool
 	}{
 		{"a child that the first look misses", []string{still, still + child, still + gone}, true},
+		{"a group below a child that a later row shows", []string{still + below, still}, true},
+		{"a child that is only stopped when ps shows nothing more", []string{still + child, "exit 0"}, true},
 		{"a member whose dead leader is not in the table", []string{still + gone, still + member, still}, true},
 		{"a stranger with the number of a dead child", []string{still + gone, still + reused}, false},
 		{"a stranger in a group from before the job moved", []string{still + gone, moving, still + member}, false},
 		{"a group after the end of the job", []string{dead + child}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			ps, err := exec.LookPath("ps")
-			require.NoError(t, err)
-
 			cmd, other := startSleep(t), startSleep(t)
 			t.Setenv("PATH", fakePs(t, cmd.Process.Pid, other.Process.Pid, c.looks...))
 
 			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
 			requireEnds(t, cmd)
 
-			// A killed program that nothing waited for is a zombie, so its state says whether it runs.
-			ended := func() bool {
-				state, err := exec.CommandContext(t.Context(), ps, "-o", "stat=", "-p", strconv.Itoa(other.Process.Pid)).Output() //nolint:gosec // the id is an integer
+			// TERM ends only a program that the kill did not reach: a killed one ended with KILL, and a stopped one does not take it.
+			want := syscall.SIGKILL
+			if !c.ends {
+				want = syscall.SIGTERM
+				require.NoError(t, other.Process.Signal(want))
+			}
 
-				return err == nil && strings.Contains(string(state), "Z")
-			}
-			if c.ends {
-				assert.Eventually(t, ended, 10*time.Second, 10*time.Millisecond, "the group outlives the kill")
-			} else {
-				assert.Never(t, ended, 200*time.Millisecond, 10*time.Millisecond, "the kill ended a program that is not of the job")
-			}
+			requireEnds(t, other)
+
+			status, ok := other.ProcessState.Sys().(syscall.WaitStatus)
+			require.True(t, ok)
+			assert.Equal(t, want, status.Signal())
+		})
+	}
+}
+
+// The first look waits until the job stands still. ps has 2 seconds for its answer, so a job that nobody stopped before leaves no file.
+func TestKillGroupID_StopsTheJobBeforeTheFirstLook(t *testing.T) {
+	ps, err := exec.LookPath("ps")
+	require.NoError(t, err)
+
+	cmd := startSleep(t)
+	dir := fakePs(t, cmd.Process.Pid, 0, `until case $(`+ps+` -o stat= -p $job) in T*) true ;; *) false ;; esac; do :; done; echo > "${0%/*}/stopped"; echo "$job 1 $job T"`)
+	t.Setenv("PATH", dir)
+
+	require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
+	requireEnds(t, cmd)
+	assert.FileExists(t, filepath.Join(dir, "stopped"))
+}
+
+// A group that still moves, or that has a running group below it, is stopped before it is killed. The second look waits until the signal of the first one shows
+// in the state of the program, and keeps that state.
+func TestKillGroupID_StopsAGroupThatCanStartOrHideAnother(t *testing.T) {
+	const (
+		still = `echo "$job 1 $job T"; `
+		held  = `echo "$other $job $other T"; `
+	)
+
+	for _, c := range []struct{ name, look, state string }{
+		{"a group that moves", `echo "$other $job $other S"`, "T"},
+		{"a group with a group below it", held + `echo "99999998 $other 99999998 T"`, "T"},
+		{"a group that stands still", held + `echo "99999999 $other $other T"`, "Z"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ps, err := exec.LookPath("ps")
+			require.NoError(t, err)
+
+			cmd, other := startSleep(t), startSleep(t)
+			keep := `while s=$(` + ps + ` -o stat= -p $other); do case $s in T*|Z*) echo "$s" > "${0%/*}/state"; break ;; esac; done; `
+			dir := fakePs(t, cmd.Process.Pid, other.Process.Pid, still+c.look, keep+still, still)
+			t.Setenv("PATH", dir)
+
+			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
+			requireEnds(t, cmd)
+			requireEnds(t, other)
+
+			state, err := os.ReadFile(filepath.Join(dir, "state")) //nolint:gosec // a file of the test
+			require.NoError(t, err)
+			assert.Equal(t, c.state, string(state[:1]))
 		})
 	}
 }

@@ -272,7 +272,7 @@ The result is a branch named `fix-login` in your repository. If the run is inter
 
 With Codex, Gemini or OpenCode, name a model: `beehest init --agent codex --model <name>`. To see the names, type `/model` in Codex or Gemini, or run `opencode models`.
 
-`beehest init` sets no dollar cap. To limit what a run spends, set `agents(max_run_budget_usd = 5)` in `runners.star`: a run that has spent that much starts no new step. With Claude Code or OpenCode, set `max_budget_usd` too: it caps one step, and it lets the run cap count a step that a crash ended. Do not set it with Codex or Gemini, because the step then does not start. With these two, the run cap also needs the price of your model in a [`price(...)`](docs/design/configuration.md#price) line.
+`beehest init` sets no dollar cap. To limit what a run spends, set `agents(max_run_budget_usd = 5)` in `runners.star`: a run that has spent that much starts no new step. With Claude Code or OpenCode, set `max_budget_usd` too: it caps one step, and it lets the run cap count a step that a crash ended. Do not set it with Codex or Gemini, because the step then does not start. With these two, the run cap also needs the price of your model in a [`price(...)`](docs/design/configuration.md#price) line. A [round](docs/design/durable-loop.md#a-round-needs-a-cap) does not start until you set `max_week_budget_usd`. With a local model or a subscription, you can set `allow_uncapped_rounds = True` instead.
 
 [Getting started](docs/getting-started.md) explains what `beehest init` writes, the runner for each agent, and the `repo` setting that a project with a GitHub, Forgejo or Gitea forge needs.
 

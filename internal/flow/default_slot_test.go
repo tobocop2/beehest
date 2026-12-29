@@ -226,3 +226,49 @@ func TestRestartPlace_AStoreThatCannotBeReadOrWrittenStopsTheLaunchWithAnError(t
 
 	require.NoError(t, idle.refreshPlaces(), "no queued run to move needs no write")
 }
+
+// retriedAsks runs a call with two retries on the host build whose first two tries fail. It returns the hosts and the classes that the tries asked for.
+func retriedAsks(t *testing.T, before string) (hosts, classes []string) {
+	t.Helper()
+
+	h := newHarness(t)
+	h.slots = func(_, cluster, class string) (SlotGrant, error) {
+		hosts, classes = append(hosts, cluster), append(classes, class)
+
+		return SlotGrant{Host: "box", Count: 1}, nil
+	}
+
+	runs := 0
+	h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
+		if request.Run[0] != "x" {
+			return CommandOutput{}, nil
+		}
+
+		runs++
+		if runs <= 2 {
+			return CommandOutput{RC: 1}, nil
+		}
+
+		return CommandOutput{}, nil
+	}
+
+	_, err := walkBody(t, h, before+"command(name = \"job\", run = [\"x\"], host = \"build\", retries = 2, backoff = \"1ms\")\n")
+	require.NoError(t, err)
+	require.Equal(t, 3, runs, "the first two tries failed")
+
+	return hosts, classes
+}
+
+func TestDefaultSlot_EachTryOfACallWithRetriesAsksForTheDefaultClass(t *testing.T) {
+	t.Parallel()
+
+	_, classes := retriedAsks(t, "")
+	assert.Equal(t, []string{model.DefaultClass, model.DefaultClass, model.DefaultClass}, classes)
+}
+
+func TestDefaultSlot_EachTryOfACallWithRetriesAsksForTheHostOfTheRun(t *testing.T) {
+	t.Parallel()
+
+	hosts, _ := retriedAsks(t, "host_up(host = \"box-b\")\n")
+	assert.Equal(t, []string{"box-b", "box-b", "box-b"}, hosts)
+}

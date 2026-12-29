@@ -81,11 +81,10 @@ type agentArgs struct {
 	fallback workflow.Fallback
 	// onFallback is true for a call that runs on the free fallback: the pick of its login said so, or it resumes a session that a fallback made.
 	onFallback bool
-	// skill is the skill keyword: the skill that the CLI loads before the first turn. Empty means none. skillLine is the line of the CLI that loads it, which the call reads before the render step.
-	skill     string
-	skillLine string
-	// fallbackSkillLine is the line of the fallback of the call, for a call that may move there.
-	fallbackSkillLine string
+	// skill is the skill keyword: the skill that the CLI loads before the first turn. Empty means none. The render step records it, so an edit of the file does not change it.
+	skill string
+	// login is the runner that the call has before its prompt is rendered: the one that it names, that owns its session or that the run picked. It is empty for a call that chooses at its start.
+	login string
 	// edits is the edits argument: false starts the step so that Claude Code refuses each file edit.
 	edits bool
 	// subagents is the subagents argument: false starts the step with no tool that starts a subagent.
@@ -315,7 +314,9 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 		return "", "", "", err
 	}
 
-	if err = s.readSkillLine(a, login); err != nil {
+	a.login = login
+
+	if err = s.checkSkillLines(a.skill, login, a.runner, a.fallback.Runner); err != nil {
 		return "", "", "", err
 	}
 
@@ -324,21 +325,19 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 	return name, login, prompt, err
 }
 
-// readSkillLine reads the line that loads the skill keyword on the runner of the call. A runner with no such line refuses the step before the render step and any agent start.
-func (s *script) readSkillLine(a *agentArgs, login string) error {
-	if a.skill == "" {
-		return nil
+// checkSkillLines refuses the skill, before the render step and any agent start, when one of the runners that are known then has no line that loads it.
+func (s *script) checkSkillLines(skill string, runners ...string) error {
+	for _, runner := range runners {
+		if skill == "" || runner == "" {
+			continue
+		}
+
+		if _, err := s.skillLineOn(runner, skill); err != nil {
+			return err
+		}
 	}
 
-	var err error
-
-	if a.skillLine, err = s.skillLineOn(login, a.skill); err != nil || !a.fallbackActive() {
-		return err
-	}
-
-	a.fallbackSkillLine, err = s.skillLineOn(a.fallback.Runner, a.skill)
-
-	return err
+	return nil
 }
 
 // skillLineOn is the line that loads the skill on the runner.
@@ -402,12 +401,13 @@ func (a *agentArgs) recall(outputs map[string]any) (err error) {
 	return a.recallLimits(outputs)
 }
 
-// recallLimits reads the sandbox and the skills that the render step recorded. A record that holds neither replays with neither.
+// recallLimits reads the sandbox, the skill keyword and the skills that the render step recorded. A record that holds none of them replays with none.
 func (a *agentArgs) recallLimits(outputs map[string]any) (err error) {
 	if a.box, err = recalledSandbox(outputs); err != nil {
 		return err
 	}
 
+	a.skill, _ = outputs[recordedSkill].(string) //nolint:errcheck // a call with no skill keyword records none
 	a.skills, err = recalledSkills(outputs)
 
 	return err
@@ -472,15 +472,13 @@ func (s *script) requireIdentity(a agentArgs, identity agent.GitIdentity) error 
 		a.dir, agent.CloneIdentityNote(a.identityFile), next)
 }
 
-// recordOutputs is the record of the render step: the output file, the start commit, the login, the label and model when set, the sandbox, the skills of the prompt, and the data and its file.
+// recordOutputs is the record of the render step: the output file, the start commit, the login, the label and model when set, the sandbox, the skill keyword and the skills of the prompt, and the data and its file.
 func (a agentArgs) recordOutputs(head, login string) map[string]any {
 	outputs := map[string]any{recordedOutputFile: a.file, recordedStartHead: head, recordedLogin: login}
-	if a.label != "" {
-		outputs[recordedLabel] = a.label
-	}
-
-	if a.model != "" {
-		outputs[recordedModel] = a.model
+	for name, text := range map[string]string{recordedLabel: a.label, recordedModel: a.model, recordedSkill: a.skill} {
+		if text != "" {
+			outputs[name] = text
+		}
 	}
 
 	if a.fallback.Runner != "" {
@@ -558,11 +556,7 @@ func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string, place ca
 	}
 
 	if a.fallbackActive() || a.onFallback {
-		input.FallbackRunner, input.FallbackModel, input.OnFallback = a.fallback.Runner, a.fallback.Model, a.onFallback
-	}
-
-	if a.fallbackSkillLine != "" && a.fallbackSkillLine != a.skillLine {
-		input.SkillLine, input.FallbackSkillLine = a.skillLine, a.fallbackSkillLine
+		input.FallbackRunner, input.OnFallback = a.fallback.Runner, a.onFallback
 	}
 
 	return input
@@ -574,7 +568,7 @@ func (a agentArgs) fallbackActive() bool {
 }
 
 // render checks the pin, reads the prompt file and fills it. The data are the inputs, output_file and data_file.
-// It returns the prompt and the skills that the prompt declares.
+// It returns the prompt and the skills of the step: those that the prompt declares and the one of the skill keyword. The start puts the line that loads that one in front, because the line belongs to the runner.
 func (s *script) render(ctx context.Context, a agentArgs) (string, []string, error) {
 	if err := checkPin(ctx, a.git, a.pin); err != nil {
 		return "", nil, err
@@ -590,7 +584,9 @@ func (s *script) render(ctx context.Context, a agentArgs) (string, []string, err
 		return "", nil, fmt.Errorf("prompt file %s: %w", path, err)
 	}
 
-	filled, skills = withSkillLine(a, filled, skills)
+	if a.skill != "" {
+		skills = withSkill(skills, a.skill)
+	}
 
 	return filled, skills, nil
 }
@@ -602,16 +598,6 @@ func templateData(a agentArgs) map[string]any {
 	data["data_file"] = a.dataFile
 
 	return data
-}
-
-// withSkillLine starts the prompt with the line that loads the skill keyword of the step, and gives the step the skill like each declared one.
-// The CLI loads only the first skill of the prompt, so the line is the first line. A step with no skill keyword is unchanged.
-func withSkillLine(a agentArgs, prompt string, skills []string) (string, []string) {
-	if a.skill == "" {
-		return prompt, skills
-	}
-
-	return a.skillLine + "\n" + prompt, withSkill(skills, a.skill)
 }
 
 // withSkill returns the skills with the name added at the end, once.
@@ -697,12 +683,10 @@ func (s *script) attempt(name string, a agentArgs, in *PhaseInput, try int) (ste
 		return stepResult{}, err
 	}
 
-	ended, last, err := s.runPastLimits(name, *in, try)
+	ended, err := s.runPastLimits(name, a, *in, try)
 	if err != nil {
 		return stepResult{}, err
 	}
-
-	in.stayOn(last)
 
 	if in.StartTracked == nil {
 		in.StartTracked = ended.StartTracked
@@ -712,29 +696,41 @@ func (s *script) attempt(name string, a agentArgs, in *PhaseInput, try int) (ste
 }
 
 // runPastLimits runs a new phase of one try after each cap stop and each provider limit, and returns the first run that neither stopped.
-// It also returns base, which each limit rerun starts from and which names the fallback after a move.
+// base is the input that each limit rerun starts from.
 // A rerun after a limit carries the start of the tracked files that the run before it read, so it does not read the folder that run changed.
-func (s *script) runPastLimits(name string, base PhaseInput, try int) (PhaseOutput, PhaseInput, error) {
+func (s *script) runPastLimits(name string, a agentArgs, base PhaseInput, try int) (PhaseOutput, error) {
 	look, in, counts := 0, base, limitCounts{}
 
 	for {
-		ended, err := s.runOnce(name, in)
+		start, ended, err := s.startOnce(name, a, in)
 		base.StartTracked = cmp.Or(base.StartTracked, ended.StartTracked)
 
 		switch {
 		case err != nil || (ended.CapStop == nil && ended.Limit == nil):
-			return ended, base, err
+			return ended, err
 		case ended.CapStop != nil:
 			err = s.holdAtCap(name, try, look, ended.CapStop)
 			look++
 		default:
-			in, err = s.waitOutLimit(name, &base, in, ended, try, &counts)
+			in, err = s.waitOutLimit(name, a, base, start, ended, try, &counts)
 		}
 
 		if err != nil {
-			return PhaseOutput{}, base, err
+			return PhaseOutput{}, err
 		}
 	}
+}
+
+// startOnce chooses the runner of the next start of the call and runs the agent there. It returns the input that the agent started with.
+func (s *script) startOnce(name string, a agentArgs, in PhaseInput) (PhaseInput, PhaseOutput, error) {
+	start, err := s.chooseRunner(a, in)
+	if err != nil {
+		return in, PhaseOutput{}, err
+	}
+
+	ended, err := s.runOnce(name, start)
+
+	return start, ended, err
 }
 
 // sessionOwner is the runner that holds a session: its login, the model of its run, and whether it is the free fallback of its call.
@@ -774,6 +770,7 @@ func (s *script) runOnce(name string, in PhaseInput) (PhaseOutput, error) {
 
 	ended, err := s.queueChecked(in)
 	s.takenAgents = append(s.takenAgents, ended.run)
+	s.past.take(in, ended.run)
 
 	if err != nil && s.running() {
 		s.keepFailedRun(failedRunOf(name, ended))

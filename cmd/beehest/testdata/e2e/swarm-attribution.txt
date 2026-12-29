@@ -1,0 +1,16 @@
+# The commit of a task holds an attribution line and the agent pushed it. The engine writes no pushed commit again, so the tip of the branch is the commit of the run and it lands.
+isolate
+swarmfakes
+
+exec beehestswarm item add swarm swarm-1 --title 'The swarm' --body-file backlog.txt
+exec beehestswarm run swarm-1 swarm --workflow swarm/workflow.star
+
+grep -count=2 '^MergePR ' forge/calls.log
+exec git --git-dir=remote.git log --format=%B main
+stdout -count=2 '^Co-Authored-By: '
+exec grep -rhao '2 landed, 0 need a person, 0 not started' state
+
+-- attribution --
+-- backlog.txt --
+P0	one	a.txt
+P1	two	b.txt

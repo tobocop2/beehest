@@ -78,11 +78,7 @@ func TestRelease_AStoreThatCannotBeReadEndsTheRunAndSkipsNoRenewal(t *testing.T)
 
 	a := &attempt{id: "item-12-r1", in: ItemInput{Item: testItem, Project: testProject}}
 
-	released, err := engine.reachedRelease(a, claimTake{owner: testOwner + testItem})
-	require.ErrorContains(t, err, "read the steps of item-12-r1")
-	assert.False(t, released, "a read that failed does not say the run reached its release")
-
-	err = engine.trustClaim(t.Context(), a, claimTake{owner: testOwner + testItem})
+	err := engine.trustClaim(t.Context(), a, claimTake{owner: testOwner + testItem})
 	require.ErrorContains(t, err, "read the steps of item-12-r1", "the run reports the failure and starts no replay")
 	assert.Empty(t, h.beats.calls, "the failed read starts no renewal either")
 }

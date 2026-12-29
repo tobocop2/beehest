@@ -121,7 +121,7 @@ func joinRig(t *testing.T, base *agentRig) (*againRig, *spentPool) {
 	return rig, logins
 }
 
-// TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain resumes a run whose walk reaches the pick of a finished call again, after the usage of its runner changed.
+// TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain resumes a run whose walk reaches a finished call again, after the usage of its runner changed.
 // The kept result, the session and the cost check of that call stay on the runner that made the run.
 func TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain(t *testing.T) {
 	t.Parallel()
@@ -161,8 +161,8 @@ func TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain(t *testing.T)
 	}
 }
 
-// TestResumePlace_ACallWhoseFallbackChangedRunsAgain resumes a file that names another fallback runner with the same model, so the kept result answers another question.
-func TestResumePlace_ACallWhoseFallbackChangedRunsAgain(t *testing.T) {
+// A file that names another fallback says where the next run of the call starts. The call finished, so it keeps its result, also when the resume goes back to a step before it.
+func TestResumePlace_AFinishedCallKeepsItsResultWhenTheFallbackChanges(t *testing.T) {
 	t.Parallel()
 	eachStore(t, func(t *testing.T, base *agentRig) {
 		t.Helper()
@@ -180,7 +180,7 @@ func TestResumePlace_ACallWhoseFallbackChangedRunsAgain(t *testing.T) {
 		_, err = resultOfHandle(t, engine.ctx, handle)
 
 		require.NoError(t, err)
-		assert.Equal(t, "oc-free/free-model,oc-other/free-model", ranOn(rig.h.agents.seen()))
+		assert.Equal(t, "oc-free/free-model", ranOn(rig.h.agents.seen()))
 	})
 }
 
@@ -206,7 +206,7 @@ func TestLimitWait_OnlyALimitThatDoesNotBackOffMovesTheStep(t *testing.T) {
 }
 
 // TestAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch kills the engine after the first of two calls ran and before its result is read.
-// The pool changes while the engine is down. The first call keeps its record, and only the second call picks anew.
+// The pool changes while the engine is down. The first call keeps its record, and only the second call chooses anew.
 func TestAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch(t *testing.T) {
 	t.Parallel()
 
@@ -216,7 +216,7 @@ func TestAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch(t *testing
 		want          string
 	}{
 		{"killed on the fallback, the pool has room at the resume", time.Hour, 0, "oc-free/free-model,alice/paid"},
-		{"killed on the pick, the pool is spent at the resume", 0, time.Hour, "alice/paid,oc-free/free-model"},
+		{"killed on the own runner, the pool is spent at the resume", 0, time.Hour, "alice/paid,oc-free/free-model"},
 	}
 
 	// Each case has a database of its own: one database holds one engine at a time.
@@ -305,9 +305,9 @@ func (c *changedFallback) edit(t *testing.T, file, old, with string) {
 	c.edited.Store(true)
 }
 
-// TestResumePlace_APickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain resumes a call over a file that names another fallback, or none of the old one.
+// TestResumePlace_AFallbackThatTheFileNamesNoMoreStartsNoNewTry resumes a call over a file that names another fallback, or none of the old one.
 // A new try of the call must not run on a runner that the file names nowhere, because nothing then checks that the run costs nothing.
-func TestResumePlace_APickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t *testing.T) {
+func TestResumePlace_AFallbackThatTheFileNamesNoMoreStartsNoNewTry(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct {
@@ -318,7 +318,7 @@ func TestResumePlace_APickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t *test
 	}{
 		"another fallback":                         {`"oc-free"`, `"oc-other"`, false, "oc-free/free-model,oc-other/free-model,oc-other/free-model", ""},
 		"another fallback, the own runner is free": {`"oc-free"`, `"oc-other"`, true, "oc-free/free-model,oc-go/paid,oc-go/paid", ""},
-		"a comment, the pick still holds":          {"def main(item):", "# edited\ndef main(item):", false, "oc-free/free-model,oc-free/free-model", "declared free"},
+		"a comment, the file names it still":       {"def main(item):", "# edited\ndef main(item):", false, "oc-free/free-model,oc-free/free-model", "declared free"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -352,8 +352,8 @@ func TestResumePlace_APickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t *test
 	}
 }
 
-// TestResumePlace_AnOpenPickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain stops the engine while the first call runs on the fallback.
-func TestResumePlace_AnOpenPickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t *testing.T) {
+// TestResumePlace_AKilledRunOnAFallbackThatTheFileNamesNoMoreStartsOnTheNewOne stops the engine while the first call runs on the fallback.
+func TestResumePlace_AKilledRunOnAFallbackThatTheFileNamesNoMoreStartsOnTheNewOne(t *testing.T) {
 	t.Parallel()
 	eachStore(t, func(t *testing.T, base *agentRig) {
 		t.Helper()
@@ -419,9 +419,9 @@ agent(model = "paid", prompt = "prompts/a.md", resume = v.session, name = "b")
 	})
 }
 
-// TestResumePlace_AKeptRunOfAnotherModelDoesNotKeepItsPick resumes a file that names another model for a call that ran on its own runner.
-// The kept run answers another question, so the call picks as it would without it: its runner is spent, and it takes the fallback.
-func TestResumePlace_AKeptRunOfAnotherModelDoesNotKeepItsPick(t *testing.T) {
+// TestResumePlace_AKeptRunOfAnotherModelSaysNothingAboutTheRunner resumes a file that names another model for a call that ran on its own runner.
+// The kept run answers another question, so the call chooses as it would without it: its runner is spent, and it takes the fallback.
+func TestResumePlace_AKeptRunOfAnotherModelSaysNothingAboutTheRunner(t *testing.T) {
 	t.Parallel()
 	eachStore(t, func(t *testing.T, base *agentRig) {
 		t.Helper()
@@ -496,44 +496,6 @@ func TestLimitWait_AMoveDoesNotCountThePassedResetOfTheOwnRunner(t *testing.T) {
 	assert.Equal(t, "alice/paid,oc-free/free-model,oc-free/free-model", ranOn(reqs))
 }
 
-func TestResumePlace_TheRewindOnANewFileTakesThePickOfTheUnfinishedCallOnly(t *testing.T) {
-	t.Parallel()
-
-	const (
-		ofCall = `{"login":"oc-free","fallback":true,"of_call":true}`
-		ofRun  = `{"login":"alice"}`
-	)
-
-	for name, c := range map[string]struct {
-		steps []string
-		pick  string
-		want  int
-	}{
-		"a call that was read":                      {[]string{"claim", "login#1", "agent:a#1/start", "agent:a#1/render", "phase", "DBOS.getResult", "agent:a#1/read1"}, ofCall, 1},
-		"a call that was stopped in its phase":      {[]string{"claim", "login#1", "agent:a#1/render", "agent/caps", "phase"}, ofCall, 1},
-		"a committed call":                          {[]string{"claim", "login#1", "agent:a#1/render", "agent:a#1/read1", "agent:a#1/commit"}, ofCall, 5},
-		"a step after the call":                     {[]string{"claim", "login#1", "agent:a#1/read1", "command:child#1"}, ofCall, 4},
-		"a call with no pick after one that has it": {[]string{"claim", "login#1", "agent:a#1/read1", "agent:b#2/render"}, ofCall, 4},
-		"the pick of the run":                       {[]string{"claim", "login#1", "agent:a#1/render"}, ofRun, 3},
-		"a run that broke the free promise":         {[]string{"claim", "login#1", "agent:a#1/render", "phase", "DBOS.getResult"}, ofCall, 5},
-	} {
-		steps := make([]dbos.StepInfo, len(c.steps))
-		for i, step := range c.steps {
-			steps[i] = dbos.StepInfo{StepID: i, StepName: step}
-			if step == "login#1" {
-				steps[i].Output = c.pick
-			}
-
-			if name == "a run that broke the free promise" && step == "DBOS.getResult" {
-				steps[i].Output = `{"paid_on_free":{"login":"oc-free","model":"m","dollars":0.7}}`
-			}
-		}
-
-		assert.Equal(t, c.want, unfinishedPick(steps, len(steps)), name)
-		assert.Equal(t, 0, unfinishedPick(steps, 0), name+", with no step before the rewind")
-	}
-}
-
 // The try after a try that moved to the fallback is on the fallback too, so it must cost nothing.
 func TestLimitWait_ATryAfterAMoveMustCostNothing(t *testing.T) {
 	t.Parallel()
@@ -560,6 +522,7 @@ func TestLimitWait_ARunOnTheFallbackRunnerDoesNotMove(t *testing.T) {
 
 	assert.False(t, PhaseInput{Login: "oc-free", FallbackRunner: "oc-free", OnFallback: true}.movesToFallback(limit))
 	assert.False(t, PhaseInput{Login: "oc-free", FallbackRunner: "oc-free"}.movesToFallback(limit))
+	assert.False(t, PhaseInput{Login: "oc-free", FallbackRunner: "oc-other", OnFallback: true}.movesToFallback(limit), "the file names another fallback since the run started")
 }
 
 // The promise is a fact of the run: a run that the pool put on the fallback runner as its own runner made none.
