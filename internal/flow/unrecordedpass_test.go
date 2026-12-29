@@ -200,16 +200,30 @@ func TestNewEngine_ARefusedOpenClosesTheWorkflowStore(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(copied, databaseFile+"-wal"), "SQLite removes the file when the last connection closes")
 }
 
+// threePassFlow runs the run of the round item and then pass 1 and pass 2.
+const threePassFlow = `def main(item):
+    if round_pass().number < 2:
+        next_pass()
+`
+
 func TestNewEngine_ALedgerThatLacksOnlyALaterPassIsRefused(t *testing.T) {
 	t.Parallel()
 
 	h := roundOfNoRepository(t)
-	require.Equal(t, []string{"w 21", "w 22 yes"}, runTwoItems(t, h, "yes"))
-	ledgerSQL(t, h, `DELETE FROM passes WHERE pass = 1`)
+	engine, err := NewEngine(t.Context(), h.opts, h.deps())
+	require.NoError(t, err)
+	require.NoError(t, engine.Launch())
 
-	_, err := NewEngine(t.Context(), h.opts, h.deps())
+	client := h.client(t, testVersion)
+	_, err = engine.RunFile(testRound, testProject, writeFlow(t, threePassFlow), modeOff())
+	require.NoError(t, err)
+	pollRunState(t, client, passID(testRoundBase, 1, 2), runDone)
+	require.NoError(t, engine.Shutdown(t.Context()))
+	ledgerSQL(t, h, `DELETE FROM passes WHERE pass = 2`)
+
+	_, err = NewEngine(t.Context(), h.opts, h.deps())
 	require.ErrorIs(t, err, errUnrecordedPass)
-	assert.ErrorContains(t, err, "holds the run "+passID(testRoundBase, 1, 1))
+	assert.ErrorContains(t, err, "holds the run "+passID(testRoundBase, 1, 2), "the row of pass 1 is still there")
 }
 
 func TestOpenWorkflows_AStoppedStartEndsTheCheckOfThePasses(t *testing.T) {
