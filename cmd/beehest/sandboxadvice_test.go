@@ -122,7 +122,10 @@ func TestSandboxRefusalOf_OnlyARefusalThatOffersNoSandboxSaysToRemoveTheKeyword(
 func TestSandboxRefusalOf_AModelServerThatNeedsTheSandboxSaysToTurnItOn(t *testing.T) {
 	t.Parallel()
 
-	a := agents{adapter: func(name model.Agent) agent.Adapter { return agentEntries(nil)[name].build() }}
+	a := agents{
+		adapter:  func(name model.Agent) agent.Adapter { return agentEntries(nil)[name].build() },
+		enforcer: func(string) (sandbox.Enforcer, error) { return &fakeEnforcer{}, nil },
+	}
 	runner := model.Runner{Name: "main", Agent: "gemini", ConfigDir: t.TempDir(), BaseURL: "http://127.0.0.1:4000"}
 	check := func(_ string, boxed bool) string { return a.sandboxRefusalOf(config.Project{}, runner, boxed) }
 
