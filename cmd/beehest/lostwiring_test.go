@@ -62,7 +62,7 @@ queue) echo '{"lane-host": [{"job_id": 7, "job_name": "gate-n", "status": "SUCCE
 esac
 `
 
-func TestSkyPilotBuild_TheHostWritesItsLostWarningsToTheLogOfTheRun(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestSkyPilotBuild_TheHostWritesItsLostWarningsToTheLogOfTheRun(t *testing.T) {
 	bin := t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(bin, "sky"), finishedSky))
 	require.NoError(t, exectest.Write(filepath.Join(bin, "ssh"), vanishingSSH))
