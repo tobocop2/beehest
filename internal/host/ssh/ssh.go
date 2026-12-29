@@ -112,7 +112,7 @@ func WithControlFolder(folder func() (string, error)) Option {
 	return func(s *settings) { s.controlFolder = folder }
 }
 
-// WithLogger sets the log that gets a warning when the kill of a job's processes fails and the bank works, or when a commit goes away during a bank.
+// WithLogger sets the log that gets a line when a job waits, and a warning when the kill of a job's processes fails and the bank works, or when a commit goes away during a bank.
 func WithLogger(log *slog.Logger) Option { return func(s *settings) { s.log = log } }
 
 func WithReadTimeout(d time.Duration) Option { return func(s *settings) { s.readTimeout = d } }

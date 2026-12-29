@@ -4,12 +4,14 @@ package ssh_test
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -60,7 +62,7 @@ func newPlace(t *testing.T) place {
 // host is an engine on the place over the link. The name of its units ends in name.
 func (p place) host(link interface {
 	Run(ctx context.Context, args []string) model.CommandResult
-}, name string,
+}, name string, opts ...ssh.Option,
 ) *ssh.Host {
 	p.t.Helper()
 
@@ -77,8 +79,8 @@ func (p place) host(link interface {
 		}
 	}}
 
-	h, err := ssh.New("localhost", cfg, link, ssh.WithClock(clock), ssh.WithBank(func(context.Context) error { return nil }),
-		ssh.WithNonce(func() string { return "livetest" + p.tag + name }))
+	h, err := ssh.New("localhost", cfg, link, append(opts, ssh.WithClock(clock), ssh.WithBank(func(context.Context) error { return nil }),
+		ssh.WithNonce(func() string { return "livetest" + p.tag + name }))...)
 	require.NoError(p.t, err)
 
 	return h
@@ -254,6 +256,58 @@ func TestLiveHeld_TheReadNamesTheJobThatHoldsASlot(t *testing.T) {
 	require.Len(t, load.Held, 1)
 	assert.Equal(t, string(id), strings.TrimSuffix(load.Held[0].Unit, ".service"))
 	assert.False(t, load.Held[0].Canceled)
+}
+
+// lockedLog is a log that a test reads while the wait writes it.
+type lockedLog struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.text.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.text.String()
+}
+
+// TestLiveHeld_TheLogOfAWaitingJobNamesTheHolder covers the poll of a real host: it reads the marker of the waiting job.
+func TestLiveHeld_TheLogOfAWaitingJobNamesTheHolder(t *testing.T) {
+	p := newPlace(t)
+	slot := model.Slot{Class: "gate", Count: 1}
+
+	holder := p.submit(p.host(here(), "a"), "a", slot, 100)
+	eventually(t, "the job starts", func() bool { return p.started("a") })
+
+	var logged lockedLog
+
+	h := p.host(here(), "b", ssh.WithLogger(slog.New(slog.NewTextHandler(&logged, nil))))
+	waiter := p.submit(h, "b", slot, 1)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		_, _ = h.Wait(ctx, waiter) //nolint:errcheck // the test ends the wait with the cancel
+	}()
+
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	eventually(t, "the log names the holder", func() bool {
+		return strings.Contains(logged.String(), "job "+string(holder)+" has the place")
+	})
 }
 
 // TestLiveHeld_TheReadDoesNotNameAJobThatOnlyHasTheSlotFileOpen covers a job that waits: it has the file open for each try and holds no lock.
