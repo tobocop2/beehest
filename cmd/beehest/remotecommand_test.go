@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -154,6 +155,13 @@ type shellRun struct {
 func newShellRun(t *testing.T, h shellHost, body string) shellRun {
 	t.Helper()
 
+	return newShellRunOn(t, h, body, config.Database{})
+}
+
+// newShellRunOn is newShellRun with the store in database. The zero Database keeps the store in the state folder. Each edit changes what the engine is built from.
+func newShellRunOn(t *testing.T, h shellHost, body string, database config.Database, edits ...func(*flow.Deps)) shellRun {
+	t.Helper()
+
 	base := realTemp(t)
 	seed, source := filepath.Join(base, "seed"), filepath.Join(base, "source.git")
 	require.NoError(t, os.Mkdir(seed, 0o700))
@@ -164,23 +172,23 @@ func newShellRun(t *testing.T, h shellHost, body string) shellRun {
 	script := filepath.Join(base, "candidate.sh")
 	require.NoError(t, os.WriteFile(script, []byte(candidateScript), 0o600))
 
-	r := shellRun{source: source, file: filepath.Join(base, "workflow.star")}
+	r := shellRun{source: source, file: filepath.Join(base, "workflow.star"), opts: flow.Options{Database: database}}
 	text := fmt.Sprintf("CANDIDATE = %q\nSOURCE = %q\n\ndef main(item):\n    %s\n", script, source, strings.ReplaceAll(strings.TrimSpace(body), "\n", "\n    "))
 	require.NoError(t, os.WriteFile(r.file, []byte(text), 0o600))
 
-	r.launch(t, h, base)
+	r.launch(t, h, base, edits...)
 
 	return r
 }
 
 // launch starts the engine of the run command over the build host h. Only the clock of the host and the pace of the queue are fast.
-func (r *shellRun) launch(t *testing.T, h shellHost, base string) {
+func (r *shellRun) launch(t *testing.T, h shellHost, base string, edits ...func(*flow.Deps)) {
 	t.Helper()
 
-	r.opts = flow.Options{StateDir: filepath.Join(base, "state"), Version: "v1", MaxConcurrent: 1, MaxReviewConcurrent: 1, Env: map[string]string{}}
+	r.opts = flow.Options{StateDir: filepath.Join(base, "state"), Version: "v1", MaxConcurrent: 1, MaxReviewConcurrent: 1, Env: map[string]string{}, Database: r.opts.Database}
 	require.NoError(t, os.Mkdir(r.opts.StateDir, 0o700))
 
-	items, err := local.Open(t.Context(), config.Database{}, r.opts.StateDir, "p", time.Now)
+	items, err := local.Open(t.Context(), r.opts.Database, r.opts.StateDir, "p", time.Now)
 	require.NoError(t, err)
 	require.NoError(t, items.Add(t.Context(), "12", "an item", "its body"))
 	require.NoError(t, items.Close())
@@ -200,6 +208,10 @@ func (r *shellRun) launch(t *testing.T, h shellHost, base string) {
 
 	r.deps = depsOn(r.cfg, r.opts, newLogins(r.cfg, r.opts), r.table)
 	r.deps.Clock.Poll = swarmPoll
+
+	for _, edit := range edits {
+		edit(&r.deps)
+	}
 
 	r.engine, err = flow.NewEngine(t.Context(), withModules(r.opts), r.deps)
 	require.NoError(t, err)
@@ -274,6 +286,56 @@ command(name = "work", run = ["sh", "-c", "git init -q own && git -C own -c user
 	job, refusal := strings.Index(err.Error(), "the job broke"), strings.Index(err.Error(), notBanked)
 	assert.GreaterOrEqual(t, job, 0, err.Error())
 	assert.Less(t, job, refusal, "the error of the job comes before the refusal")
+}
+
+// jobClone makes the folder of another job below the work root, with a clone whose commit is on no remote, and returns the clone. A job that runs holds the lock of its folder.
+func jobClone(t *testing.T, h shellHost, runs bool) string {
+	t.Helper()
+
+	folder := filepath.Join(h.root(), "beehest-gate-other-abc")
+	clone := filepath.Join(folder, "tree")
+	require.NoError(t, os.MkdirAll(clone, 0o700))
+	hostGit(t, clone, "init", "-q")
+	hostGit(t, clone, "commit", "-q", "--allow-empty", "-m", "work of another job")
+	require.NoError(t, os.WriteFile(filepath.Join(folder, model.JobMarker), nil, 0o600))
+
+	if runs {
+		lock, err := os.Open(folder) //nolint:gosec // a folder of the test
+		require.NoError(t, err)
+		require.NoError(t, syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
+		t.Cleanup(func() { assert.NoError(t, lock.Close()) })
+	}
+
+	return clone
+}
+
+func TestRemoteCommand_AJobWithNoCommitIsRefusedForTheCloneOfAnotherJobOnlyWhenThatJobIsGone(t *testing.T) {
+	t.Parallel()
+
+	for name, runs := range map[string]bool{"the_other_job_runs": true, "the_other_job_was_killed": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newShellHost(t)
+			clone := jobClone(t, h, runs)
+			run := newShellRun(t, h, `
+command(name = "work", run = ["sh", "-c", "echo ran >> jobs"], host = "build", slots = "mutation")
+`)
+
+			err := run.attempt(t)
+
+			jobs, readErr := os.ReadFile(filepath.Join(h.root(), "jobs"))
+			require.NoError(t, readErr)
+			assert.Equal(t, "ran\n", string(jobs), "control: the job ran")
+
+			if runs {
+				require.NoError(t, err, "the other job answers for its clone")
+			} else {
+				require.ErrorContains(t, err, notBanked, "no job answers for the clone of a job that is gone")
+				assert.ErrorContains(t, err, clone)
+			}
+		})
+	}
 }
 
 func TestRemoteCommand_ANewAttemptIsRefusedAgainForTheWorkOfTheAttemptBefore(t *testing.T) {

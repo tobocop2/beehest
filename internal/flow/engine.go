@@ -28,6 +28,7 @@ import (
 	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/step"
+	trackerstore "github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -41,7 +42,7 @@ const (
 	itemName         = "item"
 	treeName         = "tree"
 	phaseName        = "phase"
-	databaseFile     = "dbos.db"
+	databaseFile     = trackerstore.WorkflowFile
 	logFileName      = "flow.log"
 	logFileMode      = 0o600
 	stateScheme      = "sqlite:"
@@ -83,6 +84,9 @@ type Options struct {
 	MaxTreeBudget float64
 	// MaxWeekBudget is agents.max_week_budget_usd: the dollars that the agent steps of all items may spend in any seven days. 0 means no cap.
 	MaxWeekBudget float64
+	// UncappedRound says why no new run of a round starts, and what to do: the config sets no cap that limits a round and does not allow one without.
+	// Empty lets a round start. A run of a round that is open goes on in each case.
+	UncappedRound string
 	// FreeModels holds the models that the config declares free. An earlier unknown cost of such a model does not stop a capped step. Nil means none.
 	FreeModels map[string]bool
 	// MaxSpawnDepth is the depth of the deepest items queue: the highest max_spawn_depth of the projects. 0 means config.DefaultMaxSpawnDepth.
@@ -272,6 +276,8 @@ type Engine struct {
 	maxTreeBudget float64
 	// maxWeekBudget is Options.MaxWeekBudget.
 	maxWeekBudget float64
+	// uncappedRound is Options.UncappedRound.
+	uncappedRound string
 	// freeModels is Options.FreeModels.
 	freeModels map[string]bool
 	// reviewPoll is the time between two review polls. 0 means no poll.
@@ -416,7 +422,7 @@ func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry
 	redact := runRedactor(opts.Env)
 
 	engine := &Engine{
-		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, maxWaiting: opts.MaxWaiting, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact,
+		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, maxWaiting: opts.MaxWaiting, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, uncappedRound: opts.UncappedRound, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact,
 		procs: &groups{path: groupsFile(state.dir), stop: proc.StopScope}, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
 	engine.logger, engine.outage = newStoreLogger(state.log, redact, opts.Database)
@@ -514,18 +520,33 @@ func (e *Engine) open(ctx context.Context, opts Options, state store) error {
 		return err
 	}
 
+	if err := e.openWorkflows(ctx, opts, state, own.ledger); err != nil {
+		return errors.Join(err, own.close())
+	}
+
+	e.ledger, e.inbox, e.holder = own.ledger, own.inbox, own.holder
+	e.places = newPlaceStore(opts.Database, state.dir)
+
+	return nil
+}
+
+// openWorkflows opens the workflow store of the engine and refuses one that is not the one of the ledger held. A failure leaves the store closed.
+func (e *Engine) openWorkflows(ctx context.Context, opts Options, state store, held *ledger.Ledger) error {
 	setup, err := engineConfig(ctx, opts, state, e.logger)
 	if err != nil {
-		return errors.Join(err, own.close())
+		return err
 	}
 
 	flowCtx, err := dbos.NewContext(context.WithoutCancel(ctx), setup)
 	if err != nil {
-		return errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), own.close())
+		return fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error()))
 	}
 
-	e.ctx, e.ledger, e.inbox, e.holder = flowCtx, own.ledger, own.inbox, own.holder
-	e.places = newPlaceStore(opts.Database, state.dir)
+	if err := refuseUnrecordedPass(context.WithoutCancel(ctx), viewOf(flowCtx, state.dir), held, opts.Database); err != nil {
+		return errors.Join(err, dbos.Shutdown(flowCtx, shutdownTimeout))
+	}
+
+	e.ctx = flowCtx
 
 	return nil
 }
@@ -1034,7 +1055,7 @@ func (e *Engine) UsesOf(ctx context.Context, login string, since time.Time) ([]p
 func (e *Engine) asClient() *Client {
 	give := ReleaseDeps{Lifecycle: e.deps.Lifecycle, Beats: e.deps.Beats, Trees: e.deps.Trees, Clock: e.deps.Clock, Repository: e.deps.Repository, Merge: e.deps.Merge}
 
-	return &Client{registry: e.registry, checker: e.checker, flow: e.ctx, version: e.version, dir: e.dir, places: e.places, inbox: e.inbox, give: give, logger: e.logger, redact: e.redact}
+	return &Client{registry: e.registry, checker: e.checker, flow: e.ctx, version: e.version, dir: e.dir, places: e.places, inbox: e.inbox, give: give, logger: e.logger, redact: e.redact, uncappedRound: e.uncappedRound}
 }
 
 // resumedByLaunch reports whether the Launch of this engine resumed the run and the run ended since.

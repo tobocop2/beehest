@@ -357,12 +357,13 @@ const (
 	NameWaitsOn          = "waits_on"
 	NameOutputUnreadable = "output_unreadable"
 	NameLoopNote         = "loop_note"
+	NameTry              = "try"
 	NameError            = "error"
 )
 
 // CoreNames lists the names that the status line prints for the core fields of a step.
 func CoreNames() []string {
-	return []string{NameExitCode, NameLabel, NameLogin, NameModel, NameStop, NameVerdict, NameHead, NameRewrote, NameGate, NameSteps, NameWaitsOn, NameOutputUnreadable, NameLoopNote, NameError}
+	return []string{NameExitCode, NameLabel, NameLogin, NameModel, NameStop, NameVerdict, NameHead, NameRewrote, NameGate, NameSteps, NameWaitsOn, NameOutputUnreadable, NameLoopNote, NameTry, NameError}
 }
 
 // coreField reports whether the status line already prints a field of this name.

@@ -172,7 +172,7 @@ func TestOpen_RefusesALedgerOfASchemaVersionItDoesNotKnow(t *testing.T) {
 
 	_, err = Open(t.Context(), config.Database{}, dir)
 	require.EqualError(t, err, "the ledger: cannot open ledger.db: the file has no schema version for the store ledger, and its SQLite header holds version 99. "+
-		"It is a file of another store, or a damaged file. Move ledger.db away, and beehest makes a new file")
+		"It is a file of another store, or a damaged file. Move ledger.db, dbos.db and inbox.db away with their -wal and -shm files, and beehest makes new files")
 }
 
 // A ledger.db of version 1, as v0.1.0-alpha.4 writes it, has the tables and no index rounds_one_open.
@@ -190,7 +190,7 @@ func TestOpen_RefusesALedgerOfVersion1WithoutTheIndexOfOneOpenRound(t *testing.T
 	writeOldLedger(t, dir, version1)
 
 	_, err := Open(t.Context(), config.Database{}, dir)
-	require.ErrorContains(t, err, "the file has schema version 1, and this build knows version 4. Use a build that knows version 1, or move ledger.db away")
+	require.ErrorContains(t, err, "the file has schema version 1, and this build knows version 4. Use a build that knows version 1, or move ledger.db, dbos.db and inbox.db away with their -wal and -shm files")
 }
 
 // version2Schema is the schema of a ledger.db of version 2, as v0.1.0-alpha.6 writes it: the version is in the SQLite header.
@@ -261,7 +261,7 @@ func TestOpen_RefusesALedgerOfAnEarlierVersion(t *testing.T) {
 	writeOldLedger(t, dir, version2Schema)
 
 	_, err := Open(t.Context(), config.Database{}, dir)
-	require.ErrorContains(t, err, "the file has schema version 2, and this build knows version 4. Use a build that knows version 2, or move ledger.db away")
+	require.ErrorContains(t, err, "the file has schema version 2, and this build knows version 4. Use a build that knows version 2, or move ledger.db, dbos.db and inbox.db away with their -wal and -shm files")
 }
 
 func TestOpen_RefusesAFileOfAnotherStoreWhoseHeaderHoldsTheVersionBefore(t *testing.T) {
@@ -271,7 +271,7 @@ func TestOpen_RefusesAFileOfAnotherStoreWhoseHeaderHoldsTheVersionBefore(t *test
 	writeOldLedger(t, dir, `CREATE TABLE items (x INTEGER); PRAGMA user_version = 3`)
 
 	_, err := Open(t.Context(), config.Database{}, dir)
-	require.ErrorContains(t, err, `the file holds "items", which beehest does not own. Move ledger.db away, and beehest makes a new file`,
+	require.ErrorContains(t, err, `the file holds "items", which beehest does not own. Move ledger.db, dbos.db and inbox.db away with their -wal and -shm files, and beehest makes new files`,
 		"a file of another store with the header of the version before takes the upgrade of the ledger, and the check after it finds the table of the other store")
 
 	var tables int

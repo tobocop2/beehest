@@ -38,30 +38,36 @@ func main() {
 
 	syscall.Umask(privateUmask)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := stopContext()
 	env := config.ProcessEnv()
 	code := cli.Execute(ctx, os.Args[1:], buildInfo(env, resolveVersion(version, debug.ReadBuildInfo), flowFactory()), env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
 
+// stopContext returns a context that ends at a stop signal. It takes SIGINT also when beehest was started with it ignored, as a script does for a program in
+// the background: a program that beehest starts then gets the default SIGINT, on which an agent at a limit writes its cost.
+func stopContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+}
+
 // buildInfo wires the adapters, the doctor and the item list to the command line, with the flow given.
 func buildInfo(env map[string]string, version string, flow cli.Flow) cli.BuildInfo {
-	bd := proc.NewExecRunner("bd", "")
-	table := newAdapters(bd, func() (string, error) { return config.StateDir(env) }, env)
+	table := newAdapters(proc.NewExecRunner("bd", ""), func() (string, error) { return config.StateDir(env) }, env)
 
 	return cli.BuildInfo{
 		Version:  version,
 		Modules:  stepModules(),
 		Adapters: table.check,
 
-		RunnerSkills: runnerSkills(table, os.UserHomeDir),
-		Registry:     table.registry(),
-		Items:        table.itemOpener(),
-		Hosts:        hostDrains{table: table, by: person, now: time.Now},
-		Doctor:       newDoctor(table, newSecurityRunner()),
-		Flow:         flow,
-		Agents:       initAgents(agentEntries(nil)),
+		RunnerSkills:  runnerSkills(table, os.UserHomeDir),
+		RunnerSandbox: runnerSandbox(table, env),
+		Registry:      table.registry(),
+		Items:         table.itemOpener(),
+		Hosts:         hostDrains{table: table, by: person, now: time.Now},
+		Doctor:        newDoctor(table, newSecurityRunner()),
+		Flow:          flow,
+		Agents:        initAgents(agentEntries(nil)),
 
 		GateRefusal: enforcers.Refusal,
 		OwnProgram:  ownProgramFor,

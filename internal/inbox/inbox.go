@@ -20,7 +20,7 @@ import (
 
 const (
 	// FileName is the name of the file of the messages in the state folder.
-	FileName = "inbox.db"
+	FileName = store.InboxFile
 
 	storeName     = "inbox"
 	schemaVersion = 1

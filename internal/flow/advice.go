@@ -105,15 +105,12 @@ func (e *Engine) noticeStep(n runEnd) string {
 		return nextStep(n.run, n.row.Item)
 	}
 
-	if onBuild {
-		resume += " --on-this-build"
-	}
-
+	command := moveCommand(n.row.Item, n.run, e.version, onFile)
 	if onFile {
-		return fmt.Sprintf("Look at the workflow file, then run %s --on-this-file to continue it", resume)
+		return fmt.Sprintf("Look at the workflow file, then run %s to continue it", command)
 	}
 
-	return fmt.Sprintf("Run %s to continue it from its last finished step", resume)
+	return fmt.Sprintf("Run %s to continue it from its last finished step", command)
 }
 
 // afterFailure is the sentence that names the commands which work once the run with the id id has failed, for the error that ends that run.
@@ -184,9 +181,26 @@ func oldFileStep(id, item string) string {
 		"To start the item again with the changed file, run beehest resume %s, then beehest cancel %s, then beehest run %s", item, item, item, item)
 }
 
-// runningChildStep is the end of the refusal of a move while a run below the run of the item still runs. The user gave the flags, so the sentence names none.
-func runningChildStep(item string) string {
-	return fmt.Sprintf("Wait until it ends, or cancel it, then run beehest resume %s again with the same flags", item)
+// moveCommand is the beehest resume that moves last to this build, which is version. file is true for a move onto the new workflow file.
+// It names each flag, because a text with it can follow beehest resume --failed, which takes no item.
+func moveCommand(item string, last run, version string, file bool) string {
+	command := "beehest resume " + item
+	if last.Status.ApplicationVersion != version {
+		command += " --on-this-build"
+	}
+
+	if file {
+		command += " --on-this-file"
+	}
+
+	return command
+}
+
+// runningChildStep is the end of the refusal of a move onto the new file while a run below last, the run of the item, still runs.
+func runningChildStep(item string, last, child run, version string) string {
+	childItem, _ := itemOfRun(child.Status.ID)
+
+	return fmt.Sprintf("%s, or wait until it ends. Then run %s", endOpenStep(child, childItem, version), moveCommand(item, last, version, true))
 }
 
 // capStep is the end of the error of a step that a cap with an unknown sum refused: the owner sets the cap, restarts beehest and goes on.

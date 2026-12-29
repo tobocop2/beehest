@@ -17,6 +17,7 @@ import (
 // stoppedCost runs a stand-in claude of the version, with the lines of before after its init line, until the total limit stops it. It writes 0.2232 dollars on SIGINT.
 func stoppedCost(t *testing.T, version, before string) agent.Result {
 	t.Helper()
+	exectest.TakeInterrupt()
 
 	bin := t.TempDir()
 	script := "#!/bin/sh\n" +

@@ -259,3 +259,21 @@ func TestStatus_AHostUnderItsFloorSaysSoAndNamesTheCleanup(t *testing.T) {
 		})
 	}
 }
+
+func TestStatus_AWaitingJobOfAHostShowsItsRunAndWhatItWaitsFor(t *testing.T) {
+	t.Parallel()
+
+	reading := answeredHost("box", host.VerdictReserved)
+	reading.Waits = []host.JobWait{{Job: "beehest-b", Run: "item-7-r1", Text: "waits for a slot"}, {Job: "beehest-c", Text: "waits for the end of the drain of this host"}}
+
+	rig := newRig(t)
+	rig.steering.hosts = []host.Reading{reading}
+
+	code, stdout, stderr := rig.execute(t.Context(), "status")
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, "\n  job beehest-b of run item-7-r1 waits for a slot\n  job beehest-c waits for the end of the drain of this host\n")
+
+	code, stdout, stderr = rig.execute(t.Context(), "status", "--json")
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, `"waits":[{"job":"beehest-b","run":"item-7-r1","text":"waits for a slot"}`)
+}

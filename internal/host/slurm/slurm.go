@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"path"
 	"slices"
@@ -63,15 +64,19 @@ type Queue struct {
 	limit  time.Duration // the run limit that sbatch gets; zero sends none
 	asks   Resources     // the cores, memory and scratch disk that sbatch gets; an empty field sends no flag
 	bank   func(ctx context.Context) error
+	log    *slog.Logger // gets the warnings of the bank; nil writes none
 }
 
 // settings are the values that an Option replaces. The clock, the bank and the nonce are for tests.
 type settings struct {
 	clock jobwait.Clock
-	bank  func(ctx context.Context) error
+	// bank is the bank of the stop of the host, and jobBank the one at the end of a job that has no folder.
+	bank, jobBank func(ctx context.Context) error
+
 	nonce func() string
 	limit time.Duration
 	asks  Resources
+	log   *slog.Logger
 	// controlFolder makes the folder of the socket of the shared ssh connection. Nil turns the sharing off.
 	controlFolder func() (string, error)
 }
@@ -83,9 +88,15 @@ func WithControlFolder(folder func() (string, error)) Option {
 	return func(s *settings) { s.controlFolder = folder }
 }
 
+// WithLogger sets the log that gets a warning when a commit goes away during a bank.
+func WithLogger(log *slog.Logger) Option { return func(s *settings) { s.log = log } }
+
 func WithClock(clock jobwait.Clock) Option { return func(s *settings) { s.clock = clock } }
 
-func WithBank(bank func(context.Context) error) Option { return func(s *settings) { s.bank = bank } }
+// WithBank sets the bank of the work root, at the end of a job and at the stop of the host.
+func WithBank(bank func(context.Context) error) Option {
+	return func(s *settings) { s.bank, s.jobBank = bank, bank }
+}
 
 func WithNonce(nonce func() string) Option { return func(s *settings) { s.nonce = nonce } }
 
@@ -109,14 +120,14 @@ func controlFolderOf(opts []Option) func() (string, error) {
 // New returns the queue of the cluster that the link reaches.
 func New(l *link.Link, config model.HostConfig, slot Slot, opts ...Option) *Queue {
 	q := &Queue{link: l, config: config, slot: slot}
-	s := settings{clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep}, bank: q.bankWork, nonce: rand.Text}
+	s := settings{clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep}, bank: q.bankWork, jobBank: q.bankAfterJob, nonce: rand.Text}
 
 	for _, opt := range opts {
 		opt(&s)
 	}
 
-	q.nonce, q.limit, q.asks, q.bank = s.nonce, s.limit, s.asks, s.bank
-	q.engine = jobwait.New(scheduler{l}, slot.Release, nil, s.clock, jobwait.ScopedBank(s.bank, q.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, nil)
+	q.nonce, q.limit, q.asks, q.bank, q.log = s.nonce, s.limit, s.asks, s.bank, s.log
+	q.engine = jobwait.New(scheduler{l}, slot.Release, nil, s.clock, jobwait.ScopedBank(s.jobBank, q.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, nil)
 
 	return q
 }
@@ -458,19 +469,38 @@ func (q *Queue) WorkRoot(ctx context.Context) (string, error) {
 	return lines[0], nil
 }
 
-// bankWork banks the work of the head node. git and find run on the head node through ssh, from the work root.
+// bankWork banks the work of the head node before the host stops. git and find run on the head node through ssh, from the work root.
 func (q *Queue) bankWork(ctx context.Context) error {
+	return q.onRoot(ctx, func(root string) error {
+		return host.BankAll(ctx, q.link.Runner("git"), q.link.Runner("find"), root, q.config.PrivateRemote, host.WithRepoBudget(q.config.BankBudget))
+	})
+}
+
+// bankAfterJob banks the work of the head node at the end of a job that has no folder. The folders of jobs that run are left out.
+func (q *Queue) bankAfterJob(ctx context.Context) error {
+	return q.onRoot(ctx, func(root string) error {
+		return host.BankAfterJob(ctx, q.link.Runner("git"), q.link.Runner("find"), q.link.Runner("sh"), root, q.config.PrivateRemote, host.WithRepoBudget(q.config.BankBudget), q.lostWarnings())
+	})
+}
+
+// onRoot runs bank with the work root of the head node.
+func (q *Queue) onRoot(ctx context.Context, bank func(root string) error) error {
 	root, err := q.WorkRoot(ctx)
 	if err != nil {
 		return err
 	}
 
-	return host.BankAll(ctx, q.link.Runner("git"), q.link.Runner("find"), root, q.config.PrivateRemote, host.WithRepoBudget(q.config.BankBudget))
+	return bank(root)
 }
 
 // bankFolder banks the work in one folder of the head node, the folder of a job. A folder that is gone holds no work.
 func (q *Queue) bankFolder(ctx context.Context, folder string) error {
-	return host.BankFolder(ctx, q.link.Runner("git"), q.link.Runner("find"), q.link.Runner("test"), folder, q.config.PrivateRemote, host.WithRepoBudget(q.config.BankBudget))
+	return host.BankFolder(ctx, q.link.Runner("git"), q.link.Runner("find"), q.link.Runner("test"), folder, q.config.PrivateRemote, host.WithRepoBudget(q.config.BankBudget), q.lostWarnings())
+}
+
+// lostWarnings sends the warning for a commit that goes away during the bank to the log of the queue.
+func (q *Queue) lostWarnings() host.ScanOption {
+	return host.WithLostWarnings(q.link.Runner("sh"), q.log)
 }
 
 // logTailBytes is the most bytes that Log reads from the end of the log of a job.

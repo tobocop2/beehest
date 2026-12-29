@@ -123,12 +123,13 @@ func Open(ctx context.Context, database config.Database, stateDir string) (*Ledg
 	}
 
 	db, err := store.Open(ctx, database, stateDir, store.SQLiteFile{
-		Name:    FileName,
-		Store:   storeName,
-		Schema:  schema,
-		Version: schemaVersion,
-		Owned:   []string{"rounds", "round_items", "spend", "spend_login", "passes", "notices"},
-		BusyMs:  busyTimeoutMs,
+		Name:     FileName,
+		Store:    storeName,
+		Schema:   schema,
+		Version:  schemaVersion,
+		Owned:    []string{"rounds", "round_items", "spend", "spend_login", "passes", "notices"},
+		BusyMs:   busyTimeoutMs,
+		MoveWith: []string{store.WorkflowFile, store.InboxFile},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("the ledger: %w", err)

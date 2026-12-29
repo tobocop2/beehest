@@ -288,6 +288,8 @@ type SlotHolder struct {
 	Lock  int
 	PID   int
 	Unit  string
+	// Canceled is true for a holder that beehest canceled.
+	Canceled bool
 }
 
 // HostLoad is one reading of how busy a build host is. Pressure is the memory pressure in percent and holds a figure only when PressureKnown is true.
@@ -306,6 +308,10 @@ type HostLoad struct {
 	Whole    WholeHostUse
 	// Cleanup is the last run of the cleanup command. The zero value means that the host has no record of one.
 	Cleanup Cleanup
+	// Shared holds each job that shares the lock of the whole host, with a slot or with none. A job that takes the whole host waits for them.
+	Shared []HostUnit
+	// Waits holds each job that waits on the host.
+	Waits []HostWait
 }
 
 // WholeHostUse is a job that has the whole host, or that waits for it when Waiting is true. Unit is empty when the host names no job. The zero value means that no job asks for the whole host.
@@ -313,11 +319,17 @@ type WholeHostUse struct {
 	Held    bool
 	Waiting bool
 	Unit    string
+	// Canceled is true for a job that beehest canceled.
+	Canceled bool
 }
 
 // JobID names one job on a build host. Only the adapter that returned it reads it. A caller stores it as it is and gives it back to any
 // handle of the same host, also after a restart, so an adapter keeps in the id all it needs to find the job again.
 type JobID string
+
+// JobMarker is the file that a job writes in its folder on a build host after it holds the lock of the folder.
+// So a folder with the marker and a free lock belongs to a job that is gone.
+const JobMarker = ".beehest-job"
 
 // JobSpec is one job to run on a build host.
 type JobSpec struct {
@@ -327,7 +339,7 @@ type JobSpec struct {
 	// An empty Key starts a new job at each Submit.
 	Key string
 	// Folder is the absolute path of the folder that the job works in. Wait and Cancel bank only this folder, so a job never reads the clone of another job.
-	// Empty means the job has no folder of its own, and they bank the whole work root.
+	// Empty means the job has no folder of its own, and they bank the work root, except the folders of jobs that run.
 	Folder string
 	// Slot is the limit that the job takes on the host: at most Slot.Count jobs of Slot.Class run on the host at once, for every engine that uses it. The zero Slot means no limit.
 	Slot Slot
@@ -411,4 +423,41 @@ func RemoteHasHost(remote string) bool {
 	}
 
 	return found && address != "" && !strings.ContainsAny(address, "/\\")
+}
+
+// HostUnit is one job that runs on a build host.
+type HostUnit struct {
+	Unit string
+	// Canceled is true for a job that beehest canceled.
+	Canceled bool
+}
+
+// HostWait is one job that waits on a build host.
+type HostWait struct {
+	Unit string
+	// Key is the job key of the call that submitted the job, or empty.
+	Key string
+	// For holds the words that say what the job waits for.
+	For []string
+}
+
+// SplitWaited takes the wait of a job that reached `host.max_run` out of the error of its wait: the job has a result then, and the text goes with it.
+// It gives back every other error as it is, with no text.
+func SplitWaited(err error) (string, error) {
+	var waited *WaitedError
+	if errors.As(err, &waited) {
+		return waited.Error(), nil
+	}
+
+	return "", err
+}
+
+// WaitedError is the end of a job that reached `host.max_run` while it waited on its host.
+type WaitedError struct {
+	// Wait says what the job waited for.
+	Wait string
+}
+
+func (e *WaitedError) Error() string {
+	return "the job reached `host.max_run` while it waited. At the last read it " + e.Wait
 }

@@ -33,6 +33,8 @@ const (
 	// inputsFolder holds the data files of the agent calls, beside the output files. dataMode is the mode of a data file.
 	inputsFolder = "inputs"
 	dataMode     = 0o600
+	// refusalLimit is the most characters of the reason of a refused output file that beehest shows and gives to an agent.
+	refusalLimit = 2000
 )
 
 // agentArgs are the arguments of an agent call, and the folder and output file of its step.
@@ -316,7 +318,7 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 
 	a.login = login
 
-	if err = s.checkSkillLines(a.skill, login, a.runner, a.fallback.Runner); err != nil {
+	if err = s.checkRunners(a, login); err != nil {
 		return "", "", "", err
 	}
 
@@ -657,10 +659,13 @@ func checkPin(ctx context.Context, tree proc.Runner, pin string) error {
 	return nil
 }
 
-// attempts runs the agent up to a.tries times in all. A run that leaves a bad output file is run again. A resume of a run that a bad output file ended adds one try.
+// attempts runs the agent up to a.tries times in all. The try after a bad output file corrects the file: it goes on with the session of the run that left it, and
+// its prompt says what is wrong. A resume of a run that a bad output file ended adds one try.
 func (s *script) attempts(name string, a agentArgs, in PhaseInput) (stepResult, error) {
+	var skills []string
+
 	for try := 1; ; try++ {
-		done, err := s.attempt(name, a, &in, try)
+		done, err := s.attempt(name, a, &in, &skills, try)
 		if err != nil || done.Note == "" {
 			return done, err
 		}
@@ -671,34 +676,87 @@ func (s *script) attempts(name string, a agentArgs, in PhaseInput) (stepResult, 
 	}
 }
 
-// attempt removes the old output file in a recorded step, runs the agent and reads what it left.
+// attempt removes the old output file in a recorded step, runs the agent and reads what it left. A correction keeps the refused file, so the agent can edit it.
+// skills holds the skills of the tries so far, which the result of the call lists. A refused run leaves its correction in in.
 // The removal is recorded, so a replay after the agent finished never removes the file again.
 // A run that a provider limit stopped is followed by a wait for the reset and a rerun inside the same try: a limit spends no output try and no lane.
 // Each phase looks at the caps first, because the limited run can have spent money before the limit stopped it.
 // The first try that reads the start of the tracked files leaves it in in, so each later try carries it and the end check compares with the start of the call.
-func (s *script) attempt(name string, a agentArgs, in *PhaseInput, try int) (stepResult, error) {
+func (s *script) attempt(name string, a agentArgs, in *PhaseInput, skills *[]string, try int) (stepResult, error) {
 	in.Severity, in.Call, in.Rerun = string(s.severity), name, try > 1
 
 	if err := s.clearOutput(name, a, *in, try); err != nil {
 		return stepResult{}, err
 	}
 
-	ended, err := s.runPastLimits(name, a, *in, try)
+	start, ended, err := s.runPastLimits(name, a, *in, try)
 	if err != nil {
 		return stepResult{}, err
 	}
 
+	in.carry(&ended, skills)
+
+	done, err := s.read(name, a, ended, try)
+	in.takeRefusal(a.file, start, ended, done)
+
+	return done, err
+}
+
+// carry keeps in in the start of the tracked files that the first try read, and gives the run the skills of each try so far.
+func (in *PhaseInput) carry(ended *PhaseOutput, skills *[]string) {
 	if in.StartTracked == nil {
 		in.StartTracked = ended.StartTracked
 	}
 
-	return s.read(name, a, ended, try)
+	*skills = withSkills(*skills, ended.Skills)
+	ended.Skills = *skills
+}
+
+// takeRefusal leaves in in the correction of a run whose output file beehest refused, for the next try.
+func (in *PhaseInput) takeRefusal(file string, start PhaseInput, ended PhaseOutput, done stepResult) {
+	// Refused edits end the corrections: the run that follows them starts again with the prompt of the step.
+	if done.Final {
+		in.Refused = nil
+	}
+
+	if done.Note == "" || done.Final {
+		return
+	}
+
+	// The login makes a start on another runner drop the session, which that runner does not hold.
+	in.Login, in.Refused = start.Login, correction(file, done.Note, cmp.Or(ended.Session, ended.ResumeOf))
+}
+
+// withSkills adds to the skills of the earlier tries each skill of the last run that they lack.
+func withSkills(earlier, last []string) []string {
+	if len(earlier) == 0 {
+		return last
+	}
+
+	all := slices.Clone(earlier)
+
+	for _, skill := range last {
+		if !slices.Contains(all, skill) {
+			all = append(all, skill)
+		}
+	}
+
+	return all
+}
+
+// correction is what the next try gets after beehest refused the output file of a run. session is empty when the run named none.
+func correction(file, problem, session string) *LostRun {
+	told := "beehest refused the output file of this step: " + problem + ". Read `git status`, `git diff` and " + file +
+		" first. If the work of the step is complete, correct the file only. If it is not, complete the work, then write the file." +
+		" An empty diff does not show that the work is complete."
+
+	return &LostRun{Session: session, Note: "An earlier run of this step left no correct output file. " + told, Continue: told}
 }
 
 // runPastLimits runs a new phase of one try after each cap stop and each provider limit, and returns the first run that neither stopped.
-// base is the input that each limit rerun starts from.
+// base is the input that each limit rerun starts from. It also returns the input that this run started with.
 // A rerun after a limit carries the start of the tracked files that the run before it read, so it does not read the folder that run changed.
-func (s *script) runPastLimits(name string, a agentArgs, base PhaseInput, try int) (PhaseOutput, error) {
+func (s *script) runPastLimits(name string, a agentArgs, base PhaseInput, try int) (PhaseInput, PhaseOutput, error) {
 	look, in, counts := 0, base, limitCounts{}
 
 	for {
@@ -707,7 +765,7 @@ func (s *script) runPastLimits(name string, a agentArgs, base PhaseInput, try in
 
 		switch {
 		case err != nil || (ended.CapStop == nil && ended.Limit == nil):
-			return ended, err
+			return start, ended, err
 		case ended.CapStop != nil:
 			err = s.holdAtCap(name, try, look, ended.CapStop)
 			look++
@@ -716,7 +774,7 @@ func (s *script) runPastLimits(name string, a agentArgs, base PhaseInput, try in
 		}
 
 		if err != nil {
-			return PhaseOutput{}, err
+			return PhaseInput{}, PhaseOutput{}, err
 		}
 	}
 }
@@ -823,7 +881,14 @@ func (s *script) running() bool {
 // read reads what a finished run left, in a recorded step. The run cap counts the cost from the record.
 func (s *script) read(name string, a agentArgs, ended PhaseOutput, try int) (stepResult, error) {
 	done, err := runStep(s.e, s.ctx, name+readSub+strconv.Itoa(try), func(ctx context.Context) (stepResult, error) {
-		return keptOr(s.keptAgents[ended.run].Record, func() (stepResult, error) { return readAgent(ctx, a, ended) })
+		return keptOr(s.keptAgents[ended.run].Record, func() (stepResult, error) {
+			done, err := readAgent(ctx, a, ended)
+			if err == nil && done.Note != "" && !done.Final {
+				s.e.warnOf(workflowID(s.ctx))(ctx, fmt.Sprintf("step %s, try %d: beehest refused the output file: %s", name, try, done.Note))
+			}
+
+			return done, err
+		})
 	})
 	done.run = ended.run
 
@@ -850,7 +915,7 @@ func (s *script) clearOutput(name string, a agentArgs, in PhaseInput, try int) e
 			return stepResult{}, checkErr
 		}
 
-		return stepResult{}, a.emptyOutput()
+		return stepResult{}, a.emptyOutput(in.Refused != nil)
 	})
 
 	return err
@@ -860,10 +925,13 @@ func (s *script) clearOutput(name string, a agentArgs, in PhaseInput, try int) e
 // included, is at that name by then.
 // A call that declares no outputs and does not commit has no output file and no folder, so it touches nothing.
 // The step stays recorded for such a call, so the step numbers of a run recorded before this rule still replay.
-func (a agentArgs) emptyOutput() error {
+// With keep, the new file holds the content of a regular old file within the limit, for the run that corrects it.
+func (a agentArgs) emptyOutput(keep bool) error {
 	if len(a.wanted()) == 0 {
 		return nil
 	}
+
+	kept := a.refusedContent(keep)
 
 	if err := os.RemoveAll(a.file); err != nil {
 		return fmt.Errorf("remove the old output file: %w", err)
@@ -874,7 +942,20 @@ func (a agentArgs) emptyOutput() error {
 		return fmt.Errorf("make the empty output file: %w", err)
 	}
 
-	return file.Close()
+	_, err = file.Write(kept)
+
+	return errors.Join(err, file.Close())
+}
+
+// refusedContent is the content of the refused file, read before the file is removed. It is empty without keep, and for a file that is no plain file or is too large.
+func (a agentArgs) refusedContent(keep bool) []byte {
+	if !keep {
+		return nil
+	}
+
+	content, _ := readOutputFile(a.file)
+
+	return content
 }
 
 // dollars writes an amount of dollars with at most four decimals and no trailing zero.
@@ -922,7 +1003,11 @@ func (a agentArgs) readAll(ctx context.Context, outputs map[string]any, ended Ph
 	}
 
 	if problem != "" {
-		return stepResult{Note: problem, Outputs: spendOutputs(ended.Spend)}, nil
+		// The session says which cost the run holds for it, so a correction in a session that reports its total counts that cost once.
+		spent := spendOutputs(ended.Spend)
+		spent["session"] = cmp.Or(ended.Session, ended.ResumeOf)
+
+		return stepResult{Note: model.Clip(problem, refusalLimit, " … (cut)"), Outputs: spent}, nil
 	}
 
 	return stepResult{Outputs: outputs}, nil
@@ -1180,7 +1265,7 @@ func declaredValue(written map[string]json.RawMessage, declared workflow.Output)
 
 	var text string
 	if err := json.Unmarshal(raw, &text); err != nil {
-		return nil, fmt.Sprintf("the output %q must be a string", declared.Name)
+		return nil, fmt.Sprintf("the output %q must be a string. Put a list or an object into the string as JSON text. Where the step asks for an empty text when you have nothing, write an empty text", declared.Name)
 	}
 
 	return text, ""

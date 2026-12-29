@@ -1001,6 +1001,8 @@ func e2eSetup(env *testscript.Env) error {
 	env.Setenv(e2eDirVariable, work)
 	// The harness has no systemd user manager on its isolated PATH, so the engine would warn in every script that no scope starts. A script that tests the scope turns the setting on and uses HOST_XDG_RUNTIME_DIR.
 	env.Setenv("BEEHEST_AGENTS_REAP_LEFTOVERS", "false")
+	// The scripts run rounds with a fake agent and no cap. A script that tests the refusal of a round unsets this.
+	env.Setenv("BEEHEST_AGENTS_ALLOW_UNCAPPED_ROUNDS", "true")
 	env.Setenv(e2eHostRuntimeVariable, hostRuntimeDir())
 	env.Setenv(e2eHostSystemdRunDir, systemdRunDir())
 

@@ -84,7 +84,7 @@ func (c *Client) moveOrResume(item string, last run, same, file bool) (string, e
 
 // checkMove runs the refusals of a move and returns the pin to write.
 func (c *Client) checkMove(item string, last run, file bool) ([]workflow.PinnedFile, error) {
-	if err := c.requireMovableRun(context.Background(), item, last); err != nil {
+	if err := c.requireMovableRun(context.Background(), item, last, file); err != nil {
 		return nil, namedVersions(err, last, c.version)
 	}
 
@@ -270,15 +270,15 @@ func canceledNotMoved(item string, last run, err error) error {
 
 // requireMovable refuses a run that cannot move to this build: one recorded under another step list, a finished one, one whose holder is alive, and one whose files changed.
 func (c *Client) requireMovable(ctx context.Context, item string, last run) error {
-	if err := c.requireMovableRun(ctx, item, last); err != nil {
+	if err := c.requireMovableRun(ctx, item, last, false); err != nil {
 		return err
 	}
 
 	return requirePinned(c.checker, item, last)
 }
 
-// requireMovableRun is requireMovable for a move that checks no file: a move onto the new workflow file reads the file itself.
-func (c *Client) requireMovableRun(ctx context.Context, item string, last run) error {
+// requireMovableRun is requireMovable for a move that checks no file: a move onto the new workflow file reads the file itself. file is true for that move.
+func (c *Client) requireMovableRun(ctx context.Context, item string, last run, file bool) error {
 	if err := c.requireSameSteps(item, last); err != nil {
 		return err
 	}
@@ -287,7 +287,7 @@ func (c *Client) requireMovableRun(ctx context.Context, item string, last run) e
 		return fmt.Errorf("%w: %s is %s and only a cancelled, failed or open run moves to this build. %s", ErrWrongState, last.Status.ID, state, startStep(last, item)) //nolint:misspell // user-facing state word, same as runCancelled
 	}
 
-	return c.requireNoLiveHolder(ctx, item, last)
+	return c.requireNoLiveHolder(ctx, item, last, file)
 }
 
 // requireSameSteps refuses a run that this build cannot replay. A run replays its recorded steps, so it needs the step modules that it recorded
@@ -410,7 +410,7 @@ func (c *Client) stepNames(id string) ([]string, error) {
 
 // requireNoLiveHolder refuses an open run whose claim lease has not ended: the build that holds it still runs, and a move would take the run from it.
 // The store keeps the lease, and the engine renews it, so no new signal is needed. A run with no claim, or a client with no lease reader, has no holder to protect.
-func (c *Client) requireNoLiveHolder(ctx context.Context, item string, last run) error {
+func (c *Client) requireNoLiveHolder(ctx context.Context, item string, last run, file bool) error {
 	if last.terminal() || c.give.Beats == nil {
 		return nil
 	}
@@ -425,8 +425,8 @@ func (c *Client) requireNoLiveHolder(ctx context.Context, item string, last run)
 		holder = owner
 	}
 
-	return fmt.Errorf("%w: %s still runs on version %s. The claim lease of %s ends at %s. Stop that build first, or wait for the lease to end, then run beehest resume %s again with the same flags",
-		errStranded, last.Status.ID, last.Status.ApplicationVersion, holder, ends.UTC().Format(time.RFC3339), item)
+	return fmt.Errorf("%w: %s still runs on version %s. The claim lease of %s ends at %s. Stop that build first, or wait for the lease to end, then run %s",
+		errStranded, last.Status.ID, last.Status.ApplicationVersion, holder, ends.UTC().Format(time.RFC3339), moveCommand(item, last, c.version, file))
 }
 
 // leaseOf returns the owner of the claim of a run and when its lease in the store ends. A run with no claim gives the zero time. A claim with no lease gives an end that is long past.
@@ -527,7 +527,7 @@ func (c *Client) requireNoRunningChild(item string, last run) error {
 	for _, row := range below {
 		if row.Name == itemName && row.Status == dbos.WorkflowStatusPending {
 			return fmt.Errorf("%s, a run below %s, still runs, and its result can come from the workflow file from before the change. %s",
-				row.ID, last.Status.ID, runningChildStep(item))
+				row.ID, last.Status.ID, runningChildStep(item, last, run{Status: row}, c.version))
 		}
 	}
 

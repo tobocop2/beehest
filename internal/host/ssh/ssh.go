@@ -4,6 +4,7 @@
 package ssh
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -81,15 +82,21 @@ type Host struct {
 	clock  jobwait.Clock
 
 	readTimeout time.Duration
+	// log gets a line when a job starts to wait and when the job that has its place changes, and the warnings of the bank.
+	log *slog.Logger
 
 	mu   sync.Mutex
 	root string // the work root, once read
+	// waits holds, for each job that waits, what the host last said about its wait.
+	waits map[string]waitSeen
 }
 
 // settings are the production values that an Option replaces. They are for tests.
 type settings struct {
 	clock jobwait.Clock
-	bank  func(ctx context.Context) error
+	// bank is the bank of the stop of the host, and jobBank the one at the end of a job that has no folder.
+	bank, jobBank func(ctx context.Context) error
+
 	nonce func() string
 	log   *slog.Logger
 	// readTimeout bounds one ReadLoad call.
@@ -105,14 +112,17 @@ func WithControlFolder(folder func() (string, error)) Option {
 	return func(s *settings) { s.controlFolder = folder }
 }
 
-// WithLogger sets the log that gets a warning when the kill of a job's processes fails and the bank works.
+// WithLogger sets the log that gets a line when a job waits, and a warning when the kill of a job's processes fails and the bank works, or when a commit goes away during a bank.
 func WithLogger(log *slog.Logger) Option { return func(s *settings) { s.log = log } }
 
 func WithReadTimeout(d time.Duration) Option { return func(s *settings) { s.readTimeout = d } }
 
 func WithClock(clock jobwait.Clock) Option { return func(s *settings) { s.clock = clock } }
 
-func WithBank(bank func(context.Context) error) Option { return func(s *settings) { s.bank = bank } }
+// WithBank sets the bank of the work root, at the end of a job and at the stop of the host.
+func WithBank(bank func(context.Context) error) Option {
+	return func(s *settings) { s.bank, s.jobBank = bank, bank }
+}
 
 func WithNonce(nonce func() string) Option { return func(s *settings) { s.nonce = nonce } }
 
@@ -133,14 +143,15 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 	}
 
 	h.nonce, h.bank, h.readTimeout, h.clock = set.nonce, set.bank, set.readTimeout, set.clock
-	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.bank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
+	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.jobBank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
+	h.log = cmp.Or(set.log, slog.New(slog.DiscardHandler))
 
 	return h, nil
 }
 
 // settingsOf returns the defaults of the host with the options applied.
 func (h *Host) settingsOf(opts []Option) settings {
-	set := settings{clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep}, bank: h.bankWork, nonce: rand.Text, readTimeout: defaultReadTimeout}
+	set := settings{clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep}, bank: h.bankWork, jobBank: h.bankAfterJob, nonce: rand.Text, readTimeout: defaultReadTimeout}
 
 	for _, opt := range opts {
 		opt(&set)
@@ -384,19 +395,38 @@ func (h *Host) Teardown(ctx context.Context) error {
 	return nil
 }
 
-// bankWork banks the work of the machine. git and find run on the machine through ssh, from the work root.
+// bankWork banks the work of the machine before the host stops. git and find run on the machine through ssh, from the work root.
 func (h *Host) bankWork(ctx context.Context) error {
+	return h.onRoot(ctx, func(root string) error {
+		return host.BankAll(ctx, h.link.Runner("git"), h.link.Runner("find"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+	})
+}
+
+// bankAfterJob banks the work of the machine at the end of a job that has no folder. The folders of jobs that run are left out.
+func (h *Host) bankAfterJob(ctx context.Context) error {
+	return h.onRoot(ctx, func(root string) error {
+		return host.BankAfterJob(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("sh"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget), h.lostWarnings())
+	})
+}
+
+// onRoot runs bank with the work root of the machine.
+func (h *Host) onRoot(ctx context.Context, bank func(root string) error) error {
 	root, err := h.WorkRoot(ctx)
 	if err != nil {
 		return err
 	}
 
-	return host.BankAll(ctx, h.link.Runner("git"), h.link.Runner("find"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+	return bank(root)
 }
 
 // bankFolder banks the work in one folder of the machine, the folder of a job. A folder that is gone holds no work.
 func (h *Host) bankFolder(ctx context.Context, folder string) error {
-	return host.BankFolder(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("test"), folder, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+	return host.BankFolder(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("test"), folder, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget), h.lostWarnings())
+}
+
+// lostWarnings sends the warning for a commit that goes away during the bank to the log of the host.
+func (h *Host) lostWarnings() host.ScanOption {
+	return host.WithLostWarnings(h.link.Runner("sh"), h.log)
 }
 
 // WorkRoot is the absolute path where the repositories live: `host.ssh.work_root`, or the login folder of the machine.
@@ -554,7 +584,7 @@ func (h *Host) clearEnd(ctx context.Context, base, key string) error {
 // runUnit starts the transient unit that runs the command of spec.
 func (h *Host) runUnit(ctx context.Context, root, dir, unit string, spec model.JobSpec) error {
 	admission := host.Admission{MaxPressure: h.config.MaxMemoryPressure, TargetLoad: h.config.TargetLoad}
-	script := host.GuardedJob{Slot: spec.Slot, Admission: admission, State: dir, Unit: unit, Command: spec.Command}.Script()
+	script := host.GuardedJob{Slot: spec.Slot, Admission: admission, State: dir, Unit: unit, Command: spec.Command, Key: spec.Key}.Script()
 	encoded := base64.StdEncoding.EncodeToString([]byte(script))
 
 	words := []string{
@@ -602,7 +632,9 @@ func (h *Host) Wait(ctx context.Context, id model.JobID) (model.JobState, error)
 		return model.JobUnknown, err
 	}
 
-	return h.engine.Wait(ctx, job)
+	state, err := h.engine.Wait(ctx, job)
+
+	return state, cmp.Or(err, h.endedWaiting(job.ID, state))
 }
 
 // Cancel writes the marker of the cancel, stops the unit, waits until the processes are gone, banks the work and ends the unit.
@@ -785,6 +817,7 @@ func (s scheduler) Observe(ctx context.Context, job jobwait.Job) (model.JobState
 	state, err := r.state()
 	if err == nil {
 		err = s.record(ctx, base, r, state)
+		s.noteWait(ctx, job.ID, r, state)
 	}
 
 	return state, size, err

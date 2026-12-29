@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -74,6 +75,7 @@ type Host struct {
 	// engine waits for the jobs of the cluster.
 	engine *jobwait.Engine
 	clock  jobwait.Clock
+	log    *slog.Logger // gets the warnings of the bank; nil writes none
 }
 
 // Option sets a part of a host that the project file does not hold.
@@ -87,6 +89,9 @@ func WithLaunchRunner(sky proc.Runner) Option { return func(h *Host) { h.launche
 
 // WithClock sets the clock of the wait for a job. The default polls every ten seconds on the wall clock.
 func WithClock(clock jobwait.Clock) Option { return func(h *Host) { h.clock = clock } }
+
+// WithLogger sets the log that gets a warning when a commit goes away during a bank.
+func WithLogger(log *slog.Logger) Option { return func(h *Host) { h.log = log } }
 
 // WithNonce sets the source of the nonce in the name of an unkeyed job. The default is a random text.
 func WithNonce(nonce func() string) Option { return func(h *Host) { h.nonce = nonce } }
@@ -131,7 +136,7 @@ func checked(cluster string, config model.HostConfig, values block) (sizeTable, 
 
 // newEngine returns the wait of the host over its sky job queue. A sky job holds no slot, so the engine has no release.
 func (h *Host) newEngine() *jobwait.Engine {
-	return jobwait.New(scheduler{h}, nil, nil, h.clock, jobwait.ScopedBank(h.bankWork, h.bankFolder), time.Duration(h.config.StaleMinutes)*time.Minute,
+	return jobwait.New(scheduler{h}, nil, nil, h.clock, jobwait.ScopedBank(h.bankAfterJob, h.bankFolder), time.Duration(h.config.StaleMinutes)*time.Minute,
 		jobwait.Limits{LostAfter: h.config.LostAfter, StopLimit: h.config.StopLimit}, nil)
 }
 

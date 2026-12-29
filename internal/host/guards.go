@@ -25,25 +25,32 @@ const (
 // BankAll scans root on the host for repositories and banks the work in each one to private. See Bank.
 // git and find are the command lines of git and find on the host. A scan that fails or finds nothing is a refusal.
 func BankAll(ctx context.Context, git, find proc.Runner, root, private string, opts ...ScanOption) error {
+	return bankAll(ctx, git, find, root, private, newScan(opts))
+}
+
+func bankAll(ctx context.Context, git, find proc.Runner, root, private string, scan scanSettings) error {
 	repos, err := FindRepos(ctx, find, root)
 	if err != nil {
 		return err
 	}
 
-	return Bank(ctx, git, repos, private, opts...)
+	return bank(ctx, git, repos, private, scan)
 }
 
 // BankFolder banks the work in the repositories under one folder, the folder of a job, as BankAll does for the work root. probe is the command line of test on the host.
 // A folder that does not exist holds no work, and the answer is ErrNoRepos, as for a root with no repository. A probe that fails any other way is a refusal.
+// A refusal stands only when a new look refuses too: the next job deletes the folder of a job that was killed, also during the look.
 func BankFolder(ctx context.Context, git, find, probe proc.Runner, folder, private string, opts ...ScanOption) error {
-	switch result := probe.Run(ctx, []string{"-d", folder}); result.ExitCode {
-	case 0:
-		return BankAll(ctx, git, find, folder, private, opts...)
-	case 1:
-		return fmt.Errorf("%w: %s", ErrNoRepos, folder)
-	default:
-		return fmt.Errorf("check the folder %s: exit %d: %s", folder, result.ExitCode, strings.TrimSpace(result.Stderr))
-	}
+	return lookAgain(ctx, private, opts, func(scan scanSettings) error {
+		switch result := probe.Run(ctx, []string{"-d", folder}); result.ExitCode {
+		case 0:
+			return bankAll(ctx, git, find, folder, private, scan)
+		case 1:
+			return fmt.Errorf("%w: %s", ErrNoRepos, folder)
+		default:
+			return fmt.Errorf("check the folder %s: exit %d: %s", folder, result.ExitCode, strings.TrimSpace(result.Stderr))
+		}
+	})
 }
 
 // Teardown scans the host, banks its work and stops it. It is the only way to stop a host with the guards:

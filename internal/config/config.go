@@ -31,6 +31,7 @@ const (
 	envMaxWeekBudget       = "BEEHEST_AGENTS_MAX_WEEK_BUDGET_USD"
 	envTraceParent         = "BEEHEST_AGENTS_TRACE_PARENT"
 	envReapLeftovers       = "BEEHEST_AGENTS_REAP_LEFTOVERS"
+	envUncappedRounds      = "BEEHEST_AGENTS_ALLOW_UNCAPPED_ROUNDS"
 	envRetentionDays       = "BEEHEST_AGENTS_RETENTION_DAYS"
 	envReviewPoll          = "BEEHEST_REVIEW_POLL_MINUTES"
 	envReviewLookback      = "BEEHEST_REVIEW_LOOKBACK_DAYS"
@@ -311,8 +312,16 @@ func (c *Config) applyEnv(env map[string]string) error {
 
 	return errors.Join(
 		c.overlayPools(env),
+		c.overlaySwitches(env),
+	)
+}
+
+// overlaySwitches sets each true or false value of the agents block that env names.
+func (c *Config) overlaySwitches(env map[string]string) error {
+	return errors.Join(
 		overlayBool(env, envTraceParent, &c.Agents.TraceParent),
 		overlayBool(env, envReapLeftovers, &c.Agents.ReapLeftovers),
+		overlayBool(env, envUncappedRounds, &c.Agents.AllowUncappedRounds),
 	)
 }
 
