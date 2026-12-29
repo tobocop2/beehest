@@ -129,7 +129,7 @@ func TestHeldPlace_AWaitingJobGoesOnWaitingAndTheLogSaysWhoHasItsPlace(t *testin
 	const (
 		old  = "beehest-held gate 1 41 beehest-old.service canceled\n"
 		live = "beehest-held gate 2 42 beehest-b.service\n"
-		stop = "; free it with `systemctl --user stop beehest-old` on the host"
+		stop = "; free it with `systemctl --user stop beehest-old` on the host; if the place stays held after that, end the program of the job by hand"
 	)
 
 	for name, c := range map[string]struct{ marker, holders, want string }{
@@ -163,6 +163,19 @@ func TestHeldPlace_AWaitingJobGoesOnWaitingAndTheLogSaysWhoHasItsPlace(t *testin
 			assert.Equal(t, want, w.waits(t))
 		})
 	}
+}
+
+func TestHeldPlace_AJobThatWaitsForTheEndOfADrainReadsNoLoad(t *testing.T) {
+	t.Parallel()
+
+	w := newHeldWait(t, "- drain", "")
+	w.say("- drain", "", 100)
+
+	_, err := w.h.Wait(t.Context(), w.id)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"waits for the end of the drain of this host"}, w.waits(t))
+	assert.Zero(t, w.loadReads(), "the text of a drain names no job, so it needs no read")
 }
 
 func TestHeldPlace_TheLogGetsALineAtTheStartAndOneWhenTheHolderChanges(t *testing.T) {

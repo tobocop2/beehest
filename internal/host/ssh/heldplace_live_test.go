@@ -256,6 +256,32 @@ func TestLiveHeld_TheReadNamesTheJobThatHoldsASlot(t *testing.T) {
 	assert.False(t, load.Held[0].Canceled)
 }
 
+// TestLiveHeld_TheReadDoesNotNameAJobThatOnlyHasTheSlotFileOpen covers a job that waits: it has the file open for each try and holds no lock.
+func TestLiveHeld_TheReadDoesNotNameAJobThatOnlyHasTheSlotFileOpen(t *testing.T) {
+	p := newPlace(t)
+	h := p.host(here(), "a")
+	file := filepath.Join(p.root, ".beehest", "slots", "gate", "1.lock")
+	require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o700))
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+
+	// The unit starts before the job, so its process comes first in the read.
+	opener := "beehest-opener" + p.tag
+	require.NoError(t, exec.CommandContext(t.Context(), "systemd-run", "--user", "--quiet", "--collect", "--unit="+opener, "--",
+		"sh", "-c", `exec 9>>"$0"; : >"$1"; exec sleep 60`, file, p.beats("opener")).Run())
+	t.Cleanup(func() {
+		assert.NoError(t, exec.CommandContext(context.WithoutCancel(t.Context()), "systemctl", "--user", "stop", opener).Run())
+	})
+	eventually(t, "the file is open", func() bool { return p.started("opener") })
+
+	id := p.submit(h, "a", model.Slot{Class: "gate", Count: 1}, 100)
+	eventually(t, "the job starts", func() bool { return p.started("a") })
+
+	load, err := h.ReadLoad(t.Context())
+	require.NoError(t, err)
+	require.Len(t, load.Held, 1)
+	assert.Equal(t, string(id), strings.TrimSuffix(load.Held[0].Unit, ".service"))
+}
+
 func TestLiveHeld_AClassWithEverySlotHeldByCanceledJobsNamesEachOfThem(t *testing.T) {
 	p := newPlace(t)
 	slot := model.Slot{Class: "gate", Count: 2}
