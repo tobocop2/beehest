@@ -46,10 +46,10 @@ for test in $(printf '%s' "$run" | sed 's,TestScripts\$/,,' | tr -d '^()$' | tr 
 done
 `
 
-// fakeMake is logged with the reports of the three parts of cmd/beehest. Each holds one test that ran. A word <part>:<test> in SKIPPED_CMD adds a skipped test to a part.
+// fakeMake is logged with the reports of the eight parts of cmd/beehest. Each holds one test that ran. A word <part>:<test> in SKIPPED_CMD adds a skipped test to a part.
 const fakeMake = logged + `case "$*" in
 *test-run-cmd-2*)
-	for part in 1 2 3; do
+	for part in 1 2 3 4 5 6 7 8; do
 		echo '<testcase classname="p" name="TestRan" time="0.1"></testcase>' > reports/junit-cmd-$part.xml
 		for skip in $SKIPPED_CMD; do
 			case $skip in
@@ -100,7 +100,7 @@ func gateRepo() map[string]string {
 const scanList = "examples/selfdrive/scripts/scan-tests.tsv"
 
 // wholeCommand is the call that runs all tests of cmd/beehest.
-const wholeCommand = "make -k test-run-cmd-1 test-run-cmd-2 test-run-cmd-3 CMD_SHARD_COUNT=3 GO_TEST_TIMEOUT=18m "
+const wholeCommand = "make -k test-run-cmd-1 test-run-cmd-2 test-run-cmd-3 test-run-cmd-4 test-run-cmd-5 test-run-cmd-6 test-run-cmd-7 test-run-cmd-8 CMD_SHARD_COUNT=8 GO_TEST_TIMEOUT=18m "
 
 // gateRun is one run of the item gate in a clone whose head changes the given files.
 type gateRun struct {
@@ -358,7 +358,7 @@ func TestItemGate_NamesAndCountsTheTestsThatSkipped(t *testing.T) {
 		"no_test_skipped": {change: command, end: "item-gate: passed\n"},
 		"a_script_in_each_part_of_the_command": {
 			change: command,
-			vars:   []string{"SKIPPED_CMD=1:TestScripts/incident 2:TestScripts/postgres 3:TestScripts/serve"},
+			vars:   []string{"SKIPPED_CMD=1:TestScripts/incident 2:TestScripts/postgres 8:TestScripts/serve"},
 			notes:  []string{"note TestScripts/incident skipped on this host\n", "note TestScripts/postgres skipped on this host\n", "note TestScripts/serve skipped on this host\n"},
 			end:    "item-gate: passed (skipped on this host: 3)\n",
 		},
