@@ -30,7 +30,7 @@ const (
 )
 
 // Job is what the job id of an adapter holds: the id that the scheduler made, the nonce that Submit made for the slot of the job,
-// and the folder that the job works in. An empty Folder means the job banks the whole work root.
+// and the folder that the job works in. An empty Folder means the job banks the work root.
 type Job struct {
 	ID     string
 	Nonce  string
@@ -98,7 +98,7 @@ func CheckFolder(folder string) error {
 	return nil
 }
 
-// ScopedBank returns the bank of an engine. A job with a folder banks that folder. A job with none banks the whole work root.
+// ScopedBank returns the bank of an engine. A job with a folder banks that folder. A job with none banks the work root.
 func ScopedBank(root func(ctx context.Context) error, folder func(ctx context.Context, folder string) error) func(ctx context.Context, folder string) error {
 	return func(ctx context.Context, dir string) error {
 		if dir == "" {
@@ -145,7 +145,7 @@ type Limits struct {
 	StopLimit time.Duration
 }
 
-// New returns the engine of a scheduler. bank banks the work of a job: the folder of the job, or the whole work root when the folder is empty. release ends the slot of a job after the bank; nil means the job has no slot.
+// New returns the engine of a scheduler. bank banks the work of a job: the folder of the job, or the work root when the folder is empty. release ends the slot of a job after the bank; nil means the job has no slot.
 // reap kills every process that the job left behind, before the bank; nil means the scheduler owns that kill.
 // stale is the time a running job may keep its log still; zero means the default.
 // log gets a warning for a kill that failed when the bank worked; nil means no log.
