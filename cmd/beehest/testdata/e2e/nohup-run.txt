@@ -1,0 +1,70 @@
+# A run that starts with SIGHUP ignored, as under nohup, or with SIGINT ignored, as in the background of a script, goes on after that signal. A run that
+# starts without them stops at a hangup. An agent and a command step get the default handling of both signals in each case.
+isolate
+# The engine reads the start time of a process from ps, which isolate does not offer. Without ps it records no process.
+env PATH=$PATH${:}/usr/bin${:}/bin
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
+subst fake/claude fake/probe flow/wf.star
+chmod 755 fake/claude
+
+exec beehestreal item add local paint-door --title 'Paint the door' --body-file body.txt
+exec beehestreal item add local paint-wall --title 'Paint the wall' --body-file body.txt
+
+cp body.txt fake/hang
+exec sh -c 'echo $$ > run.pid; trap "" HUP INT; exec beehestreal run paint-door local --workflow flow/wf.star' &run&
+waitfile fake/started
+exec sh -c 'kill -HUP "$(cat run.pid)" && kill -INT "$(cat run.pid)"'
+# A stop takes effect at once. The agent ends only after that time, so a run that a signal stops does not finish.
+exec sleep 2
+rm fake/hang
+wait run
+stdout 'item paint-door finished'
+cmp probe want-both
+
+rm probe fake/started
+cp body.txt fake/hang
+! exec sh -c 'echo $$ > run.pid; exec beehestreal run paint-wall local --workflow flow/wf.star' &stop&
+waitfile fake/started
+exec sh -c 'kill -HUP "$(cat run.pid)"'
+wait stop
+stderr 'stopped before the item finished'
+cmp probe want-agent
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Paint it.
+-- flow/wf.star --
+def main(item):
+    agent(name = "paint", prompt = "prompts/paint.md", model = "m")
+    command(name = "probe", run = ["sh", "@WORK@/fake/probe", "command"])
+-- flow/prompts/paint.md --
+Paint it.
+-- fake/probe --
+# A shell cannot trap a signal that was ignored when it started, so a line is written only for a signal with the default handling.
+for signal in HUP INT; do
+	sh -c "trap 'echo $1 $signal default' $signal; kill -$signal \$\$" >> "@WORK@/probe"
+done
+-- fake/claude --
+#!/bin/sh
+if [ "$1" = --version ]; then echo '2.9.9 (Claude Code)'; exit 0; fi
+IFS= read -r prompt
+sh "@WORK@/fake/probe" agent
+echo '{"type":"system","subtype":"init","claude_code_version":"2.9.9","session_id":"s1"}'
+: > "@WORK@/fake/started"
+while [ -e "@WORK@/fake/hang" ]; do sleep 0.1; done
+echo '{"type":"result","session_id":"s1","total_cost_usd":1.5,"result":"done"}'
+-- want-both --
+agent HUP default
+agent INT default
+command HUP default
+command INT default
+-- want-agent --
+agent HUP default
+agent INT default

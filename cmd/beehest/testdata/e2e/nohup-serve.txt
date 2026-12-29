@@ -1,0 +1,22 @@
+# beehest serve that starts with SIGHUP and SIGINT ignored goes on after both, and SIGTERM still stops it. The script starts the beehest command with its
+# own main, so it reads what main does with the signals.
+isolate
+! exec bd version
+! exec gh version
+
+exec sh -c 'echo $$ > serve.pid; trap "" HUP INT; exec beehestmain serve' &serve&
+waitstatus 'engine: serve, pid'
+exec sh -c 'kill -HUP "$(cat serve.pid)" && kill -INT "$(cat serve.pid)"'
+# A stop takes effect at once, so an engine that a signal stops is gone after this time.
+exec sleep 2
+exec sh -c 'kill -0 "$(cat serve.pid)"'
+exec beehestmain status
+stdout 'engine: serve, pid'
+exec sh -c 'kill -TERM "$(cat serve.pid)"'
+wait serve
+
+# Without them, an interrupt stops the engine.
+exec sh -c 'echo $$ > serve.pid; exec beehestmain serve' &again&
+waitstatus 'engine: serve, pid'
+exec sh -c 'kill -INT "$(cat serve.pid)"'
+wait again
