@@ -11,7 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
 // sharedURL is the address of the remote of the killed job's clone. The host reaches the bare repository behind it.
@@ -122,28 +124,30 @@ command(name = "work", run = ["sh", "-c", "echo ran >> jobs"], host = "build", s
 func TestRemoteCommand_AResumeDoesNotWarnAgainForACommitThatWentAway(t *testing.T) {
 	t.Parallel()
 
-	h := newShellHost(t)
-	clone := jobClone(t, h, false)
-	commit := hostGit(t, clone, "rev-parse", "HEAD")
-	beforeSecondLook(t, h, `mv "$HOME/work/beehest-gate-other-abc" "$HOME/gone"`)
+	storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
+		h := newShellHost(t)
+		clone := jobClone(t, h, false)
+		commit := hostGit(t, clone, "rev-parse", "HEAD")
+		beforeSecondLook(t, h, `mv "$HOME/work/beehest-gate-other-abc" "$HOME/gone"`)
 
-	mark := filepath.Join(realTemp(t), "mark")
-	run := newShellRun(t, h, fmt.Sprintf(`
+		mark := filepath.Join(realTemp(t), "mark")
+		run := newShellRunOn(t, h, fmt.Sprintf(`
 command(name = "work", run = ["sh", "-c", "echo ran >> jobs"], host = "build", slots = "mutation")
 later = command(name = "later", run = ["test", "-f", %q])
 if later.rc != 0:
     fail("not yet")
-`, mark))
-	run.table.runLog.use(run.engine.Logger())
+`, mark), database)
+		run.table.runLog.use(run.engine.Logger())
 
-	require.ErrorContains(t, run.attempt(t), "not yet", "control: the run stops after the step on the host")
-	require.Len(t, warningsOf(t, run, commit), 1)
-	require.NoError(t, os.WriteFile(mark, nil, 0o600))
+		require.ErrorContains(t, run.attempt(t), "not yet", "control: the run stops after the step on the host")
+		require.Len(t, warningsOf(t, run, commit), 1)
+		require.NoError(t, os.WriteFile(mark, nil, 0o600))
 
-	require.NoError(t, run.attempt(t))
+		require.NoError(t, run.attempt(t))
 
-	jobs, err := os.ReadFile(filepath.Join(h.root(), "jobs"))
-	require.NoError(t, err)
-	assert.Equal(t, "ran\n", string(jobs), "control: the step on the host is from the record")
-	assert.Len(t, warningsOf(t, run, commit), 1)
+		jobs, err := os.ReadFile(filepath.Join(h.root(), "jobs"))
+		require.NoError(t, err)
+		assert.Equal(t, "ran\n", string(jobs), "control: the step on the host is from the record")
+		assert.Len(t, warningsOf(t, run, commit), 1)
+	})
 }

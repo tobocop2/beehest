@@ -34,16 +34,20 @@ func killedJob(t *testing.T) (root, folder, clone, tip string) {
 	return root, folder, clone, git(t, clone, "rev-parse", "HEAD")
 }
 
-// atSecondList runs the hook once, before the second list of repositories.
-func atSecondList(hook func()) before {
+// atLists runs each hook once, before the list of repositories that its number names: 2 is the second list.
+func atLists(hooks map[int]func()) before {
 	lists := 0
 
 	return before{Runner: tool("find"), hook: func([]string) {
-		if lists++; lists == 2 {
+		lists++
+		if hook := hooks[lists]; hook != nil {
 			hook()
 		}
 	}}
 }
+
+// atSecondList runs the hook once, before the second list of repositories.
+func atSecondList(hook func()) before { return atLists(map[int]func(){2: hook}) }
 
 // remoteOf gives the clone a remote with a host part, which the git of every folder reaches, and returns the bare repository behind it.
 func remoteOf(t *testing.T, clone, url string) string {
@@ -104,6 +108,24 @@ func TestBankAfterJob_WarnsOfAGoneCommitAlsoWhenItRefusesForAnother(t *testing.T
 	require.ErrorContains(t, err, stays)
 	assert.Equal(t, 1, strings.Count(log.String(), "level=WARN"), "the commit that stays gets no warning: %s", log.String())
 	assert.Contains(t, log.String(), "commit="+tip)
+}
+
+func TestBankAfterJob_WarnsOnceOfACommitThatTwoLooksNamed(t *testing.T) { //nolint:paralleltest // sets the git environment
+	isolate(t)
+
+	root, folder, _, tip := killedJob(t)
+	log, warn := warnings()
+	between := atLists(map[int]func(){
+		2: func() {
+			_, other := jobFolderIn(t, root, "person")
+			require.NoError(t, os.Remove(filepath.Join(root, "person", model.JobMarker)))
+			commit(t, other, "only here")
+		},
+		3: func() { require.NoError(t, os.RemoveAll(folder)) },
+	})
+
+	require.ErrorIs(t, host.BankAfterJob(t.Context(), tool("git"), between, tool("sh"), root, "", warn), host.ErrUnbanked)
+	assert.Equal(t, 1, strings.Count(log.String(), "commit="+tip), log.String())
 }
 
 func TestBankAfterJob_WarnsOfNoCommitThatARemoteGivesBack(t *testing.T) { //nolint:paralleltest // sets the git environment
