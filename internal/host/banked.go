@@ -113,14 +113,10 @@ func unbankedIn(ctx context.Context, git proc.Runner, repo string, extra []strin
 		return nil, err
 	}
 
-	urls, err := configuredRemotes(ctx, git, repo)
+	remote, err := remoteCommits(ctx, git, repo, extra, seen)
 	if err != nil {
 		return nil, err
 	}
-
-	seen.sawRemotes(repo, urls)
-
-	remote := remoteCommits(ctx, git, repo, slices.Concat(urls, extra))
 
 	var missing []Unbanked
 
@@ -392,17 +388,24 @@ func worktreeCommits(ctx context.Context, git proc.Runner, repo string) ([]Unban
 	return found, nil
 }
 
-// remoteCommits lists the commits that those of the remotes with a host part report as heads or tags.
-func remoteCommits(ctx context.Context, git proc.Runner, repo string, remotes []string) []string {
+// remoteCommits lists the commits that the remotes with a host part, and the extra URLs, report as heads or tags. seen keeps the remotes of the repository.
+func remoteCommits(ctx context.Context, git proc.Runner, repo string, extra []string, seen *sightings) ([]string, error) {
+	urls, err := configuredRemotes(ctx, git, repo)
+	if err != nil {
+		return nil, err
+	}
+
+	seen.sawRemotes(repo, urls)
+
 	var commits []string
 
-	for _, remote := range remotes {
+	for _, remote := range slices.Concat(urls, extra) {
 		if model.RemoteHasHost(remote) {
 			commits = append(commits, listRemote(ctx, git, repo, remote)...)
 		}
 	}
 
-	return commits
+	return commits, nil
 }
 
 // listRemote lists the commits at the heads and tags of one remote. A remote that cannot be read has none.

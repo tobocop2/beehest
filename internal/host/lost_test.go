@@ -65,7 +65,7 @@ func TestBankAfterJob_WarnsOfACommitThatGoesAwayBetweenTwoLooks(t *testing.T) { 
 
 	root, folder, clone, tip := killedJob(t)
 	log, warn := warnings()
-	deletes := atSecondList(func() { assert.NoError(t, os.RemoveAll(folder)) })
+	deletes := atSecondList(func() { require.NoError(t, os.RemoveAll(folder)) })
 
 	require.NoError(t, host.BankAfterJob(t.Context(), tool("git"), deletes, tool("sh"), root, "", warn))
 
@@ -78,7 +78,7 @@ func TestBankFolder_WarnsOfACommitThatGoesAwayBetweenTwoLooks(t *testing.T) { //
 
 	_, folder, clone, tip := killedJob(t)
 	log, warn := warnings()
-	deletes := atSecondList(func() { assert.NoError(t, os.RemoveAll(folder)) })
+	deletes := atSecondList(func() { require.NoError(t, os.RemoveAll(folder)) })
 
 	// The list of the second look runs in a folder that is gone, so a third look answers.
 	err := host.BankFolder(t.Context(), tool("git"), deletes, tool("test"), folder, "", warn)
@@ -97,7 +97,7 @@ func TestBankAfterJob_WarnsOfAGoneCommitAlsoWhenItRefusesForAnother(t *testing.T
 	commit(t, stays, "only here")
 
 	log, warn := warnings()
-	deletes := atSecondList(func() { assert.NoError(t, os.RemoveAll(folder)) })
+	deletes := atSecondList(func() { require.NoError(t, os.RemoveAll(folder)) })
 
 	err := host.BankAfterJob(t.Context(), tool("git"), deletes, tool("sh"), root, "", warn)
 
@@ -107,7 +107,7 @@ func TestBankAfterJob_WarnsOfAGoneCommitAlsoWhenItRefusesForAnother(t *testing.T
 }
 
 func TestBankAfterJob_WarnsOfNoCommitThatARemoteGivesBack(t *testing.T) { //nolint:paralleltest // sets the git environment
-	for name, push := range map[string]func(t *testing.T, clone string){
+	for name, push := range map[string]func(t *testing.T, clone string){ //nolint:paralleltest // each subtest sets the git environment
 		"the_tip_of_a_branch": func(t *testing.T, clone string) {
 			t.Helper()
 			git(t, clone, "push", "origin", "HEAD:refs/heads/done")
@@ -119,7 +119,7 @@ func TestBankAfterJob_WarnsOfNoCommitThatARemoteGivesBack(t *testing.T) { //noli
 		},
 	} {
 		for folderStays, gone := range map[string]bool{"_and_the_folder_stays": false, "_and_the_folder_goes": true} {
-			t.Run(name+folderStays, func(t *testing.T) { //nolint:paralleltest // sets the git environment
+			t.Run(name+folderStays, func(t *testing.T) {
 				isolate(t)
 
 				root, folder, clone, _ := killedJob(t)
@@ -130,7 +130,7 @@ func TestBankAfterJob_WarnsOfNoCommitThatARemoteGivesBack(t *testing.T) { //noli
 					push(t, clone)
 
 					if gone {
-						assert.NoError(t, os.RemoveAll(folder))
+						require.NoError(t, os.RemoveAll(folder))
 					}
 				})
 
@@ -152,7 +152,7 @@ func TestBankAfterJob_WarnsOfNoCommitThatItPushedToThePrivateRemote(t *testing.T
 	pushed := false
 	after := before{Runner: tool("git"), hook: func(args []string) {
 		if pushed && slices.Contains(args, filepath.Join(folder, "tree")) {
-			assert.NoError(t, os.RemoveAll(folder))
+			require.NoError(t, os.RemoveAll(folder))
 
 			pushed = false
 		}
@@ -175,7 +175,7 @@ func TestBankAfterJob_ACanceledLookWritesNoWarning(t *testing.T) { //nolint:para
 	ctx, cancel := context.WithCancel(t.Context())
 	log, warn := warnings()
 	ends := atSecondList(func() {
-		assert.NoError(t, os.RemoveAll(folder))
+		require.NoError(t, os.RemoveAll(folder))
 		cancel()
 	})
 

@@ -442,9 +442,7 @@ func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (
 	return map[model.HostProvider]hostAdapter{
 		skypilot.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(skypilot.Block()), Idle: true, StartsWithOwnerCredentials: true}},
-			build: func(project model.Project) (host.Host, error) {
-				return newSkyPilotHost(project, forges, skypilot.WithLogger(log.logger()))
-			},
+			build:        skyPilotBuild(forges, log),
 			sentinels: []error{skypilot.ErrConfig, link.ErrConfig},
 		},
 		ssh.Name: {
@@ -456,11 +454,22 @@ func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (
 		},
 		slurm.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(slurm.Block())}},
-			build: func(project model.Project) (host.Host, error) {
-				return newSlurmHost(project, state, remote, slurm.WithLogger(log.logger()))
-			},
+			build:        slurmBuild(state, remote, log),
 			sentinels: []error{link.ErrConfig},
 		},
+	}
+}
+
+// skyPilotBuild and slurmBuild give the builders of the two hosts, each with the logger that log holds at the time of the build.
+func skyPilotBuild(forges func(model.Project) (forge.Forge, error), log *runLog) func(model.Project) (host.Host, error) {
+	return func(project model.Project) (host.Host, error) {
+		return newSkyPilotHost(project, forges, skypilot.WithLogger(log.logger()))
+	}
+}
+
+func slurmBuild(state func() (string, error), remote proc.Runner, log *runLog) func(model.Project) (host.Host, error) {
+	return func(project model.Project) (host.Host, error) {
+		return newSlurmHost(project, state, remote, slurm.WithLogger(log.logger()))
 	}
 }
 

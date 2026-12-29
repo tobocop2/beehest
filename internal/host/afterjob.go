@@ -47,8 +47,7 @@ func BankAfterJob(ctx context.Context, git, find, shell proc.Runner, root, priva
 // lookAgain runs look until it passes, finds no repository, or refuses twice in a row for the same reason, and at most maxLooks times.
 // A commit that one look named and that is gone at the end gets a warning, if WithLostWarnings asks for one.
 func lookAgain(ctx context.Context, git proc.Runner, private string, opts []ScanOption, look func(scanSettings) error) error {
-	scan := newScan(opts)
-	scan.seen = &sightings{remotes: map[string][]string{}}
+	scan := newScan(append(slices.Clip(opts), watchSightings))
 
 	defer scan.warnOfLost(ctx, git, private)
 

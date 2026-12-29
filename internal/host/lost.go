@@ -26,6 +26,9 @@ type sightings struct {
 	commits []namedCommit
 }
 
+// watchSightings makes a scan keep what it names.
+func watchSightings(s *scanSettings) { s.seen = &sightings{remotes: map[string][]string{}} }
+
 // WithLostWarnings makes BankFolder and BankAfterJob write a warning to log for each commit that one of their looks named, that its repository
 // does not hold at the end, and that no remote gives back. shell is the command line of sh on the host.
 func WithLostWarnings(shell proc.Runner, log *slog.Logger) ScanOption {
