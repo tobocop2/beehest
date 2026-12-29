@@ -13,6 +13,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
@@ -121,6 +122,16 @@ command(name = "work", run = ["sh", "-c", "echo ran >> jobs"], host = "build", s
 	}
 }
 
+// resume reopens the stopped run of the item, as the resume command does, so that the next attempt continues it.
+func (r *shellRun) resume(t *testing.T) {
+	t.Helper()
+
+	client, err := flow.OpenClient(t.Context(), withModules(r.opts), releaseDeps(r.cfg, r.opts, r.table))
+	require.NoError(t, err)
+	require.NoError(t, client.Resume("12"))
+	require.NoError(t, client.Close())
+}
+
 func TestRemoteCommand_AResumeDoesNotWarnAgainForACommitThatWentAway(t *testing.T) {
 	t.Parallel()
 
@@ -145,6 +156,7 @@ if later.rc != 0:
 		require.Len(t, warningsOf(t, run, commit), 1)
 		require.NoError(t, os.WriteFile(mark, nil, 0o600))
 
+		run.resume(t)
 		require.NoError(t, run.attempt(t))
 
 		jobs, err := os.ReadFile(filepath.Join(h.root(), "jobs"))
