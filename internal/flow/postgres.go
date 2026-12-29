@@ -111,11 +111,8 @@ func takeMigrationTurn(ctx context.Context, database config.Database) (*pgx.Conn
 
 	for mine := false; err == nil && !mine; {
 		if err = turn.QueryRow(ctx, tryMigrationLock, migrationLockKey).Scan(&mine); err == nil && !mine {
-			select {
-			case <-ctx.Done():
-				err = ctx.Err()
-			case <-time.After(migrationPause):
-			}
+			// The next try reports a context that ended.
+			time.Sleep(migrationPause)
 		}
 	}
 

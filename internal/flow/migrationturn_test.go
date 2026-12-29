@@ -52,8 +52,8 @@ const (
 	librarySpace = `SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'dbos'`
 )
 
-// opening opens a client of the database in the background and returns its result.
-func opening(t *testing.T, h *harness, limit time.Duration) <-chan error {
+// openInBackground opens a client of the database in the background and returns its result.
+func openInBackground(t *testing.T, h *harness, limit time.Duration) <-chan error {
 	t.Helper()
 
 	opts := h.opts
@@ -86,7 +86,7 @@ func TestOpenClient_ACommandMakesNoTableWhileAnotherHasTheTurnAndGoesOnWhenThatO
 	require.NoError(t, err)
 	t.Cleanup(func() { endMigrationTurn(t.Context(), first) })
 
-	second := opening(t, h, openLimit)
+	second := openInBackground(t, h, openLimit)
 
 	soon(t, func() bool { return counted(t, watch, askedTurns) == 2 }, "the second command asks for the turn")
 	assert.Zero(t, counted(t, watch, librarySpace), "the second command made nothing")
@@ -118,6 +118,9 @@ func TestOpenClient_ACommandThatIsStoppedStopsWaitingForItsTurn(t *testing.T) {
 
 	require.ErrorContains(t, err, "cannot make the workflow tables in the database at "+h.opts.Database.Host())
 	require.ErrorContains(t, err, context.DeadlineExceeded.Error())
+
+	watch := session(t, h.opts.Database)
+	soon(t, func() bool { return counted(t, watch, askedTurns) == 1 }, "the stopped command closes the connection of its wait")
 }
 
 // The stores wait for their own lock inside a statement. A command that makes the tables of the library takes another lock.
@@ -127,7 +130,7 @@ func TestOpenClient_TheTablesAreMadeWhileAStoreMakesItsOwn(t *testing.T) {
 	h := postgresHarness(t)
 	execAll(t, session(t, h.opts.Database), `SELECT pg_advisory_lock(4131304)`)
 
-	require.NoError(t, <-opening(t, h, openLimit))
+	require.NoError(t, <-openInBackground(t, h, openLimit))
 }
 
 // An index build waits for every older snapshot. A transaction that keeps its snapshot between statements would keep the build of its own command waiting for ever.
@@ -138,7 +141,7 @@ func TestOpenClient_ADatabaseWhoseTransactionsKeepTheirSnapshotOpens(t *testing.
 	admin := session(t, h.opts.Database)
 	execAll(t, admin, `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET default_transaction_isolation = ''repeatable read''', current_database()); END $$`)
 
-	require.NoError(t, <-opening(t, h, openLimit))
+	require.NoError(t, <-openInBackground(t, h, openLimit))
 }
 
 // A server can end a session that is idle in a transaction. The turn is one, so it takes that limit off.
@@ -155,7 +158,7 @@ func TestOpenClient_TheTurnOutlivesTheIdleLimitOfTheServer(t *testing.T) {
 	execAll(t, older, `SET idle_in_transaction_session_timeout = 0`, `BEGIN ISOLATION LEVEL REPEATABLE READ`, `SELECT 1`)
 	execAll(t, watch, `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET idle_in_transaction_session_timeout = ''500ms''', current_database()); END $$`)
 
-	opened := opening(t, h, openLimit)
+	opened := openInBackground(t, h, openLimit)
 
 	soon(t, func() bool {
 		return counted(t, watch, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'virtualxid' AND query LIKE '%CONCURRENTLY%'`) == 1
