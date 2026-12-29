@@ -70,6 +70,8 @@ type RunProgress struct {
 	LimitWait *LimitWait `json:"limit_wait,omitempty"`
 	// StartWait is the start limit of the project that an open lane waits for. It is nil for a run that no start limit holds.
 	StartWait *StartWait `json:"start_wait,omitempty"`
+	// ClaimWait is the item whose claim an open run waits for, before it opens the run of that item again. It is empty for a run that waits for no claim.
+	ClaimWait string `json:"claim_wait,omitempty"`
 	// HostLosses counts the host losses that the item runs of the tree of the run recorded, from the root: their steps <call>/host-loss.
 	// Only the view of one run (status <run id>) walks the tree for it; the list of runs leaves it at 0. It is omitted at 0.
 	HostLosses int `json:"host_losses,omitempty"`
@@ -169,6 +171,10 @@ func (p RunProgress) stopNotes() []string {
 
 	if p.StartWait != nil {
 		notes = append(notes, p.StartWait.text())
+	}
+
+	if p.ClaimWait != "" {
+		notes = append(notes, "waits for the claim of item "+p.ClaimWait)
 	}
 
 	return notes

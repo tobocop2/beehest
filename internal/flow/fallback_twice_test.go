@@ -227,8 +227,8 @@ func (r *accRig) firstNumbered(t *testing.T, s accShape, end string) string {
 	}
 
 	half := &halfRig{againRig: r.againRig, engine: r.engine}
-	stopAt(t, r.client, 1, func() error { return r.client.Resume(testItem) })
-	require.NoError(t, half.ends(t, "item-21-r1"), "the child ends well after the resume that stopped")
+	reopenAlone(t, r.client)
+	require.NoError(t, half.ends(t, "item-21-r1"), "the child ends well after the run recorded its failure")
 
 	return before
 }

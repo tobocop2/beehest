@@ -240,7 +240,7 @@ func (s *script) planRuns(call spawnCall) ([]spawnedRun, error) {
 
 // spawnPlan is the step of a spawn call, which knows the run that spawns and what its earlier calls returned.
 func (s *script) spawnPlan(ids []string, policy workflow.OnOpen, again bool) func(context.Context) ([]spawnedRun, error) {
-	by := spawner{run: workflowID(s.ctx), returned: s.returnedRuns()}
+	by := spawner{run: workflowID(s.ctx), returned: s.returnedRuns(), children: s.children}
 
 	return func(c context.Context) ([]spawnedRun, error) { return s.e.planSpawn(c, s.in, ids, policy, again, by) }
 }
@@ -339,19 +339,37 @@ func (s *script) returnedRuns() []spawnedRun {
 	return runs
 }
 
-// spawner is the run that plans a spawn call: its id and the runs that its script holds, see returnedRuns.
+// spawner is the run that plans a spawn call: its id, the runs that its script holds (see returnedRuns), and the opener of its children.
 type spawner struct {
 	run      string
 	returned []spawnedRun
+	children *childOpener
 }
 
-// ownOpenRun is the open run of the item that the spawning run started and that its script does not hold, and says whether there is one.
-// A resume goes back to an early step and plans the later spawn calls again. Their runs are open then, because the resume reopened them, and they go on.
-// With on_open="replace" such a run is replaced, as each open run is. A run that another build stored is refused: no engine of this build starts it.
+// goesOn reports whether a spawn that is planned again takes the last run of the item: an open run, unless the policy replaces it, or an ended one that the resumed run opens again.
+func (by spawner) goesOn(last run, policy workflow.OnOpen) (bool, error) {
+	if last.terminal() {
+		return by.children.takesBack(last.Status)
+	}
+
+	return policy != workflow.OnOpenReplace, nil
+}
+
+// ownOpenRun is the run of the item that the spawning run, or a run that it was forked from, started, that its script does not hold and that goes on, and says whether there is one.
+// A resume goes back to an early step and plans the later spawn calls again. Their runs are open then, or the start opens them again.
+// With on_open="replace" an open run is replaced, as each open run is. An open run that another build stored is refused: no engine of this build starts it.
 func (e *Engine) ownOpenRun(in ItemInput, id string, policy workflow.OnOpen, by spawner) (spawnedRun, bool, error) {
 	last, found, err := latestRun(e.store(), id)
-	if err != nil || !found || policy == workflow.OnOpenReplace || last.terminal() || last.Status.ParentWorkflowID != by.run || last.Status.ApplicationVersion != e.version ||
+	if err != nil || !found || (!last.terminal() && last.Status.ApplicationVersion != e.version) ||
 		slices.ContainsFunc(by.returned, func(one spawnedRun) bool { return one.Run == last.Status.ID }) {
+		return spawnedRun{}, false, err
+	}
+
+	if on, err := by.goesOn(last, policy); err != nil || !on {
+		return spawnedRun{}, false, err
+	}
+
+	if own, err := e.owns(by.run, last.Status); err != nil || !own {
 		return spawnedRun{}, false, err
 	}
 
@@ -470,12 +488,20 @@ func (s *script) startRuns(plan []spawnedRun, entry, base string) error {
 	return nil
 }
 
-// startRun starts one planned run with its input, as a child of this run on the items queue of the depth of its input.
+// startRun starts one planned run with its input, as a child of this run on the items queue of the depth of its input. A child that the store holds already keeps its row,
+// and a resumed run opens it again when it takes its end back. No step records that, so a replay looks again.
 func (s *script) startRun(one spawnedRun, in ItemInput) error {
 	in = in.withGitFolder(s.e.deps.GitFolders, s.e.deps.Repository)
 
-	if _, err := s.e.launch(s.ctx, in, dbos.WithQueue(s.e.itemQueues[in.Depth]), dbos.WithWorkflowID(one.Run), dbos.WithPriority(one.Priority)); err != nil {
+	options := append(s.children.startOptions(), dbos.WithQueue(s.e.itemQueues[in.Depth]), dbos.WithWorkflowID(one.Run), dbos.WithPriority(one.Priority))
+	if _, err := s.e.launch(s.ctx, in, options...); err != nil {
 		return fmt.Errorf("start the run of item %s: %w", one.Item, err)
+	}
+
+	s.children.started[one.Run] = true
+
+	if _, err := s.children.open(s.ctx, one.Run); err != nil {
+		return fmt.Errorf("open the run of item %s again: %w", one.Item, err)
 	}
 
 	return nil
@@ -663,6 +689,8 @@ type gatherRule struct {
 	end       time.Time
 	due       time.Time
 	onTimeout workflow.OnTimeout
+	// children opens the ended runs again that the run takes back. A nil one opens none.
+	children *childOpener
 }
 
 // gather waits until every run ended, or until ctx ends. It reads the rows of the runs once for each poll.
@@ -690,7 +718,7 @@ func (e *Engine) gather(ctx context.Context, in ItemInput, refs []spawnedRun, ru
 // gatherOnce is one poll of the wait of gather: it reads the runs, fires the raise, and reports the output of the step when the wait is over.
 // A run that failed with retries left ends the wait first, before the deadline, so gather starts it again and waits once more for the same deadline.
 func (e *Engine) gatherOnce(ctx context.Context, in ItemInput, refs []spawnedRun, rule gatherRule, fired *raiseResult) (gathered, bool, error) {
-	looks, err := e.readRuns(refs)
+	looks, err := e.readAndOpen(ctx, rule.children, refs)
 	if err == nil && rule.raise && fired.trigger < 0 {
 		*fired, err = e.cancelOnFailure(in.Project, looks)
 	}
@@ -796,7 +824,7 @@ func (e *Engine) cancelRefs(project string, refs []spawnedRun) ([]string, error)
 // gatherRule makes the rule of the wait of a gather call. A call that sets a timeout records its deadline first, as the step gather:<label>#<n>.deadline before
 // the gather step, so a replay keeps the first deadline. A call with no timeout has no deadline and records nothing.
 func (s *script) gatherRule(call gatherCall) (gatherRule, error) {
-	rule := gatherRule{parent: s.self(), raise: call.fail == failRaise, onTimeout: call.mode}
+	rule := gatherRule{parent: s.self(), raise: call.fail == failRaise, onTimeout: call.mode, children: s.children}
 	if call.wait <= 0 {
 		return rule, nil
 	}
