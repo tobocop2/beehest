@@ -4,11 +4,26 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tobocop2/beehest/internal/config"
+)
+
+const (
+	// migrationLockKey is the key of the advisory lock that lets one process at a time make the tables of the workflow library.
+	// It is not the key of the stores: an opener waits for that lock inside a statement, and an index build of the library waits for every such statement.
+	migrationLockKey = 4_131_306
+	// openMigrationTurn begins the transaction that holds the lock. It is read committed, so between two statements it holds no snapshot that an index build waits for,
+	// and no idle limit of the server ends it while the tables are made.
+	openMigrationTurn = freeWhenDead + `; BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL idle_in_transaction_session_timeout = 0`
+	// tryMigrationLock takes the lock until the transaction ends, or answers false at once. A statement that waited for the lock would hold the snapshot that the index build of the holder waits for.
+	tryMigrationLock = `SELECT pg_try_advisory_xact_lock($1)`
+	// migrationPause is the time between two tries for the lock.
+	migrationPause = 100 * time.Millisecond
 )
 
 // unreached is the refusal for a server that did not answer. It names the host and the cause of the driver with the password taken out.
@@ -66,9 +81,58 @@ func sharedPool(ctx context.Context, database config.Database, logger *slog.Logg
 		return nil, unreached(database, err)
 	}
 
-	if err = dbos.Migrate(ctx, database.URL(), dbos.WithMigrateLogger(logger)); err != nil {
+	if err = migrateInTurn(ctx, database, logger); err != nil {
 		return nil, fmt.Errorf("cannot make the workflow tables in the database at %s: %s", database.Host(), database.Redact(err.Error()))
 	}
 
 	return pool, nil
+}
+
+// migrateInTurn migrates the tables of the workflow library while no other process does: the library takes no lock between processes.
+func migrateInTurn(ctx context.Context, database config.Database, logger *slog.Logger) error {
+	turn, err := takeMigrationTurn(ctx, database)
+	if err != nil {
+		return err
+	}
+
+	defer endMigrationTurn(ctx, turn)
+
+	return dbos.Migrate(ctx, database.URL(), dbos.WithMigrateLogger(logger))
+}
+
+// takeMigrationTurn waits for the migration lock and returns the connection that holds it. The server frees the lock when the connection ends.
+func takeMigrationTurn(ctx context.Context, database config.Database) (*pgx.Conn, error) {
+	turn, err := pgx.Connect(ctx, database.URL())
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = turn.Exec(ctx, openMigrationTurn)
+
+	for mine := false; err == nil && !mine; {
+		if err = turn.QueryRow(ctx, tryMigrationLock, migrationLockKey).Scan(&mine); err == nil && !mine {
+			select {
+			case <-ctx.Done():
+				err = ctx.Err()
+			case <-time.After(migrationPause):
+			}
+		}
+	}
+
+	if err != nil {
+		endMigrationTurn(ctx, turn)
+
+		return nil, err
+	}
+
+	return turn, nil
+}
+
+// endMigrationTurn closes the connection of a turn, which frees the lock.
+func endMigrationTurn(ctx context.Context, turn *pgx.Conn) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lockBye)
+	defer cancel()
+
+	// A close that fails leaves a dead connection, and the server ends its session after the time of freeWhenDead.
+	_ = turn.Close(ctx)
 }

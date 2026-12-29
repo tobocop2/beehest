@@ -1,0 +1,188 @@
+package flow
+
+import (
+	"context"
+	"log/slog"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/config"
+)
+
+// session opens one connection to the database and closes it when the test ends.
+func session(t *testing.T, database config.Database) *pgx.Conn {
+	t.Helper()
+
+	conn, err := pgx.Connect(t.Context(), database.URL())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close(context.WithoutCancel(t.Context())) })
+
+	return conn
+}
+
+// execAll runs the statements on the connection in order.
+func execAll(t *testing.T, conn *pgx.Conn, statements ...string) {
+	t.Helper()
+
+	for _, one := range statements {
+		_, err := conn.Exec(t.Context(), one)
+		require.NoError(t, err, one)
+	}
+}
+
+// counted reads one count.
+func counted(t *testing.T, conn *pgx.Conn, query string, args ...any) int {
+	t.Helper()
+
+	var count int
+
+	require.NoError(t, conn.QueryRow(t.Context(), query, args...).Scan(&count))
+
+	return count
+}
+
+// The queries about the turns of one database.
+const (
+	heldTurns    = `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND objid = $1::bigint AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+	askedTurns   = `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND query LIKE 'SELECT pg_try_advisory_xact_lock%'`
+	librarySpace = `SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'dbos'`
+)
+
+// opening opens a client of the database in the background and returns its result.
+func opening(t *testing.T, h *harness, limit time.Duration) <-chan error {
+	t.Helper()
+
+	opts := h.opts
+	opts.Database = sameDatabase(t, h.opts.Database)
+
+	ctx, cancel := context.WithTimeout(t.Context(), limit)
+	done := make(chan error, 1)
+
+	go func() {
+		defer cancel()
+
+		client, err := OpenClient(ctx, opts, ReleaseDeps{})
+		if err == nil {
+			err = client.Close()
+		}
+
+		done <- err
+	}()
+
+	return done
+}
+
+func TestOpenClient_ACommandMakesNoTableWhileAnotherHasTheTurnAndGoesOnWhenThatOneEnds(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+	watch := session(t, h.opts.Database)
+
+	first, err := takeMigrationTurn(t.Context(), sameDatabase(t, h.opts.Database))
+	require.NoError(t, err)
+	t.Cleanup(func() { endMigrationTurn(t.Context(), first) })
+
+	second := opening(t, h, openLimit)
+
+	soon(t, func() bool { return counted(t, watch, askedTurns) == 2 }, "the second command asks for the turn")
+	assert.Zero(t, counted(t, watch, librarySpace), "the second command made nothing")
+	assert.Empty(t, second, "the second command waits")
+
+	// The process of the first command dies: its connection ends with no word to the server.
+	require.NoError(t, first.PgConn().Conn().Close())
+
+	require.NoError(t, <-second)
+	assert.Equal(t, 1, counted(t, watch, librarySpace))
+}
+
+func TestOpenClient_ACommandThatIsStoppedStopsWaitingForItsTurn(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+
+	first, err := takeMigrationTurn(t.Context(), h.opts.Database)
+	require.NoError(t, err)
+	t.Cleanup(func() { endMigrationTurn(t.Context(), first) })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*migrationPause)
+	defer cancel()
+
+	opts := h.opts
+	opts.Database = sameDatabase(t, h.opts.Database)
+
+	_, err = OpenClient(ctx, opts, ReleaseDeps{})
+
+	require.ErrorContains(t, err, "cannot make the workflow tables in the database at "+h.opts.Database.Host())
+	require.ErrorContains(t, err, context.DeadlineExceeded.Error())
+}
+
+// The stores wait for their own lock inside a statement. A command that makes the tables of the library takes another lock.
+func TestOpenClient_TheTablesAreMadeWhileAStoreMakesItsOwn(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+	execAll(t, session(t, h.opts.Database), `SELECT pg_advisory_lock(4131304)`)
+
+	require.NoError(t, <-opening(t, h, openLimit))
+}
+
+// An index build waits for every older snapshot. A transaction that keeps its snapshot between statements would keep the build of its own command waiting for ever.
+func TestOpenClient_ADatabaseWhoseTransactionsKeepTheirSnapshotOpens(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+	admin := session(t, h.opts.Database)
+	execAll(t, admin, `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET default_transaction_isolation = ''repeatable read''', current_database()); END $$`)
+
+	require.NoError(t, <-opening(t, h, openLimit))
+}
+
+// A server can end a session that is idle in a transaction. The turn is one, so it takes that limit off.
+func TestOpenClient_TheTurnOutlivesTheIdleLimitOfTheServer(t *testing.T) {
+	t.Parallel()
+
+	const idleLimit = 500 * time.Millisecond
+
+	h := postgresHarness(t)
+	watch := session(t, h.opts.Database)
+
+	// This snapshot holds the first index build of the library back, so the turn lasts as long as the test wants.
+	older := session(t, h.opts.Database)
+	execAll(t, older, `SET idle_in_transaction_session_timeout = 0`, `BEGIN ISOLATION LEVEL REPEATABLE READ`, `SELECT 1`)
+	execAll(t, watch, `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET idle_in_transaction_session_timeout = ''500ms''', current_database()); END $$`)
+
+	opened := opening(t, h, openLimit)
+
+	soon(t, func() bool {
+		return counted(t, watch, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'virtualxid' AND query LIKE '%CONCURRENTLY%'`) == 1
+	}, "an index build waits for the older snapshot")
+	require.Never(t, func() bool { return counted(t, watch, heldTurns, migrationLockKey) != 1 }, 3*idleLimit, idleLimit/10, "the command keeps its turn")
+
+	execAll(t, older, `COMMIT`)
+	require.NoError(t, <-opened)
+}
+
+// The server ends the connection of a turn soon after the machine of its command is gone, as it ends the lock of an engine.
+func TestTakeMigrationTurn_TheServerFreesTheTurnOfADeadMachine(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+	turn, err := takeMigrationTurn(t.Context(), h.opts.Database)
+	require.NoError(t, err)
+	t.Cleanup(func() { endMigrationTurn(t.Context(), turn) })
+
+	assert.Equal(t, 10, counted(t, turn, `SELECT current_setting('tcp_keepalives_idle')::int`))
+}
+
+func TestMigrateInTurn_AServerThatDoesNotAnswerGivesTheError(t *testing.T) {
+	t.Parallel()
+
+	database, err := config.ParseDatabase(deadAddress())
+	require.NoError(t, err)
+
+	require.ErrorContains(t, migrateInTurn(t.Context(), database, slog.New(slog.DiscardHandler)), "connect")
+}
