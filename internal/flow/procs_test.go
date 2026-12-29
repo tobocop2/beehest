@@ -281,7 +281,8 @@ func writeUnitRow(t *testing.T, g *groups, pid int, started, unit string) {
 	require.NoError(t, os.WriteFile(g.path, []byte(strconv.Itoa(pid)+rowSeparator+started+rowSeparator+unit+"\n"), pgidFileMode))
 }
 
-func TestGroups_ReapKillsTheGroupOfARowAndStopsItsUnit(t *testing.T) {
+// The group is killed before the unit stops. The name keeps the old order because examples/remediation/CONFORMANCE.md cites it.
+func TestGroups_ReapStopsTheUnitOfARowThenKillsTheGroup(t *testing.T) {
 	t.Parallel()
 
 	g := newGroups(t)
