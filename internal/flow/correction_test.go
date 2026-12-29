@@ -365,6 +365,34 @@ func TestCorrection_AResumeOfARefusedRunCorrectsItsFile(t *testing.T) {
 	assert.Equal(t, badVerdict, seen[1].file)
 }
 
+func TestCorrection_AResumeOnAnotherRunnerStartsFreshWithTheFault(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	record := rig.answers([]string{badVerdict, goodVerdict}, costing(1))
+	body := showVerdict(`runner = "oc-go", outputs = ["verdict"], `)
+	file := flowFile(t, body, againPrompt)
+	engine := rig.h.engine(t)
+
+	_, err := engine.RunFile(testItem, testProject, file, modeOff())
+	require.ErrorContains(t, err, notAnObject)
+
+	require.NoError(t, os.WriteFile(file, []byte(strings.ReplaceAll(body, "oc-go", "oc-other")), 0o600))
+	require.NoError(t, rig.h.client(t, testVersion).ResumeOnThisFile(testItem))
+
+	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
+	require.NoError(t, err)
+
+	_, err = resultOfHandle(t, engine.ctx, handle)
+	require.NoError(t, err)
+
+	seen := record.all()
+	require.Len(t, seen, 2)
+	assert.Equal(t, "oc-other", seen[1].request.Login)
+	assert.Nil(t, seen[1].request.Lost, "the other runner does not hold the session")
+	assert.Contains(t, seen[1].request.Prompt, notAnObject)
+}
+
 func TestCorrection_TheSkillsOfTheResultAreThoseOfEachTry(t *testing.T) {
 	t.Parallel()
 
