@@ -99,3 +99,30 @@ func TestExampleSettings_AReviewFallbackOfTheFamilyOfAnImplementerStepNeedsTheWa
 	require.NoError(t, err)
 	require.Contains(t, shown, "oc-mm")
 }
+
+// The sweep step loads a skill and names the fallback of the implement step, so a fallback on a runner that cannot load one stops the run before any agent is paid.
+func TestExampleFallback_AnImplementFallbackOnARunnerWithNoSkillLineIsRefusedBeforeAnyAgentStarts(t *testing.T) {
+	t.Parallel()
+
+	for name, loads := range map[string]bool{"a runner that loads skills": true, "a runner with no skill line": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig, file := exampleRig(t, func(int) string { return "approve" })
+			rig.project.RunnerSkillLoads = map[string]bool{"oc-free": loads}
+			rig.setRound("review_family_waiver", "one family on purpose")
+			rig.setRound("steps", map[string]any{"implement": map[string]any{"fallback": fallbackEntry(nil)}})
+
+			_, err := runPipeline(rig.h.engine(t), file)
+
+			if loads {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorContains(t, err, "the fallback runner oc-free of step implement has no line that loads a skill before the first turn")
+			require.Empty(t, rig.h.agents.seen(), "no agent started")
+		})
+	}
+}

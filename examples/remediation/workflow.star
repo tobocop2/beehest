@@ -842,15 +842,17 @@ def require_review_skill_named(project):
         fail("REFUSE: vars.review_skill of the project file is %r. Set it to the name of the skill that the sweep step loads after the implement step, such as \"your-review-skill\". See docs/design/workflow-files.md, the review skill of the sweep step" % (name,))
 
 def require_runner_that_loads_skills(project, round_settings, step):
-    """Stops the run before any agent starts when the step is on a runner whose agent CLI has no line that loads a skill before the first turn, because the sweep step on that runner cannot start.
-    A step on the pool needs no check here: the sweep step itself refuses the runner that the pool picks. A runner that the facts do not list is left to the agent step, which refuses an unknown runner."""
+    """Stops the run before any agent starts when the step or its fallback is on a runner whose agent CLI has no line that loads a skill before the first turn, because the sweep step cannot start then.
+    A step on the pool needs no check of its own runner: the sweep step itself refuses the runner that the pool picks. A runner that the facts do not list is left to the agent step, which refuses an unknown runner."""
     runner = _runner(round_settings, step)
-    if runner == "":
-        return
-
-    known = project.runners.get(runner)
+    known = project.runners.get(runner) if runner != "" else None
     if known != None and not known["loads_skills"]:
         fail("REFUSE: runner %s of step %s has no line that loads a skill before the first turn, so the sweep step cannot start on it. The step did not start. Set vars.round.steps.%s.runner to a runner of an agent that has one, or to an empty text for the pool." % (runner, step, step))
+
+    fallback = _fallback(round_settings, step)
+    known = project.runners.get(fallback["runner"]) if fallback != None else None
+    if known != None and not known["loads_skills"]:
+        fail("REFUSE: the fallback runner %s of step %s has no line that loads a skill before the first turn, so the sweep step cannot start. The step did not start. Set vars.round.steps.%s.fallback.runner to a runner of an agent that has one, or remove the fallback." % (fallback["runner"], step, step))
 
 def _number(word, key):
     """Returns the whole number in a word of the shape key=digits, or -1 for any other word. The digits are the ten ASCII digits, at most MUTATION_MAX_DIGITS of them, so int() never fails and no number passes that is too big to count."""
