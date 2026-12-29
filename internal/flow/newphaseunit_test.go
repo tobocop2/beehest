@@ -355,12 +355,17 @@ func TestNewPhase_AResumeOnPostgresGoesOnWhileAnotherConnectionWritesTheRun(t *t
 
 			defer func() { _ = other.Rollback(context.WithoutCancel(t.Context())) }() //nolint:errcheck // the commit of the test ended it already, unless a wait failed
 
-			_, err = other.Exec(t.Context(), `UPDATE dbos.workflow_status SET updated_at = updated_at + 1 WHERE workflow_uuid = $1`, testRun)
-			require.NoError(t, err)
+			// The note of the resume writes the run too, so the other write takes the row after the note, right before the rewind.
+			written := make(chan error, 1)
+			spyOn(t, client).onRewind = func() {
+				_, err := other.Exec(t.Context(), `UPDATE dbos.workflow_status SET updated_at = updated_at + 1 WHERE workflow_uuid = $1`, testRun)
+				written <- err
+			}
 
 			done := make(chan error, 1)
 			go func() { done <- client.Resume(testItem) }()
 
+			require.NoError(t, receive(t, written))
 			waitOn(t, condition(func() bool {
 				var waiting int
 

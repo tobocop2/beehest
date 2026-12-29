@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
@@ -33,39 +32,37 @@ func pinOf(row dbos.WorkflowStatus, in ItemInput) ([]workflow.PinnedFile, error)
 	return pin, nil
 }
 
-// pinInForce reads the files that the run of ctx replays against, and what its resumes kept of its agent runs. The store holds the row that an adoption or a resume wrote.
-func (e *Engine) pinInForce(ctx dbos.Context, in ItemInput) ([]workflow.PinnedFile, endedAgents, error) {
+// resumed is what the row of a run holds from its adoptions and its resumes: the files that the run replays against, what the resumes kept of its agent runs, and the note of the last resume.
+type resumed struct {
+	files []workflow.PinnedFile
+	ended endedAgents
+	note  resumeNote
+}
+
+// pinInForce reads what the row of the run of ctx holds from its adoptions and its resumes.
+func (e *Engine) pinInForce(ctx dbos.Context, in ItemInput) (resumed, error) {
 	id := workflowID(ctx)
 
 	rows, err := e.store().List(dbos.WithFilterWorkflowIDs(id))
 	if err != nil || len(rows) == 0 {
-		return nil, nil, fmt.Errorf("read the pin of run %q: %w", id, cmp.Or(err, errNoRow))
+		return resumed{}, fmt.Errorf("read the pin of run %q: %w", id, cmp.Or(err, errNoRow))
 	}
 
 	pin, pinErr := pinOf(rows[0], in)
 	ended, endedErr := endedAgentsOf(rows[0])
+	note, noteErr := resumeNoteOf(rows[0])
 
-	return pin, ended, errors.Join(pinErr, endedErr)
+	return resumed{files: pin, ended: ended, note: note}, errors.Join(pinErr, endedErr, noteErr)
 }
 
-// setPin writes the pin on the run and on every item run below it, so a child that a reopen replays reads the file that its parent adopted.
-// A phase, a gate or a merge below holds no workflow file and gets none. No pin writes nothing. The caller holds probe.lock.
+// setPin writes the pin on the run. The run writes it on each child that it opens again (see childOpener). No pin writes nothing. The caller holds probe.lock.
 func (c *Client) setPin(last run, pin []workflow.PinnedFile) error {
 	if pin == nil {
 		return nil
 	}
 
-	below, err := c.rowsUnder(last.Status.ID)
-	if err != nil {
-		return err
-	}
-
-	below = slices.DeleteFunc(below, func(row dbos.WorkflowStatus) bool { return row.Name != itemName })
-
-	for _, row := range append([]dbos.WorkflowStatus{last.Status}, below...) {
-		if err := dbos.SetWorkflowAttributes(c.flow, row.ID, map[string]any{pinAttribute: pin}, dbos.WithMergeAttributes()); err != nil {
-			return fmt.Errorf("pin the workflow file for run %s: %w", row.ID, err)
-		}
+	if err := dbos.SetWorkflowAttributes(c.flow, last.Status.ID, map[string]any{pinAttribute: pin}, dbos.WithMergeAttributes()); err != nil {
+		return fmt.Errorf("pin the workflow file for run %s: %w", last.Status.ID, err)
 	}
 
 	return nil

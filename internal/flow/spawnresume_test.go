@@ -5,7 +5,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
@@ -241,7 +240,7 @@ func TestSpawnResume_AnOpenRunOfAnotherBuildIsStillRefused(t *testing.T) {
 	assert.ErrorContains(t, last.Status.Error, "has an open run")
 }
 
-func TestSpawnResume_OnOpenReplaceStillReplacesTheOpenRunOfAnItem(t *testing.T) {
+func TestSpawnResume_OnOpenReplaceOpensTheEndedRunOfTheItemAgain(t *testing.T) {
 	t.Parallel()
 
 	h, works := newWorkRuns(t, 2)
@@ -251,21 +250,6 @@ func TestSpawnResume_OnOpenReplaceStillReplacesTheOpenRunOfAnItem(t *testing.T) 
     command(name = "hold", run = ["hold"])
     gather(a.runs + b.runs, fail = "raise", name = "fan")
 `)
-	// The reopened run of item 22 could end before the resumed spawn call plans, and an ended run is not open. So its work waits for the hold
-	// command of the resumed run, which comes after that call.
-	holds := &atomic.Int32{}
-	h.commands.before = func(ctx context.Context, request CommandRequest) error {
-		switch {
-		case request.Run[0] == "hold":
-			holds.Add(1)
-		case request.Item == "22" && works.of("22") > 0:
-			for holds.Load() < 2 && ctx.Err() == nil {
-				_ = pause(ctx, 5*time.Millisecond) //nolint:errcheck // the loop reads the end of the context
-			}
-		}
-
-		return works.before(ctx, request)
-	}
 	engine := h.engine(t)
 
 	_, err := engine.RunFile(testItem, testProject, file, modeOff())
@@ -275,7 +259,7 @@ func TestSpawnResume_OnOpenReplaceStillReplacesTheOpenRunOfAnItem(t *testing.T) 
 
 	last := acc933Last(t, engine, run.terminal)
 	require.Equal(t, runDone, stateOf(last.Status.Status), "error: %v", last.Status.Error)
-	assert.Equal(t, 2, attempts(t, engine, "22"), "the resumed spawn call replaces the run that the resume reopened")
+	assert.Equal(t, 1, attempts(t, engine, "22"), "the resumed spawn call finds an ended run and no open one, so there is nothing to replace")
 }
 
 func TestSpawnResume_AnOpenRunThatAUserStartedIsStillRefused(t *testing.T) {
