@@ -99,7 +99,7 @@ A step that needs one forge write that no builtin does names a credential of the
 - No step can name `writer` or `tracker`, and no `agent` step can name a credential.
 - The program can still send the token to each host of its `network` list. Name only the host of the forge.
 - The program runs in a copy of the work folder, which an agent can change. Write the call in the workflow file, and do not run a script of the work folder with a credential.
-- On macOS `gh` cannot check the certificate of the forge in the sandbox, because the sandbox does not open the trust service of the system. Call the API with `curl` there. On Linux this limit does not apply.
+- On macOS `gh` cannot check the certificate of the forge in the sandbox, because the sandbox does not open the trust service of the system. Call the API with `curl` there.
 
 ### Command steps
 
