@@ -183,6 +183,8 @@ type flowCommands struct {
 	console Console
 	// interruptIgnored says that SIGINT does not stop run or serve.
 	interruptIgnored bool
+	// hangupStops says that SIGHUP stops serve.
+	hangupStops bool
 }
 
 func (f flowCommands) add(root *cobra.Command) {
@@ -361,6 +363,7 @@ const runLong = "Take one item through its workflow.\nName the project when the 
 	"The steps of the workflow file run in file order. Name the file with --workflow, or keep " + defaultWorkflowFile + " in the current folder. " +
 	"beehest checks the file first and refuses on any problem. If no file is named and the folder has none, beehest run refuses, unless the item has an open run.\n\n" +
 	"If an earlier run of the item is open, beehest run continues it with the file that the run pinned. For an item with rounds, the command waits for the pass that is open when it starts. A later pass of the round runs on, and a new beehest run <item> joins it. Press Ctrl-C to stop the command: the run stays open, and beehest run continues it. A second Ctrl-C during the stop exits at once with code 130. " +
+	"A SIGINT or SIGHUP that was ignored when beehest started, as under nohup or with & in a script, stays ignored: send SIGTERM to stop the command. " +
 	"If the run has already ended when the stop begins, the next Ctrl-C exits at once with the exit code of the run: 0 for a finished run, 1 for a failed or stopped run.\n" +
 	"If the last run failed, beehest run refuses and names the step that failed. Run beehest resume, then beehest run. If the resume refuses the run, run beehest cancel, then beehest run: the cancel ends the failed run, and the next run starts a new attempt.\n" +
 	"After a finished or a canceled run, beehest run starts a new run. A round needs max_week_budget_usd or allow_uncapped_rounds in runners.star, else it does not start.\n" +
@@ -958,7 +961,7 @@ const statusHelp = "List the runs, the questions that wait for you and the runs 
 	"A variable is a secret when its name ends in _KEY, _PAT, _DSN or _AUTH, is PAT, AUTH or DSN, holds _PAT_, or holds TOKEN, SECRET, PASSWORD or CREDENTIAL, or when its value holds scheme://user:password@ with a password. " +
 	"A value shorter than 8 bytes stays in the output, and beehest logs a warning at start that names its variable. A secret in any other variable stays, and so do the tokens of the forge and agent logins, which beehest does not pass to this check yet. " +
 	"A run that waits for an answer keeps the command open. It prints one line with the question.\n\n" +
-	"On a terminal, type a line and press Enter to send it to the agent of an open run, as beehest say does. The view shows when the agent has it. Ctrl-C leaves the view, and the run goes on. " +
+	"On a terminal, type a line and press Enter to send it to the agent of an open run, as beehest say does. The view shows when the agent has it. Ctrl-C leaves the view, and the run goes on. If SIGINT was ignored when beehest started, send SIGTERM to leave the view. " +
 	"A typed line never answers a question: run beehest answer for that."
 
 // errFollowAlone is returned when --follow comes with --json, --item, or no run: it reads the output of one run.

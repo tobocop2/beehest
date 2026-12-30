@@ -27,7 +27,8 @@ const serveLong = "Keep an engine up on the state folder, in the foreground.\n\n
 	"The review poll is off while agents.review_poll_minutes is 0: under beehest serve, set 60.\n\n" +
 	"While a run is active, beehest serve keeps an idle machine from sleeping, with caffeinate on macOS and systemd-inhibit on Linux. " +
 	"A run that waits for a person is not active. A closed lid or a sleep that you ask for still puts the machine to sleep.\n\n" +
-	"SIGINT and SIGTERM stop the engine. The open runs stay open, and the next engine resumes them. A second signal during the stop exits at once with code 130. " +
+	"SIGINT, SIGHUP and SIGTERM stop the engine. The open runs stay open, and the next engine resumes them. A second SIGINT or SIGTERM during the stop exits at once with code 130. " +
+	"A SIGINT or SIGHUP that was ignored when beehest started, as under nohup or with & in a script, stays ignored: send SIGTERM to stop the engine. " +
 	"A second engine on the same state folder is refused. On Postgres, an engine that loses its database for a short time goes on when the database is back. It stops with code 1 after 75 seconds without an answer, or when another engine took the database. beehest serve starts no daemon and writes no pid file: run it from launchd or systemd, as docs/serve.md shows."
 
 func (f flowCommands) serveCommand() *cobra.Command {
@@ -48,8 +49,9 @@ func (f flowCommands) serveCommand() *cobra.Command {
 // serve opens the engine, launches it and waits for a signal or for the loss of the database, then shuts the engine down.
 // The command takes the signals itself: the first one stops the engine, and a second one ends a stop that takes too long.
 func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
-	signals := f.stopSignals()
+	signals, hangups := f.stopSignals(), f.hangups()
 	defer signal.Stop(signals)
+	defer signal.Stop(hangups)
 
 	engine, release, err := f.launchServing(cmd, flag)
 	if err != nil {
@@ -60,17 +62,18 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 
 	f.sayServing(cmd.ErrOrStderr())
 
-	f.awaitStop(cmd.ErrOrStderr(), engine, signals)
+	f.awaitStop(cmd.ErrOrStderr(), engine, signals, hangups)
 
 	return stopEngine(f.ctx, engine, signals)
 }
 
 // awaitStop waits for a signal or for the loss of the database, and keeps the machine awake while a run is active.
-func (f flowCommands) awaitStop(stderr io.Writer, engine Runner, signals <-chan os.Signal) {
+func (f flowCommands) awaitStop(stderr io.Writer, engine Runner, signals, hangups <-chan os.Signal) {
 	defer f.keepAwake(stderr, engine)()
 
 	select {
 	case <-signals:
+	case <-hangups:
 	case <-engine.Lost():
 	}
 }
@@ -96,6 +99,16 @@ func (f flowCommands) stopSignals() chan os.Signal {
 	}
 
 	return signals
+}
+
+// hangups returns a channel that gets each hangup that stops serve. A hangup is no second signal: a terminal that closes can send it twice.
+func (f flowCommands) hangups() chan os.Signal {
+	hangups := make(chan os.Signal, 1)
+	if f.hangupStops {
+		signal.Notify(hangups, syscall.SIGHUP)
+	}
+
+	return hangups
 }
 
 // launchServing opens the engine in serve mode and launches it. A failed launch shuts the engine down.

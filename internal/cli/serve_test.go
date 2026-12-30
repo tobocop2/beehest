@@ -359,6 +359,79 @@ func TestRun_AnInterruptThatWasIgnoredAtTheStartDoesNotEndASlowShutdown(t *testi
 	}
 }
 
+// takeHangup makes a hangup that the test sends to itself end nothing, also while no command takes it.
+func takeHangup(t *testing.T) {
+	t.Helper()
+
+	dropped := make(chan os.Signal, 1)
+	signal.Notify(dropped, syscall.SIGHUP)
+	t.Cleanup(func() { signal.Stop(dropped) })
+}
+
+func TestServe_AHangupStopsTheEngine(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
+	takeHangup(t)
+
+	rig := newRig(t)
+	rig.hangupStops = true
+	rig.runner.launched = make(chan struct{})
+
+	done := startServe(t, rig)
+	waitFor(t, rig.runner.launched, "Launch")
+	signalSelf(t, syscall.SIGHUP)
+
+	select {
+	case got := <-done:
+		assert.Equal(t, 0, got.code, got.stderr)
+		assert.Equal(t, 1, rig.runner.count())
+	case <-time.After(serveWait):
+		t.Fatal("the hangup did not end beehest serve")
+	}
+}
+
+func TestServe_AHangupThatWasIgnoredAtTheStartStopsNothing(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
+	takeHangup(t)
+
+	rig := newRig(t)
+	rig.runner.launched = make(chan struct{})
+
+	done := startServe(t, rig)
+	waitFor(t, rig.runner.launched, "Launch")
+	signalSelf(t, syscall.SIGHUP)
+	requireRunning(t, done)
+	signalSelf(t, syscall.SIGTERM)
+
+	got := <-done
+	assert.Equal(t, 0, got.code, got.stderr)
+}
+
+// A terminal that closes can send two hangups, so the second one does not cut the stop. A SIGTERM still does.
+func TestServe_ASecondHangupDoesNotCutTheStop(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
+	takeHangup(t)
+
+	rig := newRig(t)
+	rig.hangupStops = true
+	rig.runner.launched = make(chan struct{})
+	rig.runner.started = make(chan struct{})
+	rig.runner.slow = make(chan struct{})
+
+	t.Cleanup(func() { close(rig.runner.slow) })
+
+	done := startServe(t, rig)
+	waitFor(t, rig.runner.launched, "Launch")
+	signalSelf(t, syscall.SIGHUP)
+	waitFor(t, rig.runner.started, "Shutdown")
+	signalSelf(t, syscall.SIGHUP)
+	requireRunning(t, done)
+	signalSelf(t, syscall.SIGTERM)
+
+	select {
+	case got := <-done:
+		assert.Equal(t, 130, got.code, got.stderr)
+	case <-time.After(serveWait):
+		t.Fatal("a SIGTERM during the stop did not end beehest serve")
+	}
+}
+
 // runThenSlowStop runs beehest run on a fake engine whose run ends at once and whose Shutdown is held, then sends one interrupt.
 func runThenSlowStop(t *testing.T, rig *flowRig) serveResult {
 	t.Helper()

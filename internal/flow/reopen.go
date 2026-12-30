@@ -179,13 +179,17 @@ func keepLast(last map[string]string, id string) {
 }
 
 // failedStep returns the first step that failed, that took no message before its time ended, or that started a child that ended without success or that has another end than the run recorded (see movedOn).
-// A run with no such step replays from the end of its history. A take that ended with no message runs again, so a resumed wait can get its answer.
+// The steps of a job that the run is past count for none of these (see pastJobs). A run with no such step replays from the end of its history. A take that ended with no message runs again, so a resumed wait can get its answer.
 // It reopens every such child that is no item run. The run opens its item runs again itself, where it starts them (see childOpener).
 // last holds the last run of each item (lastAttempts). A refusal names the run and the step of the child. The children of earlier steps are already reopened when a later child refuses.
 func (c *Client) failedStep(id string, steps []dbos.StepInfo, last map[string]string, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (int, error) {
-	first := len(steps)
+	first, past := len(steps), pastJobs(steps)
 
 	for i, step := range steps {
+		if past[step.StepID] {
+			continue
+		}
+
 		child, err := c.reopenChild(reopenable(step, last, steps[i+1:]), steps[i:], canceled, opts...)
 		if err != nil {
 			return 0, fmt.Errorf("reopen step %d (%s) of %s: %w", step.StepID, step.StepName, id, err)
@@ -352,8 +356,13 @@ func isOldFailure(one childOutcome, row dbos.WorkflowStatus) bool {
 // A parent that raised after a gather canceled its open children, so a resumed parent opens them again with the failed one.
 // A child that a user canceled by hand is not in canceled and stays canceled.
 // In a move to this build (opts holds the restamp) every canceled item run counts: the cancel of the move reached it.
+// A merge and a command job that was refused goes back through leaveForRun, so it holds no place before its run does.
 func (c *Client) reopenRow(row dbos.WorkflowStatus, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (reopens bool, err error) {
 	reopens = reopensOnResume(row, canceled, len(opts) > 0)
+	if !reopens && waitsForItsRun(row) && stateOf(row.Status) != runCancelled {
+		return c.leaveForRun(row, opts...)
+	}
+
 	if !reopens {
 		reopens, err = c.refusedRun(row)
 	}
@@ -380,8 +389,9 @@ func (c *Client) refusedRun(row dbos.WorkflowStatus) (bool, error) {
 	return slices.ContainsFunc(rows, endedOnRefusal), nil
 }
 
-// endedOnRefusal reports whether the recorded failure of the row is one of two refusals: a job that did not run because the program of a canceled job still ran,
-// or a gate whose folder was not the commit to judge and that dropped no red result. A row whose record cannot be read holds none.
+// endedOnRefusal reports whether the recorded failure of the row is one of three refusals: a job that did not run because the program of a canceled job still ran,
+// a merge or a command job that did not run because its run had lost the claim, or a gate whose folder was not the commit to judge and that dropped no red result.
+// A row whose record cannot be read holds none.
 func endedOnRefusal(row dbos.WorkflowStatus) bool {
 	var out ExclusiveOutput
 
@@ -392,7 +402,7 @@ func endedOnRefusal(row dbos.WorkflowStatus) bool {
 	failure := out.Failure.err(productionKnown())
 	_, judges := gateInputOf(row.Input)
 
-	return errors.Is(failure, errProgramRuns) || judges && droppedNoRed(failure)
+	return errors.Is(failure, errProgramRuns) || errors.Is(failure, errClaimLost) || judges && droppedNoRed(failure)
 }
 
 // reopensOnResume reports whether a resume of the parent reopens the child: a failed child, a holder of a lease that a cancel ended, and an item run that a gather raise or a move canceled.
@@ -540,15 +550,21 @@ func (c *Client) replayCanceled(id, queue string) error {
 	return c.resumeOnQueue(id, queue)
 }
 
-// canceledPhaseStep returns the first step of the run whose phase was canceled, or that canceled the gates of the run for a lost claim.
-// A plain resume would read the cancel of that phase as its result, or end the run as lost again, so the run goes back to the step.
+// canceledPhaseStep returns the first step of the run whose phase was canceled, that canceled the gates of the run for a lost claim, or that recorded the
+// refusal of a job that the run is not past (see pastJobs). A plain resume would read that record as the result, or end the run as lost again, so the run goes back to the step.
 func (c *Client) canceledPhaseStep(id string) (at int, found bool, err error) {
-	steps, err := dbos.GetWorkflowSteps(c.flow, id)
+	steps, err := dbos.GetWorkflowSteps(c.flow, id, dbos.WithStepsLoadOutput(true))
 	if err != nil {
 		return 0, false, fmt.Errorf("read the steps of %s: %w", id, err)
 	}
 
+	past := pastJobs(steps)
+
 	for _, step := range steps {
+		if past[step.StepID] {
+			continue
+		}
+
 		if canceled, err := c.canceledStep(step); err != nil || canceled {
 			return step.StepID, err == nil, err
 		}
@@ -557,15 +573,22 @@ func (c *Client) canceledPhaseStep(id string) (at int, found bool, err error) {
 	return 0, false, nil
 }
 
-// canceledStep reports whether the step is a phase that was canceled, or the cancel of the gates of the run.
+// canceledStep reports whether the step is a phase that was canceled, the cancel of the gates of the run, a failed wait for the earlier program of a job, or a
+// recorded refusal of a child. The resume made the refused job ready again (reopenCanceledPhase), so the run reads the result of its job again.
 func (c *Client) canceledStep(step dbos.StepInfo) (bool, error) {
-	if step.StepName != phaseName || step.ChildWorkflowID == "" {
-		return step.StepName == gateCutStepName, nil
+	switch {
+	case step.StepName == gateCutStepName, step.StepName == jobStopStepName && step.Error != nil:
+		return true, nil
+	case step.ChildWorkflowID == "":
+		return false, nil
 	}
 
 	row, err := c.row(step.ChildWorkflowID)
+	if err != nil || row.Name == phaseName {
+		return err == nil && stateOf(row.Status) == runCancelled, err
+	}
 
-	return err == nil && stateOf(row.Status) == runCancelled, err
+	return holdsOldEnd(step, row), nil
 }
 
 // resumeOnQueue resumes a canceled run on queue. When queue is empty, the run goes back to the queue of its row, or to the internal queue of DBOS when the row holds none.
@@ -688,17 +711,20 @@ func (c *Client) changedRun(row dbos.WorkflowStatus) error {
 	return fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. %s", ErrWrongState, row.ID, settledState(now), changedStep(now, c.version))
 }
 
-// reopenCanceledPhases puts back to work each gate, merge and build job of a canceled item that the cancel reached. The item replays its steps, and a child that stays canceled would fail it again.
+// reopenCanceledPhases puts back to work each gate, merge and build job of a canceled item that the cancel reached or that was refused, except a job that the item is past (see pastJobs).
+// The item replays its steps, and a child that stays canceled would fail it again.
 // A canceled phase stays as it is, because the item starts a new one.
 // A refusal names the run and the step. The children of earlier steps are already reopened when a later child refuses.
 func (c *Client) reopenCanceledPhases(id string, opts ...dbos.RewindWorkflowOption) error {
-	steps, err := dbos.GetWorkflowSteps(c.flow, id)
+	steps, err := dbos.GetWorkflowSteps(c.flow, id, dbos.WithStepsLoadOutput(true))
 	if err != nil {
 		return fmt.Errorf("read the steps of %s: %w", id, err)
 	}
 
+	past := pastJobs(steps)
+
 	for _, step := range steps {
-		if step.ChildWorkflowID == "" {
+		if step.ChildWorkflowID == "" || past[step.StepID] {
 			continue
 		}
 
@@ -710,7 +736,7 @@ func (c *Client) reopenCanceledPhases(id string, opts ...dbos.RewindWorkflowOpti
 	return nil
 }
 
-// reopenCanceledPhase puts one child back to work when it is a gate, a merge or a build job that was canceled.
+// reopenCanceledPhase puts one child back to work when it is a gate, a merge or a build job that was canceled or refused.
 // A merge and a command job go back for their run, not to their queue, see leaveForRun.
 func (c *Client) reopenCanceledPhase(id string, opts ...dbos.RewindWorkflowOption) error {
 	child, err := c.row(id)
@@ -719,22 +745,39 @@ func (c *Client) reopenCanceledPhase(id string, opts ...dbos.RewindWorkflowOptio
 	}
 
 	if waitsForItsRun(child) {
-		return c.leaveForRun(child, opts...)
+		_, err := c.leaveForRun(child, opts...)
+
+		return err
 	}
 
-	if stateOf(child.Status) != runCancelled {
-		return nil
+	if again, err := c.cutOrRefused(child); err != nil || !again {
+		return err
 	}
 
-	// A gate that runs on a build host waits for a build job. The job goes back to work first, so the gate that replays finds it queued.
-	// A gate that a person held keeps its job canceled: the release of the gate reopens it.
-	if child.Name == exclusiveName && !heldBeforeMove(child) {
-		if err := c.reopenCanceledPhases(id, opts...); err != nil {
-			return err
-		}
+	if err := c.reopenBuildJob(child, opts...); err != nil {
+		return err
 	}
 
 	return c.reopen(id, opts...)
+}
+
+// cutOrRefused reports whether the row was canceled or ended on a refusal (see endedOnRefusal).
+func (c *Client) cutOrRefused(row dbos.WorkflowStatus) (bool, error) {
+	if stateOf(row.Status) == runCancelled {
+		return true, nil
+	}
+
+	return c.refusedRun(row)
+}
+
+// reopenBuildJob puts the build job of a canceled gate back to work. A gate that runs on a build host waits for that job, so the job goes back first and the
+// gate that replays finds it queued. A gate that a person held keeps its job canceled: the release of the gate reopens it.
+func (c *Client) reopenBuildJob(phase dbos.WorkflowStatus, opts ...dbos.RewindWorkflowOption) error {
+	if phase.Name != exclusiveName || gateStillHeld(phase) {
+		return nil
+	}
+
+	return c.reopenCanceledPhases(phase.ID, opts...)
 }
 
 // waitsForItsRun reports whether the row is a merge or a command job. Its call waits for the claim of the run that queued it.
@@ -746,27 +789,30 @@ func waitsForItsRun(row dbos.WorkflowStatus) bool {
 	return ok && json.Unmarshal([]byte(text), &in) == nil && (in.Kind == kindMerge || in.Kind == kindCommand)
 }
 
-// leaveForRun makes a canceled merge or command job ready to run again and leaves it canceled, so it holds no place in a queue. The run of the job reopens it
+// leaveForRun makes a merge or command job that was canceled or refused (see endedOnRefusal) ready to run again and leaves it canceled, so it holds no place
+// in a queue, and reports whether it did. It leaves any other job as it is. The run of the job reopens it
 // when it waits for it (awaitHeld), and the run then has its item place and its claim. A job that took its place first would wait for a run that may wait for that place.
 // The rewind drops the steps that the cancel failed. It queues the job on the queue that no engine serves, and the cancel follows. A resume that stopped
 // between those two writes left the job queued there on the build of that resume, and its run would wait for it for ever: the next resume, or the next
 // move to another build, cancels it and writes it again.
-func (c *Client) leaveForRun(job dbos.WorkflowStatus, opts ...dbos.RewindWorkflowOption) error {
+func (c *Client) leaveForRun(job dbos.WorkflowStatus, opts ...dbos.RewindWorkflowOption) (bool, error) {
 	switch {
 	case stateOf(job.Status) == runCancelled:
 	case job.QueueName == heldQueueName && job.Status == dbos.WorkflowStatusEnqueued:
 		if err := dbos.CancelWorkflow(c.flow, job.ID); err != nil {
-			return err //nolint:wrapcheck // the caller names the step
+			return false, err //nolint:wrapcheck // the caller names the step
 		}
 	default:
-		return nil
+		if refused, err := c.refusedRun(job); err != nil || !refused {
+			return false, err
+		}
 	}
 
 	if err := c.reopen(job.ID, append(slices.Clone(opts), dbos.WithRewindQueue(heldQueueName))...); err != nil {
-		return err
+		return false, err
 	}
 
-	return dbos.CancelWorkflow(c.flow, job.ID) //nolint:wrapcheck // the caller names the step
+	return true, dbos.CancelWorkflow(c.flow, job.ID) //nolint:wrapcheck // the caller names the step
 }
 
 // rewind drops the history of the run from one step on and queues the run again. A phase goes back to the queue of its kind, in the partition of its login.
@@ -862,18 +908,19 @@ func gateRewindTarget(row dbos.WorkflowStatus) (queue, partition string, err err
 		return slotQueueName(class, in.SlotCount), in.HostKey, nil
 	}
 
-	if heldBeforeMove(row) {
+	if gateStillHeld(row) {
 		return heldQueueName, in.Project, nil
 	}
 
 	return exclusiveQueueName, in.Project, nil
 }
 
-// heldBeforeMove reports whether a gate that a person held was canceled by a move. The mark of the move holds the queue that the gate had, and a row canceled by an older library holds none.
-func heldBeforeMove(row dbos.WorkflowStatus) bool {
-	mark, marked := moveMarkOf(row)
+// gateStillHeld reports whether the row is a gate that a person held: it is on the queue that no engine serves, and a cancel keeps the queue of a row.
+// A merge that waits for its run is on that queue too (leaveForRun), and it is no held gate.
+func gateStillHeld(row dbos.WorkflowStatus) bool {
+	_, gate := gateInputOf(row.Input)
 
-	return row.Name == exclusiveName && marked && mark.Queue == heldQueueName
+	return gate && row.QueueName == heldQueueName
 }
 
 // phaseRewindTarget returns the queue and the partition key that a rewound phase goes back to: the queue of its step and the partition of its login.
