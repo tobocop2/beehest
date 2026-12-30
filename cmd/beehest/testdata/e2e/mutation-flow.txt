@@ -9,6 +9,8 @@
 [!exec:jq] skip
 [!exec:git] skip
 env HOME=$WORK/home
+# Each run below judges its mutants anew: no cache folder can be made there. mutation-cache.txt tests the cache.
+env XDG_CACHE_HOME=/dev/null
 env GIT_CONFIG_GLOBAL=/dev/null
 env GIT_CONFIG_NOSYSTEM=1
 chmod 755 fake/gremlins

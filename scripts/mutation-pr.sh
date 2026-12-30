@@ -104,7 +104,10 @@ fi
 
 report=$(mktemp "${TMPDIR:-/tmp}/mutation-pr.XXXXXX")
 exitdir=$(mktemp -d "${TMPDIR:-/tmp}/mutation-pr-work.XXXXXX")
-trap 'rm -f "$report"; rm -rf "$exitdir"' EXIT
+# A run with no verdict keeps what it judged, for the next run of the same commit against the same base. A run with a verdict drops it.
+cache=
+keep=
+trap 'rm -f "$report"; rm -rf "$exitdir"; [ -n "$keep" ] || [ -z "$cache" ] || rm -rf "$cache"' EXIT
 # A signal says nothing about the change, so the run has no verdict. A trap that only cleans up would let the run go on. Once the
 # reports of the starts can be read, the trap below also prints the mutants that lived.
 trap 'echo "mutation-pr: no verdict: a signal ended the run"; exit 1' HUP INT TERM
@@ -202,6 +205,7 @@ print_lived_so_far() {
 # Print that the run reached no verdict, and why, and stop. The remediation workflow runs such a run again and starts no fix.
 # A mutant that lived before the time ended is a finding all the same.
 no_verdict() {
+	keep=1
 	print_lived_so_far
 	printf '%s\n' "mutation-pr: no verdict: $1"
 	exit 1
@@ -294,6 +298,16 @@ set_state() {
 	cat "$exitdir/judged" >"$exitdir/report"
 }
 
+# The state that an earlier run of this commit gave a mutant. It fails when there is none.
+kept() {
+	[ -n "$cache" ] && [ -r "$cache/mutants" ] && awk -F '\t' -v id="$1" '$1 == id { state = $2 } END { if (state == "") exit 1; print state }' "$cache/mutants"
+}
+
+# Keep how a mutant ended. A write that fails only loses the saving.
+keep_state() {
+	[ -z "$cache" ] || printf '%s\t%s\n' "$1" "$2" >>"$cache/mutants" || :
+}
+
 # Run each mutant that timed out under the changed tests once more, alone, against the same tests, with a longer limit: gremlins
 # derives the first limit from a short coverage run, and mutants that run side by side slow each other down. A mutant that
 # is killed or times out again keeps that status only when the same tests pass on the clean code in half of the longer limit.
@@ -301,14 +315,17 @@ set_state() {
 judge_timed_out() {
 	jq -r '.files[]?.mutations[]? | select(.status == "TIMED OUT") | .id' "$exitdir/report" >"$exitdir/again" || return 1
 	while IFS= read -r id; do
-		code=0
-		(within judge_mutant "$1" "$id" "$2" 600) || code=$?
-		case $code in
-		(0) state=KILLED ;;
-		(15) state='TIMED OUT' ;;
-		(*) state=LEFT ;;
-		esac
-		[ "$state" = LEFT ] || (within check_clean "$id" "$2" 300) || state=LEFT
+		if ! state=$(kept "$1 $id"); then
+			code=0
+			(within judge_mutant "$1" "$id" "$2" 600) || code=$?
+			case $code in
+			(0) state=KILLED ;;
+			(15) state='TIMED OUT' ;;
+			(*) state=LEFT ;;
+			esac
+			[ "$state" = LEFT ] || (within check_clean "$id" "$2" 300) || state=LEFT
+			[ "$state" = LEFT ] || keep_state "$1 $id" "$state"
+		fi
 		set_state "$id" "$state" || return 1
 	done <"$exitdir/again"
 }
@@ -321,6 +338,11 @@ judge_left() {
 	jq -r '.files[]?.mutations[]? | select(.status == "LIVED" or .status == "NOT COVERED" or .status == "LEFT") | .id' "$exitdir/report" >"$exitdir/left" || return 1
 	echo "mutation-pr: $1: every test of the folder judges the $(grep -c . "$exitdir/left" || :) mutant(s) that the tests of the changed test files did not kill"
 	while IFS= read -r id; do
+		if state=$(kept "$1 $id"); then
+			echo "mutation-pr: $id: $state in an earlier run of this commit"
+			set_state "$id" "$state" || return 1
+			continue
+		fi
 		code=15
 		if [ ! -s "$exitdir/red" ]; then
 			code=0
@@ -359,6 +381,7 @@ judge_left() {
 			exit "$code"
 			;;
 		esac
+		case $state in (KILLED | LIVED | 'NOT VIABLE') keep_state "$1 $id" "$state" ;; esac
 		set_state "$id" "$state" || return 1
 	done <"$exitdir/left"
 }
@@ -422,6 +445,11 @@ started=
 reports=0
 noreport=
 unwalked=
+# A tree with a change that is not committed keeps nothing: the commit does not name what the run judges.
+if tree=$(git status --porcelain) && [ -z "$tree" ]; then
+	cache=${XDG_CACHE_HOME:-${HOME:-/nonexistent}/.cache}/beehest-mutation/$(git rev-parse HEAD)-$(git merge-base "$base" HEAD)
+	mkdir -p "$cache" 2>/dev/null || cache=
+fi
 trap 'no_verdict "a signal ended the run"' HUP INT TERM
 while IFS= read -r folder; do
 	now=$(date +%s)
@@ -437,6 +465,14 @@ while IFS= read -r folder; do
 		;;
 	esac
 	changed_lines "$folder" >>"$exitdir/changed" || { echo "mutation-pr: git diff against $base failed"; exit 1; }
+	saved=
+	[ -z "$cache" ] || saved=$cache/report-$(printf '%s' "$folder" | tr / %)
+	if [ -n "$saved" ] && [ -s "$saved" ]; then
+		echo "mutation-pr: $folder: judged in an earlier run of this commit"
+		reports=$((reports + 1))
+		cp "$saved" "$exitdir/prefixed.$reports"
+		continue
+	fi
 	code=0
 	# The output goes to a file and not through a pipe: a test program that outlives gremlins would hold a pipe open.
 	(start_gremlins "$folder" "$left" "$exitdir/report" "$pattern") >"$exitdir/output" 2>&1 || code=$?
@@ -475,6 +511,10 @@ while IFS= read -r folder; do
 			print_lived_so_far
 			cat "$exitdir/red"
 			exit 1
+		fi
+		# The report of a folder is kept when each of its mutants has a verdict.
+		if [ -n "$saved" ] && jq -e 'all(.files[]?.mutations[]?; .status != "ERRORED" and .status != "NOT JUDGED")' "$exitdir/prefixed.$reports" >/dev/null; then
+			cp "$exitdir/prefixed.$reports" "$saved" || :
 		fi
 	else
 		export "noreport=${noreport:+$noreport, }$folder"
