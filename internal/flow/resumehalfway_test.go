@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -15,6 +16,9 @@ import (
 
 // errHalfway is the end of a resume that a test stops between two of its writes.
 var errHalfway = errors.New("the resume stopped here")
+
+// errLateStep is the end of a command that a test fails after a gate.
+var errLateStep = errors.New("the later command failed")
 
 // halfwayStore lets the first left writes of a resume through and refuses each later one, so the store holds what a killed resume leaves.
 type halfwayStore struct {
@@ -668,4 +672,65 @@ func TestResumeHalfway_ALeaseThatIsQueuedAgainIsTakenAgain(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestResumeHalfway_TheFailureOfALaterItemRepeatsNothingBeforeIt resumes a run whose first item succeeded and whose later item fails twice.
+func TestResumeHalfway_TheFailureOfALaterItemRepeatsNothingBeforeIt(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newHalfRig(t, base, map[string]int{"22": 2})
+		fan := func(name, item string) string {
+			return fmt.Sprintf("%s = gather(spawn(items = [\"%s\"], entry = \"w\", name = \"%s\"), name = \"%s\")\n", name, item, name, name)
+		}
+		rig.start(t, bodyFlow(fan("one", "21")+againCall("a", "")+"command(run = [\"between\"])\n"+fan("two", "22")+fmt.Sprintf(halfFail, "two.results")+halfAfter)+halfWorker)
+
+		require.Error(t, rig.resumed(t))
+		require.NoError(t, rig.resumed(t))
+
+		require.Equal(t, 1, rig.starts("between", testItem), "the finished command between the two items")
+		require.Equal(t, 1, rig.state().total, "the finished agent between the two items")
+		require.Equal(t, 1, rig.starts("child", "21"))
+		require.Equal(t, 3, rig.starts("child", "22"))
+		require.Equal(t, 1, rig.starts("after", testItem))
+	})
+}
+
+// TestResumeHalfway_AGateThatPassedIsNotReadAgain resumes a run whose command after a passed gate fails twice.
+func TestResumeHalfway_AGateThatPassedIsNotReadAgain(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		var between, late atomic.Int32
+
+		h, gated := base.h, &dirtyGate{dir: base.dir}
+		h.commands.before = func(_ context.Context, q CommandRequest) error {
+			switch q.Run[0] {
+			case "between":
+				between.Add(1)
+			case "late":
+				if late.Add(1) <= 2 {
+					return errLateStep
+				}
+			}
+
+			return nil
+		}
+
+		engine := launchHostEngine(t, h, gated)
+		file := writeFlow(t, bodyFlow("g = gate(name = \"check\")\ncommand(name = \"between\", run = [\"between\"])\ncommand(name = \"late\", run = [\"late\", str(g.passed)])\n"))
+		_, err := engine.RunFile(testItem, testProject, file, modeOff())
+		require.Error(t, err)
+
+		client := h.client(t, testVersion)
+		_, err = resumeAndJoin(t, engine, client)
+		require.Error(t, err)
+		_, err = resumeAndJoin(t, engine, client)
+		require.NoError(t, err)
+
+		require.EqualValues(t, 1, between.Load(), "the finished command after the gate")
+		require.EqualValues(t, 1, gated.runs.Load(), "the gate")
+	})
 }
