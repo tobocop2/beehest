@@ -6,6 +6,8 @@ import (
 	"strconv"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
+	"github.com/tobocop2/beehest/internal/ledger"
 )
 
 const (
@@ -13,6 +15,8 @@ const (
 	givenUpAttribute = "beehest.givenUp"
 	// givenUpCause is what a notice says of a run that the workflow library gave up.
 	givenUpCause = "the engine started its run too many times and gave it up"
+	// givenUpHappened is what a command says of such a run, in the words of its notice.
+	givenUpHappened = "stopped for good: " + givenUpCause
 )
 
 // givenUp reports whether the workflow library gave the run up after too many starts.
@@ -151,4 +155,26 @@ func (e *Engine) releaseSaved(ctx context.Context, id string, in ItemInput) erro
 	}
 
 	return e.giveClaim(ctx, a)
+}
+
+// givenUpNote says what happened to a run that the engine gave up, in the words of its notice. The latest run of its item also gets the command that goes on with it.
+// It is empty for any other run.
+func (c *Client) givenUpNote(row dbos.WorkflowStatus) (string, error) {
+	given := run{Status: row}
+	if !given.givenUp() {
+		return "", nil
+	}
+
+	note := givenUpHappened
+
+	if in, unread := given.input(); unread == nil {
+		last, _, err := latestRun(c.store(), in.Item)
+		if err != nil || last.Status.ID != row.ID {
+			return note, err
+		}
+
+		note += ". " + noticeStep(runEnd{run: given, row: ledger.Notice{Item: in.Item}, state: runFailed}, c.version)
+	}
+
+	return note, nil
 }

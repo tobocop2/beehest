@@ -467,3 +467,92 @@ func TestGivenUp_ARunWhoseItemCannotBeListedIsLeftForTheNextLook(t *testing.T) {
 	assert.Equal(t, []string{testRun}, recordedRows(t, engine))
 	require.NoError(t, engine.Shutdown(t.Context()))
 }
+
+const givenUpNoteText = "stopped for good: the engine started its run too many times and gave it up"
+
+const givenUpResume = ". Run beehest resume " + testItem + " to continue it from its last finished step"
+
+// gaveUp runs the item until the library gave its run up.
+func gaveUp(t *testing.T) *harness {
+	t.Helper()
+
+	h := noticeHarness(t)
+	leftOpen(t, h, testItem, 1)
+	killed(t, h)
+	outOfAttempts(t, h, testRun)
+	givesUp(t, h, testRun)
+
+	return h
+}
+
+func TestGivenUp_TheRefusalOfRunSaysThatTheEngineGaveTheRunUp(t *testing.T) {
+	t.Parallel()
+
+	h := gaveUp(t)
+	engine := started(t, h)
+
+	_, err := engine.Run(testItem, testProject)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), testRun+" "+givenUpNoteText+". Run beehest resume "+testItem+" to continue it")
+	assert.NotContains(t, err.Error(), "<nil>")
+	require.NoError(t, engine.Shutdown(t.Context()))
+}
+
+func TestGivenUp_TheListOfRunsSaysWhyTheRunStopped(t *testing.T) {
+	t.Parallel()
+
+	infos, err := gaveUp(t).client(t, testVersion).Status()
+
+	require.NoError(t, err)
+	require.Len(t, infos, 1)
+	assert.Equal(t, givenUpNoteText+givenUpResume, infos[0].GivenUp)
+}
+
+func TestGivenUp_TheStepsOfTheRunSayWhyTheRunStopped(t *testing.T) {
+	t.Parallel()
+
+	view, err := gaveUp(t).client(t, testVersion).Steps(testRun)
+
+	require.NoError(t, err)
+	assert.Equal(t, givenUpNoteText+givenUpResume, view.Error)
+}
+
+func TestGivenUp_ARunThatALaterRunReplacedNamesNoResume(t *testing.T) {
+	t.Parallel()
+
+	h := gaveUp(t)
+	storeExec(t, h, fmt.Sprintf("INSERT INTO workflow_status (workflow_uuid, status, name) VALUES ('%s', '%s', '%s')", runID(testItem, 2), dbos.WorkflowStatusSuccess, itemName))
+
+	view, err := h.client(t, testVersion).Steps(testRun)
+
+	require.NoError(t, err)
+	assert.Equal(t, givenUpNoteText, view.Error)
+}
+
+func TestGivenUp_ARunWhoseInputCannotBeReadNamesNoResume(t *testing.T) {
+	t.Parallel()
+
+	h := gaveUp(t)
+	storeExec(t, h, fmt.Sprintf("UPDATE workflow_input SET inputs = 'x' || inputs WHERE workflow_uuid = '%s'", testRun))
+
+	view, err := h.client(t, testVersion).Steps(testRun)
+
+	require.NoError(t, err)
+	assert.Equal(t, givenUpNoteText, view.Error)
+}
+
+func TestGivenUp_ARunThatFailedKeepsItsOwnError(t *testing.T) {
+	t.Parallel()
+
+	h := noticeHarness(t)
+	engine := started(t, h)
+	require.Error(t, runFlowText(t, engine, testItem, noticeFailFlow))
+	require.NoError(t, engine.Shutdown(t.Context()))
+
+	view, err := h.client(t, testVersion).Steps(testRun)
+
+	require.NoError(t, err)
+	assert.Contains(t, view.Error, "the disk is full")
+	assert.NotContains(t, view.Error, givenUpNoteText)
+}

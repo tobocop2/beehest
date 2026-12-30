@@ -77,6 +77,8 @@ type RunInfo struct {
 	LostJob *LostJobShown `json:"lost_job,omitempty"`
 	// Stopped is the command step that ended a finished run on a code of its `stop_on_rc`. It is nil when no step did. A run with a Stopped has the state stopped.
 	Stopped *Stopped `json:"stopped,omitempty"`
+	// GivenUp says why the engine gave the run up and what goes on with it. It is empty for every other run.
+	GivenUp string `json:"given_up,omitempty"`
 	// RunProgress holds the cost against the run cap, the step that runs now, the deadline of a wait, the last gate result and the rounds.
 	RunProgress
 }
@@ -308,10 +310,9 @@ func (c *Client) details(row dbos.WorkflowStatus, info *RunInfo) error {
 	case !run{Status: row}.terminal():
 		err = c.openDetails(row.ID, info)
 	case info.State == runDone:
-		var result ItemResult
-
-		info.State, result, err = settledOf(row)
-		info.SentBack, info.Closed, info.Merge, info.Stopped = result.SentBack, result.Closed, result.Merge, result.Stopped
+		err = takeResult(row, info)
+	case info.State == runFailed:
+		info.GivenUp, err = c.givenUpNote(row)
 	}
 
 	if err != nil {
@@ -319,6 +320,15 @@ func (c *Client) details(row dbos.WorkflowStatus, info *RunInfo) error {
 	}
 
 	info.Kept, err = c.keptOf(row.ID)
+
+	return err
+}
+
+// takeResult reads the state and the result of a run that the store records as success into the info.
+func takeResult(row dbos.WorkflowStatus, info *RunInfo) error {
+	state, result, err := settledOf(row)
+	info.State = state
+	info.SentBack, info.Closed, info.Merge, info.Stopped = result.SentBack, result.Closed, result.Merge, result.Stopped
 
 	return err
 }

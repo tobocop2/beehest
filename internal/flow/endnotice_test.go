@@ -863,8 +863,6 @@ func TestEndNotice_AProviderLimitGivesOneNoticeAfterTheLastWaitWithTheQuotedWord
 func TestEndNotice_TheCommandOfAFailedRunNamesTheFlagThatItsResumeNeeds(t *testing.T) {
 	t.Parallel()
 
-	engine := &Engine{version: "v2"}
-
 	for name, test := range map[string]struct{ version, run, cause, want string }{
 		"plain":           {"v2", testRun, "x", "Run beehest resume 12 to continue it from its last finished step"},
 		"another build":   {"v1", testRun, "x", "Run beehest resume 12 --on-this-build to continue it from its last finished step"},
@@ -877,7 +875,7 @@ func TestEndNotice_TheCommandOfAFailedRunNamesTheFlagThatItsResumeNeeds(t *testi
 			t.Parallel()
 
 			status := dbos.WorkflowStatus{ID: test.run, Status: dbos.WorkflowStatusError, ApplicationVersion: test.version}
-			assert.Equal(t, test.want, engine.noticeStep(runEnd{row: ledger.Notice{Item: "12"}, run: run{Status: status}, state: runFailed, cause: test.cause}))
+			assert.Equal(t, test.want, noticeStep(runEnd{row: ledger.Notice{Item: "12"}, run: run{Status: status}, state: runFailed, cause: test.cause}, "v2"))
 		})
 	}
 }

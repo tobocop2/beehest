@@ -1270,7 +1270,7 @@ func notesTail(info flow.RunInfo, now time.Time) string {
 	return "\t" + strings.Join(notes, "\t")
 }
 
-// finishedNote is the tab and text that a run adds to its status line when it ended: a send back, a close, a stop or a merge state. It is empty for none.
+// finishedNote is the tab and text that a run adds to its status line when it ended: a send back, a close, a stop, a give-up or a merge state. It is empty for none.
 func finishedNote(info flow.RunInfo) string {
 	switch {
 	case info.SentBack != "":
@@ -1279,6 +1279,8 @@ func finishedNote(info flow.RunInfo) string {
 		return "\tended: " + model.OneLine(info.Closed)
 	case info.Stopped != nil:
 		return stoppedNote(info.Stopped)
+	case info.GivenUp != "":
+		return "\t" + info.GivenUp
 	case info.Merge != "":
 		return "\tmerge: " + info.Merge
 	}

@@ -96,16 +96,16 @@ func changedStep(now run, version string) string {
 }
 
 // noticeStep is the command that goes on after the run of the notice. A failed run whose file changed or that another build started needs a flag on its resume.
-func (e *Engine) noticeStep(n runEnd) string {
+func noticeStep(n runEnd, version string) string {
 	resume := "beehest resume " + n.row.Item
 	onFile := strings.Contains(n.cause, resume+" --on-this-file")
-	onBuild := n.run.Status.ApplicationVersion != e.version
+	onBuild := n.run.Status.ApplicationVersion != version
 
 	if n.state != runFailed || isPassRun(n.run) || (!onFile && !onBuild) {
 		return nextStep(n.run, n.row.Item)
 	}
 
-	command := moveCommand(n.row.Item, n.run, e.version, onFile)
+	command := moveCommand(n.row.Item, n.run, version, onFile)
 	if onFile {
 		return fmt.Sprintf("Look at the workflow file, then run %s to continue it", command)
 	}
@@ -372,8 +372,14 @@ func failedError(failed run, item, version string) error {
 		resume += " --on-this-build"
 	}
 
-	return fmt.Errorf("%w: %s failed: %s. Run %s to continue it from the last finished step. To start a new attempt instead, run beehest cancel %s",
-		errRunFailed, failed.Status.ID, fmt.Sprint(failed.Status.Error), resume, item)
+	happened := "failed: " + fmt.Sprint(failed.Status.Error)
+	if failed.givenUp() {
+		// The library stores no error for a run that it gave up.
+		happened = givenUpHappened
+	}
+
+	return fmt.Errorf("%w: %s %s. Run %s to continue it from the last finished step. To start a new attempt instead, run beehest cancel %s",
+		errRunFailed, failed.Status.ID, happened, resume, item)
 }
 
 // conflictError names both projects when run asks for a project the open run of the item does not use.

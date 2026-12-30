@@ -351,12 +351,12 @@ func (e *Engine) noticeText(group []runEnd) string {
 	case first.state == runDone:
 		return fmt.Sprintf("Round %s ended: %s. Run beehest status to see each item.", first.row.Item, e.roundCounts(first.row))
 	case model.IsRoundItem(first.row.Item):
-		return fmt.Sprintf("Round %s %s%s. Its items: %s. %s.", first.row.Item, happened, cause, e.roundCounts(first.row), e.noticeStep(first))
+		return fmt.Sprintf("Round %s %s%s. Its items: %s. %s.", first.row.Item, happened, cause, e.roundCounts(first.row), noticeStep(first, e.version))
 	case len(group) > 1:
-		return fmt.Sprintf("Item %s and %d more %s with the same cause%s. %s. Run beehest status to see the others.", first.row.Item, len(group)-1, happened, cause, e.noticeStep(first))
+		return fmt.Sprintf("Item %s and %d more %s with the same cause%s. %s. Run beehest status to see the others.", first.row.Item, len(group)-1, happened, cause, noticeStep(first, e.version))
 	}
 
-	return fmt.Sprintf("Item %s %s%s. %s.", first.row.Item, happened, cause, e.noticeStep(first))
+	return fmt.Sprintf("Item %s %s%s. %s.", first.row.Item, happened, cause, noticeStep(first, e.version))
 }
 
 // happenedText says in a notice what happened to a run that did not end as done.
