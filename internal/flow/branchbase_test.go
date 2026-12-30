@@ -44,4 +44,11 @@ func TestRemoteBranch_AsksWithTheBaseOfTheItemThatItReads(t *testing.T) {
 	assert.Equal(t, []string{"main", "integration/s1", ""}, bases, "its own item, an item with a run of another base, an item with no run")
 
 	require.Error(t, s.fillBranch(t.Context(), "15", &model.RemoteBranch{Branch: model.ItemBranch("15")}))
+
+	whole := engine.ctx
+	engine.ctx = &failingRead{Context: whole, at: 1}
+	err := s.fillBranch(t.Context(), "14", &model.RemoteBranch{Branch: model.ItemBranch("14")})
+	engine.ctx = whole
+
+	require.ErrorContains(t, err, "list the runs of item 14")
 }
