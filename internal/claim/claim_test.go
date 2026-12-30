@@ -56,15 +56,77 @@ func TestTake_ClaimsAFreeItemWithoutAReclaim(t *testing.T) {
 	assert.Zero(t, h.rows.calls["Reclaim"])
 }
 
-func TestTake_OfAnItemYouHoldChangesNothing(t *testing.T) {
+func TestTake_OfAnItemYouHoldRenewsTheLease(t *testing.T) {
+	t.Parallel()
+
+	for name, left := range map[string]int64{"a live lease": 60, "an ended lease": -1} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			h.hold("5", sessionA, left)
+			require.NoError(t, h.claims.Take(ctx(), "A", "5"))
+
+			assert.Equal(t, "#5 already held by you\n", h.said())
+			assert.Zero(t, h.rows.calls["TryHold"])
+			assert.Equal(t, time.Unix(nowUnix+leaseSeconds, 0), h.rows.rows["5"].LeaseEnds, "a take gives a whole lease")
+		})
+	}
+}
+
+func TestTake_OfAnItemWhoseClaimGoesDuringTheTakeIsANewTake(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		next   string
+		holder string
+	}{
+		"the row is free":              {holder: sessionA},
+		"another holder took the item": {next: sessionB, holder: sessionB},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			h.hold("5", sessionA, -1)
+			h.rows.onCall = func(method string, _ int) {
+				if method != "Beat" {
+					return
+				}
+
+				delete(h.rows.rows, "5")
+
+				if test.next != "" {
+					h.hold("5", test.next, 60)
+				}
+			}
+
+			err := h.claims.Take(ctx(), "A", "5")
+
+			assert.Equal(t, test.holder, h.rows.rows["5"].Holder)
+
+			if test.next == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			assert.Equal(t, claim.CodeHeld, h.code(err), "the claim of another holder is never taken")
+		})
+	}
+}
+
+func TestTake_ARenewalThatFailsIsAnError(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
 	h.hold("5", sessionA, 60)
-	require.NoError(t, h.claims.Take(ctx(), "A", "5"))
+	h.rows.fail["Beat"] = errBoom
 
-	assert.Equal(t, "#5 already held by you\n", h.said())
-	assert.Zero(t, h.rows.calls["TryHold"])
+	err := h.claims.Take(ctx(), "A", "5")
+
+	require.ErrorIs(t, err, errBoom)
+	assert.Equal(t, claim.CodeRefused, h.code(err))
 }
 
 func TestTake_RefusesALiveHolderWithCodeThreeAfterOneReclaim(t *testing.T) {

@@ -38,17 +38,32 @@ func main() {
 
 	syscall.Umask(privateUmask)
 
-	ctx, stop := stopContext()
+	ctx, stop, interruptIgnored := stopContext()
 	env := config.ProcessEnv()
-	code := cli.Execute(ctx, os.Args[1:], buildInfo(env, resolveVersion(version, debug.ReadBuildInfo), flowFactory()), env, os.Stdout, os.Stderr)
+	info := buildInfo(env, resolveVersion(version, debug.ReadBuildInfo), flowFactory())
+	info.InterruptIgnored = interruptIgnored
+	code := cli.Execute(ctx, os.Args[1:], info, env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
 
-// stopContext returns a context that ends at a stop signal. It takes SIGINT also when beehest was started with it ignored, as a script does for a program in
-// the background: a program that beehest starts then gets the default SIGINT, on which an agent at a limit writes its cost.
-func stopContext() (context.Context, context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+// stopContext returns a context that ends at a stop signal, and reports whether SIGINT was ignored at the start. SIGINT or SIGHUP that was ignored at the
+// start, as under nohup, ends nothing. beehest still takes it and drops it, so a program that beehest starts gets the default handling.
+func stopContext() (context.Context, context.CancelFunc, bool) {
+	interruptIgnored := signal.Ignored(os.Interrupt)
+	stops, dropped := []os.Signal{syscall.SIGTERM}, make(chan os.Signal, 1)
+
+	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGHUP} {
+		if signal.Ignored(sig) {
+			signal.Notify(dropped, sig)
+		} else {
+			stops = append(stops, sig)
+		}
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), stops...)
+
+	return ctx, stop, interruptIgnored
 }
 
 // buildInfo wires the adapters, the doctor and the item list to the command line, with the flow given.

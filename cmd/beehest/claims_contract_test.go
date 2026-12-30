@@ -170,6 +170,7 @@ func (r *recorder) Run(ctx context.Context, args []string) model.CommandResult {
 var policyScenarios = map[string]func(*testing.T, policyBackend){
 	"a take reclaims an ended lease and takes again":                        scenarioTakeReclaims,
 	"a take that loses names the winner with code 3":                        scenarioTakeNamesWinner,
+	"a take by the holder renews its ended lease":                           scenarioHolderTakesAgain,
 	"a late beat after a retake changes nothing":                            scenarioLateBeatAfterRetake,
 	"EnsureFree and Who write nothing":                                      scenarioInspectionWritesNothing,
 	"a row held with no lease is refused by take and EnsureFree":            scenarioNoLeaseRefused,
@@ -244,6 +245,21 @@ func scenarioBeatAfterLateTake(t *testing.T, b policyBackend) {
 	require.NoError(t, err)
 	assert.Contains(t, problem, "holds no claim", "bd refused the heartbeat of a row another holder took, and that reads as a lost claim")
 	assert.Equal(t, "session-b", b.holder(t, "64"))
+}
+
+func scenarioHolderTakesAgain(t *testing.T, b policyBackend) {
+	t.Helper()
+
+	claims, _ := b.claimsOver(t, b.beads)
+
+	require.NoError(t, claims.Take(t.Context(), "owner67", "67"))
+	b.expire(t, b.rowOf("67"))
+
+	ended := b.leaseOf(t, "67")
+
+	require.NoError(t, claims.Take(t.Context(), "owner67", "67"))
+	assert.Equal(t, "session-owner67", b.holder(t, "67"))
+	assert.True(t, b.leaseOf(t, "67").After(ended), "the take gives a whole lease")
 }
 
 func scenarioBeatErrorRenewsTheRest(t *testing.T, b policyBackend) {
