@@ -776,6 +776,7 @@ func TestRun_ARunThatDoesNotFinishSaysItsProjectWhenTheConfigHoldsMore(t *testin
 
 			_, _, stderr := rig.execute(t.Context(), test.args...)
 
+			assert.Equal(t, test.says, strings.Contains(stderr, "this command named project"), stderr)
 			assert.Equal(t, test.says, strings.Contains(stderr, said), stderr)
 		})
 	}

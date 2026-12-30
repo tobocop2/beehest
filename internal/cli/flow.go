@@ -451,9 +451,7 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 	// A folder without a workflow file may still hold an open run, which continues with the file that it pinned. runItem decides.
 	opts.OverCap = overCap
 
-	err = f.runItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file)
-
-	return sayProject(cmd.ErrOrStderr(), cfg, args[0], project, err)
+	return sayProject(cmd.ErrOrStderr(), cfg, args[0], project, f.runItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file))
 }
 
 // sayProject says the project that the command named, after an error. A stop text of a workflow file cannot name it, and beehest run needs it.

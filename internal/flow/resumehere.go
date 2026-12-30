@@ -425,19 +425,19 @@ func (c *Client) requireNoLiveHolder(ctx context.Context, item string, last run,
 		holder = owner
 	}
 
-	kind, stop := c.holderOf(last)
+	stop, kind := c.holderOf(last)
 
 	return fmt.Errorf("%w: %s still runs on version %s. The claim lease of %s ends at %s. Stop %s first, or wait for the lease to end, then run %s",
 		kind, last.Status.ID, last.Status.ApplicationVersion, holder, ends.UTC().Format(time.RFC3339), stop, moveCommand(item, last, c.version, file))
 }
 
 // holderOf is the refusal of a run that an engine holds, and the name of that engine for the advice to stop it.
-func (c *Client) holderOf(last run) (error, string) {
+func (c *Client) holderOf(last run) (string, error) {
 	if last.Status.ApplicationVersion == c.version {
-		return errHeld, "that engine"
+		return "that engine", errHeld
 	}
 
-	return errStranded, "that build"
+	return "that build", errStranded
 }
 
 // leaseOf returns the owner of the claim of a run and when its lease in the store ends. A run with no claim gives the zero time. A claim with no lease gives an end that is long past.
