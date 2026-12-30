@@ -421,7 +421,7 @@ A `command` step or a program `gate` with a `host` runs as a program on this mac
 - On Linux, a gate in that sandbox cannot listen on a port and cannot start `bwrap` (see [The plan](sandbox.md#the-plan)). If the tests of the project need one of these, run the gate on a build host that has `credentials = "none"`. That does not work for a private repository, because such a host holds no forge credential to clone it with.
 - The job gets a small environment: the path, home, locale, proxy and certificate variables of the engine, and no `SSH_AUTH_SOCK`. This holds for a gate too, with the sandbox on or off. No other variable of the engine reaches it.
 - A job that reaches `max_run` is an error, as on a remote host. A shorter `timeout` of the call wins.
-- The process group of the job is a row in `agents.pgid` (see the [durable loop](durable-loop.md)). On Linux, with `agents.reap_leftovers` true, the job also runs in a systemd user scope, in the sandbox or outside it, and the row names it. After a crash, the next start stops the scope and kills the group before a run resumes, and then the job runs again.
+- The process group of the job is a row in `agents.pgid` (see the [durable loop](durable-loop.md)). On Linux, with `agents.reap_leftovers` true, the job also runs in a systemd user scope, in the sandbox or outside it, and the row names it. After a crash, the next start kills the group and stops the scope before a run resumes, and then the job runs again.
 - A gate that waits for a slot of another host is refused when the project changes to `"local"` before the gate starts. Start a new run of the item.
 
 Three gaps remain:

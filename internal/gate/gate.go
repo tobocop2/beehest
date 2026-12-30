@@ -1074,7 +1074,7 @@ const stepKillGrace = "3"
 
 // stepLimited puts command under `timeout` with the timeout of the step, when the step sets one. The wrap writes whole seconds, rounded up,
 // and `--kill-after` makes a step that traps TERM end after the grace. `timeout` leads its own process group, and uutils `timeout` kills only
-// its child, so after a kill the wrap sends KILL to that group: the group id is the pid of `timeout`.
+// its child, so after a kill the wrap ends that group with end_group: the group id is the pid of `timeout`.
 // The wrap runs `timeout` in the background to learn that pid. A background command of a shell gets no stdin, so the wrap saves its own stdin
 // on descriptor 3 and gives it back. A TERM that stops the wrap, such as the run limit of the host, goes on to the group of the step, because
 // the wrap is the only process that the run limit signals. The kill commands write no error: after a `timeout` that killed the group
@@ -1088,21 +1088,25 @@ func stepLimited(spec model.GateSpec, command string) string {
 	}
 
 	limit := `"$@" timeout --kill-after=` + stepKillGrace + " " + strconv.FormatInt(spec.TimeoutSeconds(), 10) + " " + command
-	forward := `trap '[ -n "$p" ] || exit 143; kill -s TERM -- "-$p" 2>/dev/null; wait "$p"; kill -s KILL -- "-$p" 2>/dev/null; exit 143' TERM; `
+	forward := `trap '[ -n "$p" ] || exit 143; kill -s TERM -- "-$p" 2>/dev/null; wait "$p"; end_group; exit 143' TERM; `
 
-	return "sh -c " + model.ShellQuote(`p=; `+forward+resetProbe+`exec 3<&0; `+limit+` <&3 3<&- & p=$!; wait "$p"; rc=$?; case "$rc" in `+
-		hostTimeoutCode+"|"+hostKilledCode+` ) kill -s KILL -- "-$p" 2>/dev/null ;; esac; exit "$rc"`)
+	return "sh -c " + model.ShellQuote(`p=; `+endGroup+forward+resetProbe+`exec 3<&0; `+limit+` <&3 3<&- & p=$!; wait "$p"; rc=$?; case "$rc" in `+
+		hostTimeoutCode+"|"+hostKilledCode+` ) end_group ;; esac; exit "$rc"`)
 }
+
+// endGroup defines end_group of the wrap, which sends KILL to the group $p again while the group still takes it: one KILL on macOS can miss a program
+// that starts at that moment. It sends none after a KILL that found no program, because the number of an empty group can be used again.
+const endGroup = `end_group() { for _ in 1 2 3 4 5; do kill -s KILL -- "-$p" 2>/dev/null || return 0; sleep 0.01 2>/dev/null; done; }; `
 
 // resetProbe sets the positional parameters of the wrap to the words that give INT and QUIT their default handling. An `env` with the option does
 // it. The `env` of macOS, of busybox and of BSD lacks the option, as GNU before 8.31 and uutils before 0.6 do, and there perl does it, when the same
 // words pass resetCheck in time. On a host with neither, the parameters stay empty and `timeout` starts bare.
-// The check has no output that a leftover process can hold open. `timeout` leads its group, so the KILL after the wait ends what perl left in that group.
+// The check has no output that a leftover process can hold open. `timeout` leads its group, so end_group after the wait ends what perl left in that group.
 // Perl starts without PERL5OPT and PERL5LIB. Its first two arguments hold their values, each after an x and empty when not set, and it gives them to the step.
 const resetProbe = `if env --default-signal=INT,QUIT true >/dev/null 2>&1; then set -- env --default-signal=INT,QUIT; else ` +
 	`set -- perl -e ` + perlReset + ` "${PERL5OPT+x$PERL5OPT}" "${PERL5LIB+x$PERL5LIB}"; ` +
 	`(unset PERL5OPT PERL5LIB; exec timeout --kill-after=1 ` + resetCheckLimit + ` sh -c ` + resetCheck + ` sh "$@") </dev/null >/dev/null 2>&1 & p=$!; ` +
-	`if wait "$p" 2>/dev/null; then unset PERL5OPT PERL5LIB; else set --; fi; kill -s KILL -- "-$p" 2>/dev/null; p=; fi; `
+	`if wait "$p" 2>/dev/null; then unset PERL5OPT PERL5LIB; else set --; fi; end_group; p=; fi; `
 
 // resetCheck is the shell program, quoted for the shell, that says whether the words of its arguments start a command. The command ends with the number
 // that it reads from its stdin. The arguments of perl do not hold the number, and two numbers refuse a perl that always ends with the same status.

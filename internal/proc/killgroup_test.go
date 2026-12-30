@@ -204,13 +204,13 @@ func TestKillGroupID_FailsWhenNoMemberIsLeft(t *testing.T) {
 	require.ErrorIs(t, proc.KillGroupID(cmd.Process.Pid), syscall.ESRCH)
 }
 
-// With no process table to read, the kill still ends the job.
+// With no process table to read, the kill still ends the job, and says that it cannot tell what is left.
 func TestKillGroupID_EndsTheJobWithNoProcessTable(t *testing.T) {
 	cmd := proc.GroupCommand(t.Context(), "sleep", []string{"60"}, t.TempDir())
 	require.NoError(t, cmd.Start())
 	t.Setenv("PATH", t.TempDir())
 
-	require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
+	requireClean(t, false, proc.KillGroupID(cmd.Process.Pid))
 	requireEnds(t, cmd)
 	assert.False(t, proc.GroupLives(cmd.Process.Pid))
 }

@@ -17,18 +17,20 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
-// The kill ends the job whatever ps prints: a line that is no process, no process at all, a job that never stands still, or nothing for a long time.
+// The kill ends the job whatever ps prints: a line that is no process, no process at all, a job that never stands still, or nothing for a long time. It
+// returns a LeftError when ps did not show the end of the job.
 func TestKillGroupID_EndsTheJobWhateverPsPrints(t *testing.T) {
 	for _, c := range []struct {
 		name, look string
 		least      time.Duration
-		once       bool
+		looks      int
+		clean      bool
 	}{
-		{"a line that is no process", "echo no process", 0, true},
-		{"no process", "exit 0", 0, true},
-		{"a job that never stands still", `echo "$job 1 $job R"`, 2 * time.Second, false},
-		{"no answer", "exec /bin/sleep 60", 2 * time.Second, true},
-		{"no answer from a child of ps", "/bin/sleep 40; exit 0", 3 * time.Second, true},
+		{"a line that is no process", "echo no process", 0, 2, false},
+		{"no process", "exit 0", 0, 1, true},
+		{"a job that never stands still", `echo "$job 1 $job R"`, 2 * time.Second, 0, false},
+		{"no answer", "exec /bin/sleep 60", 2 * time.Second, 2, false},
+		{"no answer from a child of ps", "/bin/sleep 40; exit 0", 3 * time.Second, 2, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cmd := startSleep(t)
@@ -37,18 +39,26 @@ func TestKillGroupID_EndsTheJobWhateverPsPrints(t *testing.T) {
 
 			begin := time.Now()
 
-			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
+			err := proc.KillGroupID(cmd.Process.Pid)
+
 			assert.GreaterOrEqual(t, time.Since(begin), c.least)
-			assert.Less(t, time.Since(begin), 30*time.Second)
+			assert.Less(t, time.Since(begin), proc.KillLimit)
+			requireClean(t, c.clean, err)
 			requireEnds(t, cmd)
 			assert.False(t, proc.GroupLives(cmd.Process.Pid))
-			assert.Equal(t, c.once, idsIn(t, filepath.Join(dir, "looks"))[0] == 1, "a table that shows no job needs no second look")
+
+			if looks := idsIn(t, filepath.Join(dir, "looks"))[0]; c.looks > 0 {
+				assert.Equal(t, c.looks, looks)
+			} else {
+				assert.Greater(t, looks, 2, "a job that never stands still is looked at until the time is used up")
+			}
 		})
 	}
 }
 
 // An engine that takes over a database waits for KillLimit, so a kill with a slow ps has to end in it. The last look of each case gives no answer, and a child
-// of ps holds the output. Three looks of 0.7 seconds take more than the 2 seconds in which a look can start, so the fourth one never starts.
+// of ps holds the output. Three looks of 0.7 seconds take more than the 2 seconds in which a look of the job can start, so the fourth one is the last look
+// after the kill.
 func TestKillGroupID_ASlowKillEndsWithinItsLimit(t *testing.T) {
 	const silent = "/bin/sleep 40; exit 0"
 
@@ -61,7 +71,7 @@ func TestKillGroupID_ASlowKillEndsWithinItsLimit(t *testing.T) {
 		most  int
 	}{
 		{"a slow look and then no answer", []string{slow("1.2"), silent}, 4200 * time.Millisecond, 2},
-		{"slow looks until no look can start", []string{slow("0.7"), slow("0.7"), slow("0.7"), silent}, 2 * time.Second, 3},
+		{"slow looks until no look of the job can start", []string{slow("0.7"), slow("0.7"), slow("0.7"), silent}, 2 * time.Second, 4},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cmd := startSleep(t)
@@ -70,9 +80,11 @@ func TestKillGroupID_ASlowKillEndsWithinItsLimit(t *testing.T) {
 
 			begin := time.Now()
 
-			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
+			err := proc.KillGroupID(cmd.Process.Pid)
 
 			took := time.Since(begin)
+
+			requireClean(t, false, err)
 
 			assert.GreaterOrEqual(t, took, c.least)
 			assert.Less(t, took, proc.KillLimit)
@@ -178,6 +190,21 @@ func TestKillGroupID_StopsAGroupThatCanStartOrHideAnother(t *testing.T) {
 			assert.Equal(t, c.state, string(state[:1]))
 		})
 	}
+}
+
+// requireClean fails unless the kill returned nil for a clean end and a LeftError for any other.
+func requireClean(t *testing.T, clean bool, err error) {
+	t.Helper()
+
+	if clean {
+		require.NoError(t, err)
+
+		return
+	}
+
+	var left *proc.LeftError
+
+	require.ErrorAs(t, err, &left)
 }
 
 // startSleep starts a program in a group of its own, and ends it with the test.
