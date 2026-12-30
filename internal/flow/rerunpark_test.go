@@ -278,3 +278,29 @@ func TestRunByKind_AKindInTheParkSetGetsABeginStepAndOtherKindsDoNot(t *testing.
 
 	assert.Equal(t, []string{"write#1/begin", "write#1", "command#1"}, names)
 }
+
+func TestRunByKind_TheBeginStepOfARealRunRecordsTheTimeOfTheClock(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	h := newHarness(t)
+	h.wall = func() time.Time { return at }
+	engine := h.opened(t)
+
+	body := func(ctx dbos.Context, in ItemInput) (string, error) {
+		began, _, err := (&script{e: engine, ctx: ctx, in: in}).beginParked("w#1")
+
+		return began.UTC().Format(time.RFC3339), err
+	}
+
+	dbos.RegisterWorkflow(engine.ctx, body, dbos.WithWorkflowName(itemName))
+	require.NoError(t, dbos.Launch(engine.ctx))
+
+	handle, err := dbos.RunWorkflow(engine.ctx, body, ItemInput{Item: "1", Project: testProject}, dbos.WithWorkflowID(testRun))
+	require.NoError(t, err)
+
+	began, err := handle.GetResult()
+
+	require.NoError(t, err)
+	assert.Equal(t, "2001-02-03T04:05:06Z", began, "the question after a crash names this time")
+}
