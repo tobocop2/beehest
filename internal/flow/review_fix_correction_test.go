@@ -60,10 +60,10 @@ func TestReviewFix_WithNoTryLeftAWrongFindingsOutputStopsTheItemWithTheReason(t 
 	t.Parallel()
 
 	for name, c := range map[string]struct{ findings, reason string }{
-		"other keys":          {namedOtherwise, "REFUSE: a finding in the output findings has no text for the key path and text."},
-		"a path of a number":  {numberedPath, "REFUSE: a finding in the output findings has no text for the key path."},
-		"an unknown id":       {ledgerList(ledgerFinding("N1", "a.go", "a")), "REFUSE: " + unknownInFirstReview},
-		"a list with no end":  {`[{"id":""`, "REFUSE: the output findings is"},
+		"other keys":         {namedOtherwise, "REFUSE: a finding in the output findings has no text for the key path and text."},
+		"a path of a number": {numberedPath, "REFUSE: a finding in the output findings has no text for the key path."},
+		"an unknown id":      {ledgerList(ledgerFinding("N1", "a.go", "a")), "REFUSE: " + unknownInFirstReview},
+		"a list with no end": {`[{"id":""`, "REFUSE: the output findings is"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -88,10 +88,10 @@ func TestReviewFix_AWrongFindingsOutputIsCorrectedInTheReview(t *testing.T) {
 		bad    func(seen []ledgerEntry) string
 		reason string
 	}{
-		"not a list":    {func([]ledgerEntry) string { return "not json" }, "it is not a JSON list"},
+		"not a list":         {func([]ledgerEntry) string { return "not json" }, "it is not a JSON list"},
 		"a path of a number": {func([]ledgerEntry) string { return numberedPath }, "has no text for the key path."},
 		"not an object":      {func([]ledgerEntry) string { return `["a finding"]` }, "a finding is an object with the keys id, severity, path, text."},
-		"an unknown id": {func([]ledgerEntry) string { return ledgerList(ledgerFinding("zz-9", "a.go", "a")) }, "the review names the id zz-9, which the ledger does not hold. Leave id empty for a new finding. The known ids are f-1."},
+		"an unknown id":      {func([]ledgerEntry) string { return ledgerList(ledgerFinding("zz-9", "a.go", "a")) }, "the review names the id zz-9, which the ledger does not hold. Leave id empty for a new finding. The known ids are f-1."},
 		"an id twice": {func(seen []ledgerEntry) string {
 			return ledgerList(ledgerFinding(seen[0].ID, "a.go", "a"), ledgerFinding(seen[0].ID, "a.go", "a"))
 		}, "the review raised the id f-1 twice"},
