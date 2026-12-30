@@ -140,7 +140,7 @@ func readPins() []docPin {
 			"TestLand_MergesThePinnedHeadWhenTheBaseTipIsTheRecordedOne", "TestLand_AMovedHeadIsHeadMovedAndWritesNothing", "TestMergePR_MergesOnlyTheGatedHead",
 		}},
 		{"builtin round_pass", "It runs only in a round item.", []string{"TestRoundPass_TheBuiltinsRefuseAnItemThatIsNoRoundAndASecondNextPass"}},
-		{"builtin round_pass", "With `credentials`, the first pass fails on a base branch that does not require a pull request and the statuses beehest/gate and beehest/review.", []string{
+		{"builtin round_pass", "For a project with credentials, the first pass fails on a base branch that does not require a pull request and the statuses beehest/gate and beehest/review.", []string{
 			"TestRoundPass_TheFirstPassRefusesABaseThatLacksARuleAndTheAdviceStartsTheRound", "TestRoundWrites_BaseRulesAreThoseOfAProjectWithCredentialsOnly",
 		}},
 		{"builtin stream", "The call waits up to the timeout for a new entry.", []string{"TestAcceptance853_WithNoNewEntryTheStepWaitsTheTimeoutAndReturnsNothingWhileTheChildWorks"}},
