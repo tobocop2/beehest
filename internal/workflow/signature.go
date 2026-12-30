@@ -344,8 +344,20 @@ func agentParams() []Param {
 		ruled("allow_paths", KindList, allowRule), ruled("output_tries", KindInt, triesRule),
 		opt("edits", KindBool), opt(LabelKeyword, KindText), ruled("timeout", KindText, durationRule("timeout")),
 		ruled("idle_timeout", KindText, durationRule("idle_timeout")), opt("timeout_as_stop", KindBool), ruled(budgetKeyword, KindAny, budgetRule(budgetKeyword)), ruled("max_context_percent", KindInt, contextRule), opt(sandboxKeyword, KindAny), opt(nameKeyword, KindText),
-		ruled(dataKeyword, KindDict, dataRule), ruled("skill", KindText, skillRule), ruled(FallbackKeyword, KindDict, fallbackRule), opt(subagentsKeyword, KindBool), opt(atKeyword, KindText), opt(soleOutputKeyword, KindText),
+		ruled(dataKeyword, KindDict, dataRule), ruled("skill", KindText, skillRule), ruled(FallbackKeyword, KindDict, fallbackRule), opt(subagentsKeyword, KindBool), opt(atKeyword, KindText), opt(soleOutputKeyword, KindText), ruled(OutputCheckKeyword, KindAny, outputCheckRule),
 	}
+}
+
+// OutputCheckKeyword is the keyword of the agent builtin that takes the function that checks the outputs of the step.
+const OutputCheckKeyword = "output_check"
+
+// outputCheckRule is the rule of the output_check keyword of agent.
+func outputCheckRule(v starlark.Value) error {
+	if _, isFunction := v.(starlark.Callable); !isFunction {
+		return fmt.Errorf("%s must be a function of one argument, the result of the step, and it is a %s", OutputCheckKeyword, v.Type())
+	}
+
+	return nil
 }
 
 // LabelKeyword is the keyword of the agent builtin that names the call in the ledger and the status line. It is free text and never picks behavior.

@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -33,6 +34,8 @@ type ledgerEntry struct {
 type ledgerScript struct {
 	review func(n int, seen []ledgerEntry) string
 	fix    func(n int, seen []ledgerEntry) (resolved, wontfix string)
+	// verdict is the verdict of each review. Empty is approve for an empty list and changes for any other output.
+	verdict string
 }
 
 // ledgerRun is what one run of the loop over the scripted agents left behind.
@@ -44,6 +47,7 @@ type ledgerRun struct {
 	reviewSaw  [][]ledgerEntry
 	fixSaw     [][]ledgerEntry
 	reviewData []string
+	gates      int
 }
 
 func readLedger(file string) ([]ledgerEntry, string) {
@@ -123,6 +127,8 @@ func runLedgerLoop(t *testing.T, script ledgerScript, extra string) ledgerRun {
 				verdict = "approve"
 			}
 
+			verdict = cmp.Or(script.verdict, verdict)
+
 			rig.put(req.OutputFile, jsonText(map[string]string{"verdict": verdict, "findings": findings, "open": "", "mechanism": "", "dependency": ""}))
 
 			out.reviews, out.reviewSaw, out.reviewData = append(out.reviews, req), append(out.reviewSaw, seen), append(out.reviewData, text)
@@ -168,7 +174,14 @@ func runLedgerLoop(t *testing.T, script ledgerScript, extra string) ledgerRun {
 
 	require.NoError(t, json.Unmarshal([]byte(value.Ledger), &out.ledger))
 
+	out.gates = rig.h.gate.calls
+
 	return out
+}
+
+// raisedAlways scripts reviews that each write findings, so no try of a review corrects it.
+func raisedAlways(findings string) ledgerScript {
+	return ledgerScript{review: func(int, []ledgerEntry) string { return findings }, fix: noFix}
 }
 
 // ledgerExtra is the extra arguments of the loop that a ledger test passes: none, because the loop always keeps the ledger.
@@ -366,7 +379,7 @@ func TestReviewFix_AReviewGetsEveryEarlierFindingInItsDataFileAndAFixGetsTheOpen
 func TestReviewFix_ALedgerStopsTheItemOnAnIdItDoesNotHold(t *testing.T) {
 	t.Parallel()
 
-	run := runLedgerLoop(t, raisedOnce(ledgerList(ledgerFinding("zz-9", "a.go", "a")), nil), ledgerExtra)
+	run := runLedgerLoop(t, raisedAlways(ledgerList(ledgerFinding("zz-9", "a.go", "a"))), ledgerExtra)
 
 	require.Error(t, run.err)
 	assert.Contains(t, run.err.Error(), "REFUSE")
@@ -393,7 +406,7 @@ func TestReviewFix_ALedgerStopsTheItemOnAFindingsOutputThatIsNotAJSONList(t *tes
 	t.Parallel()
 
 	for _, text := range []string{"not json", `{"id":""}`, "null"} {
-		run := runLedgerLoop(t, raisedOnce(text, nil), ledgerExtra)
+		run := runLedgerLoop(t, raisedAlways(text), ledgerExtra)
 
 		require.Error(t, run.err, text)
 		assert.Contains(t, run.err.Error(), "REFUSE", text)
@@ -401,7 +414,7 @@ func TestReviewFix_ALedgerStopsTheItemOnAFindingsOutputThatIsNotAJSONList(t *tes
 	}
 
 	for _, entry := range []string{`"a finding"`, `{"id":"","severity":"high","path":"a.go"}`, `{"id":1,"severity":"high","path":"a.go","text":"a"}`} {
-		run := runLedgerLoop(t, raisedOnce("["+entry+"]", nil), ledgerExtra)
+		run := runLedgerLoop(t, raisedAlways("["+entry+"]"), ledgerExtra)
 
 		require.Error(t, run.err, entry)
 		assert.Contains(t, run.err.Error(), "REFUSE", entry)

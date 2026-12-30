@@ -106,6 +106,9 @@ type agentArgs struct {
 	// record is the JSON text of the data keyword, and dataFile the file that the prompt names for it. Both are empty for a call with no data.
 	record   string
 	dataFile string
+	// outputCheck is the output_check keyword, or nil. judge runs it on the outputs that the step read, and is nil when the call has none.
+	outputCheck starlark.Callable
+	judge       func(outputs map[string]any) (string, error)
 }
 
 // agentCall unpacks the arguments of the agent builtin. The second result is the label of the call.
@@ -117,7 +120,7 @@ func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 		"prompt": &a.prompt, "model": &a.model, "runner": &a.runner, "inputs": &raw.inputs, "outputs": &raw.outputs, "pin": &a.pin,
 		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow, "output_tries": &a.tries, "sole_output": &a.soleOutput,
 		"edits": &a.edits, "subagents": &a.subagents, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "timeout_as_stop": &a.timeoutAsStop, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
-		"data": &raw.data, atKeyword: &a.at, workflow.FallbackKeyword: &raw.fallback,
+		"data": &raw.data, atKeyword: &a.at, workflow.FallbackKeyword: &raw.fallback, workflow.OutputCheckKeyword: &a.outputCheck,
 	})
 	if err == nil && a.model == "" {
 		err = errors.New("an agent call needs a model. Add model = \"sonnet\" or the name of another model")
@@ -221,6 +224,10 @@ func (a *agentArgs) lists(raw agentRaw) (err error) {
 		return err
 	}
 
+	if a.outputCheck != nil && len(a.declared) == 0 {
+		return errors.New("output_check needs outputs, because it reads the outputs of the step. Declare them, or remove output_check")
+	}
+
 	a.scope, err = readScope(raw.allow)
 
 	return err
@@ -269,6 +276,8 @@ func (s *script) agent(b *starlark.Builtin, args starlark.Tuple, kwargs []starla
 	if err != nil {
 		return nil, err
 	}
+
+	a.judge = s.judge(a.outputCheck)
 
 	outputs, err := s.agentAndCommit(name, a, a.phase(s.in, login, prompt, s.treeStart, a.place))
 	if err != nil {
@@ -998,6 +1007,14 @@ func (a agentArgs) readAll(ctx context.Context, outputs map[string]any, ended Ph
 		var err error
 
 		if problem, err = a.readCommit(ctx, outputs); err != nil {
+			return stepResult{}, err
+		}
+	}
+
+	if problem == "" {
+		var err error
+
+		if problem, err = a.judged(outputs); err != nil {
 			return stepResult{}, err
 		}
 	}

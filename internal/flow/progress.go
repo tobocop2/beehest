@@ -42,6 +42,10 @@ func (p *progress) text(err error) string {
 
 // traced runs one builtin call of a workflow file on its thread and writes a line when it starts and a line when it ends.
 func (s *script) traced(thread *starlark.Thread, b *starlark.Builtin, kwargs []starlark.Tuple, call func() (starlark.Value, error)) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
+	if thread.Local(judgingLocal) != nil && b.Name() != structBuiltin {
+		return nil, fmt.Errorf("an output_check reads the outputs only and cannot call %s. Call it after the agent step returns", b.Name())
+	}
+
 	s.thread = thread
 
 	if b.Name() == structBuiltin {
