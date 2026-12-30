@@ -90,30 +90,29 @@ func newRefusedRig(t *testing.T, kind string, round bool) *refusedRig {
 		rig.text = jobRound([]string{"1", refusedItem}, "", job)
 	}
 
+	rig.h.commands.before = rig.hook(lapseAt)
+
+	return rig
+}
+
+// hook lets the claims lapse at the command lapseAt, keeps item 1 broken in its build, and keeps the command "hold" running until the job is refused.
+func (r *refusedRig) hook(lapseAt string) func(context.Context, CommandRequest) error {
 	var lapsed atomic.Bool
 
 	breaks := brokenOnce([]string{"1"})
-	rig.h.commands.before = func(ctx context.Context, request CommandRequest) error {
-		if request.Run[0] == lapseAt && (!round || request.Item == refusedItem) && !lapsed.Load() {
-			if round {
-				until(ctx, func() bool {
-					e := rig.engine.Load()
-					last, found, err := latestRun(viewOf(e.ctx, e.dir), "1")
 
-					return err == nil && found && last.Status.Status == dbos.WorkflowStatusError
-				})
-			}
-
+	return func(ctx context.Context, request CommandRequest) error {
+		if request.Run[0] == lapseAt && (!r.round || request.Item == refusedItem) && !lapsed.Load() {
+			r.lapse(ctx)
 			lapsed.Store(true)
-			rig.clk.advance(trustLimit)
 		}
 
 		switch request.Run[0] {
 		case "hold":
 			until(ctx, func() bool {
-				_, found := refusedJob(rig.engine.Load())
+				_, found := refusedJob(r.engine.Load())
 
-				return found || rig.refused.Load()
+				return found || r.refused.Load()
 			})
 		case "build":
 			return breaks(request)
@@ -121,8 +120,20 @@ func newRefusedRig(t *testing.T, kind string, round bool) *refusedRig {
 
 		return nil
 	}
+}
 
-	return rig
+// lapse ends the leases of all claims. In a round it first waits until the run of item 1 ended in error.
+func (r *refusedRig) lapse(ctx context.Context) {
+	if r.round {
+		until(ctx, func() bool {
+			engine := r.engine.Load()
+			last, found, err := latestRun(viewOf(engine.ctx, engine.dir), "1")
+
+			return err == nil && found && last.Status.Status == dbos.WorkflowStatusError
+		})
+	}
+
+	r.clk.advance(trustLimit)
 }
 
 func (r *refusedRig) launch() *Engine {
