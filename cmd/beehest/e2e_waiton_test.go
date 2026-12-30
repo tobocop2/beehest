@@ -239,10 +239,10 @@ func TestMergePR_EndsItsBarrierWithItsOwnContext(t *testing.T) {
 	hostGit(t, work, "commit", "-q", "-m", "feature")
 	hostGit(t, work, "push", "-q", remote, "feature")
 
-	// The barrier names a task that never ends, so only the context of the merge can end the wait before the bound of 30 seconds.
+	// The barrier names a task that never ends, so only the context of the merge can end the wait before the bound of a forge with no script.
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "pause-after-merge"), []byte("c\n"), e2eFileMode))
 
-	ctx, cancel := context.WithTimeout(t.Context(), swarmBarrierBound/6)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	sha := hostGit(t, work, "rev-parse", "HEAD")
@@ -250,8 +250,20 @@ func TestMergePR_EndsItsBarrierWithItsOwnContext(t *testing.T) {
 	err := swarmForgeAt{remote: remote, dir: dir}.MergePR(ctx, 1, sha)
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.Less(t, time.Since(start), swarmBarrierBound/2, "the barrier ends with the context, not at its bound")
+	assert.Less(t, time.Since(start), e2eWait/2, "the barrier ends with the context, not at its bound")
 	assert.FileExists(t, filepath.Join(dir, "merged-1"), "the merge is recorded before the barrier")
+}
+
+func TestBarrierBound_LastsUntilTheScriptGivesUp(t *testing.T) {
+	t.Parallel()
+
+	forge := swarmForgeAt{dir: t.TempDir()}
+	assert.Equal(t, e2eWait, forge.barrierBound(), "a forge folder with no script")
+
+	end := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
+	require.NoError(t, os.WriteFile(forge.path(swarmEndFile), []byte(end), e2eFileMode))
+
+	assert.InDelta(t, time.Hour, forge.barrierBound(), float64(time.Minute))
 }
 
 func TestPauseAfterMerge_EndsAtOnceWhenTheContextIsDone(t *testing.T) {
