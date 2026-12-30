@@ -173,7 +173,7 @@ func passesIdleLimit(call *syntax.CallExpr, lines []string) bool {
 
 		return slices.Contains([]string{
 			"idle_timeout = _idle(round_settings)", "idle_timeout = loop.idle_timeout", "idle_timeout = idle_timeout",
-			"**resume", "**call", "**_hold_checked(resume)", "**_hold_checked(call)",
+			"**resume", "**call", `**_hold_checked(resume, round_settings["issue_headings"])`, `**_hold_checked(call, round_settings["issue_headings"])`,
 		}, written) || strings.HasPrefix(written, "**_review_args(")
 	})
 }
