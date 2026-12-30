@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
 )
 
@@ -151,9 +153,8 @@ func TestPhase_ACanceledAgentThatDoesNotStopCountsForTheLimitOfAllLogins(t *test
 	}{
 		"one place in all": {set: func(h *harness) { h.opts.MaxConcurrent = 1 }},
 		"a second place":   {set: func(h *harness) { h.opts.MaxConcurrent = 2 }, starts: true},
-		// The adaptive queue starts at the limit of one login.
-		"one place of the adaptive limit": {set: func(h *harness) {
-			h.opts.MaxConcurrent, h.opts.Concurrency = 2, config.ConcurrencyAdaptive
+		"one place in the ceiling of the adaptive limit": {set: func(h *harness) {
+			h.opts.MaxConcurrent, h.opts.Concurrency = 1, config.ConcurrencyAdaptive
 		}},
 		"one place in all for reviews": {
 			set:  func(h *harness) { h.opts.MaxConcurrent = 2 },
@@ -280,4 +281,149 @@ func TestPhase_ACanceledAgentThatStopsInTimeOrWithTheEngineGetsNoNotice(t *testi
 			assert.Never(t, func() bool { return shown.String() != "" }, time.Second, 50*time.Millisecond, "the terminal says nothing")
 		})
 	}
+}
+
+// tickUntil steps the controller of the adaptive limit until check is true.
+func (r stuckRig) tickUntil(t *testing.T, check func() bool) {
+	t.Helper()
+
+	n := 0
+
+	waitOn(t, condition(func() bool {
+		n++
+
+		select {
+		case r.h.adapt <- tickAt(n):
+		default:
+		}
+
+		return check()
+	}))
+}
+
+// markedStuck waits until the engine has marked one agent that did not stop.
+func (r stuckRig) markedStuck(t *testing.T) {
+	t.Helper()
+
+	waitOn(t, condition(func() bool { return stuckAgents(r.engine) == 1 }))
+}
+
+// Below the ceiling of the adaptive limit a stuck agent refuses no step: the step waits, the controller counts it, and the limit rises.
+func TestPhase_TheAdaptiveLimitRisesForAStepThatWaitsBehindAnAgentThatDoesNotStop(t *testing.T) {
+	t.Parallel()
+
+	for name, working := range map[string]bool{"a stuck agent fills the limit": false, "a stuck and a working agent fill the limit": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newStuckRig(t, newHarness, func(h *harness) {
+				h.opts.MaxConcurrent, h.opts.Concurrency = 3, config.ConcurrencyAdaptive
+				h.logins = fakeLogins{byItem: map[string]string{"21": "one", "22": "two", "23": "three"}, room: true}
+				h.adapt = make(chan time.Time, 1)
+			}, "21", "23")
+			first := rig.start("21")
+			rig.agents(t, 1)
+
+			running := 1
+			if working {
+				rig.start("23")
+				rig.tickUntil(t, func() bool { return len(rig.h.agents.seen()) == 2 })
+
+				running = 2
+			}
+
+			rig.cancelAndName(t, "21", first)
+			rig.markedStuck(t)
+
+			second := rig.start("22")
+			rig.tickUntil(t, func() bool { return len(second) == 1 || len(rig.h.agents.seen()) == running+1 })
+			require.NoError(t, receive(t, second).err)
+			assert.Len(t, rig.h.agents.seen(), running+1)
+		})
+	}
+}
+
+// waitingBehind builds two agents of one login, one that did not stop and one that works, and a third run of the login whose step waits.
+func waitingBehind(t *testing.T, set func(*harness)) (stuckRig, <-chan runOutcome, <-chan runOutcome) {
+	t.Helper()
+
+	rig := newStuckRig(t, newHarness, func(h *harness) {
+		h.opts.MaxConcurrent, h.opts.MaxReviewConcurrent, h.opts.PerLogin = 5, 5, 2
+		h.jobStop = 100 * time.Millisecond
+		set(h)
+	}, "21", "23")
+	first := rig.start("21")
+	rig.agents(t, 1)
+	working := rig.start("23")
+	rig.agents(t, 2)
+	rig.cancelAndName(t, "21", first)
+	rig.markedStuck(t)
+
+	second := rig.start("22")
+
+	waitOn(t, condition(func() bool {
+		rows, err := rig.client.store().List(dbos.WithFilterWorkflowIDPrefix("item-22-r1-"), dbos.WithFilterName(phaseName), dbos.WithFilterStatus(dbos.WorkflowStatusPending))
+
+		return err == nil && len(rows) == 1
+	}))
+
+	return rig, working, second
+}
+
+// The step looks at the caps after its wait, so a cap that is passed during the wait stops it before it spends.
+func TestPhase_ACapPassedWhileAStepWaitsForASlotStopsTheStep(t *testing.T) {
+	t.Parallel()
+
+	rig, working, second := waitingBehind(t, func(h *harness) {
+		h.opts.MaxWeekBudget = 5
+		h.agents.result = func(request AgentRequest) agent.Result {
+			if request.Item == "23" {
+				return costing(10)
+			}
+
+			return costing(0.01)
+		}
+	})
+
+	rig.free["23"]()
+	require.NoError(t, receive(t, working).err)
+
+	held := func() bool {
+		steps, err := dbos.GetWorkflowSteps(rig.engine.ctx, "item-22-r1")
+
+		return err == nil && slices.ContainsFunc(listedStepNames(steps), func(name string) bool { return strings.Contains(name, "/budget") })
+	}
+	waitOn(t, condition(func() bool { return held() || len(rig.h.agents.seen()) > 2 }))
+	assert.Len(t, rig.h.agents.seen(), 2, "no agent starts past the cap")
+
+	require.NoError(t, rig.client.Cancel("22"))
+	waitOn(t, condition(func() bool { rig.h.tick(t); return len(second) == 1 }))
+}
+
+// A step that only waited leaves no start mark, so the next engine does not tell its agent about a lost step.
+func TestPhase_AnEngineThatStopsWhileAStepWaitsForASlotRecordsNoLostStart(t *testing.T) {
+	t.Parallel()
+
+	rig, _, second := waitingBehind(t, func(*harness) {})
+
+	stopped := make(chan error, 1)
+
+	go func() { stopped <- rig.engine.Shutdown(context.Background()) }()
+
+	waitOn(t, condition(func() bool { return rig.engine.ctx.Err() != nil }))
+	rig.free["23"]()
+	rig.free["21"]()
+	require.NoError(t, receive(t, stopped))
+	require.Error(t, receive(t, second).err)
+
+	asked := func() []AgentRequest {
+		return slices.DeleteFunc(rig.h.agents.seen(), func(request AgentRequest) bool { return request.Item != "22" })
+	}
+	require.Empty(t, asked(), "no agent of item 22 started before the stop")
+
+	rig.h.engine(t)
+	waitOn(t, condition(func() bool { return len(asked()) == 1 }))
+	assert.NotContains(t, asked()[0].Prompt, "ran before")
+	assert.Nil(t, asked()[0].Lost)
+	rig.ended(t, "22", runDone)
 }

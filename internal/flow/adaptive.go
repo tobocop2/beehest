@@ -190,14 +190,14 @@ func (e *Engine) newController(queue dbos.Queue) *controller {
 	}
 }
 
-// waitingPhases counts the phases of this build that wait for a slot of the agents queue.
+// waitingPhases counts the phases of this build that wait for a slot of the agents queue: in the queue, or in their step for a slot of the engine.
 func (e *Engine) waitingPhases(context.Context) (int, error) {
 	rows, err := e.store().List(dbos.WithFilterStatus(dbos.WorkflowStatusEnqueued), dbos.WithFilterName(phaseName), dbos.WithFilterQueueName(queueName))
 	if err != nil {
 		return 0, fmt.Errorf("list the phases that wait: %w", err)
 	}
 
-	return len(e.ownRows(rows)), nil
+	return len(e.ownRows(rows)) + e.slots.waitingIn(queueName), nil
 }
 
 // signalLimit tells the controller that a phase ended at a limit, with the time when it ended. It never blocks: a full channel drops the signal. A static engine has the channel and no reader, so it keeps the first signals and drops the rest.
