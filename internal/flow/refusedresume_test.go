@@ -56,7 +56,10 @@ func refusedJob(engine *Engine) (string, bool) {
 
 // until waits until done reports true, for at most a minute or until ctx ends.
 func until(ctx context.Context, done func() bool) {
-	for end := time.Now().Add(time.Minute); !done() && time.Now().Before(end) && ctx.Err() == nil; {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+
+	for !done() && ctx.Err() == nil {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
