@@ -105,3 +105,18 @@ func TestOpen_APostgresStoreThatHoldsItsIndexesRunsNoStatementOfTheSchemaAgain(t
 		`SELECT count(*) FROM information_schema.tables WHERE table_schema = 'beehest' AND table_name = 'ran_again'`).Scan(&made))
 	assert.Zero(t, made)
 }
+
+func TestOpen_APostgresStoreWhoseVersionCannotBeReadIsRefused(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	db := openOn(t, database, t.TempDir())
+	_, err := db.ExecContext(t.Context(), `ALTER TABLE beehest.beehest_schema ALTER COLUMN version DROP NOT NULL`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), `UPDATE beehest.beehest_schema SET version = NULL`)
+	require.NoError(t, err)
+
+	_, err = store.Open(t.Context(), database, t.TempDir(), testSpec())
+
+	require.ErrorContains(t, err, "converting NULL to int64")
+}
