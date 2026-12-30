@@ -82,7 +82,6 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"ledgerspend_rewind_test.go", "TestSpend_AForkFromBeforeTheAgentStepWritesARowAndAForkFromAfterWritesNone", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
 		{elapsedRead{"queueloop_test.go", "holdsItem21", "Before"}, 1, classHang, "30 s"},
 		{elapsedRead{"queueloop_test.go", "TestQueueLoop_AnEngineStoppedInTheSleepAfterAFailureWakesTheResumedRunAtTheFirstWakeTimeAndStartsEachItemOnce", "Before"}, 1, classLower, "no engine runs before half the pause is left: a slow host reaches that time later"},
-		{elapsedRead{"ratelimit_test.go", "TestRateLimit_TheSleepLastsUntilTheRecordedReset", "Sub"}, 1, classHang, "the recorded sleep is within 1 minute of 1 hour"},
 		{elapsedRead{"release_test.go", "TestRemoveTree_KeepsTheTreeWhenTheRemoteDoesNotAnswerInTime", "time.Since"}, 1, classHang, "the limit plus 20 s of slack"},
 		{elapsedRead{"replace_claim_test.go", "TestReplace_TheClaimWaitEndsAtTheReleaseTimeWhenTheMarkOfTheEarlierAttemptStays", "time.Since"}, 1, classLower, "the wait lasts until the release time"},
 		{elapsedRead{"replace_claim_test.go", "TestReplace_TheClaimWaitIgnoresTheMarkOfAnotherItemAndTheMarkOfItsOwnRun", "time.Since"}, 1, classHang, "soonBound, 20 s"},
