@@ -42,3 +42,32 @@ func TestNextRound_NumbersTheRoundAndSaysWhetherItMayRun(t *testing.T) {
 	assert.Equal(t, 7, round)
 	assert.False(t, ok)
 }
+
+func TestNextRound_RefusesTheRoundAfterTheLimitIsUsed(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name      string
+		used      int
+		limit     int
+		wantRound int
+		wantRun   bool
+		wantDone  bool
+	}{
+		{name: "last_allowed_round", used: 2, limit: 3, wantRound: 3, wantRun: true, wantDone: false},
+		{name: "every_round_used", used: 3, limit: 3, wantRound: 4, wantRun: false, wantDone: true},
+		{name: "single_round_used", used: 1, limit: 1, wantRound: 2, wantRun: false, wantDone: true},
+		{name: "zero_limit", used: 0, limit: 0, wantRound: 1, wantRun: false, wantDone: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			round, ok := fixcap.NextRound(tc.used, tc.limit)
+			assert.Equal(t, tc.wantRound, round)
+			assert.Equal(t, tc.wantRun, ok)
+			assert.Equal(t, tc.wantDone, fixcap.Exhausted(tc.used, tc.limit))
+		})
+	}
+}
