@@ -89,8 +89,8 @@ func (g *groups) release(a *attempt) error {
 	return g.write()
 }
 
-// killAll stops the scope of every row this process recorded, kills every group that kill proves, and empties the file except for the rows whose scope did not stop.
-// A scope that does not stop is in reaped.failed, and does not stop the shutdown. The next start tries its stop again.
+// killAll kills every group that kill proves and stops the scope of every row this process recorded, all rows at the same time, and empties the file except
+// for the rows whose scope did not stop. A scope that does not stop is in reaped.failed, and does not stop the shutdown. The next start tries its stop again.
 // A row that stays belongs to no attempt, so the release of its attempt does not drop it.
 func (g *groups) killAll(ctx context.Context) (reaped, error) {
 	g.mu.Lock()
@@ -98,16 +98,16 @@ func (g *groups) killAll(ctx context.Context) (reaped, error) {
 
 	var done reaped
 
+	ends := g.endAll(ctx)
 	kept := g.rows[:0]
 
-	for _, row := range g.rows {
-		_, stopErr := g.end(ctx, row)
-		if stopErr != nil {
+	for i, row := range g.rows {
+		if ends[i].failed != nil {
 			row.attempt = nil
 			kept = append(kept, row)
 		}
 
-		done.failed = errors.Join(done.failed, stopErr)
+		done.join(ends[i])
 	}
 
 	g.rows = kept
@@ -115,15 +115,42 @@ func (g *groups) killAll(ctx context.Context) (reaped, error) {
 	return done, g.write()
 }
 
-// kill kills the group of the row when its leader runs with the start time of the row, and reports whether it did. The id alone proves nothing, because the
+// endAll ends every row at the same time, so that a stop that hangs delays no other row.
+func (g *groups) endAll(ctx context.Context) []rowEnd {
+	ends := make([]rowEnd, len(g.rows))
+
+	var wait sync.WaitGroup
+
+	for i, row := range g.rows {
+		wait.Go(func() { ends[i] = g.end(ctx, row) })
+	}
+
+	wait.Wait()
+
+	return ends
+}
+
+// kill kills the group of the row when its leader runs with the start time of the row, and reports whether it did. The error names the processes that are left
+// after the kill. The id alone proves nothing, because the
 // system uses it again: a group whose leader is gone or has another start time stays. The read outlives the end of ctx, so a shutdown still kills.
-func (r groupRow) kill(ctx context.Context) bool {
+func (r groupRow) kill(ctx context.Context) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), startTimeLimit)
 	defer cancel()
 
 	started, err := proc.StartTime(ctx, r.pgid)
 
-	return err == nil && started == r.started && proc.KillGroupID(r.pgid) == nil
+	if err != nil || started != r.started {
+		return false, nil
+	}
+
+	err = proc.KillGroupID(r.pgid)
+
+	var left *proc.LeftError
+	if errors.As(err, &left) {
+		return true, left
+	}
+
+	return err == nil, nil
 }
 
 // write replaces the file with the rows in memory.
@@ -141,22 +168,35 @@ func (g *groups) write() error {
 	return nil
 }
 
-// reaped is what reap did: the count of groups it killed, the id of each group that it left alone and that still has a process, and the failure of each scope
-// that it could not stop.
+// reaped is what reap did: the count of groups it killed, the id of each group that it left alone and that still has a process, the failure of each scope
+// that it could not stop, and the processes that a kill left running.
 type reaped struct {
-	killed int
-	left   []int
-	failed error
+	killed  int
+	left    []int
+	failed  error
+	running error
+}
+
+// join adds the failures of the end of one row.
+func (r *reaped) join(end rowEnd) {
+	r.failed = errors.Join(r.failed, end.failed)
+	r.running = errors.Join(r.running, end.running)
+}
+
+// rowEnd is what the end of one row did: whether it killed the group, the processes that the kill left, and the scope that did not stop.
+type rowEnd struct {
+	killed          bool
+	running, failed error
 }
 
 // add counts the end of one row. A scope that stopped held every process of the row, so a group that lives after that stop is a group of another program.
-func (r *reaped) add(row groupRow, killed bool, stopErr error) {
-	r.failed = errors.Join(r.failed, stopErr)
+func (r *reaped) add(row groupRow, end rowEnd) {
+	r.join(end)
 
 	switch {
-	case killed:
+	case end.killed:
 		r.killed++
-	case (row.unit == "" || stopErr != nil) && proc.GroupLives(row.pgid):
+	case (row.unit == "" || end.failed != nil) && proc.GroupLives(row.pgid):
 		r.left = append(r.left, row.pgid)
 	}
 }
@@ -192,18 +232,17 @@ func (g *groups) reapRows(ctx context.Context, text string) reaped {
 			continue
 		}
 
-		killed, stopErr := g.end(ctx, row)
-		done.add(row, killed, stopErr)
+		done.add(row, g.end(ctx, row))
 	}
 
 	return done
 }
 
-// end stops the scope of the row, then kills its group. It reports whether it killed the group, and the error of a scope that did not stop.
-func (g *groups) end(ctx context.Context, row groupRow) (bool, error) {
-	stopErr := g.stopUnit(ctx, row.unit)
+// end kills the group of the row, then stops its scope. The group goes first, because the stop of a scope can hang.
+func (g *groups) end(ctx context.Context, row groupRow) rowEnd {
+	killed, running := row.kill(ctx)
 
-	return row.kill(ctx), stopErr
+	return rowEnd{killed: killed, running: running, failed: g.stopUnit(ctx, row.unit)}
 }
 
 // stopUnit stops the scope unit. A row with no unit has no scope to stop.

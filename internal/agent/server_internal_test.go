@@ -209,7 +209,7 @@ func TestFailed_TheNoteOfAScopeThatDidNotStopJoinsTheError(t *testing.T) {
 	done := make(chan struct{})
 	close(done)
 
-	server := started{cmd: &exec.Cmd{}, done: done, stop: func() string { return "the scope did not stop" }}
+	server := started{cmd: &exec.Cmd{}, done: done, stop: func() string { return "the scope did not stop" }, kill: func() {}}
 
 	_, err := server.failed(errServerSilent)
 
@@ -235,7 +235,7 @@ func TestFailed_AServerThatDidNotListenInTimeIsTheErrorAndAServerThatExitedIsThe
 			stopped := false
 			done := make(chan struct{})
 			close(done)
-			server := started{cmd: &exec.Cmd{}, done: done, stop: func() string { stopped = true; return "" }}
+			server := started{cmd: &exec.Cmd{}, done: done, stop: func() string { stopped = true; return "" }, kill: func() {}}
 
 			ended, err := server.failed(tc.cause)
 
