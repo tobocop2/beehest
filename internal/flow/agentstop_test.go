@@ -322,7 +322,7 @@ func TestPhase_TheAdaptiveLimitRisesForAStepThatWaitsBehindAnAgentThatDoesNotSto
 				h.adapt = make(chan time.Time, 1)
 				// The floor is the limit of one login. It holds both agents with no tick, so no spare tick can raise the limit past them.
 				if working {
-					h.opts.PerLogin = 2
+					h.opts.PerLogin, h.opts.MaxReviewConcurrent = 2, 2
 				}
 			}, "21", "23")
 			first := rig.start("21")
@@ -342,7 +342,7 @@ func TestPhase_TheAdaptiveLimitRisesForAStepThatWaitsBehindAnAgentThatDoesNotSto
 			second := rig.start("22")
 			// The step asks for its slot before the first tick: a tick while its phase is still in the queue would raise the limit for it.
 			waitOn(t, condition(func() bool { return len(second) == 1 || rig.engine.slots.waitingIn(agentQueueName(false)) == 1 }))
-			require.Zero(t, len(second), "the step waits below the ceiling")
+			require.Empty(t, second, "the step waits below the ceiling")
 			rig.tickUntil(t, func() bool { return len(second) == 1 || len(rig.h.agents.seen()) == running+1 })
 			require.NoError(t, receive(t, second).err)
 			assert.Len(t, rig.h.agents.seen(), running+1)
