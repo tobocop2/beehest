@@ -55,13 +55,18 @@ func (p *agentSlots) take(a *agentSlot, perLogin, inAll int) (taken bool, stuck 
 		return false, nil
 	}
 
+	p.list(a)
+
+	return true, nil
+}
+
+// list adds a to the agents that run. The caller holds the lock.
+func (p *agentSlots) list(a *agentSlot) {
 	if p.running == nil {
 		p.running = map[*agentSlot]bool{}
 	}
 
 	p.running[a] = true
-
-	return true, nil
 }
 
 // countBeside counts the agents of the login of a and of its queue. The caller holds the lock.
