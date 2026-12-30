@@ -100,17 +100,41 @@ func runLedgerLoop(t *testing.T, script ledgerScript, extra string) ledgerRun {
 	t.Helper()
 
 	rig := newAgentRig(t)
+	out := &ledgerRun{}
+	file := ledgerLoopFile(t, rig, script, extra, out)
+
+	result, err := runPipelineOf(rig.h.engine(t), testItem, file)
+	if err != nil {
+		out.err = err
+
+		return *out
+	}
+
+	var value struct {
+		Ledger string `json:"ledger"`
+	}
+
+	require.NoError(t, json.Unmarshal(result.Value, &value))
+
+	require.NoError(t, json.Unmarshal([]byte(value.Ledger), &out.ledger))
+
+	out.gates = rig.h.gate.calls
+
+	return *out
+}
+
+// ledgerLoopFile scripts the agents of rig, which writes what they got into out, and returns the workflow file of the loop.
+func ledgerLoopFile(t *testing.T, rig *agentRig, script ledgerScript, extra string, out *ledgerRun) string {
+	t.Helper()
+
+	var mu sync.Mutex
+
 	rig.project = exampleProject()
 	rig.h.facts = func(string) model.Project { return rig.project }
 	rig.h.reader = &fakeReader{}
 	rig.h.preflight = &fakePreflight{}
 	rig.h.gate.results = []GateResult{{Passed: true, Head: rig.head, Tree: exampleTree}}
 	rig.baseAt(t, "main")
-
-	var (
-		mu  sync.Mutex
-		out ledgerRun
-	)
 
 	rig.h.agents.result = func(req AgentRequest) agent.Result {
 		mu.Lock()
@@ -159,24 +183,7 @@ func runLedgerLoop(t *testing.T, script ledgerScript, extra string) ledgerRun {
 		require.NoError(t, os.WriteFile(filepath.Join(prompts, name), []byte(text), 0o600))
 	}
 
-	result, err := runPipelineOf(rig.h.engine(t), testItem, file)
-	if err != nil {
-		out.err = err
-
-		return out
-	}
-
-	var value struct {
-		Ledger string `json:"ledger"`
-	}
-
-	require.NoError(t, json.Unmarshal(result.Value, &value))
-
-	require.NoError(t, json.Unmarshal([]byte(value.Ledger), &out.ledger))
-
-	out.gates = rig.h.gate.calls
-
-	return out
+	return file
 }
 
 // raisedAlways scripts reviews that each write findings, so no try of a review corrects it.

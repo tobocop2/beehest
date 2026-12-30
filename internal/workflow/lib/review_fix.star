@@ -351,8 +351,11 @@ def _entry_of(loop, id):
             return entry
     return None
 
-def _unknown_id(source, id):
-    return "REFUSE: %s names the id %s, which the ledger does not hold. Use an id from the data file, and leave id empty for a new finding." % (source, id)
+def _unknown_id(loop, source, id, new, none):
+    """The refusal of an id that the ledger does not hold. new says what to write for no known id, and none says it for a ledger with no finding."""
+    known = [entry["id"] for entry in loop.book["entries"]]
+    how = "%s The known ids are %s." % (new, ", ".join(known)) if known else "The ledger holds no finding yet, so %s." % none
+    return "REFUSE: %s names the id %s, which the ledger does not hold. %s" % (source, id, how)
 
 def _finding_problem(finding):
     """What is wrong with the form of one finding of the output findings, or an empty text."""
@@ -381,7 +384,7 @@ def _findings_problem(loop, text):
             return "REFUSE: the review raised the id %s twice. Raise each finding once." % id
         if id != "":
             if _entry_of(loop, id) == None:
-                return _unknown_id("the review", id)
+                return _unknown_id(loop, "the review", id, "Leave id empty for a new finding.", "leave every id empty")
             seen.append(id)
 
     return ""
@@ -391,7 +394,7 @@ def _wontfix_problem(loop, item):
     if type(item) != "dict" or type(item.get("id")) != "string" or type(item.get("reason")) != "string":
         return "REFUSE: the output wontfix holds %r, and an entry is an object with the text keys id and reason." % (item,)
     if _entry_of(loop, item["id"]) == None:
-        return _unknown_id("the output wontfix", item["id"])
+        return _unknown_id(loop, "the output wontfix", item["id"], "List only known ids.", "write [] in the output wontfix")
     if item["reason"].strip() == "":
         return "REFUSE: the output wontfix gives no reason for the id %s. Write why the finding stays." % item["id"]
     return ""
@@ -403,7 +406,7 @@ def _fix_problem(loop, fix):
         return problem
     for id in json.decode(fix.resolved):
         if _entry_of(loop, id) == None:
-            return _unknown_id("the output resolved", id)
+            return _unknown_id(loop, "the output resolved", id, "List only known ids.", "write [] in the output resolved")
 
     problem = _list_problem(fix.wontfix, "wontfix")
     if problem:

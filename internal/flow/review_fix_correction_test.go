@@ -1,9 +1,11 @@
 package flow
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -78,7 +80,7 @@ func TestReviewFix_AWrongFindingsOutputIsCorrectedInTheReview(t *testing.T) {
 	}{
 		"not a list":    {func([]ledgerEntry) string { return "not json" }, "it is not a JSON list"},
 		"not an object": {func([]ledgerEntry) string { return `["a finding"]` }, "a finding is an object with the keys id, severity, path, text."},
-		"an unknown id": {func([]ledgerEntry) string { return ledgerList(ledgerFinding("zz-9", "a.go", "a")) }, "the review names the id zz-9"},
+		"an unknown id": {func([]ledgerEntry) string { return ledgerList(ledgerFinding("zz-9", "a.go", "a")) }, "the review names the id zz-9, which the ledger does not hold. Leave id empty for a new finding. The known ids are f-1."},
 		"an id twice": {func(seen []ledgerEntry) string {
 			return ledgerList(ledgerFinding(seen[0].ID, "a.go", "a"), ledgerFinding(seen[0].ID, "a.go", "a"))
 		}, "the review raised the id f-1 twice"},
@@ -93,6 +95,118 @@ func TestReviewFix_AWrongFindingsOutputIsCorrectedInTheReview(t *testing.T) {
 			assertCorrected(t, run.reviews[2], c.reason)
 		})
 	}
+}
+
+// unknownInFirstReview is the correction of an id that a review wrote while the ledger held no finding.
+const unknownInFirstReview = "the review names the id N1, which the ledger does not hold. The ledger holds no finding yet, so leave every id empty."
+
+func TestReviewFix_AnIdInTheFirstReviewIsCorrectedAndTheItemGoesToItsGate(t *testing.T) {
+	t.Parallel()
+
+	run := runLedgerLoop(t, ledgerScript{
+		review: func(n int, _ []ledgerEntry) string {
+			if n == 0 {
+				return ledgerList(ledgerFinding("N1", "a.go", "a"))
+			}
+
+			return ledgerList(ledgerFinding("", "a.go", "a"))
+		},
+		fix:     noFix,
+		verdict: "approve",
+	}, ledgerExtra)
+
+	require.NoError(t, run.err)
+	require.Len(t, run.reviews, 2)
+	assertCorrected(t, run.reviews[1], unknownInFirstReview)
+	assert.Equal(t, 1, run.gates)
+}
+
+// The check reads the ledger that the step got at its start, so a replay after a restart gives the correction the same ids.
+func TestReviewFix_AnEngineStoppedInTheCorrectionOfAnUnknownIdKeepsTheReason(t *testing.T) {
+	t.Parallel()
+
+	raised := ledgerList(ledgerFinding("", "a.go", "a"))
+	firstReview := ledgerScript{
+		review: func(n int, _ []ledgerEntry) string {
+			if n == 0 {
+				return ledgerList(ledgerFinding("N1", "a.go", "a"))
+			}
+
+			return "[]"
+		},
+		fix: noFix,
+	}
+	badFix := func(bad lists) ledgerScript {
+		script := raisedOnce(raised, nil)
+		script.fix = func(n int, _ []ledgerEntry) (string, string) {
+			if n == 1 {
+				return bad.resolved, bad.wontfix
+			}
+
+			return "[]", "[]"
+		}
+
+		return script
+	}
+
+	for name, c := range map[string]struct {
+		script ledgerScript
+		// hang is the number of the agent start that the engine stops in: the try that corrects.
+		hang   int
+		reason string
+	}{
+		"a review":   {firstReview, 3, unknownInFirstReview},
+		"a resolved": {badFix(lists{`["zz-8"]`, "[]"}), 4, "the output resolved names the id zz-8, which the ledger does not hold. List only known ids. The known ids are f-1."},
+		"a wontfix":  {badFix(lists{"[]", `[{"id":"zz-7","reason":"r"}]`}), 4, "the output wontfix names the id zz-7, which the ledger does not hold. List only known ids. The known ids are f-1."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			eachStore(t, func(t *testing.T, rig *agentRig) {
+				t.Helper()
+
+				file := ledgerLoopFile(t, rig, c.script, ledgerExtra, &ledgerRun{})
+				rig.h.agents.hangAt = c.hang
+
+				again := stopAndRecover(t, rig, file, c.hang)
+
+				require.NotNil(t, again.Lost)
+				assert.Contains(t, again.Lost.Continue, c.reason)
+			})
+		})
+	}
+}
+
+// stopAndRecover stops the engine while the agent start number hang runs, lets another engine finish the run and returns the start after it.
+func stopAndRecover(t *testing.T, rig *agentRig, file string, hang int) AgentRequest {
+	t.Helper()
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	killed, err := NewEngine(ctx, rig.h.opts, rig.h.deps())
+	require.NoError(t, err)
+	require.NoError(t, killed.Launch())
+
+	go func() {
+		_, _ = runPipelineOf(killed, testItem, file) //nolint:errcheck // the engine stops while the run is open
+	}()
+
+	waitOn(t, conditionOf(runOfEngine(t, killed), func() bool { return len(rig.h.agents.seen()) >= hang }))
+	stop()
+	require.NoError(t, killed.Shutdown(t.Context()))
+
+	last := rig.h.engine(t)
+	handle, err := dbos.RetrieveWorkflow[ItemResult](last.ctx, testRun)
+	require.NoError(t, err)
+
+	_, err = resultOfHandle(t, last.ctx, handle)
+	require.NoError(t, err)
+
+	seen := rig.h.agents.seen()
+	require.Greater(t, len(seen), hang)
+
+	return seen[hang]
 }
 
 // lists is the outputs resolved and wontfix of one fix.
