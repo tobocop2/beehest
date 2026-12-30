@@ -337,8 +337,8 @@ func TestPhase_TheAdaptiveLimitRisesForAStepThatWaitsBehindAnAgentThatDoesNotSto
 
 			second := rig.start("22")
 			// The step asks for its slot before the first tick: a tick while its phase is still in the queue would raise the limit for it.
-			rig.phasePending(t, "22")
-			require.Never(t, func() bool { return len(second) == 1 }, time.Second, 50*time.Millisecond, "the step waits below the ceiling")
+			waitOn(t, condition(func() bool { return len(second) == 1 || rig.engine.slots.waitingIn(agentQueueName(false)) == 1 }))
+			require.Zero(t, len(second), "the step waits below the ceiling")
 			rig.tickUntil(t, func() bool { return len(second) == 1 || len(rig.h.agents.seen()) == running+1 })
 			require.NoError(t, receive(t, second).err)
 			assert.Len(t, rig.h.agents.seen(), running+1)
@@ -363,20 +363,14 @@ func waitingBehind(t *testing.T, set func(*harness)) (stuckRig, <-chan runOutcom
 	rig.markedStuck(t)
 
 	second := rig.start("22")
-	rig.phasePending(t, "22")
-
-	return rig, working, second
-}
-
-// phasePending waits until the phase of the first run of the item left the queue and has not ended.
-func (r stuckRig) phasePending(t *testing.T, item string) {
-	t.Helper()
 
 	waitOn(t, condition(func() bool {
-		rows, err := r.client.store().List(dbos.WithFilterWorkflowIDPrefix("item-"+item+"-r1-"), dbos.WithFilterName(phaseName), dbos.WithFilterStatus(dbos.WorkflowStatusPending))
+		rows, err := rig.client.store().List(dbos.WithFilterWorkflowIDPrefix("item-22-r1-"), dbos.WithFilterName(phaseName), dbos.WithFilterStatus(dbos.WorkflowStatusPending))
 
 		return err == nil && len(rows) == 1
 	}))
+
+	return rig, working, second
 }
 
 // The step looks at the caps after its wait, so a cap that is passed during the wait stops it before it spends.
