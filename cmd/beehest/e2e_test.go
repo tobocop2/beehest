@@ -367,6 +367,8 @@ func (e2eFiles) IdentityFile(dir string) string {
 // Heads is never read: WithTree gives no worktree.
 func (e2eFiles) Heads(context.Context, string) (string, error) { return "", nil }
 
+func (e2eFiles) RemoteHeads(context.Context, string) (string, error) { return "", nil }
+
 func (f e2eFiles) Holds(context.Context, string, string, string, string) (bool, error) {
 	return false, nil
 }

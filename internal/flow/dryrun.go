@@ -852,6 +852,11 @@ func (t dryTrees) Heads(ctx context.Context, _ string) (string, error) {
 	return dryGit(ctx, t.dir, []string{"ls-remote", "--heads", remoteName})
 }
 
+// RemoteHeads is Heads: a dry run has no lock.
+func (t dryTrees) RemoteHeads(ctx context.Context, project string) (string, error) {
+	return t.Heads(ctx, project)
+}
+
 // Holds says that the run starts with each branch: a dry run stops on no branch of its own remote.
 func (dryTrees) Holds(context.Context, string, string, string, string) (bool, error) {
 	return true, nil
