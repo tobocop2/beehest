@@ -192,6 +192,14 @@ else
 	status=1
 fi
 
+# A change of a Go file runs the check: an import can make the vendor hash stale.
+if grep -v '^[[:space:]]*#' "$root/.github/workflows/flake-check.yaml" | grep -q -E '^[[:space:]]*- "\*\*\.go"[[:space:]]*$'; then
+	echo "ok   the pull request job runs when a Go file changes"
+else
+	echo "FAIL the pull request job does not run when a Go file changes"
+	status=1
+fi
+
 # A checkout with no release tag must fail.
 empty=$(mktemp -d)
 git -C "$empty" init -q
