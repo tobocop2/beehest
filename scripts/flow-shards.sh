@@ -20,6 +20,10 @@
 #       no test: a name that is not in <list> and that no *_test.go file of <folder> declares. A file of another system declares its tests
 #       too. The check reads no time of a run, so it gives the same answer at any load of the host. It compares no shard time with a plan:
 #       the go test timeout of the Makefile is the one limit on the time of a shard.
+#   flow-shards.sh ci <times> <timeout> <parts>
+#       Print the split of CI for the tests of <times>: a line "shards=<n>" and a line "slices=<JSON list>". <n> is the smallest multiple of
+#       three at which no shard is planned above 75 percent of <timeout>. A job runs three shards, or one of the <parts> parts of the
+#       command tests, and the list has a slice "<job>/<jobs>" for each job. It fails when no number up to 300 is enough.
 #   flow-shards.sh share <report> <label> <timeout>
 #       Print the time of the package in the JUnit report of one run, named <label>, and its share of <timeout>, a go test duration such
 #       as 18m. Above two thirds of <timeout>, print a warning too. It never fails on the time.
@@ -195,18 +199,53 @@ cmd_check() {
 	fi
 }
 
+# seconds_of <duration>: the seconds of a go test duration such as 18m or 1h10m. It fails on any other text.
+seconds_of() {
+	awk -v rest="$1" 'BEGIN {
+		while (match(rest, /^[0-9]+[hms]/)) {
+			n = substr(rest, 1, RLENGTH - 1); u = substr(rest, RLENGTH, 1)
+			all += n * (u == "h" ? 3600 : u == "m" ? 60 : 1)
+			rest = substr(rest, RLENGTH + 1)
+		}
+		if (all == 0 || rest != "") exit 1
+		print all
+	}'
+}
+
+cmd_ci() {
+	times=$1; timeout=$2; parts=$3
+	readable "$times"
+	seconds=$(seconds_of "$timeout") || { echo "flow-shards: cannot read the duration $timeout" >&2; exit 1; }
+	names=$(mktemp "${TMPDIR:-/tmp}/flow-shards.XXXXXX")
+	trap 'rm -f "$names"' EXIT
+	awk 'NF { print $2 }' "$times" >"$names"
+	[ -s "$names" ] || { echo "flow-shards: $times holds no test" >&2; exit 1; }
+	shards=3
+	# The limit is 75 percent of the timeout in hundredths of a second: a shard on the runner takes about 10 percent more than its plan.
+	while :; do
+		over=$(cmd_assign "$names" "$times" "$shards" | awk -v limit="$((seconds * 75))" '
+			FILENAME == ARGV[1] { c[$2] = int($1 * 100 + 0.5); next }
+			{ load[$2] += c[$1] }
+			END { for (s in load) if (load[s] > limit) { print s; exit } }
+		' "$times" -)
+		[ -n "$over" ] || break
+		shards=$((shards + 3))
+		[ "$shards" -le 300 ] || { echo "flow-shards: 300 shards are not enough for 75 percent of $timeout: one test of $times takes longer. Split it." >&2; exit 1; }
+	done
+	awk -v shards="$shards" -v parts="$parts" 'BEGIN {
+		jobs = parts + shards / 3
+		for (j = 1; j <= jobs; j++) list = list (j > 1 ? "," : "") "\"" j "/" jobs "\""
+		print "shards=" shards
+		print "slices=[" list "]"
+	}'
+}
+
 cmd_share() {
 	readable "$1"
-	awk -v label="$2" -v limit="$3" '
+	all=$(seconds_of "$3") || { echo "flow-shards: cannot read the duration $3"; return 0; }
+	awk -v label="$2" -v limit="$3" -v all="$all" '
 		/^[ \t]*<testsuite / && match($0, / time="[0-9.]+"/) { seconds += substr($0, RSTART + 7, RLENGTH - 8) }
 		END {
-			rest = limit
-			while (match(rest, /^[0-9]+[hms]/)) {
-				n = substr(rest, 1, RLENGTH - 1); u = substr(rest, RLENGTH, 1)
-				all += n * (u == "h" ? 3600 : u == "m" ? 60 : 1)
-				rest = substr(rest, RLENGTH + 1)
-			}
-			if (all == 0 || rest != "") { print "flow-shards: cannot read the duration " limit; exit 0 }
 			printf "flow-shards: %s ran %d s, %d%% of the %s limit\n", label, seconds, seconds * 100 / all, limit
 			if (seconds * 3 > all * 2) printf "::warning::flow-shards: %s is above two thirds of the %s limit. Divide the tests further in ci.yaml.\n", label, limit
 		}
@@ -214,7 +253,7 @@ cmd_share() {
 }
 
 usage() {
-	echo "usage: flow-shards.sh assign <list> <times> <count> | times <list> <times> <report>... | add <list> <times> <report>... | check <list> <times> <folder> | share <report> <label> <timeout>" >&2
+	echo "usage: flow-shards.sh assign <list> <times> <count> | times <list> <times> <report>... | add <list> <times> <report>... | check <list> <times> <folder> | ci <times> <timeout> <parts> | share <report> <label> <timeout>" >&2
 	exit 2
 }
 
@@ -225,6 +264,7 @@ assign) [ "$#" -eq 3 ] || usage; cmd_assign "$@" ;;
 times) [ "$#" -ge 3 ] || usage; cmd_times "$@" ;;
 add) [ "$#" -ge 3 ] || usage; cmd_add "$@" ;;
 check) [ "$#" -eq 3 ] || usage; cmd_check "$@" ;;
+ci) [ "$#" -eq 3 ] || usage; cmd_ci "$@" ;;
 share) [ "$#" -eq 3 ] || usage; cmd_share "$@" ;;
 *) usage ;;
 esac

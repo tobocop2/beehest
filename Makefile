@@ -234,6 +234,11 @@ test:  ## Run the Go tests with the race detector and write coverage.out, the fl
 	$(if $(RUN_OTHER),go test -race -count=1 $(GO_TEST_DRIVER_PKGS))
 	$(if $(RUN_OTHER),sh scripts/liter-llm-native-test.sh)
 
+# ci-shards prints the number of flow shards and the job matrix of CI, both from FLOW_TIMES. The plan job of ci.yaml reads them.
+.PHONY: ci-shards
+ci-shards:
+	@sh scripts/flow-shards.sh ci $(FLOW_TIMES) $(GO_TEST_TIMEOUT) $(CMD_SHARD_COUNT)
+
 # test-times writes the whole FLOW_TIMES from the JUnit reports of the last "make test". Run "make test" first. test-times-new and
 # "flow-shards.sh add" write only the lines that are missing.
 test-times:  ## Write the recorded time of each flow test to scripts/flow-test-times.txt from the reports of the last make test
