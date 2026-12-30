@@ -309,6 +309,7 @@ func TestGivenUp_AReleaseThatFailsIsLoggedAndTheNoticeStays(t *testing.T) {
 	for name, fail := range map[string]func(t *testing.T, h *harness){
 		"the claim store": func(_ *testing.T, h *harness) { h.life.failing["release"] = true },
 		"the saved token": func(t *testing.T, h *harness) {
+			t.Helper()
 			require.NoError(t, os.MkdirAll(ownerPath(h.opts.StateDir, testRun), 0o700))
 		},
 	} {
