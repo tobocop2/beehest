@@ -1375,7 +1375,7 @@ In the example, a pass of a stream that does not merge writes nothing to the bas
 
 On Postgres, `engine.lock` still guards the state folder of this machine. The engine also takes an advisory lock on the database, so one engine owns each database. A second engine on the same database refuses at once, even from another state folder or another machine, and says "another engine holds this database" with the host and no password. It tells the owner to stop that engine or to use another database.
 
-Every command that opens the database makes or updates the tables of the workflow library. The library takes no lock between processes, so each command takes a second advisory lock for that step, and one command at a time does it. A command waits for its turn, and the server frees the lock of a command that dies. The server can go on with the index build of that command, so the next one also waits until no index of the library is being built or dropped.
+Every command that opens the database makes or updates the tables of the workflow library. The library takes no lock between processes, so each command takes a second advisory lock for that step, and one command at a time does it. A command waits for its turn, and the server frees the lock of a command that dies. The server can go on with the index build of that command, so the next one also waits while an index of the library is built or dropped. A `VACUUM` or an `ANALYZE` does not make it wait. After some seconds a command that waits says so.
 
 #### An engine that loses its lock on Postgres
 

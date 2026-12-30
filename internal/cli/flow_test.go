@@ -592,6 +592,24 @@ func (rig *flowRig) execute(ctx context.Context, args ...string) (int, string, s
 	return code, stdout.String(), stderr.String()
 }
 
+// The first client of a run can wait for another command before the database opens, and it has a place to say so.
+func TestRun_TheFirstClientOfARunWritesItsWaitToTheErrorOutput(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.clientOf = func() error {
+		if rig.options.Progress != nil {
+			_, _ = io.WriteString(rig.options.Progress, "a line of the client\n")
+		}
+
+		return errFake
+	}
+
+	_, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	assert.Contains(t, stderr, "a line of the client")
+}
+
 func TestRun_ASentBackItemSaysItWentBackToDraft(t *testing.T) {
 	t.Parallel()
 

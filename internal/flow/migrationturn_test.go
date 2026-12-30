@@ -97,7 +97,7 @@ func TestOpenClient_ACommandMakesNoTableWhileAnotherHasTheTurnAndGoesOnWhenThatO
 	h := postgresHarness(t)
 	watch := session(t, h.opts.Database)
 
-	first, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)))
+	first, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { endMigrationTurn(t.Context(), first) })
 
@@ -120,23 +120,53 @@ func TestOpenClient_ACommandThatIsStoppedStopsWaitingForItsTurn(t *testing.T) {
 
 	h := postgresHarness(t)
 
-	first, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)))
+	first, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { endMigrationTurn(t.Context(), first) })
 
-	ctx, cancel := context.WithTimeout(t.Context(), 3*migrationPause)
-	defer cancel()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
 
 	opts := h.opts
 	opts.Database = sameDatabase(t, h.opts.Database)
+	stopped := make(chan error, 1)
 
-	_, err = OpenClient(ctx, opts, ReleaseDeps{})
-
-	require.ErrorContains(t, err, "cannot make the workflow tables in the database at "+h.opts.Database.Host())
-	require.ErrorContains(t, err, context.DeadlineExceeded.Error())
+	go func() {
+		_, err := OpenClient(ctx, opts, ReleaseDeps{})
+		stopped <- err
+	}()
 
 	watch := session(t, h.opts.Database)
+	soon(t, func() bool { return counted(t, watch, waitingTurns) == 1 }, "the command waits for its turn")
+	stop()
+
+	err = <-stopped
+
+	require.ErrorContains(t, err, "cannot make the workflow tables in the database at "+h.opts.Database.Host()+": stopped while it waited for another beehest command")
+	require.ErrorContains(t, err, context.Canceled.Error())
 	soon(t, func() bool { return counted(t, watch, askedTurns) == 1 }, "the stopped command closes the connection of its wait")
+}
+
+// A command that waits longer than a moment says on the terminal what it waits for, once.
+func TestOpenClient_ACommandThatWaitsLongSaysWhatItWaitsFor(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+
+	first, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
+	require.NoError(t, err)
+
+	said := &safeBuffer{}
+	h.opts.Progress = said
+	opened := openInBackground(t, h, openLimit)
+
+	soon(t, func() bool { return said.String() != "" }, "the command says that it waits")
+	// Some more tries follow the line.
+	time.Sleep(5 * migrationPause)
+	endMigrationTurn(t.Context(), first)
+
+	require.NoError(t, <-opened)
+	assert.Equal(t, "waiting for "+migrationBlocker+"\n", said.String())
 }
 
 // The address of a database can set the size of the pool. Only the parser of the pool knows such a setting.
@@ -197,7 +227,7 @@ func TestTakeMigrationTurn_ARefusedCommandLeavesNoSession(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
-	_, err = takeMigrationTurn(t.Context(), pool)
+	_, err = takeMigrationTurn(t.Context(), pool, nil)
 
 	require.ErrorContains(t, err, "permission denied")
 	require.Len(t, dialed, 1)
@@ -235,6 +265,89 @@ func TestOpenClient_ACommandWaitsForTheIndexBuildThatADeadCommandLeft(t *testing
 
 	execAll(t, older, `COMMIT`)
 	require.NoError(t, <-built)
+	require.NoError(t, <-opened)
+}
+
+// VACUUM and ANALYZE take on a table the lock that an index build takes. A command beside them has nothing to wait for.
+func TestOpenClient_ACommandOpensBesideAnOpenTransactionThatAnalyzed(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+	require.NoError(t, <-openInBackground(t, h, openLimit))
+
+	analyst := session(t, h.opts.Database)
+	execAll(t, analyst, `BEGIN`, `ANALYZE dbos.workflow_status`, `CREATE STATISTICS beside ON workflow_uuid, status FROM dbos.workflow_status`)
+
+	require.NoError(t, <-openInBackground(t, h, openLimit))
+}
+
+// The server builds the entry of a new index after the build began. A command that looks in between waits too.
+func TestOpenClient_ACommandWaitsForAnIndexBuildThatHasNoIndexYet(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+	require.NoError(t, <-openInBackground(t, h, openLimit))
+
+	watch := session(t, h.opts.Database)
+
+	// This lock holds the build back before it can write the entry of its index.
+	catalog := session(t, h.opts.Database)
+	execAll(t, catalog, `BEGIN`, `LOCK TABLE pg_catalog.pg_index IN SHARE MODE`)
+
+	left := session(t, h.opts.Database)
+	built := make(chan error, 1)
+
+	go func() {
+		_, err := left.Exec(t.Context(), `CREATE INDEX CONCURRENTLY left_behind ON dbos.workflow_status (workflow_uuid)`)
+		built <- err
+	}()
+
+	soon(t, func() bool {
+		return counted(t, watch, `SELECT count(*) FROM pg_stat_progress_create_index WHERE datname = current_database()`) == 1
+	}, "the index build began")
+	require.Zero(t, counted(t, watch, `SELECT count(*) FROM pg_class WHERE relname = 'left_behind'`))
+
+	opened := openInBackground(t, h, openLimit)
+
+	soon(t, func() bool { return counted(t, watch, waitingTurns) == 1 }, "the command waits for the build")
+
+	execAll(t, catalog, `COMMIT`)
+	require.NoError(t, <-built)
+	require.NoError(t, <-opened)
+}
+
+// The server goes on with a drop of an index too. No view lists the progress of a drop.
+func TestOpenClient_ACommandWaitsForTheIndexDropThatADeadCommandLeft(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+	require.NoError(t, <-openInBackground(t, h, openLimit))
+
+	watch := session(t, h.opts.Database)
+	execAll(t, watch, `CREATE INDEX left_behind ON dbos.workflow_status (workflow_uuid)`)
+
+	// This transaction read the table, and the drop waits for its end.
+	reader := session(t, h.opts.Database)
+	execAll(t, reader, `BEGIN`, `SELECT 1 FROM dbos.workflow_status LIMIT 1`)
+
+	left := session(t, h.opts.Database)
+	dropped := make(chan error, 1)
+
+	go func() {
+		_, err := left.Exec(t.Context(), `DROP INDEX CONCURRENTLY dbos.left_behind`)
+		dropped <- err
+	}()
+
+	soon(t, func() bool {
+		return counted(t, watch, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'virtualxid' AND query LIKE '%left_behind%'`) == 1
+	}, "the drop waits for the reader")
+
+	opened := openInBackground(t, h, openLimit)
+
+	soon(t, func() bool { return counted(t, watch, waitingTurns) == 1 }, "the command waits for the drop")
+
+	execAll(t, reader, `COMMIT`)
+	require.NoError(t, <-dropped)
 	require.NoError(t, <-opened)
 }
 
@@ -289,7 +402,7 @@ func TestTakeMigrationTurn_TheServerFreesTheTurnOfADeadMachine(t *testing.T) {
 	t.Parallel()
 
 	h := postgresHarness(t)
-	turn, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)))
+	turn, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { endMigrationTurn(t.Context(), turn) })
 
@@ -302,5 +415,5 @@ func TestMigrateInTurn_AServerThatDoesNotAnswerGivesTheError(t *testing.T) {
 	database, err := config.ParseDatabase(deadAddress())
 	require.NoError(t, err)
 
-	require.ErrorContains(t, migrateInTurn(t.Context(), poolOf(t, database), database, slog.New(slog.DiscardHandler)), "connect")
+	require.ErrorContains(t, migrateInTurn(t.Context(), poolOf(t, database), database, slog.New(slog.DiscardHandler), nil), "connect")
 }

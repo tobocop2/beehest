@@ -252,6 +252,8 @@ func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flo
 	}
 
 	opts, err := f.digestedOptions(cfg, state)
+	// Each command can have to wait for another one before its database opens, and says so here.
+	opts.Progress = stderr
 
 	return cfg, opts, err
 }
