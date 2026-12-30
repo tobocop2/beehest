@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // Another process changed a child during the resume: the command that goes on is the resume of the run above it.
@@ -20,6 +22,17 @@ func TestHints_AChangedChildNamesTheResumeOfTheRunAboveIt(t *testing.T) {
 
 	require.ErrorIs(t, err, ErrWrongState)
 	require.ErrorContains(t, err, "another process changed "+childOne+" during the resume, and it is now failed. Run beehest resume "+testItem+" to continue it from its last finished step")
+}
+
+func TestAdvice_AMissingCommitNamesTheProjectOfTheRun(t *testing.T) {
+	t.Parallel()
+
+	engine, _ := waitedJob(t, newHarness(t))
+	missing := &worktree.MissingCommitError{Item: testItem, At: "c0ffee", Err: errFake}
+
+	engine.adviseMissingCommit(missing, testRun)
+
+	require.ErrorContains(t, missing, "Start the item again: beehest cancel "+testItem+", then beehest run "+testItem+" "+testProject)
 }
 
 func TestClient_RunCommandNamesTheProjectOfTheRun(t *testing.T) {
