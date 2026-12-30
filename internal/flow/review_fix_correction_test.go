@@ -361,5 +361,5 @@ func TestExample_ADecisionThatIsNotListedTwiceStopsTheItemWithTheReason(t *testi
 	_, err := runPipeline(rig.h.engine(t), file)
 
 	require.ErrorContains(t, err, "REFUSE: the design step wrote the decision")
-	assert.Len(t, requestsWith(rig.agentRig, designMarker), 2)
+	assert.Len(t, requestsWith(rig, designMarker), 2)
 }
