@@ -104,7 +104,10 @@ fi
 
 report=$(mktemp "${TMPDIR:-/tmp}/mutation-pr.XXXXXX")
 exitdir=$(mktemp -d "${TMPDIR:-/tmp}/mutation-pr-work.XXXXXX")
-trap 'rm -f "$report"; rm -rf "$exitdir"' EXIT INT TERM
+trap 'rm -f "$report"; rm -rf "$exitdir"' EXIT
+# A signal says nothing about the change, so the run has no verdict. A trap that only cleans up would let the run go on. Once the
+# reports of the starts can be read, the trap below also prints the mutants that lived.
+trap 'echo "mutation-pr: no verdict: a signal ended the run"; exit 1' HUP INT TERM
 
 # The names of the changed files, read once: each later step reads this file. core.quotePath=false keeps a name with
 # non-ASCII characters as it is. git still quotes some names, and the folder of a quoted name is no folder of the tree.
@@ -351,6 +354,7 @@ judge_left() {
 		(16) state='NOT VIABLE' ;;
 		(17) state=ERRORED ;;
 		(*)
+			[ "$code" -le 128 ] || no_verdict "a signal ended gremlins in the run of the mutant $id"
 			echo "mutation-pr: gremlins exited with status $code"
 			exit "$code"
 			;;
@@ -418,6 +422,7 @@ started=
 reports=0
 noreport=
 unwalked=
+trap 'no_verdict "a signal ended the run"' HUP INT TERM
 while IFS= read -r folder; do
 	now=$(date +%s)
 	[ -n "$started" ] || started=$now
@@ -442,6 +447,11 @@ while IFS= read -r folder; do
 			over_limit "in the test runs of the mutants of $folder"
 		fi
 		over_limit "in the coverage run of $folder, before the first mutant"
+	fi
+	# A status above 128 is that of a signal. gremlins also shuts down on a signal by itself, says so and can end with status 0 and a
+	# report of a part of the mutants.
+	if [ "$code" -gt 128 ] || grep -q '^Shutting down gracefully' "$exitdir/output"; then
+		no_verdict "a signal ended gremlins in the run of $folder"
 	fi
 	# Status 20 of gremlins v0.8.0 means that --diff changed Go files, but none of them is a file the run walked, for
 	# example a file under testdata (docs/docs/usage/commands/unleash/index.md, exit codes; DiffMatchedNoFile in
