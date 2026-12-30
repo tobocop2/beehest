@@ -1079,7 +1079,9 @@ func e2eStepWait(ts *testscript.TestScript, path, text string) e2eWaiting {
 	w := e2eLineWait(ts, path, text)
 	w.bound = e2eWait
 	w.steps = func() int { return len(linesWith(path, " step ")) }
-	w.end, _ = ts.Value(e2eEndKey{}).(time.Time)
+	if end, ok := ts.Value(e2eEndKey{}).(time.Time); ok {
+		w.end = end
+	}
 
 	return w
 }
