@@ -25,3 +25,17 @@ func TestRemoteBranch_ReadsTheRemoteAsACallerThatHoldsNoLockOfTheClone(t *testin
 	require.NoError(t, err)
 	require.Equal(t, headsTip, got.Outputs["sha"])
 }
+
+func TestRemoteBranch_AReadOfTheRemoteThatFailsGivesUnreadAndNotFound(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.trees.heads, h.trees.headsErr = branchHeads, errFake
+	s := &script{e: h.engine(t), in: ItemInput{Item: testItem, Project: testProject}}
+
+	got, err := s.readRemoteBranch(t.Context(), testItem)
+
+	require.NoError(t, err)
+	require.Equal(t, true, got.Outputs["unread"])
+	require.Equal(t, false, got.Outputs["found"])
+}
