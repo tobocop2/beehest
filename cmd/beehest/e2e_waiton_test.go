@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,31 @@ import (
 
 	"github.com/tobocop2/beehest/internal/model"
 )
+
+func TestWithFileEnd_GivesTheStateAndTheLastLinesOfTheFile(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "serve.err")
+	lines := make([]string, 0, e2eEndLines+1)
+
+	for i := range e2eEndLines + 1 {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+
+	require.NoError(t, os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), e2eFileMode))
+
+	got := withFileEnd(func() string { return "the status" }, path)()
+
+	assert.Equal(t, "the status; the end of the file:\n"+strings.Join(lines[1:], "\n"), got)
+}
+
+func TestWithFileEnd_SaysThatTheFileCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	got := withFileEnd(func() string { return "the status" }, filepath.Join(t.TempDir(), "none"))()
+
+	assert.Contains(t, got, "the status; the file cannot be read: ")
+}
 
 // failures records the failure texts of a wait, as ts.Fatalf does for a script.
 type failures struct{ texts []string }

@@ -1079,9 +1079,29 @@ func e2eStepWait(ts *testscript.TestScript, path, text string) e2eWaiting {
 	return w
 }
 
-// e2eLineWait is the wait for a line of the file that holds the text.
+// e2eLineWait is the wait for a line of the file that holds the text. Its failure gives the status of the run and the end of the file.
 func e2eLineWait(ts *testscript.TestScript, path, text string) e2eWaiting {
-	return e2eWaitingFor(ts, "a line of "+path+" to hold "+text, func() bool { return len(linesWith(path, text)) > 0 })
+	w := e2eWaitingFor(ts, "a line of "+path+" to hold "+text, func() bool { return len(linesWith(path, text)) > 0 })
+	w.state = withFileEnd(w.state, path)
+
+	return w
+}
+
+// e2eEndLines is the most lines of a watched file that the failure of a wait gives.
+const e2eEndLines = 20
+
+// withFileEnd adds the last lines of the file to a state text, so a failed wait shows what the process wrote there.
+func withFileEnd(state func() string, path string) func() string {
+	return func() string {
+		content, err := os.ReadFile(filepath.Clean(path))
+		if err != nil {
+			return state() + "; the file cannot be read: " + err.Error()
+		}
+
+		lines := strings.Split(strings.TrimRight(string(content), "\n"), "\n")
+
+		return state() + "; the end of the file:\n" + strings.Join(lines[max(0, len(lines)-e2eEndLines):], "\n")
+	}
 }
 
 // linesWith lists the lines of the file that hold the text. A file that cannot be read has none.
