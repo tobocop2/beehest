@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,7 +24,8 @@ const refusedResultPoll = 5 * time.Second
 
 // refusedRig is a workflow in which the claim of each run lapses before the job starts, so the claim check refuses the job.
 // With no round the run of the test item makes the job and ends in error. In a round item 1 fails in its build first, then the claims lapse,
-// and the round that lost its claim cancels the run of refusedItem, which made the job.
+// and the round that lost its claim cancels the run of refusedItem, which made the job. That cancel comes before the run reads the refusal,
+// or after it when readsFirst is set.
 type refusedRig struct {
 	t      *testing.T
 	h      *harness
@@ -35,6 +37,9 @@ type refusedRig struct {
 	engine atomic.Pointer[Engine]
 	// refused is set when the store holds the refusal of the job and the round is over.
 	refused atomic.Bool
+	// readsFirst is set when the run of refusedItem reads the refusal before the round cancels it. read is set when it did.
+	readsFirst bool
+	read       atomic.Bool
 }
 
 // refusedKinds names, for each kind of job, the lines of the workflow that make it. The lines of a merge need the head of its pull request.
@@ -112,17 +117,65 @@ func (r *refusedRig) hook(lapseAt string) func(context.Context, CommandRequest) 
 
 		switch request.Run[0] {
 		case "hold":
-			until(ctx, func() bool {
-				_, found := refusedJob(r.engine.Load())
-
-				return found || r.refused.Load()
-			})
+			until(ctx, r.mayCancel)
 		case "build":
 			return breaks(request)
 		}
 
 		return nil
 	}
+}
+
+// mayCancel reports whether the round may go on to cancel the run of refusedItem.
+func (r *refusedRig) mayCancel() bool {
+	if r.refused.Load() {
+		return true
+	}
+
+	if r.readsFirst {
+		return r.read.Load()
+	}
+
+	_, found := refusedJob(r.engine.Load())
+
+	return found
+}
+
+// keepTheRunOpen holds the run of refusedItem in its release, which follows its read of the refusal, until the round canceled it.
+func (r *refusedRig) keepTheRunOpen() {
+	r.readsFirst = true
+
+	var once sync.Once
+
+	r.h.life.onRelease = func() {
+		engine := r.engine.Load()
+		if _, found := refusedJob(engine); !found {
+			return
+		}
+
+		once.Do(func() {
+			r.read.Store(true)
+			until(r.t.Context(), func() bool {
+				last, found, err := latestRun(viewOf(engine.ctx, engine.dir), refusedItem)
+
+				return err == nil && found && stateOf(last.Status.Status) == runCancelled
+			})
+		})
+	}
+}
+
+// recordedRefusal reports whether the run of refusedItem holds a step with the refusal of its job.
+func (r *refusedRig) recordedRefusal(engine *Engine) bool {
+	r.t.Helper()
+
+	last, found, err := latestRun(viewOf(engine.ctx, engine.dir), refusedItem)
+	require.NoError(r.t, err)
+	require.True(r.t, found)
+
+	steps, err := dbos.GetWorkflowSteps(engine.ctx, last.Status.ID, dbos.WithStepsLoadOutput(true))
+	require.NoError(r.t, err)
+
+	return slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return strings.Contains(fmt.Sprint(step.Output), errClaimLost.Error()) })
 }
 
 // lapse ends the leases of all claims. In a round it first waits until the run of item 1 ended in error.
@@ -145,7 +198,7 @@ func (r *refusedRig) launch() *Engine {
 	deps := r.deps
 	r.clk.install(&deps.Clock)
 
-	if r.round && !r.refused.Load() {
+	if r.round && !r.readsFirst && !r.refused.Load() {
 		deps.Clock.Result = refusedResultPoll
 	}
 
@@ -174,7 +227,8 @@ func (r *refusedRig) refuse() string {
 	}))
 
 	if r.round {
-		require.Equal(r.t, dbos.WorkflowStatusCancelled, childStatus(r.t, engine, refusedItem), "control: the run of the job was canceled before it read the refusal")
+		waitOn(r.t, condition(func() bool { return childStatus(r.t, engine, refusedItem) == dbos.WorkflowStatusCancelled }))
+		require.Equal(r.t, r.readsFirst, r.recordedRefusal(engine), "control: the run of the job read the refusal before its cancel only when the test holds it open")
 	}
 
 	r.refused.Store(true)
@@ -241,6 +295,24 @@ func TestHostResult_ARoundThatLostEveryClaimEndsAfterOneResume(t *testing.T) {
 			t.Parallel()
 
 			rig := newRefusedRig(t, kind, true)
+			rig.refuse()
+
+			require.NoError(t, rig.h.client(t, testVersion).Resume(testItem))
+
+			rig.ends(kind)
+		})
+	}
+}
+
+func TestHostResult_AResumeAfterARunThatReadTheRefusalBeforeItsCancelEndsTheRound(t *testing.T) {
+	t.Parallel()
+
+	for kind := range refusedKinds {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRefusedRig(t, kind, true)
+			rig.keepTheRunOpen()
 			rig.refuse()
 
 			require.NoError(t, rig.h.client(t, testVersion).Resume(testItem))

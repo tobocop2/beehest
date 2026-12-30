@@ -546,10 +546,10 @@ func (c *Client) replayCanceled(id, queue string) error {
 	return c.resumeOnQueue(id, queue)
 }
 
-// canceledPhaseStep returns the first step of the run whose phase was canceled, or that canceled the gates of the run for a lost claim.
-// A plain resume would read the cancel of that phase as its result, or end the run as lost again, so the run goes back to the step.
+// canceledPhaseStep returns the first step of the run whose phase was canceled, that canceled the gates of the run for a lost claim, or that recorded the
+// refusal of a child. A plain resume would read that record as the result, or end the run as lost again, so the run goes back to the step.
 func (c *Client) canceledPhaseStep(id string) (at int, found bool, err error) {
-	steps, err := dbos.GetWorkflowSteps(c.flow, id)
+	steps, err := dbos.GetWorkflowSteps(c.flow, id, dbos.WithStepsLoadOutput(true))
 	if err != nil {
 		return 0, false, fmt.Errorf("read the steps of %s: %w", id, err)
 	}
@@ -563,10 +563,16 @@ func (c *Client) canceledPhaseStep(id string) (at int, found bool, err error) {
 	return 0, false, nil
 }
 
-// canceledStep reports whether the step is a phase that was canceled, or the cancel of the gates of the run.
+// canceledStep reports whether the step is a phase that was canceled, the cancel of the gates of the run, or a recorded refusal of a child.
+// The resume parked a refused merge or command job (leaveForRun), so the run reads the result of its job again.
 func (c *Client) canceledStep(step dbos.StepInfo) (bool, error) {
-	if step.StepName != phaseName || step.ChildWorkflowID == "" {
-		return step.StepName == gateCutStepName, nil
+	switch {
+	case step.StepName == gateCutStepName:
+		return true, nil
+	case step.ChildWorkflowID == "":
+		return false, nil
+	case step.StepName != phaseName:
+		return holdsOldEnd(step, dbos.WorkflowStatus{ID: step.ChildWorkflowID}), nil
 	}
 
 	row, err := c.row(step.ChildWorkflowID)
