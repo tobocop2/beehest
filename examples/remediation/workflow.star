@@ -1242,8 +1242,21 @@ def _parked_problem(text, output, headings):
     """What is wrong with the output parked of the settle step, or an empty text."""
     return _decode_problem(text, "the output " + output, "[]") or _findings_form(json.decode(text), output, headings)
 
+def _first_of_each(listed, seen):
+    """The entries of an uncaused list with an id that seen does not hold, and each entry with no id. Each id goes into seen. The check of a lane and uncaused_text both read a list here."""
+    kept = []
+    for entry in listed:
+        id = entry.get("id") if type(entry) == "dict" else None
+        if id != None and id in seen:
+            continue
+
+        seen.append(id)
+        kept.append(entry)
+
+    return kept
+
 def _uncaused_problem(text, name, headings):
-    """What is wrong with the output uncaused of one lane, or an empty text. An id that the lane lists twice counts one time, as uncaused_text joins the lists."""
+    """What is wrong with the output uncaused of one lane, or an empty text."""
     problem = _decode_problem(text, "the output uncaused of " + name, "[]")
     if problem:
         return problem
@@ -1252,13 +1265,7 @@ def _uncaused_problem(text, name, headings):
     if type(listed) != "list":
         return "REFUSE: the output uncaused of a lane is not a JSON list. Write [] when the lane found no red that it did not cause"
 
-    once = {}
-    for place in range(len(listed)):
-        entry = listed[place]
-        id = entry.get("id") if type(entry) == "dict" else None
-        once[id if type(id) == "string" else place] = entry
-
-    return _findings_form(once.values(), "uncaused", headings)
+    return _findings_form(_first_of_each(listed, []), "uncaused", headings)
 
 def _lane_check(headings, name):
     """The output_check of a lane: its hold note, then its list of uncaused reds. A lane that holds writes no list."""
@@ -1284,13 +1291,7 @@ def uncaused_text(implement, fixes):
         if type(listed) != "list":
             fail("REFUSE: the output uncaused of a lane is not a JSON list. Write [] when the lane found no red that it did not cause")
 
-        for entry in listed:
-            id = entry.get("id") if type(entry) == "dict" else None
-            if id != None and id in seen:
-                continue
-
-            seen.append(id)
-            joined.append(entry)
+        joined += _first_of_each(listed, seen)
 
     return json.encode(joined)
 

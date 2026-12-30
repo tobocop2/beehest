@@ -105,3 +105,47 @@ func TestExampleList_AWrongParkedListIsCorrectedInTheSettleStep(t *testing.T) {
 		})
 	}
 }
+
+// The check of a lane reads an id that is listed twice as the later step does: the first entry counts.
+func TestExampleList_AnUncausedIDThatIsListedTwiceIsJudgedByItsFirstEntry(t *testing.T) {
+	t.Parallel()
+
+	good := strings.Trim(parkedOne, "[]")
+	bad := strings.Replace(good, `"severity":"P1"`, `"severity":"P9"`, 1)
+
+	for name, tc := range map[string]struct {
+		list      string
+		corrected int
+	}{
+		"good, then bad": {"[" + good + "," + bad + "]", 0},
+		"bad, then good": {"[" + bad + "," + good + "]", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			base, file := exampleRig(t, approveAfter(1))
+			rig, _ := uncausedRig(t, base, nil)
+			wrongOnce(base, implementMarker, map[string]string{"report": "# Report", "uncaused": tc.list, "hold": "", "pr_title": "a title", "pr_text": "a body"})
+
+			_, err := runPipeline(rig.h.engine(t), file)
+
+			require.NoError(t, err)
+			assert.Len(t, corrections(base), tc.corrected)
+		})
+	}
+}
+
+func TestExampleList_AWrongUncausedListOfTheImplementStepAfterAnAnswerIsCorrected(t *testing.T) {
+	t.Parallel()
+
+	rig, _, file := holdingShort(t, "implement", holdNote, nil)
+	var seen atomic.Bool
+	rewrites(rig.agentRig, func(request AgentRequest) bool { return firstTry("implement", true)(request) && seen.CompareAndSwap(false, true) },
+		func(outputs map[string]string) { outputs["uncaused"] = "none" })
+
+	_, err := answerHoldsWhileRunning(t, rig.h, holdAnswer, func() (ItemResult, error) { return runPipeline(rig.h.engine(t), file) })
+
+	require.NoError(t, err)
+	require.Len(t, corrections(rig.agentRig), 1)
+	assert.Contains(t, corrections(rig.agentRig)[0], "the output uncaused of the implement lane is not valid JSON")
+}
