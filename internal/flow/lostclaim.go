@@ -20,6 +20,9 @@ const gateCutStepName = "DBOS.cancelWorkflows"
 // errGateCut is the cause that ends the context of a canceled gate. It stops the host job of a project gate and of a gate program.
 var errGateCut = errors.Join(gatepkg.ErrCanceled, host.ErrCanceled)
 
+// errWaitCut is the cause that ends the context of a canceled command. It stops no host job, so a resume waits for the same job.
+var errWaitCut = errors.New("the wait for the command was canceled")
+
 // stopLostGates cancels the gates of a run that lost its claim, as a cancel by the user does. It runs when the work of the run has ended, so the run queues no gate after it.
 // The run stays open until the store took the cancel. An engine that no longer owns the run cancels nothing: the gates belong to the engine that continues the run.
 // A stop of the engine is no loss: the next engine waits for the gates.

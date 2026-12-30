@@ -79,6 +79,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `agent` | `model` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
 | `agent` | `name` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
 | `agent` | `output_tries` | unchanged | 4: `examples/local-model-cli/workflow.star`, `examples/remediation/workflow.star` and 2 more |
+| `agent` | `output_check` | #2230: new, a function that checks the outputs of the step, so a wrong form is corrected within the tries | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `agent` | `outputs` | #439: a dict of JSON Schemas is new | 14: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 12 more |
 | `agent` | `pin` | unchanged | 5: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 3 more |
 | `agent` | `prompt` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
@@ -479,6 +480,7 @@ The second table lists the public functions. Parameters is the signature as the 
 | `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `pr_read`, `remote_branch`, `struct` |
 | `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, the call waits for an answer, and `left["held"]` holds the result of `hold_item`. The key `people` of `left` is optional: it is the `people` of that hold. | `agent`, `json`, `patched` |
 | `hold.star` | `asked_people` | `people, id` | A dict with the keywords `to` and `via` of a `wait` that only `people` can answer on the issue `id`. An empty list gives an empty dict. | `-` |
+| `hold.star` | `hold_check` | `result` | An empty text for a result with no hold note or with a good one, else the reason why `hold_item` refuses the note. It is the `output_check` of the agent step that writes the note. | `json` |
 | `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = "", people = [], key = "hold-note"` | A struct with `note` (the text of the note that the call put on the item), `answer` (the option that a person chose) and `by` (the names that the forge proved, or an empty text). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
 | `hold.star` | `hold_unmoved` | `name, id, fix, check, again` | A struct with `stop` (True when a person stopped the run, and the item stays on hold) and `text` (the answer for the fix agent, or an empty text). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
 | `pull.star` | `edit_pull` | `name, title = "", body = "", expect_title = "", expect_body = "", forbid_text = []` | The result of `pr_edit`. An edit that a forge refuses is its field `error`. | `pr_edit` |

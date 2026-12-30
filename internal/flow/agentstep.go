@@ -106,6 +106,9 @@ type agentArgs struct {
 	// record is the JSON text of the data keyword, and dataFile the file that the prompt names for it. Both are empty for a call with no data.
 	record   string
 	dataFile string
+	// outputCheck is the output_check keyword, or nil. judge runs it on the outputs that the step read, and is nil when the call has none.
+	outputCheck starlark.Callable
+	judge       func(outputs map[string]any) (string, error)
 }
 
 // agentCall unpacks the arguments of the agent builtin. The second result is the label of the call.
@@ -117,7 +120,7 @@ func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 		"prompt": &a.prompt, "model": &a.model, "runner": &a.runner, "inputs": &raw.inputs, "outputs": &raw.outputs, "pin": &a.pin,
 		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow, "output_tries": &a.tries, "sole_output": &a.soleOutput,
 		"edits": &a.edits, "subagents": &a.subagents, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "timeout_as_stop": &a.timeoutAsStop, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
-		"data": &raw.data, atKeyword: &a.at, workflow.FallbackKeyword: &raw.fallback,
+		"data": &raw.data, atKeyword: &a.at, workflow.FallbackKeyword: &raw.fallback, workflow.OutputCheckKeyword: &raw.check,
 	})
 	if err == nil && a.model == "" {
 		err = errors.New("an agent call needs a model. Add model = \"sonnet\" or the name of another model")
@@ -136,7 +139,7 @@ type agentRaw struct {
 	inputs, outputs        starlark.Value
 	allow, sandbox, budget starlark.Value
 	data                   starlark.Value
-	fallback               starlark.Value
+	fallback, check        starlark.Value
 }
 
 // read checks the raw arguments of an agent call and keeps the result in a.
@@ -160,13 +163,17 @@ func (a *agentArgs) read(raw agentRaw) (err error) {
 	return a.lists(raw)
 }
 
-// values reads the inputs of the prompt, the data of the data file and the fallback of an agent call.
+// values reads the inputs of the prompt, the data of the data file, the fallback and the output_check of an agent call.
 func (a *agentArgs) values(raw agentRaw) (err error) {
 	if a.data, err = workflow.InputMap(raw.inputs); err != nil {
 		return err
 	}
 
 	if err = a.fallbackOf(raw); err != nil {
+		return err
+	}
+
+	if a.outputCheck, err = workflow.ReadOutputCheck(raw.check); err != nil {
 		return err
 	}
 
@@ -219,6 +226,10 @@ func (a *agentArgs) lists(raw agentRaw) (err error) {
 
 	if err = workflow.SoleOutput(a.soleOutput, a.declared); err != nil {
 		return err
+	}
+
+	if a.outputCheck != nil && len(a.declared) == 0 {
+		return errors.New("output_check needs outputs, because it reads the outputs of the step. Declare them, or remove output_check")
 	}
 
 	a.scope, err = readScope(raw.allow)
@@ -309,7 +320,7 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 		return "", "", "", err
 	}
 
-	a.box = a.sandbox.effective(s.runMode())
+	a.box, a.judge = a.sandbox.effective(s.runMode()), s.judge(a.outputCheck)
 	a.place = s.nextPlace(label)
 
 	if login, err = s.loginFor(a); err != nil {
@@ -746,7 +757,7 @@ func withSkills(earlier, last []string) []string {
 
 // correction is what the next try gets after beehest refused the output file of a run. session is empty when the run named none.
 func correction(file, problem, session string) *LostRun {
-	told := "beehest refused the output file of this step: " + problem + ". Read `git status`, `git diff` and " + file +
+	told := "beehest refused the output file of this step: " + strings.TrimSuffix(problem, ".") + ". Read `git status`, `git diff` and " + file +
 		" first. If the work of the step is complete, correct the file only. If it is not, complete the work, then write the file." +
 		" An empty diff does not show that the work is complete."
 
@@ -992,14 +1003,9 @@ func readAgent(ctx context.Context, a agentArgs, ended PhaseOutput) (stepResult,
 // readAll reads the declared outputs and then the commit message from the output file. The first problem is the Note of the result, and the run still
 // costs what it cost.
 func (a agentArgs) readAll(ctx context.Context, outputs map[string]any, ended PhaseOutput) (stepResult, error) {
-	problem := a.readOutputs(outputs, ended.Denials)
-
-	if problem == "" {
-		var err error
-
-		if problem, err = a.readCommit(ctx, outputs); err != nil {
-			return stepResult{}, err
-		}
+	problem, err := a.problemIn(ctx, outputs, ended.Denials)
+	if err != nil {
+		return stepResult{}, err
 	}
 
 	if problem != "" {
@@ -1011,6 +1017,20 @@ func (a agentArgs) readAll(ctx context.Context, outputs map[string]any, ended Ph
 	}
 
 	return stepResult{Outputs: outputs}, nil
+}
+
+// problemIn reads the outputs of the step into outputs and returns what is wrong with them: with the file, then with the commit, then by the output_check.
+func (a agentArgs) problemIn(ctx context.Context, outputs map[string]any, denials []agent.Denial) (string, error) {
+	if problem := a.readOutputs(outputs, denials); problem != "" {
+		return problem, nil
+	}
+
+	problem, err := a.readCommit(ctx, outputs)
+	if err != nil || problem != "" {
+		return problem, err
+	}
+
+	return a.judged(outputs)
 }
 
 // agentStopOf names the stop of a run: the cap that ended it, or timeout for a run that a timeout ended when the step asks for it. It returns "" for any other run.

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -107,6 +108,7 @@ func behind(binary, execPath string) string {
 func gitExecPath(ctx context.Context, binary, paths string) (string, error) {
 	command := exec.CommandContext(ctx, binary, "--exec-path")
 	command.Env = []string{"PATH=" + paths, noSystemConfig}
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	out, err := command.Output()
 	if err != nil {

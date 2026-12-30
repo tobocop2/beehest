@@ -418,7 +418,7 @@ func TestExample_AnUncausedListThatIsNotJSONIsRefusedWithTheListAndTheLane(t *te
 		refusal string
 	}{
 		"the implement lane": {map[string]string{"implement": "not json at all"}, `REFUSE: the output uncaused of the implement lane is not valid JSON: "not json at all".`},
-		"a fix lane":         {map[string]string{"implement": "[]", "fix": "[oops"}, `REFUSE: the output uncaused of fix lane 1 is not valid JSON: "[oops".`},
+		"a fix lane":         {map[string]string{"implement": "[]", "fix": "[oops"}, `REFUSE: the output uncaused of the fix lane is not valid JSON: "[oops".`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
