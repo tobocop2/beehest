@@ -316,8 +316,7 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 		return "", "", "", err
 	}
 
-	a.judge = s.judge(a.outputCheck)
-	a.box = a.sandbox.effective(s.runMode())
+	a.box, a.judge = a.sandbox.effective(s.runMode()), s.judge(a.outputCheck)
 	a.place = s.nextPlace(label)
 
 	if login, err = s.loginFor(a); err != nil {
