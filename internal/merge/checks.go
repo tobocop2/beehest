@@ -96,7 +96,7 @@ func (a *attempt) judge(rows []model.Check) ([]string, *refusal) {
 
 	switch found.Verdict() {
 	case model.ChecksFailed:
-		return nil, refuse(notGreen(found)).detailed("REFUSE: checks are not green: " + strings.Join(checkOutcomes(found.Failed, false), ","))
+		return nil, refuse(append([]string{notGreen(found)}, canceledNote(found.Failed)...)...).detailed("REFUSE: checks are not green: " + strings.Join(checkOutcomes(found.Failed, false), ","))
 	case model.ChecksPending:
 		return nil, transient(fmt.Sprintf("REFUSE: checks still running: %d. Wait for them.", len(found.Pending))).detailed("checks running: " + strings.Join(namesOf(found.Pending), ","))
 	case model.ChecksNone, model.ChecksMissing, model.ChecksSkipped:
@@ -150,6 +150,29 @@ func notGreen(found model.CheckTally) string {
 	}
 
 	return line
+}
+
+// canceledNote is the line that says why canceled runs are among the failed checks, or no line when none is. It names no check.
+func canceledNote(failed []model.Check) []string {
+	count := map[model.CancelCause]int{}
+	for _, check := range failed {
+		count[check.Cause]++
+	}
+
+	var causes []string
+	if n := count[model.CancelTimeLimit]; n > 0 {
+		causes = append(causes, fmt.Sprintf("%d at the time limit of the job", n))
+	}
+
+	if n := count[model.CancelUnread]; n > 0 {
+		causes = append(causes, fmt.Sprintf("%d whose reason for the cancel cannot be read", n))
+	}
+
+	if len(causes) == 0 {
+		return nil
+	}
+
+	return []string{"        A canceled run counts as failed here: " + strings.Join(causes, ", ") + "."}
 }
 
 // passSummary says what was skipped, then how many of the checks passed.
