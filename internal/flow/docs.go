@@ -64,7 +64,7 @@ push_tag: Push a lightweight tag at a head of the clone of the project from the 
 recv: Wait for the next message of a topic on the inbox of the run. Return value, sender, id and timed_out, which is true at the deadline.
 round_cut: Cut the next round branch at the trunk tip and move the open pull requests of the old branch to it. Return lines, and a refusal ends the item.
 round_land: Merge the sync pull request of a round, pinned to the gated head and the base tip that round_sync recorded. Return state, branch, source, number, head, base_tip and reason.
-round_pass: Read the pass of this run and the open runs of its round. Return round, number, id, held, seen, acked, posted and runs. It runs only in a round item.
+round_pass: Read the pass of this run and the open runs of its round. Return round, number, id, held, seen, acked, posted and runs. It runs only in a round item. With `credentials`, the first pass fails on a base branch that does not require a pull request and the statuses beehest/gate and beehest/review.
 round_sync: Merge the trunk into a sync branch of the round branch and open a draft sync pull request. Return state, branch, source, number, head, base_tip and reason.
 run_read: Return the last run of each item in runs, in the order asked, and the number of free slots of the items queue in free.
 sandbox: Make the sandbox value for the sandbox keyword of a command step.

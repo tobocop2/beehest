@@ -819,6 +819,9 @@ func (dryForge) Login(context.Context, string) (string, error) { return dryLogin
 // pull request and a take passes.
 type dryRounds struct{}
 
+// BaseRules passes each base: a dry run has no rules to read.
+func (dryRounds) BaseRules(context.Context, string, string, string) error { return nil }
+
 func (dryRounds) Sync(context.Context, string, roundsync.Request) (roundsync.Result, error) {
 	return roundsync.Result{State: roundsync.Current}, nil
 }
