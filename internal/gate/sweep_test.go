@@ -71,7 +71,8 @@ func (m sweepMachine) start(name string) (stop func()) {
 		cmd.Wait()                                      //nolint:errcheck,gosec // a killed job has no exit status to read
 
 		// The kernel frees the lock when the last process of the group is gone, which can be after the shell is reaped.
-		assert.Eventually(m.t, func() bool { return errors.Is(syscall.Kill(-cmd.Process.Pid, 0), syscall.ESRCH) }, 20*time.Second, 10*time.Millisecond, "the job group is gone")
+		// The kill is sent again each time, because one KILL on macOS can miss a program that starts at that moment.
+		assert.Eventually(m.t, func() bool { return errors.Is(syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL), syscall.ESRCH) }, 20*time.Second, 10*time.Millisecond, "the job group is gone")
 	}
 
 	m.t.Cleanup(stop)
