@@ -47,6 +47,7 @@ done
 `
 
 // fakeMake is logged with the reports of the eight parts of cmd/beehest. Each holds one test that ran. A word <part>:<test> in SKIPPED_CMD adds a skipped test to a part.
+// FAILED_TESTS is a number of tests that fail in the first part. The other parts then print 40000 bytes.
 const fakeMake = logged + `case "$*" in
 *test-run-cmd-2*)
 	for part in 1 2 3 4 5 6 7 8; do
@@ -57,6 +58,12 @@ const fakeMake = logged + `case "$*" in
 			esac
 		done
 	done
+	if [ -n "$FAILED_TESTS" ]; then
+		awk -v n="$FAILED_TESTS" 'BEGIN { for (i = 1; i <= n; i++) print "=== FAIL: cmd/beehest TestScripts/broken" i " (0.50s)" }'
+		echo 'make: *** [Makefile:274: test-run-cmd-1] Error 1'
+		yes "a line of a part that passed" | head -c 40000
+		exit 2
+	fi
 	;;
 esac
 `
@@ -495,6 +502,36 @@ func TestItemGate_ARedRunEndsWithTheOutputOfEachFailedStep(t *testing.T) {
 	assert.Contains(t, end, "== failed: lint ==\nCAUSE-OF-lint\n")
 	assert.NotContains(t, end, "is cut")
 	assert.True(t, strings.HasSuffix(run.out, "item-gate: failed: vet lint\n"), end)
+}
+
+// beehest keeps the last 16384 bytes of the output of a command.
+const keptBytes = 16 * 1024
+
+func TestItemGate_ARedPartOfTheCommandTestsKeepsTheNameOfItsFailedTest(t *testing.T) {
+	t.Parallel()
+
+	run := runItemGate(t, map[string]string{"cmd/beehest/main.go": "package main // new\n"}, "FAILED_TESTS=1")
+
+	require.Equal(t, 1, run.code, run.out)
+	require.Greater(t, len(run.out), keptBytes)
+
+	kept := run.out[len(run.out)-keptBytes:]
+	assert.Contains(t, kept, "\n== failed tests and make targets ==\n=== FAIL: cmd/beehest TestScripts/broken1 (0.50s)\nmake: *** [Makefile:274: test-run-cmd-1] Error 1\n")
+	assert.True(t, strings.HasSuffix(kept, "item-gate: failed: command\n"), kept)
+}
+
+func TestItemGate_ALongListOfFailedTestsIsCutAndStaysInTheKeptOutput(t *testing.T) {
+	t.Parallel()
+
+	run := runItemGate(t, map[string]string{"cmd/beehest/main.go": "package main // new\n"}, "FAILED_TESTS=500")
+
+	require.Equal(t, 1, run.code, run.out)
+
+	kept := run.out[len(run.out)-keptBytes:]
+	assert.Contains(t, kept, "== failed: command ==\n")
+	assert.Contains(t, kept, "=== FAIL: cmd/beehest TestScripts/broken1 (0.50s)\n")
+	assert.NotContains(t, kept, "TestScripts/broken500 ")
+	assert.Contains(t, kept, "The list of failed tests is cut.\n")
 }
 
 func TestItemGate_AStepWhoseShellIsKilledIsRed(t *testing.T) {

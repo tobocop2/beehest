@@ -15,6 +15,7 @@
 # Every step runs, also after a red one. Each step prints the line "STEP_RESULT name=<step> rc=<code>". A line that starts with "note " names a test that did not run here.
 # go test passes a test that skips, so the last line also counts the skipped tests.
 # The output of a red run ends with the last bytes of each failed step again: beehest keeps only the end of a long output, and the fix agent reads that.
+# It ends with the names of the failed tests and make targets, which the output of a later part can push out of those last bytes.
 #
 # Environment:
 #   BEEHEST_BASE_SHA   the base commit. Empty for a head with no single base, such as a sync with the trunk: the script then runs make check.
@@ -34,6 +35,8 @@ E2E=cmd/beehest/testdata/e2e
 REPORTS=reports
 # FAILED_BYTES is the output of the failed steps that a red run prints again, shared between them. It stays under the bytes that beehest keeps of a step.
 FAILED_BYTES=12000
+# FAILED_NAMES_BYTES is the list of the failed tests after it, with the same bound in view.
+FAILED_NAMES_BYTES=2000
 
 cd "$(git rev-parse --show-toplevel)"
 
@@ -82,6 +85,13 @@ print_failed() {
 		tail -c "$room" "$log" | awk 'NR == 1 { sub(/^[\200-\277]+/, "") } { print }'
 		echo
 	done
+}
+
+# failed_names <name>...: print the line of each failed test and failed make target of the failed steps, up to FAILED_NAMES_BYTES.
+failed_names() {
+	for name in "$@"; do
+		grep -a -E '^(=== FAIL: |make(\[[0-9]+\])?: \*\*\* )' "$REPORTS/step-$name.log" || true
+	done | awk -v max="$FAILED_NAMES_BYTES" '{ size += length($0) + 1 } size <= max { print } END { if (size > max) print "The list of failed tests is cut." }'
 }
 
 # skips <report>...: name and count each test that the JUnit reports show as skipped. absent holds the names of the last report.
@@ -306,6 +316,8 @@ count=
 
 if [ -n "$failed" ]; then
 	print_failed $failed
+	names=$(failed_names $failed)
+	[ -z "$names" ] || printf '== failed tests and make targets ==\n%s\n' "$names"
 	echo "item-gate: failed:$failed$count"
 	exit 1
 fi
