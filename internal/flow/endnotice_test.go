@@ -316,7 +316,7 @@ func TestEndNotice_AStopLimitsTheTurnThatAlreadyRunsAndKeepsItsRow(t *testing.T)
 	assert.Len(t, notifyRequests(h), 1, "the next engine sends the notice")
 }
 
-// The command has no time limit of its own here, so only the stop can end it.
+// The time limit of the command is one day here, so only the stop can end it.
 func TestEndNotice_AStopOfServeCutsTheTurnThatAlreadyRuns(t *testing.T) {
 	t.Parallel()
 
