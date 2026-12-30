@@ -149,11 +149,11 @@ func (h platformHooks) scope(ctx context.Context, cmd *exec.Cmd, unit string) er
 	return nil
 }
 
-// cancelScope returns the cancel of a command in a scope: it kills the scope, then the process group.
+// cancelScope returns the cancel of a command in a scope: it kills the process group, then the scope. The group goes first, because systemctl can hang.
 func (h platformHooks) cancelScope(ctx context.Context, cmd *exec.Cmd, unit string) func() error {
 	return func() error {
+		killErr := KillGroupNoted(ctx, cmd)
 		stopErr := h.stopScope(ctx, unit)
-		killErr := KillGroup(cmd)
 
 		if stopErr == nil {
 			return killErr

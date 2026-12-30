@@ -316,7 +316,7 @@ func runStarted(ctx context.Context, start starter, dir string, argv, env []stri
 		err = child.Wait()
 	}
 
-	killLeftovers(child)
+	killLeftovers(ctx, child)
 	stop()
 
 	if err == nil && out.Cut() {
