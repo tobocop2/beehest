@@ -147,7 +147,7 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 func (c *Client) connect(ctx context.Context, state store) error {
 	c.logger, _ = newStoreLogger(state.log, c.redact, c.database)
 
-	setup, err := clientConfig(ctx, c.database, state, c.logger, opts.Progress)
+	setup, err := clientConfig(ctx, c.database, state, c.logger, c.progress)
 	if err != nil {
 		return err
 	}
