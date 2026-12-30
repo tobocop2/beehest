@@ -153,7 +153,7 @@ The queue holds only phases. Phases run on the queue `agent-steps`, or on the qu
 - Each queue has a limit over all logins: `agents.max_concurrent` for `agent-steps` and `agents.max_review_concurrent` for `reviews`.
 - With `agents.concurrency = "adaptive"`, `agents.max_concurrent` is the ceiling of the queue `agent-steps`, and the limit moves at run time between `agents.per_login` and that ceiling. One controller in the engine writes the limit to the queue row once each minute. It adds one when every login has room under its usage caps and a phase waits. It halves the limit, never below `agents.per_login`, when a phase ends at a provider limit, and it adds nothing until the reset time of that limit. A lower limit stops no running phase and starts no new one. `beehest status` shows the limit.
 - The versions up to v0.1.0-alpha.13 use a queue with the name `agents` in place of `agent-steps`. This version never writes that queue, so such a version can start again on the same store with its own limits.
-- A canceled phase keeps its slot until its agent has stopped. After 30 seconds the terminal of the engine names the agent that still runs. This wait has no limit.
+- A canceled phase keeps its slot while its agent stops. After 30 seconds the terminal of the engine names the agent that still runs. If the agent still runs after five minutes, the phase ends and gives its slot back to the queue, but the engine still counts the agent for the limit of its login and for the limit over all logins. So, while the engine runs, no login runs more agents than its limit. A step waits for a slot before it looks at the caps. If such agents fill the limit of its login, or the limit over all logins, the step starts no agent: it ends with an error that names the agent to stop and the command that goes on. With `agents.concurrency = "adaptive"`, the limit over all logins of this rule is the ceiling: below it, the step waits, and the controller counts it as a phase that waits. While a working agent holds the rest of a limit, the step waits for that agent. A step that still waits for its agent when the engine stops waits for the end of that agent.
 - The queues do not lend slots. The host never runs more than the sum of the two limits.
 - One login can run one review phase and one implement phase at once.
 
@@ -1379,6 +1379,8 @@ In the example, a pass of a stream that does not merge writes nothing to the bas
 
 On Postgres, `engine.lock` still guards the state folder of this machine. The engine also takes an advisory lock on the database, so one engine owns each database. A second engine on the same database refuses at once, even from another state folder or another machine, and says "another engine holds this database" with the host and no password. It tells the owner to stop that engine or to use another database.
 
+Every command that opens the database makes or updates the tables of the workflow library. The library takes no lock between processes, so each command takes a second advisory lock for that step, and one command at a time does it. A command waits for its turn, and the server frees the lock of a command that dies. The server can go on with the index build of that command, so the next one also waits while an index of the library is built or dropped. A `VACUUM` or an `ANALYZE` does not make it wait. After some seconds a command that waits says so.
+
 #### An engine that loses its lock on Postgres
 
 The advisory lock belongs to one connection, and the server frees the lock when that connection ends. The engine sends nothing on that connection, and no time limit of the engine closes it. A second connection asks the server every second who holds the lock:
@@ -1392,7 +1394,7 @@ When a look fails, the engine closes the connection that asks and opens a new on
 
 #### How long the server keeps the lock of a dead machine
 
-A server that hears nothing from a machine keeps its connections for about two hours by default. So a new engine would be refused for two hours after a cut of the network. The engine sets a shorter time on its two lock connections only: the server ends them 90 to 100 seconds after the last sign of life from the machine (`tcp_keepalives_idle`, `tcp_keepalives_interval`, `tcp_keepalives_count` and `tcp_user_timeout`).
+A server that hears nothing from a machine keeps its connections for about two hours by default. So a new engine would be refused for two hours after a cut of the network. beehest sets a shorter time on its lock connections only, the two of the engine and the one of the table step: the server ends them 90 to 100 seconds after the last sign of life from the machine (`tcp_keepalives_idle`, `tcp_keepalives_interval`, `tcp_keepalives_count` and `tcp_user_timeout`).
 
 The engine gives up 75 seconds after the last look that the server answered, and then kills its agents. So the agents have ended when the server frees the lock. No engine ends the session of another engine.
 
