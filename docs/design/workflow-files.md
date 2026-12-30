@@ -78,7 +78,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `recv` | Safe. | The deadline and the take of the message are recorded steps. A stop during the wait records no take, so the message stays on the inbox and the resumed run takes it. |
 | `stream` | Safe. | The deadline and the read are recorded steps. A resume returns the recorded entries and the cursor, and a crash inside the read runs it again from the same cursor. |
 | `wait` | Safe. | The deadline and the take of the answer are recorded steps. A resume waits only the time left, and a stop during the wait loses no answer. |
-| `sleep` | Safe. It rests on the library. | The wake time is the record of a DBOS sleep. A test stops the engine in the middle of a sleep, and the resumed run sleeps only the time left. |
+| `sleep` | Safe. It rests on the library. | The wake time is a record of the run. A test stops the engine in the middle of a sleep, and the resumed run sleeps only the time left. |
 | `write` with `read_back` | Safe. | The read-back runs first and finds a write that is done. |
 | `write` with no `read_back` | Parks. The run records the step `<name>/begin` before the program. A resume that finds the begin record and no record of the step asks the owner for `rerun`, `done` or `stop`. | Neither beehest nor the forge can tell if the outside system dropped the repeat. `rerun` runs the program with the same key. `done` returns `skipped` true and rc 0, and runs nothing. `stop` fails the run. A write that failed and then resumed does not park: the rewind cuts the begin record. |
 | `write` undo | The undo is a recorded step named `undo:<write step>`. A crash during the undos runs the one that has no record again with the same key. | The undo must be safe when nothing happened (see `undo`). A repeat after the effect depends on the program. |
@@ -126,8 +126,8 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `pr_merge
 `sleep(duration, name="")` pauses the run for the duration and returns a struct with one field, `slept`: the seconds that this execution slept.
 
 - `duration` is required text, such as `"90s"` or `"10m"`. It must be above zero. `beehest check workflow` and the run both refuse zero, a negative value, text that is no duration, and a missing duration.
-- The sleep is the durable sleep of the workflow library. The library records the wake time. A run that stops during the sleep and continues later sleeps only the time left, and a wake time in the past ends the sleep at once.
-- The call records the steps `sleep:<name>#<n>/start` (a marker with no value) and `sleep:<name>#<n>`, with the library record `DBOS.sleep` between them. The marker tells the call from the other sleeps of the engine. `beehest status` shows `sleeps until <time>` for a run that is in the sleep.
+- The sleep is the durable sleep of the engine. The engine records the wake time and waits for it in parts, each at most one poll long, so a sleep of the machine does not make the wait late by more than a part. A run that stops during the sleep and continues later sleeps only the time left, and a wake time in the past ends the sleep at once.
+- The call records the steps `sleep:<name>#<n>/start` (a marker with no value) and `sleep:<name>#<n>`, with the record of the wake time, `DBOS.sleep`, between them. The marker tells the call from the other sleeps of the engine. `beehest status` shows `sleeps until <time>` for a run that is in the sleep.
 - A cancel of the run ends the sleep, as it ends a wait.
 - A dry run sleeps no time. The call records its marker step `sleep:<name>#<n>/start` and returns `slept` 0, and the record `DBOS.sleep` does not appear. A dry run ends `wait` and `recv` at once in the same way (see `beehest check workflow`).
 - `sleep` records `slept` once, so a replay returns the first value. After a stop in the middle of the sleep, `slept` is the time that the second execution slept.

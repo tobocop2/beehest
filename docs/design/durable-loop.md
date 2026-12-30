@@ -23,6 +23,7 @@ The messages to a run are not in the store of DBOS. The package `internal/inbox`
 - On Postgres a trigger tells the run and the topic of each new message with `NOTIFY`. The engine has one connection that listens, outside the pool. When a lost connection comes back, every wait wakes once.
 - On SQLite the follower asks the store once a second for the messages above the last number that it saw, with one read for all waits.
 - The follower also wakes each wait whose time is over on the clock, because a timer stands still while the machine sleeps.
+- A wait on the clock alone, such as `sleep`, the wait for a login limit and the wait between two tries, records its end and waits in parts of one poll. It reads the clock after each part and reads no store.
 
 A wake only says that a read can find something. A lost wake costs time and no message: once a minute the follower reads the messages of all open waits with one query, and wakes the waits that have one they did not take. DBOS makes this read once a minute for each wait. With 1000 open waits on Postgres that cost about half as much processor time again as the rest of the engine.
 
@@ -1278,7 +1279,7 @@ These commands change the place of a gate and stop a running gate for a person. 
 
 `resume` reopens the cancelled or the failed run. Then `beehest run <item>` continues it from the last finished step. The command says that the run is queued and names `beehest run <item>`. To reopen every failed run after an outage, see [Resume many runs](#resume-many-runs-beehest-resume---failed).
 
-When the store refuses the record of a step, the step records its failure at once, under the same name at the next step id. The resume goes back to the first failed record, so the refused step runs again and no record after it stays. `beehest status <run id>` shows such a step as failed. A canceled run records no failure, and a step whose error DBOS has already recorded, also after its retries, records nothing more. If the store refuses the failure record too, the engine logs a warning. The records that DBOS writes itself (the start of a child run, `DBOS.sleep`) are outside this rule.
+When the store refuses the record of a step, the step records its failure at once, under the same name at the next step id. The resume goes back to the first failed record, so the refused step runs again and no record after it stays. `beehest status <run id>` shows such a step as failed. A canceled run records no failure, and a step whose error DBOS has already recorded, also after its retries, records nothing more. If the store refuses the failure record too, the engine logs a warning. The records that DBOS writes itself (the start of a child run) are outside this rule.
 
 `beehest resume <item>` first takes a fresh claim on the item, because the release of the old run gave the old claim back.
 

@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -267,7 +266,7 @@ func (s *script) tryAll(call string, plan commandPlan) (stepResult, error) {
 			return done, err
 		}
 
-		if _, err := dbos.Sleep(s.ctx, retryWait(plan.tries.policy, n)); err != nil {
+		if _, err := s.e.sleep(s.ctx, retryWait(plan.tries.policy, n)); err != nil {
 			return stepResult{}, err
 		}
 	}

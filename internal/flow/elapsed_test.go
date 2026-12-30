@@ -58,6 +58,7 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"debounce_test.go", "TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows", "Sub"}, 4, classLower, "the run starts at or after the cap or the window, by readings of the wall clock"},
 		{elapsedRead{"debounce_test.go", "TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows", "time.Since"}, 1, classHang, "eventTimeout, 3 minutes"},
 		{elapsedRead{"dryrun_wait_test.go", "TestDryRun_ATimedWaitWithNoAnswerEndsOnItsDeadline", "time.Since"}, 1, classHang, "under eventTimeout"},
+		{elapsedRead{"durablewait_test.go", "TestSleep_AClockThatJumpsBackDoesNotMakeTheWaitLonger", "time.Since"}, 1, classLower, "the wait lasts at least its length"},
 		{elapsedRead{"enginelock_test.go", "TestEngineLock_AReleaseEndsTheTriesToTakeTheLockAgain", "time.Since"}, 1, classHang, "soonBound, 20 s"},
 		{elapsedRead{"enginelock_test.go", "TestShutdown_ADatabaseThatDoesNotAnswerIsLeftAfterAShortTimeAndTheOutputSaysThatTheRunsStayOpen", "time.Since"}, 1, classHang, "soonBound, 20 s"},
 		{elapsedRead{"enginelock_test.go", "TestShutdown_AnEngineWhoseDatabaseAnotherEngineTookReturnsTheReasonAndItsNextStartResumesTheRun", "time.Since"}, 1, classLower, "the launch waits at least the takeover time"},

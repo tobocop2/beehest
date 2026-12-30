@@ -79,7 +79,7 @@ func (s *script) holdAtCap(name string, try, look int, stop *CapStop) error {
 
 // waitForCap is the durable sleep between two looks at a cap that stopped a step.
 func (s *script) waitForCap() error {
-	if _, err := dbos.Sleep(s.ctx, cmp.Or(s.e.deps.Clock.CapWait, capWaitFloor)); err != nil {
+	if _, err := s.e.sleep(s.ctx, cmp.Or(s.e.deps.Clock.CapWait, capWaitFloor)); err != nil {
 		return fmt.Errorf("wait for a cap of item %s to be raised: %w", s.in.Item, err)
 	}
 
