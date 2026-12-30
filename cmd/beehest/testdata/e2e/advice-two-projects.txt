@@ -12,7 +12,7 @@ exec beehestreal item add review note-1 --title 'Release note' --body-file body.
 ! exec beehestreal run note-1 review --workflow review-loop/workflow.star
 stderr 'the reviewer did not approve a draft in 3 rounds'
 # The text of the workflow file cannot name the project, so beehest says it.
-stderr 'item note-1 is in project review: the config holds 2 projects'
+stderr 'item note-1: this command named project review\. The config holds 2 projects'
 
 cp approve verdicts
 rm calls.log
@@ -28,7 +28,7 @@ cp ../approve ../verdicts
 rm ../calls.log
 advised note-1
 stdout 'item note-1 finished'
-! stderr 'name the project'
+! stderr 'named project'
 
 -- body.txt --
 Write the release note.

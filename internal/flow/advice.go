@@ -15,17 +15,15 @@ import (
 
 // RunCommand is the beehest run that goes on with id, which is an item or the id of a run. It names the project of that run.
 func (c *Client) RunCommand(id string) string {
-	var found run
-
 	row, err := c.row(id)
-	if err == nil {
-		found = run{Status: row}
-	} else if found, err = c.newest(id); err != nil {
-		return runCommand(id, "")
+	found := run{Status: row}
+
+	if err != nil {
+		found, err = c.newest(id)
 	}
 
-	in, err := found.input()
-	if err != nil {
+	in, unread := found.input()
+	if errors.Join(err, unread) != nil {
 		return runCommand(id, "")
 	}
 

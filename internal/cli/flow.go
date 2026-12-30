@@ -456,10 +456,10 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 	return err
 }
 
-// sayProject says the project of a run that did not finish. A stop text of a workflow file cannot name it, and beehest run needs it.
+// sayProject says the project that the command named, after an error. A stop text of a workflow file cannot name it, and beehest run needs it.
 func sayProject(stderr io.Writer, cfg config.Config, item, project string) {
 	// A failed write to stderr has no recovery.
-	_, _ = fmt.Fprintf(stderr, "item %s is in project %s: the config holds %d projects, so name the project after the item when you run it\n", item, project, len(cfg.Projects))
+	_, _ = fmt.Fprintf(stderr, "item %s: this command named project %s. The config holds %d projects, so name the project after the item when you run it again\n", item, project, len(cfg.Projects))
 }
 
 // sayOffLine prints the line for a run that uses the sandbox mode off. An open run continues with the mode that it stored.

@@ -749,7 +749,7 @@ func TestRun_TheProjectIsNamedOrTheOnlyOneAndNeverGuessed(t *testing.T) {
 func TestRun_ARunThatDoesNotFinishSaysItsProjectWhenTheConfigHoldsMore(t *testing.T) {
 	t.Parallel()
 
-	const said = "item 12 is in project p: the config holds 2 projects"
+	const said = "item 12: this command named project p. The config holds 2 projects"
 
 	for name, test := range map[string]struct {
 		extra bool
