@@ -71,7 +71,10 @@ func TestMain(m *testing.M) {
 
 	// The test binary also acts as the server of a fake OpenCode 2.x, for the test of a confined step that runs through its server.
 	if len(os.Args) > 2 && os.Args[1] == fakeServeArg {
-		fakeServe(os.Args[2:])
+		if err := fakeServe(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "harness fault:", err)
+			os.Exit(1)
+		}
 
 		return
 	}
