@@ -950,7 +950,7 @@ const statusHelp = "List the runs, the questions that wait for you and the runs 
 	"The hosts section lists each build host that a project declares, once, with its verdict, its load, its slot use for each class, the jobs that wait and the free disk. " +
 	"It reads each ssh host once, all hosts at the same time, and a host that gives no answer in 10 seconds shows as unreadable. A host of another provider shows n/a.\n\n" +
 	"Add --" + jsonFlag + " to the list for one JSON object with the same data: runs, schedules, days, poll, poll_not_scheduled, agents_concurrency and hosts. " +
-	"Each run has the fields id, state, item, project, question, asked, deadline, receiving, streaming, time_left_seconds, merge, sent_back, closed and stopped. " +
+	"Each run has the fields id, state, item, project, question, asked, deadline, receiving, streaming, time_left_seconds, merge, sent_back, closed, stopped and given_up. " +
 	"A field with no value is left out. Apart from the hosts section, the list reads recorded state only.\n\n" +
 	"The list also shows the figures of each local day from the last --" + daysFlag + " days (default 7, the current day included): the runs that started, the runs that ended as done, failed or canceled, and the spend of those runs with the estimate and unknown marks of the run total. " +
 	"The day is the local day of the clock of this command. A run that spans midnight counts as started on its start day and as ended on its end day. " +

@@ -53,14 +53,20 @@ func onNoticeStores(t *testing.T, test func(t *testing.T, c *storeCase)) {
 	})
 }
 
-// start starts the next engine. A Postgres database takes it once the server freed the lock of the engine before it.
-func (c *storeCase) start(t *testing.T) *Engine {
+// next readies the store for the next engine or client. A Postgres database takes it once the server freed the lock of the engine before it.
+func (c *storeCase) next(t *testing.T) {
 	t.Helper()
 
 	if c.postgres {
 		soon(t, func() bool { return lockSession(t, c.database) == 0 }, "the server frees the lock")
 		c.opts.Database = sameDatabase(t, c.database)
 	}
+}
+
+// start starts the next engine.
+func (c *storeCase) start(t *testing.T) *Engine {
+	t.Helper()
+	c.next(t)
 
 	return started(t, c.harness)
 }
@@ -121,6 +127,83 @@ func (c *storeCase) outOfAttempts(t *testing.T, ids ...string) {
 	}
 }
 
+// agentJob is the job of the first agent of the run, and its status.
+func (c *storeCase) agentJob(t *testing.T) (id string, status dbos.WorkflowStatusType) {
+	t.Helper()
+
+	const query = "SELECT workflow_uuid, status FROM %sworkflow_status WHERE name = '" + phaseName + "' ORDER BY created_at LIMIT 1"
+
+	if !c.postgres {
+		require.NoError(t, sqlOf(t, c.harness).QueryRowContext(t.Context(), fmt.Sprintf(query, "")).Scan(&id, &status))
+
+		return id, status
+	}
+
+	conn, err := pgx.Connect(t.Context(), c.database.URL())
+	require.NoError(t, err)
+
+	defer func() { _ = conn.Close(t.Context()) }()
+
+	require.NoError(t, conn.QueryRow(t.Context(), fmt.Sprintf(query, "dbos.")).Scan(&id, &status))
+
+	return id, status
+}
+
+// resumeFinishes resumes the given-up run once, as the notice says, and waits for its end.
+func (c *storeCase) resumeFinishes(t *testing.T) {
+	t.Helper()
+
+	c.agents.hangAt = 0
+	require.NoError(t, c.client(t, testVersion).Resume(testItem))
+	soon(t, func() bool {
+		now := c.status(t, testRun)
+
+		return now == dbos.WorkflowStatusSuccess || now == dbos.WorkflowStatusError
+	}, "the resumed run ends")
+	assert.Equal(t, dbos.WorkflowStatusSuccess, c.status(t, testRun), "the first resume finishes the run")
+}
+
+func TestGivenUp_TheResumeAfterTheAgentJobEndedFinishesTheRun(t *testing.T) {
+	t.Parallel()
+
+	onNoticeStores(t, func(t *testing.T, c *storeCase) {
+		t.Helper()
+
+		c.open(t, testItem)
+		c.outOfAttempts(t, testRun)
+
+		engine := c.start(t)
+		soon(t, c.givenUp(t, testRun), "the library gives the run up")
+		soon(t, func() bool {
+			_, status := c.agentJob(t)
+
+			return status == dbos.WorkflowStatusError
+		}, "the job ends by itself, its claim lost")
+
+		c.resumeFinishes(t)
+		require.NoError(t, engine.Shutdown(t.Context()))
+	})
+}
+
+func TestGivenUp_TheResumeOfARunAndAJobThatWereGivenUpTogetherFinishesTheRun(t *testing.T) {
+	t.Parallel()
+
+	onNoticeStores(t, func(t *testing.T, c *storeCase) {
+		t.Helper()
+
+		c.open(t, testItem)
+		job, _ := c.agentJob(t)
+		c.outOfAttempts(t, testRun, job)
+
+		engine := c.start(t)
+		soon(t, c.givenUp(t, testRun), "the library gives the run up")
+		soon(t, c.givenUp(t, job), "the library gives the job up")
+
+		c.resumeFinishes(t)
+		require.NoError(t, engine.Shutdown(t.Context()))
+	})
+}
+
 func (c *storeCase) givenUp(t *testing.T, id string) func() bool {
 	t.Helper()
 
@@ -157,7 +240,8 @@ func TestGivenUp_ALaterPassOfARoundGivesANoticeAndGetsItsClaimReleased(t *testin
 
 		// The two commands that the notice names work on such a pass.
 		c.agents.hangAt = 0
-		engine = c.start(t)
+		c.next(t)
+		engine = c.engineWith(t, func(e *Engine) { e.deps.Clock.Release = time.Second })
 		require.NoError(t, c.client(t, testVersion).CancelRun(pass))
 		_, err := engine.Run(testRound, testProject)
 		assert.NoError(t, err)
@@ -183,6 +267,19 @@ func TestGivenUp_AParentAndItsChildThatAreGivenUpTogetherAreBothNamedAndTheResum
 		texts := strings.Join(noticeTexts(c.harness), "\n")
 		assert.Contains(t, texts, "Item "+testItem+" ")
 		assert.Contains(t, texts, "1 more stopped for good", "the two runs share one notice")
+
+		c.agents.hangAt = 0
+		c.next(t)
+		require.NoError(t, c.client(t, testVersion).Resume(testItem))
+		c.next(t)
+		require.NoError(t, c.client(t, testVersion).Resume("21"))
+
+		engine = c.start(t)
+		for _, id := range []string{testRun, "item-21-r1"} {
+			soon(t, func() bool { return c.status(t, id) == dbos.WorkflowStatusSuccess }, id+" finishes")
+		}
+
+		require.NoError(t, engine.Shutdown(t.Context()))
 	})
 }
 
@@ -241,6 +338,56 @@ func TestGivenUp_ALookAtTheMomentOfAResumeLeavesTheClaimOfTheResume(t *testing.T
 	require.NoError(t, err)
 	assert.NotContains(t, resumed.Attributes, givenUpAttribute, "the look writes nothing on the resumed run")
 	assert.Empty(t, pendingRuns(t, engine.ledger))
+	require.NoError(t, engine.Shutdown(t.Context()))
+}
+
+func TestGivenUp_ALookLeavesARunThatWasGivenUpAgainForTheNextLook(t *testing.T) {
+	t.Parallel()
+
+	var logged bytes.Buffer
+
+	h := noticeHarness(t)
+	engine := unrecorded(t, h, &logged)
+	client := h.client(t, testVersion)
+
+	var looked <-chan struct{}
+
+	require.NoError(t, client.underProbe(func() error {
+		looked = inBackground(engine.recordGivenUp)
+		// The look lists the run and waits for the lock well inside this time.
+		select {
+		case <-looked:
+		case <-time.After(time.Second):
+		}
+
+		storeExec(t, h, "UPDATE workflow_status SET completed_at = completed_at + 1 WHERE workflow_uuid = '"+testRun+"'")
+
+		return nil
+	}))
+	<-looked
+
+	assert.Empty(t, h.life.releasedBy(), "the look releases nothing for a give-up that it did not list")
+	assert.Empty(t, pendingRuns(t, engine.ledger))
+	require.NoError(t, engine.Shutdown(t.Context()))
+}
+
+func TestGivenUp_ALookWritesNothingOnARunThatWasNotGivenUp(t *testing.T) {
+	t.Parallel()
+
+	h := noticeHarness(t)
+	engine := started(t, h)
+	require.Error(t, runFlowText(t, engine, testItem, noticeFailFlow))
+	// A later run of the item replaced the failed one.
+	execStore(t, engine, fmt.Sprintf("INSERT INTO workflow_status (workflow_uuid, status, name) VALUES ('%s', '%s', '%s')", runID(testItem, 2), dbos.WorkflowStatusSuccess, itemName))
+
+	before := h.life.releasedBy()
+	engine.recordGivenUp()
+
+	row, err := engine.workflowRow(testRun)
+	require.NoError(t, err)
+	assert.Equal(t, dbos.WorkflowStatusError, row.Status)
+	assert.NotContains(t, row.Attributes, givenUpAttribute)
+	assert.Equal(t, before, h.life.releasedBy())
 	require.NoError(t, engine.Shutdown(t.Context()))
 }
 
