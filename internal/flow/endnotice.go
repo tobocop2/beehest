@@ -270,7 +270,7 @@ func (e *Engine) runEndOf(row ledger.Notice, status dbos.WorkflowStatus) (one ru
 	}
 
 	if one.run.givenUp() {
-		return e.givenUpEnd(one)
+		return givenUpEnd(one)
 	}
 
 	switch state := settledState(one.run); state {

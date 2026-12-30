@@ -105,6 +105,7 @@ func TestGivenUp_AResumedRunThatIsGivenUpAgainGivesASecondNotice(t *testing.T) {
 	givesUp(t, h, testRun)
 
 	assert.Equal(t, []string{givenUpText, givenUpText}, noticeTexts(h))
+	assert.Equal(t, []string{testOwner + testItem, testOwner + testItem + "#2"}, h.life.releasedBy(), "the second release is the one of the claim of the resume")
 }
 
 func TestGivenUp_TheTickOfARunningEngineSendsTheNotice(t *testing.T) {
@@ -164,15 +165,16 @@ func givenUpChild(t *testing.T, gatherArgs string, parent dbos.WorkflowStatusTyp
 	return h
 }
 
-func TestGivenUp_AChildOfAParentThatFailsSendsNoNoticeOfItsOwnAndTheResumeOfTheParentGoesOn(t *testing.T) {
+func TestGivenUp_AChildOfAParentThatFailsSendsItsOwnNoticeBesideThatOfTheParentAndTheResumeOfTheParentGoesOn(t *testing.T) {
 	t.Parallel()
 
 	h := givenUpChild(t, `fail = "raise", `, dbos.WorkflowStatusError)
 
-	texts := noticeTexts(h)
-	require.Len(t, texts, 1)
-	assert.Contains(t, texts[0], "Item "+testItem+" failed: ")
-	assert.Contains(t, texts[0], "item 21 did not finish")
+	texts := strings.Join(noticeTexts(h), "\n")
+	assert.Len(t, noticeTexts(h), 2)
+	assert.Contains(t, texts, "Item "+testItem+" failed: ")
+	assert.Contains(t, texts, "item 21 did not finish")
+	assert.Contains(t, texts, strings.ReplaceAll(givenUpText, " "+testItem+" ", " 21 "))
 
 	require.NoError(t, h.client(t, testVersion).Resume(testItem))
 	engine := started(t, h)
@@ -398,43 +400,6 @@ func TestGivenUp_ALedgerThatFailsLeavesTheGiveUpForTheNextLook(t *testing.T) {
 	require.NoError(t, engine.Shutdown(t.Context()))
 }
 
-func TestGivenUp_ARunWhoseParentCannotBeReadKeepsItsNotice(t *testing.T) {
-	t.Parallel()
-
-	var logged bytes.Buffer
-
-	h := noticeHarness(t)
-	engine := unrecorded(t, h, &logged)
-	require.Equal(t, []string{testRun}, recordedRows(t, engine))
-
-	rows, err := engine.ledger.Notices(t.Context())
-	require.NoError(t, err)
-	runs, err := engine.runsByID(rows)
-	require.NoError(t, err)
-
-	execStore(t, engine, `ALTER TABLE workflow_status RENAME COLUMN queue_name TO queue_away`)
-	_, open := engine.runEndOf(rows[0], runs[testRun])
-	execStore(t, engine, `ALTER TABLE workflow_status RENAME COLUMN queue_away TO queue_name`)
-
-	assert.True(t, open)
-	assert.Contains(t, logged.String(), "queue_name")
-	require.NoError(t, engine.Shutdown(t.Context()))
-}
-
-func TestGivenUp_AChildWhoseParentIsGoneHasNoParentThatEnded(t *testing.T) {
-	t.Parallel()
-
-	h := givenUpChild(t, "", dbos.WorkflowStatusSuccess)
-	storeExec(t, h, "DELETE FROM workflow_status WHERE workflow_uuid = '"+testRun+"'")
-	engine := started(t, h)
-
-	ended, err := engine.parentEnded("item-21-r1")
-
-	require.NoError(t, err)
-	assert.False(t, ended)
-	require.NoError(t, engine.Shutdown(t.Context()))
-}
-
 func TestGivenUp_ARunThatALaterRunReplacedGetsNoReleaseAndNoNotice(t *testing.T) {
 	t.Parallel()
 
@@ -457,7 +422,7 @@ func TestGivenUp_ARunWhoseItemCannotBeListedIsLeftForTheNextLook(t *testing.T) {
 	h := noticeHarness(t)
 	engine := unrecorded(t, h, &logged)
 	whole := engine.ctx
-	engine.ctx = &failingRead{Context: whole, at: 2}
+	engine.ctx = failingRunsRead{Context: whole}
 
 	assert.Empty(t, recordedRows(t, engine))
 

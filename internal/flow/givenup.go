@@ -3,6 +3,8 @@ package flow
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -36,9 +38,13 @@ func (e *Engine) recordGivenUp() {
 		return
 	}
 
+	// One time limit holds all releases of a look, so a stop does not wait for each run. The next look takes the runs that are left.
+	ctx, cancel := ReleaseDeps{Clock: e.deps.Clock}.limit(context.WithoutCancel(e.ctx))
+	defer cancel()
+
 	for _, row := range rows {
-		if !giveUpRecorded(row) {
-			e.warnNotices(e.recordOneGivenUp(row))
+		if !giveUpRecorded(row) && ctx.Err() == nil {
+			e.warnNotices(e.recordOneGivenUp(ctx, row))
 		}
 	}
 }
@@ -46,19 +52,20 @@ func (e *Engine) recordGivenUp() {
 // recordOneGivenUp releases the claim of the run of the row, so the resume that the notice names can take the item, and records the notice.
 // The worktree stays for that resume. A run that a later run of its item replaced gets neither: beehest resume continues the later run.
 // The mark comes last, so an engine that stops before it does the work again.
-func (e *Engine) recordOneGivenUp(row dbos.WorkflowStatus) error {
+func (e *Engine) recordOneGivenUp(ctx context.Context, row dbos.WorkflowStatus) error {
 	in, err := run{Status: row}.input()
 	if err != nil {
 		return err
 	}
 
-	last, _, err := latestRun(e.store(), in.Item)
+	later, err := replaced(e.store(), row.ID, in.Item)
 	if err != nil {
 		return err
 	}
 
-	if last.Status.ID == row.ID {
-		if err = e.releaseAndRecord(row.ID, in); err != nil {
+	if !later {
+		resumed, err := e.releaseAndRecord(ctx, row, in)
+		if err != nil || resumed {
 			return err
 		}
 	}
@@ -66,15 +73,25 @@ func (e *Engine) recordOneGivenUp(row dbos.WorkflowStatus) error {
 	return dbos.SetWorkflowAttributes(e.ctx, row.ID, map[string]any{givenUpAttribute: giveUpMark(row)}, dbos.WithMergeAttributes())
 }
 
-// releaseAndRecord releases the claim of the run and records its notice when the project has a notify command.
-func (e *Engine) releaseAndRecord(id string, in ItemInput) error {
-	e.releaseGivenUp(id, in)
-
-	if len(e.facts(in.Project).Notify) == 0 {
-		return nil
+// replaced reports whether a later run of the item took the place of the run with the id. A later run is an attempt, or a pass of a round.
+func replaced(c storeView, id, item string) (bool, error) {
+	rows, err := c.List(dbos.WithFilterWorkflowIDPrefix(runPrefixes(item)...), dbos.WithFilterName(itemName))
+	if err != nil {
+		return false, fmt.Errorf("list the runs of item %s: %w", item, err)
 	}
 
-	return e.recordNotice(e.noticeCtx, id, in)
+	return slices.ContainsFunc(rows, newerThan(id, item, rows)), nil
+}
+
+// releaseAndRecord releases the claim of the run of the row and records its notice when the project has a notify command.
+// It does neither for a run that a person resumed since the look listed it.
+func (e *Engine) releaseAndRecord(ctx context.Context, row dbos.WorkflowStatus, in ItemInput) (resumed bool, err error) {
+	resumed, err = e.releaseGivenUp(ctx, row, in)
+	if err != nil || resumed || len(e.facts(in.Project).Notify) == 0 {
+		return resumed, err
+	}
+
+	return false, e.recordNotice(ctx, row.ID, in)
 }
 
 // giveUpMark is the time of the last give-up of the run of the row, as givenUpAttribute holds it.
@@ -88,58 +105,37 @@ func giveUpRecorded(row dbos.WorkflowStatus) bool {
 }
 
 // givenUpEnd is the end of a run that was given up. It stays open until its give-up is recorded, so no notice goes out before the claim is released.
-// The state stays empty, so the run sends nothing, when its parent failed or stopped: the parent sends the notice.
-func (e *Engine) givenUpEnd(one runEnd) (runEnd, bool) {
+func givenUpEnd(one runEnd) (runEnd, bool) {
 	if !giveUpRecorded(one.run.Status) {
 		return one, true
 	}
 
-	told, err := e.parentEnded(one.row.Run)
-	if err != nil {
-		e.warnNotices(err)
-
-		return one, true
-	}
-
-	if !told {
-		one.state, one.cause = runFailed, givenUpCause
-	}
+	one.state, one.cause = runFailed, givenUpCause
 
 	return one, false
 }
 
-// parentEnded reports whether the run has a parent that failed or stopped.
-func (e *Engine) parentEnded(id string) (bool, error) {
-	rows, err := e.store().List(dbos.WithFilterWorkflowIDs(id), dbos.WithFilterLoadInput(true))
-	if err != nil || len(rows) == 0 {
-		return false, err
-	}
+// releaseGivenUp releases the claim of the run of the row. It holds probe.lock, which a beehest resume holds while it takes the item, and reads the run again under it.
+// A run that is not given up any more, or was given up again, keeps its claim, and resumed is true. A release that fails is logged: the claim then ends with its lease.
+func (e *Engine) releaseGivenUp(ctx context.Context, row dbos.WorkflowStatus, in ItemInput) (resumed bool, err error) {
+	err = e.asClient().underProbe(func() error {
+		now, unread := e.workflowRow(row.ID)
+		if unread != nil {
+			return unread
+		}
 
-	in, err := run{Status: rows[0]}.input()
-	if err != nil || in.Parent == "" {
-		return false, err
-	}
+		if resumed = !(run{Status: now}).givenUp() || giveUpMark(now) != giveUpMark(row); resumed {
+			return nil
+		}
 
-	parents, err := e.statusByID([]string{in.Parent})
-	if err != nil || parents[in.Parent].ID == "" {
-		return false, err
-	}
+		if released := e.releaseSaved(ctx, row.ID, in); released != nil && !errors.Is(released, errNoOwner) {
+			e.logger.WarnContext(ctx, "cannot release the item of a run that was given up", "item", in.Item, "error", released)
+		}
 
-	state := settledState(run{Status: parents[in.Parent]})
+		return nil
+	})
 
-	return state == runFailed || state == runStopped, nil
-}
-
-// releaseGivenUp releases the claim of the run that was given up. It holds probe.lock, so no beehest resume claims the item in between.
-// A release that fails is logged: the claim then ends with its lease.
-func (e *Engine) releaseGivenUp(id string, in ItemInput) {
-	ctx, cancel := ReleaseDeps{Clock: e.deps.Clock}.limit(context.WithoutCancel(e.ctx))
-	defer cancel()
-
-	err := e.asClient().underProbe(func() error { return e.releaseSaved(ctx, id, in) })
-	if err != nil && !errors.Is(err, errNoOwner) {
-		e.logger.Warn("cannot release the item of a run that was given up", "item", in.Item, "error", err)
-	}
+	return resumed, err
 }
 
 // releaseSaved releases the claim with the token that the run saved.
@@ -168,8 +164,8 @@ func (c *Client) givenUpNote(row dbos.WorkflowStatus) (string, error) {
 	note := givenUpHappened
 
 	if in, unread := given.input(); unread == nil {
-		last, _, err := latestRun(c.store(), in.Item)
-		if err != nil || last.Status.ID != row.ID {
+		later, err := replaced(c.store(), row.ID, in.Item)
+		if err != nil || later {
 			return note, err
 		}
 
