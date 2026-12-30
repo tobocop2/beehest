@@ -1,0 +1,38 @@
+# The config holds two projects, so beehest run needs the project. Each command that beehest names is one that it accepts.
+isolate
+
+example review-loop/workflow.star
+example review-loop/project.star config/projects/review.star
+example review-loop/prompts/draft.md
+example review-loop/prompts/review.md
+example review-loop/prompts/revise.md
+reviewfakes
+
+exec beehestreal item add review note-1 --title 'Release note' --body-file body.txt
+! exec beehestreal run note-1 review --workflow review-loop/workflow.star
+stderr 'the reviewer did not approve a draft in 3 rounds'
+# The text of the workflow file cannot name the project, so beehest says it.
+stderr 'item note-1 is in project review: the config holds 2 projects'
+
+cp approve verdicts
+rm calls.log
+cd review-loop
+exec beehestreal resume note-1
+stdout 'Run beehest run note-1 review to continue it'
+exec beehestreal cancel note-1
+exec beehestreal run note-1 review
+stdout 'item note-1 finished'
+
+! exec beehestreal resume note-1
+advised note-1
+stdout 'item note-1 finished'
+! stderr 'name the project'
+
+-- body.txt --
+Write the release note.
+-- verdicts --
+changes
+changes
+changes
+-- approve --
+approve

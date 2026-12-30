@@ -405,7 +405,7 @@ func (e *Engine) callFiles(in PhaseInput) (string, error) {
 func (e *Engine) checkOutputFile(in PhaseInput) error {
 	if derived := outputFile(e.dir, in.Item, in.Call); len(in.Outputs) > 0 && in.OutputFile != derived {
 		return fmt.Errorf("the agent phase of item %s names the output file %s, and the output file of this item and step is %s. The agent did not start. %s",
-			in.Item, in.OutputFile, derived, startOverStep(in.Run, in.Item))
+			in.Item, in.OutputFile, derived, startOverStep(in.Run, in.Item, in.Project))
 	}
 
 	return nil
@@ -624,7 +624,7 @@ func (e *Engine) agentQueue(noEdits bool) dbos.Queue { //nolint:ireturn // the q
 func (e *Engine) queuePhase(ctx dbos.Context, in PhaseInput) (PhaseOutput, error) {
 	in.Run, in.StateID = workflowID(ctx), stateID(ctx)
 
-	if _, err := e.claimed(in.Run, in.Item); err != nil {
+	if _, err := e.claimed(in.Run, in.Item, in.Project); err != nil {
 		return PhaseOutput{}, err
 	}
 
@@ -747,7 +747,7 @@ func phaseEnd(in PhaseInput, out PhaseOutput, now time.Time) error {
 
 // noteAndNext is the note of a failed phase with the command that works after it. A note that ends with the advice of a refused step cap names that command itself.
 func noteAndNext(in PhaseInput, note string) string {
-	next, isPass := failedPassStep(in.Run, in.Item)
+	next, isPass := failedPassStep(in.Run, in.Item, in.Project)
 
 	switch {
 	case strings.Contains(note, agent.StepCapResume) && isPass:
@@ -756,7 +756,7 @@ func noteAndNext(in PhaseInput, note string) string {
 		return strings.ReplaceAll(note, "<item>", in.Item)
 	}
 
-	return strings.TrimSuffix(note, ".") + ". " + causeStep(in.Run, in.Item)
+	return strings.TrimSuffix(note, ".") + ". " + causeStep(in.Run, in.Item, in.Project)
 }
 
 // failedStep names the step in the error of a phase. A run that a limit ended has the name of its call too, because the limit of one step is what the owner changes.

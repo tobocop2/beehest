@@ -3,10 +3,11 @@ package main
 import (
 	"flag"
 	"io"
-	"regexp"
 	"strings"
+	"testing"
 
 	"github.com/rogpeppe/go-internal/testscript"
+	"github.com/stretchr/testify/assert"
 )
 
 // cmdAdvised is "advised [-after <text>] [-answer <text>] <item>": it runs each command that the error of the last command names, as written and in the order of the text.
@@ -35,15 +36,17 @@ func cmdAdvised(ts *testscript.TestScript, _ bool, args []string) {
 	}
 }
 
+// commandEnd are the words that follow a command in the sentence of a hint and are no part of it.
+var commandEnd = map[string]bool{"to": true, "again": true, "or": true, "and": true}
+
 // advisedCommands reads the commands that the last error names, each as the words that follow beehest.
 func advisedCommands(ts *testscript.TestScript, item, after string) [][]string {
 	// A stop text names the plain resume as the command that does not help, so it is no advice.
 	said := strings.ReplaceAll(ts.ReadFile("stderr"), "plain beehest resume", "plain resume")
-	named := regexp.MustCompile(`beehest (run|resume|cancel)(?: (` + regexp.QuoteMeta(item) + `|<item>|for the item))?((?: --[a-z-]+)*)`)
 	advice := ""
 
 	for line := range strings.Lines(said) {
-		if named.MatchString(line) {
+		if len(commandsOf(line, item)) > 0 {
 			advice = line
 		}
 	}
@@ -52,20 +55,59 @@ func advisedCommands(ts *testscript.TestScript, item, after string) [][]string {
 		advice = rest
 	}
 
-	var commands [][]string
-
-	for _, call := range named.FindAllStringSubmatch(advice, -1) {
-		words := []string{call[1]}
-		if call[2] != "" {
-			words = append(words, item)
-		}
-
-		commands = append(commands, append(words, strings.Fields(call[3])...))
-	}
-
+	commands := commandsOf(advice, item)
 	if len(commands) == 0 {
 		ts.Fatalf("the error names no command: %s", said)
 	}
 
 	return commands
+}
+
+// commandsOf returns each command that the text names, as the words that follow beehest. A command ends at a punctuation mark or at a word of commandEnd,
+// so each word of it is run as written: a wrong item, a wrong word after the item and a command that beehest does not have all make the run fail.
+// The placeholders "<item>" and "for the item" stand for item.
+func commandsOf(text, item string) [][]string {
+	text = strings.ReplaceAll(text, "for the item", item)
+	text = strings.ReplaceAll(text, "<item>", item)
+
+	var commands [][]string
+
+	parts := strings.Split(text, "beehest ")
+	for _, part := range parts[1:] {
+		var words []string
+
+		for _, word := range strings.Fields(part) {
+			bare := strings.TrimRight(word, ".,;:)\"'")
+			if commandEnd[bare] {
+				break
+			}
+
+			words = append(words, bare)
+
+			if bare != word {
+				break
+			}
+		}
+
+		if len(words) > 0 {
+			commands = append(commands, words)
+		}
+	}
+
+	return commands
+}
+
+func TestCommandsOf_ReadsEachWordOfEachCommand(t *testing.T) {
+	t.Parallel()
+
+	for said, want := range map[string][][]string{
+		"Run beehest run day-3 shop to start again":                  {{"run", "day-3", "shop"}},
+		"Run beehest run day-3x to start again":                      {{"run", "day-3x"}},
+		"Run beehest run day-3 now please.":                          {{"run", "day-3", "now", "please"}},
+		"run beehest redo day-3, then beehest run day-3.":            {{"redo", "day-3"}, {"run", "day-3"}},
+		"Run beehest resume day-3 --on-this-build to continue it":    {{"resume", "day-3", "--on-this-build"}},
+		"run beehest resume <item>, then beehest cancel for the item": {{"resume", "day-3"}, {"cancel", "day-3"}},
+	} {
+		assert.Equal(t, want, commandsOf(said, "day-3"), said)
+	}
 }

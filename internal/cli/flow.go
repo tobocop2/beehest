@@ -106,6 +106,8 @@ type Starting interface {
 	OpenRun(item string) (flow.OpenRun, error)
 	// CheckStart returns the refusal that a start of the item on an engine of the command would give, and changes nothing.
 	CheckStart(ctx context.Context, item, project, file string, options ...flow.RunOption) error
+	// RunCommand is the beehest run that goes on with the item or the run.
+	RunCommand(id string) string
 	// JoinRun gives the item to the engine that holds the state folder and waits for its result.
 	JoinRun(ctx context.Context, item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
 }
@@ -446,7 +448,18 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 	// A folder without a workflow file may still hold an open run, which continues with the file that it pinned. runItem decides.
 	opts.OverCap = overCap
 
-	return f.runItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file)
+	err = f.runItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file)
+	if err != nil && len(cfg.Projects) > 1 {
+		sayProject(cmd.ErrOrStderr(), cfg, args[0], project)
+	}
+
+	return err
+}
+
+// sayProject says the project of a run that did not finish. A stop text of a workflow file cannot name it, and beehest run needs it.
+func sayProject(stderr io.Writer, cfg config.Config, item, project string) {
+	// A failed write to stderr has no recovery.
+	_, _ = fmt.Fprintf(stderr, "item %s is in project %s: the config holds %d projects, so name the project after the item when you run it\n", item, project, len(cfg.Projects))
 }
 
 // sayOffLine prints the line for a run that uses the sandbox mode off. An open run continues with the mode that it stored.
@@ -1568,7 +1581,7 @@ func (f flowCommands) resume(cmd *cobra.Command, flag string, many *manyResume, 
 				return err
 			}
 
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "The run of item %s is queued. Run beehest run %s to continue it.\n", args[0], args[0])
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "The run of item %s is queued. Run %s to continue it.\n", args[0], client.RunCommand(args[0]))
 
 			return err
 		})
@@ -1598,7 +1611,7 @@ func forkRun(out io.Writer, client Steering, run, step, varsFile string) error {
 		return err
 	}
 
-	_, err = fmt.Fprintf(out, "Forked %s from %s as %s. Run beehest run for the item to continue it.\n", run, step, id)
+	_, err = fmt.Fprintf(out, "Forked %s from %s as %s. Run %s to continue it.\n", run, step, id, client.RunCommand(id))
 
 	return err
 }

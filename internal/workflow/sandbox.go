@@ -41,7 +41,7 @@ func (c Checker) CheckSandboxNone(file, project string, mode model.SandboxMode) 
 	var found []Diagnostic
 
 	for _, at := range c.scan(file).noneSandboxes {
-		at.Text = "sandbox is None, and project " + project + " has the sandbox on, so the run refuses this step. Write sandbox = sandbox(network = [...]) on the step, or set sandbox = \"off\" in the project file. Then run beehest run for the item. If the last run of the item failed, run beehest cancel <item>, then beehest run <item>."
+		at.Text = "sandbox is None, and project " + project + " has the sandbox on, so the run refuses this step. Write sandbox = sandbox(network = [...]) on the step, or set sandbox = \"off\" in the project file. Then run beehest run <item> " + project + ". If the last run of the item failed, run beehest cancel <item> first."
 		found = append(found, at)
 	}
 

@@ -162,6 +162,7 @@ func TestWriters_AProjectWithNoCredentialsRunsGhWithTheLoginOfTheOwnerAndOneWith
 	_, err = roles.runner(model.Project{Name: "p", Credentials: map[model.Role]model.Credential{model.RoleWriter: {File: "f"}}})
 	require.ErrorIs(t, err, reach.ErrNotLoaded)
 	require.ErrorContains(t, err, "project p")
+	require.ErrorContains(t, err, "start it with beehest serve")
 }
 
 func TestWriters_TheGhRunnerOfAProjectWithCredentialsGetsOnlyItsRoleEnvironment(t *testing.T) {

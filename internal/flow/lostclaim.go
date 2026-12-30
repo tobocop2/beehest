@@ -23,8 +23,8 @@ var errGateCut = errors.Join(gatepkg.ErrCanceled, host.ErrCanceled)
 // stopLostGates cancels the gates of a run that lost its claim, as a cancel by the user does. It runs when the work of the run has ended, so the run queues no gate after it.
 // The run stays open until the store took the cancel. An engine that no longer owns the run cancels nothing: the gates belong to the engine that continues the run.
 // A stop of the engine is no loss: the next engine waits for the gates.
-func (e *Engine) stopLostGates(ctx dbos.Context, run, item string) {
-	if _, lost := e.claimed(run, item); lost == nil {
+func (e *Engine) stopLostGates(ctx dbos.Context, run, item, project string) {
+	if _, lost := e.claimed(run, item, project); lost == nil {
 		return
 	}
 

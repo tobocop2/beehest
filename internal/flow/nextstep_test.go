@@ -315,12 +315,12 @@ func TestStuckJobStep_ACommandJobResumesAndAJobUnderNoItemRunNamesNoCommand(t *t
 func TestAdvice_APassNeverNamesACommandThatAPassRefuses(t *testing.T) {
 	t.Parallel()
 
-	parent := parentRun{testPass, testRound}
+	parent := parentRun{testPass, testRound, testProject}
 
 	for name, tc := range map[string]struct{ got, want string }{
-		"the usage read":     {resumeStep(testPass, testRound, "when the usage read works"), endThePass + " when the usage read works"},
-		"a lost claim":       {claimStep(testPass, testRound), endThePass},
-		"a changed file":     {newFileStep(testPass, testRound), endThePass + " with the changed file"},
+		"the usage read":     {resumeStep(testPass, testRound, testProject, "when the usage read works"), endThePass + " when the usage read works"},
+		"a lost claim":       {claimStep(testPass, testRound, testProject), endThePass},
+		"a changed file":     {newFileStep(testPass, testRound, testProject), endThePass + " with the changed file"},
 		"a child":            {childStep(parent, "21", false), "Run beehest cancel 21, so that item 21 starts again too. " + endThePass},
 		"a canceled child":   {childStep(parent, "21", true), "It was canceled by hand. " + endThePass},
 		"a cap":              {capStep(testPass), "restart beehest, run beehest cancel --run " + testPass + " and start the item of the round again. The new run starts from the first step"},

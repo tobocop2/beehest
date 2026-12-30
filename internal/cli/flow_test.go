@@ -296,6 +296,9 @@ func (s *fakeSteering) CheckStart(_ context.Context, item, project, file string,
 	return s.startRefusal
 }
 
+// RunCommand names the project p for every item and run.
+func (s *fakeSteering) RunCommand(id string) string { return "beehest run " + id + " p" }
+
 // OpenRun returns the open run that the test set: a pinned file, or openRun with the stored mode openMode. The mode is the one that the real function gives.
 func (s *fakeSteering) OpenRun(_ string) (flow.OpenRun, error) {
 	if err := cmp.Or(s.pinnedErr, s.openErr); err != nil {
@@ -739,6 +742,39 @@ func TestRun_TheProjectIsNamedOrTheOnlyOneAndNeverGuessed(t *testing.T) {
 			for _, want := range test.wantErr {
 				assert.Contains(t, stderr, want)
 			}
+		})
+	}
+}
+
+func TestRun_ARunThatDoesNotFinishSaysItsProjectWhenTheConfigHoldsMore(t *testing.T) {
+	t.Parallel()
+
+	const said = "item 12 is in project p: the config holds 2 projects"
+
+	for name, test := range map[string]struct {
+		extra bool
+		set   func(*flowRig)
+		args  []string
+		says  bool
+	}{
+		"a failed run":          {true, func(r *flowRig) { r.runner.runErr = errFake }, []string{"run", "12", "p"}, true},
+		"a stopped run":         {true, func(r *flowRig) { r.runner.stopped = &flow.Stopped{Step: "check", RC: 2} }, []string{"run", "12", "p"}, true},
+		"a finished run":        {true, func(*flowRig) {}, []string{"run", "12", "p"}, false},
+		"the only project":      {false, func(r *flowRig) { r.runner.runErr = errFake }, []string{"run", "12"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			if test.extra {
+				writeConfig(t, rig.dir, "projects/q.star", validProject)
+			}
+
+			test.set(rig)
+
+			_, _, stderr := rig.execute(t.Context(), test.args...)
+
+			assert.Equal(t, test.says, strings.Contains(stderr, said), stderr)
 		})
 	}
 }

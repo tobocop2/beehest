@@ -464,7 +464,7 @@ func (s *script) requireIdentity(a agentArgs, identity agent.GitIdentity) error 
 		return nil
 	}
 
-	next := afterFailure(workflowID(s.ctx), s.in.Item)
+	next := afterFailure(workflowID(s.ctx), s.in.Item, s.in.Project)
 	if identity.Err != nil {
 		return fmt.Errorf("%w. The agent did not start. Repair the git config of %s. %s", identity.Err, a.dir, next)
 	}
@@ -862,7 +862,7 @@ func refuseCostOnFree(in PhaseInput, ended PhaseOutput) error {
 	}
 
 	return fmt.Errorf("REFUSE: the fallback runner %s with model %s is declared free, and the step %s of item %s reported a cost of %g dollars. Fix the fallback or remove it. %s",
-		paid.Login, paid.Model, in.Call, in.Item, paid.Dollars, startOverStep(in.Run, in.Item))
+		paid.Login, paid.Model, in.Call, in.Item, paid.Dollars, startOverStep(in.Run, in.Item, in.Project))
 }
 
 // keepFailedRun writes the cost of a failed agent run to the stream of failed runs.

@@ -148,7 +148,7 @@ func (e *Engine) lastRunOf(item, caller string) (run, bool, error) {
 func (v *runView) settle() error {
 	state, result, err := settledOf(v.last.Status)
 	if err != nil {
-		return fmt.Errorf("%w. Run beehest run %s to start a new attempt: the queue reads the new run in its place", err, v.Item)
+		return fmt.Errorf("%w. Run %s to start a new attempt: the queue reads the new run in its place", err, runCommand(v.Item, projectOf(v.last)))
 	}
 
 	if state == runStopped {

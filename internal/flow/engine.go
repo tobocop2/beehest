@@ -912,7 +912,7 @@ func (e *Engine) run(in ItemInput) (ItemResult, error) {
 		return ItemResult{}, err
 	}
 
-	if err := e.enter(in.Item); err != nil {
+	if err := e.enter(in.Item, in.Project); err != nil {
 		return ItemResult{}, err
 	}
 
@@ -927,12 +927,12 @@ func (e *Engine) run(in ItemInput) (ItemResult, error) {
 }
 
 // enter counts a call of run until it returns, so the shutdown waits for its last read of the store. After the shutdown began, it counts nothing and fails.
-func (e *Engine) enter(item string) error {
+func (e *Engine) enter(item, project string) error {
 	e.starts.RLock()
 	defer e.starts.RUnlock()
 
 	if e.stopped {
-		return refusedAfterStop(item)
+		return refusedAfterStop(item, project)
 	}
 
 	e.callers.Add(1)
@@ -941,8 +941,8 @@ func (e *Engine) enter(item string) error {
 }
 
 // refusedAfterStop is the refusal of a run that asks for its item after the shutdown began.
-func refusedAfterStop(item string) error {
-	return fmt.Errorf("%w: item %s was not started: run beehest run %s again", errEngineShutDown, item, item)
+func refusedAfterStop(item, project string) error {
+	return fmt.Errorf("%w: item %s was not started: run %s again", errEngineShutDown, item, runCommand(item, project))
 }
 
 // joinOrStart joins or starts the run of the item while it holds off the shutdown. After the shutdown began, it starts nothing.
@@ -951,7 +951,7 @@ func (e *Engine) joinOrStart(in ItemInput) (dbos.WorkflowHandle[ItemResult], err
 	defer e.starts.RUnlock()
 
 	if e.stopped {
-		return nil, refusedAfterStop(in.Item)
+		return nil, refusedAfterStop(in.Item, in.Project)
 	}
 
 	return e.handleFor(in)

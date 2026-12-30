@@ -590,7 +590,7 @@ func (c *Client) takeClaim(ctx context.Context, item string, last run) (project,
 
 	recorded, err := recordedClaim(c.flow, last.Status.ID)
 	if err == nil && recorded != "" {
-		owner, err = c.claimFresh(ctx, project, item, last.Status.ID, "beehest resume "+item)
+		owner, err = c.claimFresh(ctx, project, item, last.Status.ID, "the same command")
 	}
 
 	if err != nil {
@@ -655,7 +655,7 @@ func nothingToCancel(r run) error {
 
 	if state == runDone {
 		if settled, result, err := settledOf(r.Status); err == nil && settled == runStopped {
-			return fmt.Errorf("%w: %s is %s and has nothing to cancel. Fix the cause, then run beehest run %s to start a new attempt", ErrWrongState, r.Status.ID, settled, result.Item)
+			return fmt.Errorf("%w: %s is %s and has nothing to cancel. Fix the cause, then run %s to start a new attempt", ErrWrongState, r.Status.ID, settled, runCommand(result.Item, projectOf(r)))
 		}
 	}
 
