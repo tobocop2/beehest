@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -312,28 +311,23 @@ func TestGivenUp_AStopDoesNotCutTheReleaseOfAGivenUpRun(t *testing.T) {
 		e.deps.Clock.Release = 200 * time.Millisecond
 	})
 
-	var once sync.Once
+	// A stop cancels the context of the engine. The test cancels it while the release runs.
+	whole := engine.ctx
+	cut, stop := context.WithCancel(t.Context())
+	defer stop()
 
-	stopped := make(chan struct{})
+	engine.ctx = dbos.From(whole, cut)
 	h.life.hang = true
-	// The stop of the engine cancels its context while the release runs.
-	h.life.onRelease = func() {
-		once.Do(func() {
-			go func() {
-				defer close(stopped)
-
-				assert.NoError(t, engine.Shutdown(context.WithoutCancel(t.Context())))
-			}()
-		})
-		<-engine.ctx.Done()
-	}
+	h.life.onRelease = stop
 
 	engine.recordGivenUp()
-	<-stopped
+
+	engine.ctx = whole
 
 	_, warning, found := strings.Cut(logged.String(), "cannot release the item of a run that was given up")
 	require.True(t, found, logged.String())
 
 	line, _, _ := strings.Cut(warning, "\n")
 	assert.Contains(t, line, context.DeadlineExceeded.Error(), "the release ends by its own limit")
+	require.NoError(t, engine.Shutdown(t.Context()))
 }
