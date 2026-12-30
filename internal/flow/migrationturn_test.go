@@ -137,7 +137,13 @@ func TestOpenClient_ACommandThatIsStoppedStopsWaitingForItsTurn(t *testing.T) {
 	}()
 
 	watch := session(t, h.opts.Database)
-	soon(t, func() bool { return counted(t, watch, waitingTurns) == 1 }, "the command waits for its turn")
+	soon(t, func() bool { return counted(t, watch, waitingTurns) == 1 }, "the command asked for its turn")
+
+	// The server answers before the command reads the answer. A second try shows that the command waits.
+	var asked time.Time
+
+	require.NoError(t, watch.QueryRow(t.Context(), `SELECT coalesce(max(query_start), now()) FROM pg_stat_activity WHERE datname = current_database() AND query = 'ROLLBACK'`).Scan(&asked))
+	soon(t, func() bool { return counted(t, watch, waitingTurns+` AND query_start > $1`, asked) == 1 }, "the command waits for its turn")
 	stop()
 
 	err = <-stopped
@@ -158,9 +164,11 @@ func TestOpenClient_ACommandThatWaitsLongSaysWhatItWaitsFor(t *testing.T) {
 
 	said := &safeBuffer{}
 	h.opts.Progress = said
+	start := time.Now()
 	opened := openInBackground(t, h, openLimit)
 
 	soon(t, func() bool { return said.String() != "" }, "the command says that it waits")
+	assert.GreaterOrEqual(t, time.Since(start), migrationNotice, "a short wait is not said")
 	// Some more tries follow the line.
 	time.Sleep(5 * migrationPause)
 	endMigrationTurn(t.Context(), first)
