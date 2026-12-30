@@ -41,21 +41,25 @@ func TestCountByPs_AHangupOfTheGroupDoesNotEndPs(t *testing.T) {
 
 func TestStartTime_ACancelEndsPs(t *testing.T) {
 	folder := t.TempDir()
-	require.NoError(t, exectest.Held(folder, "ps", "echo started-then"))
+	answered := filepath.Join(folder, "answered")
+	require.NoError(t, exectest.Held(folder, "ps", ": > '"+answered+"'; echo started-then"))
 	t.Setenv("PATH", folder+":/usr/bin:/bin")
 
 	_, err := StartTime(exectest.CancelOnStart(t.Context(), folder), os.Getpid())
 
 	require.ErrorIs(t, err, ErrNoProcess)
+	assert.NoFileExists(t, answered, "the cancel did not end the program")
 }
 
 func TestCountByPs_ACancelEndsPs(t *testing.T) {
 	t.Parallel()
 
 	folder := t.TempDir()
-	require.NoError(t, exectest.Held(folder, "ps", "echo 1"))
+	answered := filepath.Join(folder, "answered")
+	require.NoError(t, exectest.Held(folder, "ps", ": > '"+answered+"'; echo 1"))
 
 	_, err := countByPs(exectest.CancelOnStart(t.Context(), folder), filepath.Join(folder, "ps"), os.Getuid())
 
 	require.Error(t, err)
+	assert.NoFileExists(t, answered, "the cancel did not end the program")
 }

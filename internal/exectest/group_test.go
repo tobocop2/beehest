@@ -40,7 +40,7 @@ func TestGroupStop_AProgramInTheGroupOfTheCommandDiesAndOneOutsideAnswers(t *tes
 			var out bytes.Buffer
 
 			// The command drops both signals itself, so it lives on; the held program gets the handling of its place.
-			cmd := exec.CommandContext(ctx, "sh", "-c", "trap : HUP INT; "+test.own, filepath.Join(folder, "held")) //nolint:gosec // both scripts are in the table above
+			cmd := exec.CommandContext(ctx, "bash", "-c", "trap : HUP INT; "+test.own, filepath.Join(folder, "held")) //nolint:gosec // both scripts are in the table above
 			cmd.Stdout = &out
 
 			t.Log(exectest.GroupStop(ctx, cmd, folder)) // a command that a signal ends returns an error

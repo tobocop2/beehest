@@ -55,9 +55,11 @@ func TestGitExecPath_ACancelEndsGit(t *testing.T) {
 	t.Parallel()
 
 	folder := t.TempDir()
-	require.NoError(t, exectest.Held(folder, "git", "echo /"))
+	answered := filepath.Join(folder, "answered")
+	require.NoError(t, exectest.Held(folder, "git", ": > '"+answered+"'; echo /"))
 
 	_, err := gitExecPath(exectest.CancelOnStart(t.Context(), folder), filepath.Join(folder, "git"), "/usr/bin:/bin")
 
 	require.Error(t, err)
+	assert.NoFileExists(t, answered, "the cancel did not end the program")
 }

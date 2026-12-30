@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
@@ -36,9 +37,11 @@ func TestProbe_ACancelEndsSystemdRun(t *testing.T) {
 	t.Parallel()
 
 	folder := t.TempDir()
-	require.NoError(t, exectest.Held(folder, "systemd-run", "printf '$'"))
+	answered := filepath.Join(folder, "answered")
+	require.NoError(t, exectest.Held(folder, "systemd-run", ": > '"+answered+"'; printf '$'"))
 
 	_, err := platformHooks{systemdRun: filepath.Join(folder, "systemd-run")}.probe(exectest.CancelOnStart(t.Context(), folder), false)
 
 	require.Error(t, err)
+	assert.NoFileExists(t, answered, "the cancel did not end the program")
 }

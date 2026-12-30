@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
@@ -30,7 +31,8 @@ func TestGitLibraries_ACancelEndsTheLinker(t *testing.T) {
 	t.Parallel()
 
 	folder := t.TempDir()
-	require.NoError(t, exectest.Held(folder, "linker", "exit 0"))
+	answered := filepath.Join(folder, "answered")
+	require.NoError(t, exectest.Held(folder, "linker", ": > '"+answered+"'; exit 0"))
 
 	link := filepath.Join(shortDir(t), "ld")
 	require.NoError(t, os.Symlink(filepath.Join(folder, "linker"), link))
@@ -38,4 +40,5 @@ func TestGitLibraries_ACancelEndsTheLinker(t *testing.T) {
 	_, err := gitLibraries(exectest.CancelOnStart(t.Context(), folder), withInterpreter(t, link))
 
 	require.Error(t, err)
+	assert.NoFileExists(t, answered, "the cancel did not end the program")
 }
