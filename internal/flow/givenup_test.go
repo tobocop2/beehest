@@ -282,7 +282,11 @@ func TestGivenUp_AnEngineWhoseDatabaseAnotherEngineTookRecordsNothing(t *testing
 	engine := started(t, h)
 
 	require.Error(t, runFlowText(t, engine, testItem, noticeFailFlow))
-	execStore(t, engine, fmt.Sprintf("UPDATE workflow_status SET status = '%s' WHERE workflow_uuid = '%s'", dbos.WorkflowStatusMaxRecoveryAttemptsExceeded, testRun))
+	pool, err := sameDatabase(t, h.opts.Database).Pool(t.Context())
+	require.NoError(t, err)
+
+	_, err = pool.Exec(t.Context(), `UPDATE dbos.workflow_status SET status = $1 WHERE workflow_uuid = $2`, string(dbos.WorkflowStatusMaxRecoveryAttemptsExceeded), testRun)
+	require.NoError(t, err)
 
 	released := len(h.life.released)
 
