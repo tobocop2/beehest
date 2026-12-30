@@ -45,3 +45,24 @@ func TestPhase_AnEngineThatStopsWaitsForTheAgentPastTheStopLimit(t *testing.T) {
 	close(release)
 	require.NoError(t, receive(t, ended))
 }
+
+// A step that waits for a working agent ends when its run is canceled.
+func TestPhase_AStepThatWaitsForAWorkingAgentEndsWhenItsRunIsCanceled(t *testing.T) {
+	t.Parallel()
+
+	engine := &Engine{perLogin: 1, maxConcurrent: 1}
+	engine.slots.list(&agentSlot{queue: agentQueueName(false), login: testLogin})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan error, 1)
+
+	go func() {
+		_, err := engine.takeAgentSlot(ctx, PhaseInput{Login: testLogin})
+		ended <- err
+	}()
+
+	assert.Never(t, func() bool { return len(ended) > 0 }, time.Second, 50*time.Millisecond, "the step waits while the agent works")
+	cancel()
+	require.ErrorIs(t, receive(t, ended), context.Canceled)
+	assert.Equal(t, 1, heldAgents(engine), "the canceled step took no slot")
+}
