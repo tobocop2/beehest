@@ -53,6 +53,8 @@ type fakeRunner struct {
 	// continues lists the run id that each RunFile call waited for.
 	continues []string
 	shutdowns int
+	// activeHang holds each Active call until it is closed.
+	activeHang chan struct{}
 	// shutdownCtx is the context of the last Shutdown call.
 	shutdownCtx context.Context //nolint:containedctx // the test reads which context the command passed
 	// launched is closed by Launch. started is closed by the first Shutdown. slow holds Shutdown until it is closed.
@@ -63,6 +65,10 @@ type fakeRunner struct {
 	lost chan struct{}
 	// onLaunch runs at the start of Launch.
 	onLaunch func()
+	// active and activeErr are what Active returns, and reads counts its calls.
+	active    bool
+	activeErr error
+	reads     int
 }
 
 func (r *fakeRunner) Launch() error {
@@ -101,6 +107,36 @@ func (r *fakeRunner) RunFile(item, project, file string, options ...flow.RunOpti
 
 // Lost gives the channel that a test closes to take the database from the engine.
 func (r *fakeRunner) Lost() <-chan struct{} { return r.lost }
+
+func (r *fakeRunner) Active() (bool, error) {
+	r.mu.Lock()
+	r.reads++
+	hang := r.activeHang
+	r.mu.Unlock()
+
+	if hang != nil {
+		<-hang
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.active, r.activeErr
+}
+
+func (r *fakeRunner) setActive(active bool, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.active, r.activeErr = active, err
+}
+
+func (r *fakeRunner) activeReads() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.reads
+}
 
 // Shutdown releases a blocked Run, as a real engine shutdown ends the run it holds.
 func (r *fakeRunner) Shutdown(ctx context.Context) error {

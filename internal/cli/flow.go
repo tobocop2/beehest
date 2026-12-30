@@ -48,6 +48,8 @@ type Runner interface {
 	RunFile(item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
 	Shutdown(ctx context.Context) error
 	Lost() <-chan struct{}
+	// Active reports whether a run works or waits on the clock, so the machine must stay awake.
+	Active() (bool, error)
 }
 
 // Reading reads runs, their steps and their lanes without changing any.
