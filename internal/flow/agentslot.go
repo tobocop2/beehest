@@ -49,13 +49,11 @@ func (p *agentSlots) take(a *agentSlot, perLogin, inAll, ceiling int) (taken boo
 	delete(p.waiting, a)
 
 	login, queue := p.countBeside(a)
+	if stuck := filledByStuck(login, queue, perLogin, ceiling); stuck != nil {
+		return false, stuck
+	}
 
-	switch {
-	case login.stopless >= perLogin:
-		return false, &login.stuck
-	case queue.stopless >= ceiling:
-		return false, &queue.stuck
-	case login.all >= perLogin || queue.all >= inAll:
+	if login.all >= perLogin || queue.all >= inAll {
 		p.wait(a)
 
 		return false, nil
@@ -64,6 +62,18 @@ func (p *agentSlots) take(a *agentSlot, perLogin, inAll, ceiling int) (taken boo
 	p.list(a)
 
 	return true, nil
+}
+
+// filledByStuck returns an agent that did not stop when such agents fill the limit of the login or the ceiling over all logins, and otherwise nil.
+func filledByStuck(login, queue agentSlotCount, perLogin, ceiling int) *agentSlot {
+	switch {
+	case login.stopless >= perLogin:
+		return &login.stuck
+	case queue.stopless >= ceiling:
+		return &queue.stuck
+	}
+
+	return nil
 }
 
 // wait adds a to the agents that wait for a slot. The caller holds the lock.
