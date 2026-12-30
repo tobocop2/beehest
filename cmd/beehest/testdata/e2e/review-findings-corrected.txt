@@ -1,0 +1,204 @@
+# A review approves, and its finding has the keys title and body in place of path and text. The next try of the step corrects the file, and the item
+# goes on to its gate. The engine dies while that try runs, so the second beehest run makes it. Each agent CLI that can resume goes on in its session.
+# Gemini starts a new agent with the reason in its prompt. The item id ends in the name of the runner of every step.
+isolate
+env HOME=$WORK/home
+
+exec git init -q -b main origin
+exec git -C origin add Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
+subst origin/Makefile
+subst fake/step.sh
+claudemodel fake/claude
+subst fake/claude
+subst fake/codex
+subst fake/opencode
+subst fake/gemini
+# The setup of the scripts writes its own runners.star over the one of a script, so the script copies its file in.
+cp runners.star config/runners.star
+mkdir home/.claude home/.codex home/.local/share
+chmod 755 fake/claude
+chmod 755 fake/codex
+chmod 755 fake/opencode
+chmod 755 fake/gemini
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -a -m gate
+
+# claude
+exec beehestreal item add local fix-claude --title 'Add a greeting' --body-file body.txt
+! exec beehestreal run fix-claude local --workflow workflow.star &
+waitfile claude.hung
+kill -KILL
+wait
+! exists gates.log
+exec beehestreal run fix-claude local --workflow workflow.star
+stdout 'item fix-claude finished'
+grep -count=2 '^claude review ' calls.log
+grep -count=2 '^claude correct .*--resume s1' calls.log
+grep -count=1 gate gates.log
+
+# codex
+rm gates.log
+exec beehestreal item add local fix-codex --title 'Add a greeting' --body-file body.txt
+! exec beehestreal run fix-codex local --workflow workflow.star &
+waitfile codex.hung
+kill -KILL
+wait
+! exists gates.log
+exec beehestreal run fix-codex local --workflow workflow.star
+stdout 'item fix-codex finished'
+grep -count=2 '^codex review ' calls.log
+grep -count=2 '^codex correct .*resume .*t1' calls.log
+grep -count=1 gate gates.log
+
+# opencode
+rm gates.log
+exec beehestreal item add local fix-opencode --title 'Add a greeting' --body-file body.txt
+! exec beehestreal run fix-opencode local --workflow workflow.star &
+waitfile opencode.hung
+kill -KILL
+wait
+! exists gates.log
+exec beehestreal run fix-opencode local --workflow workflow.star
+stdout 'item fix-opencode finished'
+grep -count=2 '^opencode review ' calls.log
+grep -count=2 '^opencode correct .*--session s1' calls.log
+grep -count=1 gate gates.log
+
+# gemini
+rm gates.log
+exec beehestreal item add local fix-gemini --title 'Add a greeting' --body-file body.txt
+! exec beehestreal run fix-gemini local --workflow workflow.star &
+waitfile gemini.hung
+kill -KILL
+wait
+! exists gates.log
+exec beehestreal run fix-gemini local --workflow workflow.star
+stdout 'item fix-gemini finished'
+grep -count=2 '^gemini review ' calls.log
+grep -count=2 '^gemini correct ' calls.log
+grep -count=1 gate gates.log
+
+-- workflow.star --
+load("@beehest//review_fix.star", "review_fix")
+
+def main(item):
+    cli = item.id.removeprefix("fix-")
+    model = "local/coder" if cli == "opencode" else "m-1"
+    impl = agent(name = "implement", prompt = "prompts/impl.md", model = model, runner = cli)
+    step = {"model": model, "runner": cli}
+    loop = review_fix(item, impl, "prompts/review.md", "prompts/fix.md", base = "main", rounds = 1, steps = {"implement": step, "review": step, "fix": step})
+    return {"approved": loop.verdict}
+-- prompts/impl.md --
+IMPLEMENT
+Write it to {{ .output_file }} as JSON.
+-- prompts/review.md --
+REVIEW
+Write it to {{ .output_file }} as JSON.
+-- prompts/fix.md --
+FIX
+Write it to {{ .output_file }} as JSON.
+-- origin/Makefile --
+check:
+	mkdir -p reports
+	echo gate >> @WORK@/gates.log
+	printf '<testsuite tests="1"><testcase name="one"/></testsuite>' > reports/one.xml
+-- origin/.gitignore --
+reports/
+-- body.txt --
+Add a file with a greeting.
+-- home/.gitconfig --
+[user]
+	name = e2e
+	email = e2e@example.com
+-- runners.star --
+agents(reap_leftovers = True)
+runner(name = "claude", agent = "claude", config_dir = "~/.claude")
+runner(name = "codex", agent = "codex", config_dir = "~/.codex")
+runner(name = "gemini", agent = "gemini", config_dir = "~")
+runner(name = "opencode", agent = "opencode", config_dir = "~/.local/share")
+-- fake/step.sh --
+# The part of the fake agent CLIs that they share. The caller sets cli and args, and gives the prompt on stdin. It names the step from the prompt.
+# The first review names the keys of its finding wrong. The first try that corrects it stays open, so the script can stop the engine in it.
+step=
+write=
+reads=
+while IFS= read -r line; do
+  case $line in
+    IMPLEMENT*) step=implement ;;
+    REVIEW*) step=review ;;
+    'Write it to '*) write=${line#Write it to }; write=${write%% as JSON*} ;;
+    'This step cannot write files'*) reads=yes ;;
+  esac
+  case $line in
+    *'beehest refused the output file of this step:'*)
+      refused=yes
+      from=${line#*'`git diff` and '}
+      from=${from%%' first. '*} ;;
+  esac
+done
+if [ -n "${refused:-}" ]; then step=correct; write=${write:-$from}; fi
+echo "$cli $step $args" >> "@WORK@/calls.log"
+out=
+case $step in
+  implement) echo hello > greeting.txt; out='{"commit_subject":"add a greeting"}' ;;
+  review) out='{"verdict":"approve","findings":"[{\"id\":\"\",\"severity\":\"minor\",\"title\":\"greeting.txt\",\"body\":\"no newline\"}]"}'
+    # The review of the candidate comes after the corrected review, and it finds nothing.
+    if [ -e "@WORK@/$cli.hung" ]; then out='{"verdict":"approve","findings":"[]"}'; fi ;;
+  correct)
+    if [ ! -e "@WORK@/$cli.hung" ]; then : > "@WORK@/$cli.hung"; exec sleep 30; fi
+    out='{"verdict":"approve","findings":"[{\"id\":\"\",\"severity\":\"minor\",\"path\":\"greeting.txt\",\"text\":\"no newline\"}]"}' ;;
+esac
+answer=done
+if [ -n "$reads" ]; then
+  answer=$out
+elif [ -n "$out" ]; then
+  printf '%s\n' "$out" > "$write"
+fi
+-- fake/claude --
+#!/bin/sh
+cli=claude
+args=$*
+# It keeps the transcript of its session where the CLI keeps it, so that beehest can resume the session.
+project=$(pwd | sed 's/[^a-zA-Z0-9]/-/g')
+mkdir -p "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$project"
+echo '{}' > "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$project/s1.jsonl"
+. "@WORK@/fake/step.sh" <<EOF
+$(beehestprompt)
+EOF
+printf '{"type":"result","session_id":"s1","result":"done"}\n'
+-- fake/codex --
+#!/bin/sh
+if [ "$1" = "--version" ]; then echo codex-cli 0.173.0; exit 0; fi
+cli=codex
+args=$*
+mkdir -p "${CODEX_HOME:-$HOME/.codex}/sessions/2026/01/01"
+echo '{}' > "${CODEX_HOME:-$HOME/.codex}/sessions/2026/01/01/rollout-2026-01-01T00-00-00-t1.jsonl"
+. "@WORK@/fake/step.sh"
+text=$(printf '%s' "$answer" | sed 's/\\/\\\\/g; s/"/\\"/g')
+echo '{"type":"thread.started","thread_id":"t1"}'
+echo '{"type":"turn.started"}'
+printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"'"$text"'"}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":1,"reasoning_output_tokens":0}}'
+-- fake/opencode --
+#!/bin/sh
+if [ "$1" = "--version" ]; then echo 1.19.5; exit 0; fi
+if [ "$1" = export ]; then exit 0; fi
+cli=opencode
+args=$*
+. "@WORK@/fake/step.sh"
+echo '{"type":"text","sessionID":"s1","part":{"type":"text","text":"done"}}'
+echo '{"type":"step_finish","sessionID":"s1","part":{"type":"step-finish","reason":"stop","tokens":{"total":2,"input":1,"output":1,"reasoning":0,"cache":{"write":0,"read":0}},"cost":0}}'
+-- fake/gemini --
+#!/bin/sh
+if [ "$1" = "--version" ]; then echo 0.72.0; exit 0; fi
+cli=gemini
+args=$*
+. "@WORK@/fake/step.sh"
+text=$(printf '%s' "$answer" | sed 's/\\/\\\\/g; s/"/\\"/g')
+echo '{"type":"init","session_id":"s1","model":"m-1"}'
+printf '%s\n' '{"type":"message","role":"assistant","content":"'"$text"'","delta":true}'
+echo '{"type":"result","status":"success","stats":{"total_tokens":2,"input_tokens":1,"output_tokens":1,"cached":0,"input":1,"duration_ms":1,"tool_calls":0,"models":{}}}'

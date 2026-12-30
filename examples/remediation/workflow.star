@@ -4,7 +4,7 @@
 load("@beehest//batch.star", "batch_merge")
 load("@beehest//claims.star", "claim_stop")
 load("@beehest//handoff.star", "HANDOFF_CAP", "HANDOFF_ITEM_LIMIT", "HANDOFF_STEP_LIMIT", "handoff_agent")
-load("@beehest//hold.star", "HOLD_ASKS", "asked_people", "hold_item")
+load("@beehest//hold.star", "HOLD_ASKS", "asked_people", "hold_check", "hold_item")
 load("@beehest//pull.star", "pull_checks", "tag_pull")
 load("@beehest//queue.star", "SEVERITIES", "queue", "rank")
 load("@beehest//scope.star", "fix_scope", "hold_scope")
@@ -1145,7 +1145,7 @@ def severity_problem(severity, operator):
     """Returns why a filed issue may not have this severity, or an empty text. An issue carries one of P0 to P3. Severity is operator-first:
     an issue that an operator hits in normal use is never below P2, and any other issue is never above P2."""
     if severity not in SEVERITIES[:4]:
-        return "severity %r is not one label of P0, P1, P2 or P3" % severity
+        return "severity %s is not one label of P0, P1, P2 or P3" % _shown(severity)
 
     rank = SEVERITIES.index(severity)
     if operator and rank > 2:
@@ -1179,15 +1179,104 @@ def changelog_missing(changelog, base, head, id, fetch = False):
 
     return ""
 
+def _shown(value):
+    """The value as a refusal shows it, behind or inside a short reason."""
+    return _cut(repr(value))
+
+def _cut(text):
+    """The text of an agent in a refusal, cut after 200 characters. The engine cuts a long refusal at its end, so a long text must not push the reason out."""
+    points = list(text.codepoints())
+    return text if len(points) <= 200 else "".join(points[:200]) + "..."
+
+def _decode_problem(text, what, empty):
+    """Why the JSON text of an agent output cannot be read, or an empty text."""
+    if type(json.decode(text, default = ("invalid",))) != "tuple":
+        return ""
+
+    return "REFUSE: %s is not valid JSON: %r. Write %s when there is nothing to report" % (what, _cut(text), empty)
+
 def decode_output(text, what, empty):
     """Decodes the JSON text of an agent output. `what` names the output in a refusal, and `empty` is the value to write when there is nothing to report. A text that is not JSON is refused with `what` and the first 200 characters of the text."""
-    decoded = json.decode(text, default = ("invalid",))
-    if type(decoded) == "tuple":
-        points = list(text.codepoints())
-        shown = text if len(points) <= 200 else "".join(points[:200]) + "..."
-        fail("REFUSE: %s is not valid JSON: %r. Write %s when there is nothing to report" % (what, shown, empty))
+    problem = _decode_problem(text, what, empty)
+    if problem:
+        fail(problem)
 
-    return decoded
+    return json.decode(text)
+
+def _findings_form(findings, output, headings):
+    """What is wrong with the list of an output that file_parked files, or an empty text. file_parked and the output_check of the step that writes the list both read it here."""
+    if type(findings) != "list":
+        return "REFUSE: the output %s is not a JSON list. Write [] when no finding stays open" % output
+
+    seen = []
+    for entry in findings:
+        if type(entry) != "dict":
+            return "REFUSE: an entry of %s is not a JSON object. The entry is %s" % (output, _shown(entry))
+
+        for field in FINDING_FIELDS:
+            if field not in entry:
+                return "REFUSE: an entry of %s has no %r. The entry is %s" % (output, field, _shown(entry))
+
+        id = entry["id"]
+        if type(id) != "string" or id == "" or id != id.lower() or not id.replace("-", "").isalnum() or id in seen:
+            return "REFUSE: an id of a finding in %s is empty, repeated or not words in lower case joined by hyphens. The id is %s" % (output, _shown(id))
+
+        seen.append(id)
+
+        for field in ["title", "body", "found"]:
+            if type(entry[field]) != "string" or entry[field].strip() == "":
+                return "REFUSE: the finding %s has an empty %s" % (_cut(id), field)
+
+        lines = [line.strip() for line in entry["body"].split("\n")]
+        for heading in headings:
+            if heading.strip() not in lines:
+                return "REFUSE: the body of the finding %s has no line %r. The template of the repository needs it: add the heading to the body" % (_cut(id), heading.strip())
+
+        problem = severity_problem(entry["severity"], entry["operator"] == True)
+        if problem != "":
+            return "REFUSE: the finding %s: %s" % (_cut(id), problem)
+
+    return ""
+
+def _parked_problem(text, output, headings):
+    """What is wrong with the output parked of the settle step, or an empty text."""
+    return _decode_problem(text, "the output " + output, "[]") or _findings_form(json.decode(text), output, headings)
+
+def _first_of_each(listed, seen):
+    """The entries of an uncaused list with an id that seen does not hold, and each entry with no id. Each id goes into seen. The check of a lane and uncaused_text both read a list here."""
+    kept = []
+    for entry in listed:
+        id = entry.get("id") if type(entry) == "dict" else None
+        if id != None and id in seen:
+            continue
+
+        seen.append(id)
+        kept.append(entry)
+
+    return kept
+
+def _uncaused_problem(text, name, headings):
+    """What is wrong with the output uncaused of one lane, or an empty text."""
+    problem = _decode_problem(text, "the output uncaused of " + name, "[]")
+    if problem:
+        return problem
+
+    listed = json.decode(text)
+    if type(listed) != "list":
+        return "REFUSE: the output uncaused of a lane is not a JSON list. Write [] when the lane found no red that it did not cause"
+
+    return _findings_form(_first_of_each(listed, []), "uncaused", headings)
+
+def _lane_check(headings, name):
+    """The output_check of a lane: its hold note, then its list of uncaused reds. A lane that holds writes no list."""
+    def check(lane):
+        problem = hold_check(lane)
+        if problem or lane.hold != "":
+            return problem
+
+        return _uncaused_problem(lane.uncaused, name, headings)
+
+    return check
 
 def uncaused_text(implement, fixes):
     """The JSON list of the reds that the lanes did not cause: the output `uncaused` of the implement lane and of each fix lane, joined. An entry whose id an earlier lane already listed is left out, so two lanes that report one red file one item.
@@ -1202,13 +1291,7 @@ def uncaused_text(implement, fixes):
         if type(listed) != "list":
             fail("REFUSE: the output uncaused of a lane is not a JSON list. Write [] when the lane found no red that it did not cause")
 
-        for entry in listed:
-            id = entry.get("id") if type(entry) == "dict" else None
-            if id != None and id in seen:
-                continue
-
-            seen.append(id)
-            joined.append(entry)
+        joined += _first_of_each(listed, seen)
 
     return json.encode(joined)
 
@@ -1220,37 +1303,11 @@ def file_parked(project, parked, output = "parked", withheld = None, headings = 
     Every finding is checked before the first issue is filed, so a bad entry files nothing.
     `headings` is the setting vars.round.issue_headings: each heading must be a line of the body of each finding. An empty list turns the check off.
     `withheld` is a function for a foreign item: after the check it gets the count of the findings, files no issue, and writes the one comment of the item. A list with no finding calls nothing."""
-    findings = decode_output(parked, "the output " + output, "[]")
-    if type(findings) != "list":
-        fail("REFUSE: the output %s is not a JSON list. Write [] when no finding stays open" % output)
+    problem = _parked_problem(parked, output, headings)
+    if problem:
+        fail(problem)
 
-    seen = []
-    for entry in findings:
-        if type(entry) != "dict":
-            fail("REFUSE: an entry of %s is not a JSON object: %r" % (output, entry))
-
-        for field in FINDING_FIELDS:
-            if field not in entry:
-                fail("REFUSE: an entry of %s has no %r: %r" % (output, field, entry))
-
-        id = entry["id"]
-        if id == "" or id != id.lower() or not id.replace("-", "").isalnum() or id in seen:
-            fail("REFUSE: the id %r of a finding in %s is empty, repeated or not words in lower case joined by hyphens" % (id, output))
-
-        seen.append(id)
-
-        for field in ["title", "body", "found"]:
-            if type(entry[field]) != "string" or entry[field].strip() == "":
-                fail("REFUSE: the finding %s has an empty %s" % (id, field))
-
-        lines = [line.strip() for line in entry["body"].split("\n")]
-        for heading in headings:
-            if heading.strip() not in lines:
-                fail("REFUSE: the body of the finding %s has no line %r. The template of the repository needs it: add the heading to the body" % (id, heading.strip()))
-
-        problem = severity_problem(entry["severity"], entry["operator"] == True)
-        if problem != "":
-            fail("REFUSE: the finding %s: %s" % (id, problem))
+    findings = json.decode(parked)
 
     if withheld != None:
         if len(findings) > 0:
@@ -2845,6 +2902,13 @@ def hold_claimed(item, project, round_settings, foreign, comments):
     item_status(name = "hold-claimed", id = item.id, status = "hold")
     return True
 
+def _hold_checked(call, headings):
+    """The keywords of a fix of the review loop, with the check of its hold note and of its list of uncaused reds in front of the check of the loop."""
+    # The library files of a run that began before the check give no output_check.
+    check = call.get("output_check")
+    lane_check = _lane_check(headings, "the fix lane")
+    return dict(call, output_check = lambda lane: lane_check(lane) or (check(lane) if check else ""))
+
 def answered_plan(round_settings, plan, held, number, outputs):
     """The plan session, resumed with the answer to its question. It has the model, the runner, the sandbox, the outputs and the limits of the plan step."""
     return agent(
@@ -2858,6 +2922,8 @@ def answered_plan(round_settings, plan, held, number, outputs):
         label = "plan",
         outputs = outputs,
         sole_output = HOLD_OUTPUT,
+        output_check = hold_check,
+        output_tries = 2,
         idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
         inputs = {"note": held.note, "answer": held.answer, "by": held.by},
@@ -2875,6 +2941,8 @@ def answered_implement(round_settings, lane_box, scope, implement, held, number,
         label = "implement",
         outputs = outputs,
         sole_output = HOLD_OUTPUT,
+        output_check = _lane_check(round_settings["issue_headings"], "the implement lane"),
+        output_tries = 2,
         idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": draft_text},
@@ -2977,6 +3045,8 @@ def _lane(item, project, round_settings):
         edits = False,
         outputs = plan_outputs,
         sole_output = HOLD_OUTPUT,
+        output_check = hold_check,
+        output_tries = 2,
         # The plan reads the earlier pull requests of the item from its data file, so its shell reaches no host.
         idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
@@ -3030,6 +3100,8 @@ def _lane(item, project, round_settings):
         label = "implement",
         outputs = outputs,
         sole_output = HOLD_OUTPUT,
+        output_check = _lane_check(round_settings["issue_headings"], "the implement lane"),
+        output_tries = 2,
         idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"], "draft_text": draft_text, "plan_script": plan.acceptance_script if asking and plan.acceptance_script.strip() != "" else "", "allow_paths": scope.get("allow_paths", [])},
@@ -3230,11 +3302,11 @@ def _reviewed(item, project, round_settings, work):
         held = hold_item(name = "hold-fix-%d" % number, id = item.id, raw = note, forbid_text = public_rules(project), shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold), people = work.people)
         answered(lane_data, held)
         name = "fix-answer-%d" % number
-        return read_messages(agent(name = name, prompt = "prompts/answer.md", resume = fix.session, sole_output = HOLD_OUTPUT, inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": words != None}, **resume), name)
+        return read_messages(agent(name = name, prompt = "prompts/answer.md", resume = fix.session, sole_output = HOLD_OUTPUT, inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": words != None}, **_hold_checked(resume, round_settings["issue_headings"])), name)
 
     # Each fix hands off through the same `left` as the implement step.
     def fix_handed_off(**call):
-        return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, sole_output = HOLD_OUTPUT, **call), call["name"])
+        return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, sole_output = HOLD_OUTPUT, **_hold_checked(call, round_settings["issue_headings"])), call["name"])
 
     loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"] + (DRAFT_OUTPUTS if words != None else []), lane_check = report_of, lane_check_first = patched("report-before-gate"), gate_when_ready = patched("gate-when-ready"), lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
 
@@ -3321,6 +3393,8 @@ def _reviewed(item, project, round_settings, work):
             runner = _runner(round_settings, "settle"),
             fallback = _fallback(round_settings, "settle"),
             outputs = ["parked"] + (DRAFT_OUTPUTS if words != None else []),
+            output_check = lambda result: _parked_problem(result.parked, "parked of the settle step of item " + item.id, round_settings["issue_headings"]),
+            output_tries = 2,
             # The settle step edits the item worktree and calls no host: the engine pushes its head.
             idle_timeout = _idle(round_settings),
             sandbox = sandbox(),

@@ -21,7 +21,7 @@ var errUnrecordedPass = errors.New("the ledger has no record of a pass of a roun
 func refuseUnrecordedPass(ctx context.Context, runs storeView, held *ledger.Ledger, database config.Database) error {
 	rows, err := runs.List(dbos.WithFilterWorkflowIDPrefix(passPrefix), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(false), dbos.WithFilterLoadOutput(false))
 	if err != nil {
-		return fmt.Errorf("list the passes of the rounds: %w", err)
+		return fmt.Errorf("list the passes of the rounds: %s", database.Redact(err.Error()))
 	}
 
 	for _, row := range rows {
@@ -57,6 +57,6 @@ func unrecordedPass(database config.Database, id string) error {
 			errUnrecordedPass, database.Host(), id)
 	}
 
-	return fmt.Errorf("%w: %s holds the run %s. A new round would stop at that run and start no more items. Move %s and %s away %s",
-		errUnrecordedPass, databaseFile, id, databaseFile, inbox.FileName, trackerstore.SideFiles)
+	return fmt.Errorf("%w: %s holds the run %s. A new round would stop at that run and start no more items. Move %s",
+		errUnrecordedPass, databaseFile, id, trackerstore.Away(databaseFile, inbox.FileName))
 }
