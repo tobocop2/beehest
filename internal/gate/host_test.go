@@ -212,6 +212,7 @@ func runProjectCommandWithInput(t *testing.T, project model.Project, first []str
 // runProjectCommandAs is runProjectCommandWithInput with the words of a caller that start the shell of the command.
 func runProjectCommandAs(t *testing.T, caller []string, project model.Project, first []string, stdin string, env ...string) (int, string, bool, string) {
 	t.Helper()
+	gate.RequireFlock(t)
 
 	home, bin := t.TempDir(), t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(bin, "git"), gitShim))

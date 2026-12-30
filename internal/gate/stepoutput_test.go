@@ -47,6 +47,7 @@ func stepsRepo(t *testing.T) (repo, head, tip string) {
 // The job exits with a code that the tests do not read: they read the log.
 func stepsJob(t *testing.T, project model.Project, repo, head, base, baseSHA string) string {
 	t.Helper()
+	RequireFlock(t)
 
 	root := t.TempDir()
 	path := "/usr/bin:/bin"
