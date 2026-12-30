@@ -134,5 +134,5 @@ func TestRunFile_AStepOnTheFreeFallbackThatEndsEarlyIsHeldToNoCost(t *testing.T)
 	t.Parallel()
 
 	require.NoError(t, runFree(t, "0"), "a free step ends early and passes")
-	assert.ErrorContains(t, runFree(t, "0.25"), "is declared free, and the step a of item 12 reported a cost of")
+	assert.ErrorContains(t, runFree(t, "0.25"), "is declared free, and the step agent:a#1 of item 12 reported a cost of")
 }

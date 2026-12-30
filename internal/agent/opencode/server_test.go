@@ -198,7 +198,7 @@ func TestProviderHost_AModelThatTheAnswerLacksStopsTheStep(t *testing.T) {
 
 // configAnswer is the answer of the config route of OpenCode 2.6.7 with the documents, as a Linux host printed its shape.
 func configAnswer(documents ...string) string {
-	return `{"location":{"directory":"/w","project":{"id":"global","directory":"/","canonical":"/"}},"data":[` + strings.Join(documents, ",") + `]}` + "\n"
+	return "[" + strings.Join(documents, ",") + "]\n"
 }
 
 // document is the entry of a config file in the config answer, with its info.
@@ -222,16 +222,16 @@ func TestServer_NamedReadsTheModelThatAStepWithNoModelRuns(t *testing.T) {
 	for name, row := range map[string]struct {
 		answer, want string
 	}{
-		"no config file":                         {configAnswer(folder), ""},
-		"a config that names no model":           {configAnswer(document(`{}`)), ""},
-		"the model of the config":                {configAnswer(document(top), folder), "fake/fake-model"},
-		"a later document wins":                  {configAnswer(document(slash), document(top)), "fake/fake-model"},
-		"a later document with no model":         {configAnswer(document(top), document(`{}`)), "fake/fake-model"},
-		"a model name with a slash":              {configAnswer(document(slash)), "openrouter/vendor/m"},
-		"the model of the agent build wins":      {configAnswer(document(build), document(top)), "other/aaa"},
-		"the model of the default agent wins":    {configAnswer(document(mine), document(top)), "own/m"},
-		"a default agent of an inline document":  {configAnswer(document(mine), `{"type":"document","info":{"default_agent":"build"}}`), "other/aaa"},
-		"a default agent that names no model":    {configAnswer(document(top), document(`{"default_agent":"mine"}`)), "fake/fake-model"},
+		"no config file":                        {configAnswer(folder), ""},
+		"a config that names no model":          {configAnswer(document(`{}`)), ""},
+		"the model of the config":               {configAnswer(document(top), folder), "fake/fake-model"},
+		"a later document wins":                 {configAnswer(document(slash), document(top)), "fake/fake-model"},
+		"a later document with no model":        {configAnswer(document(top), document(`{}`)), "fake/fake-model"},
+		"a model name with a slash":             {configAnswer(document(slash)), "openrouter/vendor/m"},
+		"the model of the agent build wins":     {configAnswer(document(build), document(top)), "other/aaa"},
+		"the model of the default agent wins":   {configAnswer(document(mine), document(top)), "own/m"},
+		"a default agent of an inline document": {configAnswer(document(mine), `{"type":"document","info":{"default_agent":"build"}}`), "other/aaa"},
+		"a default agent that names no model":   {configAnswer(document(top), document(`{"default_agent":"mine"}`)), "fake/fake-model"},
 	} {
 		got, err := server.Named(row.answer)
 

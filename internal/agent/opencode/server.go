@@ -77,14 +77,12 @@ type modelName struct {
 
 // Named returns the model of the agent that OpenCode runs, else the model of the config: the order in which OpenCode 2.x picks the model of a new session.
 func (server) Named(printed string) (string, error) {
-	answer, err := model.Decode[struct {
-		Data []configDocument `json:"data"`
-	}]("opencode api GET "+configRoute, strings.TrimSpace(printed))
+	documents, err := model.Decode[[]configDocument]("opencode api GET "+configRoute, strings.TrimSpace(printed))
 	if err != nil {
 		return "", err
 	}
 
-	if chosen := cmp.Or(agentModel(answer.Data), lastModel(answer.Data)); chosen != nil {
+	if chosen := cmp.Or(agentModel(documents), lastModel(documents)); chosen != nil {
 		return chosen.ProviderID + "/" + chosen.Model, nil
 	}
 

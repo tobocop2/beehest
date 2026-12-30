@@ -166,6 +166,7 @@ jobs|active)
   if [ -e "$here/ask$n" ]; then . "$here/ask$n"; fi
   if [ "$1" = jobs ]; then cat "$here/work"; else echo idle; fi
   exit 0 ;;
+config) exit 0 ;;
 esac
 cat > "$here/stdin"
 cat "$here/stream"

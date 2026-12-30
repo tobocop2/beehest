@@ -19,6 +19,18 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
+// ServerModels reads from a server which model a step runs, and the base URL of its provider.
+type ServerModels interface {
+	// Models returns the arguments that ask the server at url for its models.
+	Models(url string) []string
+	// BaseURL reads the base URL of model from what the Models call printed. For an answer that does not name the model with a base URL, its error wraps ErrModelNotNamed.
+	BaseURL(printed, model string) (string, error)
+	// Config returns the arguments that ask the server at url for its config.
+	Config(url string) []string
+	// Named reads the model of the config, as provider/model, from what the Config call printed: the model of a step that names none. It is "" when the config names none.
+	Named(printed string) (string, error)
+}
+
 // Server is the server of its own that a CLI runs each step through. A nil Server in a Profile means the CLI has none.
 type Server interface {
 	// From is the version of the CLI from which each step runs through the server.
@@ -29,14 +41,7 @@ type Server interface {
 	Serve(port int) []string
 	// Attach returns the arguments that run the step through the server at url.
 	Attach(url string) []string
-	// Models returns the arguments that ask the server at url for its models.
-	Models(url string) []string
-	// BaseURL reads the base URL of model from what the Models call printed. For an answer that does not name the model with a base URL, its error wraps ErrModelNotNamed.
-	BaseURL(printed, model string) (string, error)
-	// Config returns the arguments that ask the server at url for its config.
-	Config(url string) []string
-	// Named reads the model of the config, as provider/model, from what the Config call printed: the model of a step that names none. It is "" when the config names none.
-	Named(printed string) (string, error)
+	ServerModels
 	// Work returns the arguments of each call that asks the server at url for its open work, in the order in which the calls run.
 	Work(url string) [][]string
 	// Open reads the id of each session that works and of each job in the background that is not over from what the Work calls printed. The id of a shell

@@ -275,6 +275,18 @@ func CheckServer(r Reporter, adapter agent.Adapter, sample ServerSample) {
 		return
 	}
 
+	checkServerArgs(r, server)
+	checkListening(r, server, sample.ListenLine, sample.ListenURL)
+	checkPortTaken(r, server, sample.TakenLine)
+	checkBaseURL(r, server, sample)
+	checkNamed(r, server, sample)
+	checkOpen(r, server, sample)
+}
+
+// checkServerArgs checks that the arguments of each call name the port or the URL they got.
+func checkServerArgs(r Reporter, server agent.Server) {
+	r.Helper()
+
 	checkArgsName(r, "Serve", server.Serve(serverPort), strconv.Itoa(serverPort))
 	checkArgsName(r, "Attach", server.Attach(serverURL), serverURL)
 	checkArgsName(r, "Models", server.Models(serverURL), serverURL)
@@ -283,12 +295,6 @@ func CheckServer(r Reporter, adapter agent.Adapter, sample ServerSample) {
 	for _, args := range server.Work(serverURL) {
 		checkArgsName(r, "Work", args, serverURL)
 	}
-
-	checkListening(r, server, sample.ListenLine, sample.ListenURL)
-	checkPortTaken(r, server, sample.TakenLine)
-	checkBaseURL(r, server, sample)
-	checkNamed(r, server, sample)
-	checkOpen(r, server, sample)
 }
 
 // checkOpen checks that Open reads no work from the idle answers and the ids of the sample from the busy ones, and that it gives an error when any one of

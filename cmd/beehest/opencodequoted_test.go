@@ -80,7 +80,8 @@ func assertConfigSkipped(t *testing.T, got opencodeRun, rig *sandboxRig, box *mo
 
 	printed, err := byHand(t, rig, box, showConfig2x())
 	require.NoError(t, err, printed)
-	assert.Contains(t, printed, `"info": {}`, "OpenCode kept nothing of the file")
+	assert.Contains(t, printed, `"type": "directory"`, "the command answered")
+	assert.NotRegexp(t, `"info": \{\s*"`, printed, "OpenCode kept nothing of the file: it lists no document, or one that is empty")
 	assert.NotContains(t, printed, fileValue)
 	assert.NotContains(t, openCodeLogs(t, rig.home), fileValue, "the log holds no value of a file")
 }

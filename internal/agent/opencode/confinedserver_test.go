@@ -56,6 +56,9 @@ func ownLogin(t *testing.T, s *agent.Spec) {
 	s.ConfigFolder, s.Runner.ConfigDir = login, login
 }
 
+// noConfigModel is the line of a fake CLI that answers the config call with no document, so the config names no model.
+const noConfigModel = "if [ \"$3\" = /api/config ]; then echo '[]'; exit 0; fi\n"
+
 func TestRun_AConfinedTwoXStepWithAStubServerOnLoopbackFinishes(t *testing.T) {
 	t.Parallel()
 
@@ -65,7 +68,7 @@ func TestRun_AConfinedTwoXStepWithAStubServerOnLoopbackFinishes(t *testing.T) {
 	require.NoError(t, err)
 
 	answer := absolute(t, "testdata/ok-2x.jsonl")
-	script := "#!/bin/sh\n" + answersVersion("2.5.1") +
+	script := "#!/bin/sh\n" + answersVersion("2.5.1") + noConfigModel +
 		"url=$(echo \"$*\" | sed -n 's/.*--server \\([^ ]*\\).*/\\1/p')\n" +
 		"curl -fsS -u \"opencode:$OPENCODE_PASSWORD\" \"$url\" > /dev/null && echo reached >&2\ncat > /dev/null\ncat '" + answer + "'\n"
 	result := scriptedRun(t, script, func(s *agent.Spec) {
@@ -241,7 +244,7 @@ func TestConfinePlan_AProfileVersionThatRunsItsOwnServerGetsTheServerPort(t *tes
 		served          bool
 	}{{"2.5.1", "testdata/ok-2x.jsonl", true}, {"1.19.5", "testdata/ok.jsonl", false}} {
 		enforcer := &passEnforcer{plans: map[string]sandbox.Plan{}}
-		script := "#!/bin/sh\n" + answersVersion(tc.version) + "cat > /dev/null\ncat '" + absolute(t, tc.answer) + "'\n"
+		script := "#!/bin/sh\n" + answersVersion(tc.version) + noConfigModel + "cat > /dev/null\ncat '" + absolute(t, tc.answer) + "'\n"
 		result := scriptedRun(t, script, func(s *agent.Spec) {
 			s.Sandbox = &agent.SandboxPlan{Work: s.Dir, Temp: t.TempDir()}
 			s.Enforcer = enforcer

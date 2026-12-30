@@ -739,8 +739,9 @@ func TestRunner_AConfinedServedStepThatTheEnforcerRefusesDoesNotStartAndItsServe
 	assert.NoFileExists(t, filepath.Join(f.records, "asks"), "a step that names no model asks for no models")
 
 	ports := serverPorts(enforcer)
-	require.Len(t, ports, 1, "the server of the step started")
-	assert.False(t, listening(t, ports[0]), "and stops when the step cannot start")
+	require.Len(t, ports, 2, "the server that reads the config, and the server of the step")
+	assert.False(t, listening(t, ports[0]), "the first stops when it has answered")
+	assert.False(t, listening(t, ports[1]), "and the second when the step cannot start")
 }
 
 func TestRunner_AConfinedServedStepWhoseServerTheEnforcerRefusesDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
@@ -1025,7 +1026,7 @@ func TestRunner_AStartThatTriesASecondPortLeavesOneServerReportedAndNoOtherProce
 	require.GreaterOrEqual(t, len(*reported), 3, "the server that lost its port, the server that listens, and the step")
 	require.NotEmpty(t, *replaced)
 	assert.Equal(t, (*reported)[0].pid, (*replaced)[0], "the server that lost its port is reported as replaced")
-	assert.Len(t, kept(*reported, *replaced), 2, "one server and the step stay on record")
+	assert.Len(t, kept(*reported, *replaced), 3, "the server that read the config, one server of the step and the step stay on record")
 
 	for _, pid := range *replaced {
 		assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH, "a replaced server runs no more")

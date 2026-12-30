@@ -36,7 +36,11 @@ func TestRealOpenCode_AConfinedStepThatNamesNoModelReachesTheModelOfTheConfig(t 
 	requireOpenCode(t)
 
 	configs := map[string]func(*testing.T, string) []byte{
-		"the model of the config": func(t *testing.T, url string) []byte { return providerConfig(t, url, nil) },
+		"the model of the config": func(t *testing.T, url string) []byte {
+			t.Helper()
+
+			return providerConfig(t, url, nil)
+		},
 		"the model of the agent":  agentModelConfig,
 	}
 
