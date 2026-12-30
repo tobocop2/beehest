@@ -1,12 +1,14 @@
 package ledger
 
 import (
+	"context"
 	"database/sql"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -83,7 +85,7 @@ func TestOpen_TheReadsOfTheSpendOfOneRunUseTheIndexOnTheRun(t *testing.T) {
 
 	queries := map[string]string{
 		"the executions of a run":          spendRows + `run_id = $1 ORDER BY at, call`,
-		"the executions with no cost of a": spendRows + `run_id = $1`,
+		"the unpriced executions of a run": spendRows + `run_id = $1`,
 	}
 
 	storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
@@ -180,7 +182,9 @@ func TestOpen_APostgresWriteOfASpendRowThatIsHalfDoneLetsTheIndexBeMadeWithNoDea
 	tx, err := writer.Begin(t.Context())
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = tx.Rollback(t.Context()) })
+	t.Cleanup(func() {
+		assert.Contains(t, []error{nil, pgx.ErrTxClosed}, tx.Rollback(context.WithoutCancel(t.Context())))
+	})
 
 	_, err = tx.Exec(t.Context(), `INSERT INTO beehest.spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ('c3', 't', 'r', 1, '', '1', 0, 'n', 0, 1)`)
 	require.NoError(t, err)
