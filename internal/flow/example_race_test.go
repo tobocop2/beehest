@@ -29,7 +29,7 @@ type claimingLife struct {
 	start  func(context.Context) error
 }
 
-func (l *claimingLife) Claim(ctx context.Context, project, item string) (string, error) {
+func (l *claimingLife) Claim(ctx context.Context, project, item, _ string) (string, error) {
 	if l.start != nil {
 		if err := l.start(ctx); err != nil {
 			return "", err

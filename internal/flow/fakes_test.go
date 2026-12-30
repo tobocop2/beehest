@@ -619,7 +619,7 @@ func (l *fakeLifecycle) expiries() int {
 }
 
 // Claim returns testOwner+item for the first take of an item and a numbered token for each later take.
-func (l *fakeLifecycle) Claim(_ context.Context, project, item string) (string, error) {
+func (l *fakeLifecycle) Claim(_ context.Context, project, item, _ string) (string, error) {
 	if l.onClaim != nil {
 		l.onClaim()
 	}
