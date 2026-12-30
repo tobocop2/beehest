@@ -15,6 +15,9 @@ import (
 // namedOtherwise is a finding with the keys title and body where the loop reads path and text.
 const namedOtherwise = `[{"id":"","severity":"minor","title":"a.go","body":"the retry never stops"}]`
 
+// numberedPath is a finding whose path is a number.
+const numberedPath = `[{"id":"","severity":"minor","path":3,"text":"a"}]`
+
 // secondReview raises the finding f-1, then writes bad in the next review, then approves.
 func secondReview(bad func(seen []ledgerEntry) string) ledgerScript {
 	return raisedOnce(ledgerList(ledgerFinding("", "a.go", "a")), func(n int, seen []ledgerEntry) string {
@@ -57,18 +60,29 @@ func TestReviewFix_AnApprovedFindingWithOtherKeysIsCorrectedAndTheItemGoesToItsG
 	assert.Equal(t, "a.go", run.ledger[0].Path)
 }
 
-func TestReviewFix_WithNoTryLeftAFindingWithOtherKeysStopsTheItemWithTheReason(t *testing.T) {
+func TestReviewFix_WithNoTryLeftAWrongFindingsOutputStopsTheItemWithTheReason(t *testing.T) {
 	t.Parallel()
 
-	run := runLedgerLoop(t, ledgerScript{
-		review:  func(int, []ledgerEntry) string { return namedOtherwise },
-		fix:     noFix,
-		verdict: "approve",
-	}, ledgerExtra)
+	for name, c := range map[string]struct{ findings, reason string }{
+		"other keys":          {namedOtherwise, "REFUSE: a finding in the output findings has no text for the key path and text."},
+		"a path of a number":  {numberedPath, "REFUSE: a finding in the output findings has no text for the key path."},
+		"an unknown id":       {ledgerList(ledgerFinding("N1", "a.go", "a")), "REFUSE: " + unknownInFirstReview},
+		"a list with no end":  {`[{"id":""`, "REFUSE: the output findings is"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	require.ErrorContains(t, run.err, "REFUSE: a finding in the output findings has no text for the key path and text.")
-	assert.Len(t, run.reviews, 2)
-	assert.Zero(t, run.gates)
+			run := runLedgerLoop(t, ledgerScript{
+				review:  func(int, []ledgerEntry) string { return c.findings },
+				fix:     noFix,
+				verdict: "approve",
+			}, ledgerExtra)
+
+			require.ErrorContains(t, run.err, c.reason)
+			assert.Len(t, run.reviews, 2)
+			assert.Zero(t, run.gates)
+		})
+	}
 }
 
 func TestReviewFix_AWrongFindingsOutputIsCorrectedInTheReview(t *testing.T) {
@@ -79,7 +93,8 @@ func TestReviewFix_AWrongFindingsOutputIsCorrectedInTheReview(t *testing.T) {
 		reason string
 	}{
 		"not a list":    {func([]ledgerEntry) string { return "not json" }, "it is not a JSON list"},
-		"not an object": {func([]ledgerEntry) string { return `["a finding"]` }, "a finding is an object with the keys id, severity, path, text."},
+		"a path of a number": {func([]ledgerEntry) string { return numberedPath }, "has no text for the key path."},
+		"not an object":      {func([]ledgerEntry) string { return `["a finding"]` }, "a finding is an object with the keys id, severity, path, text."},
 		"an unknown id": {func([]ledgerEntry) string { return ledgerList(ledgerFinding("zz-9", "a.go", "a")) }, "the review names the id zz-9, which the ledger does not hold. Leave id empty for a new finding. The known ids are f-1."},
 		"an id twice": {func(seen []ledgerEntry) string {
 			return ledgerList(ledgerFinding(seen[0].ID, "a.go", "a"), ledgerFinding(seen[0].ID, "a.go", "a"))
@@ -265,6 +280,32 @@ func TestReviewFix_AnAnsweredFixWithAWrongLedgerOutputIsCorrected(t *testing.T) 
 	assertCorrected(t, run.fixes[2], "the output resolved names the id zz-8")
 }
 
+func TestReviewFix_WithNoTryLeftAWrongLedgerOutputOfAFixStopsTheItemWithTheReason(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		bad    lists
+		reason string
+	}{
+		"resolved does not parse":   {lists{"not json", "[]"}, "REFUSE: the output resolved is"},
+		"an unknown resolved":       {lists{`["zz-8"]`, "[]"}, "REFUSE: the output resolved names the id zz-8"},
+		"a wontfix, no reason":      {lists{"[]", `[{"id":"f-1"}]`}, "an entry is an object with the text keys id and reason"},
+		"a wontfix, a number as id": {lists{"[]", `[{"id":1,"reason":"r"}]`}, "an entry is an object with the text keys id and reason"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			run := runLedgerLoop(t, ledgerScript{
+				review: raisedOnce(ledgerList(ledgerFinding("", "a.go", "a")), nil).review,
+				fix:    func(int, []ledgerEntry) (string, string) { return c.bad.resolved, c.bad.wontfix },
+			}, ledgerExtra)
+
+			require.ErrorContains(t, run.err, c.reason)
+			assert.Len(t, run.fixes, 2)
+		})
+	}
+}
+
 // An answer of the caller's own agent call carries no output_check, and the ledger still refuses its lists.
 func TestReviewFix_AnAnsweredFixWithNoOutputCheckStillStopsTheItemOnAWrongLedgerOutput(t *testing.T) {
 	t.Parallel()
@@ -309,4 +350,16 @@ func TestExample_ADecisionThatIsNotListedIsCorrectedInTheDesignStep(t *testing.T
 	require.NoError(t, err)
 	require.Len(t, designs, 2)
 	assertCorrected(t, designs[1], "the design step wrote the decision")
+}
+
+func TestExample_ADecisionThatIsNotListedTwiceStopsTheItemWithTheReason(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRigWithDesign(t, alwaysChanges, noFindings, sameMechanism, `{"decision":"rewrite","reason":"x"}`)
+	rig.h.writer = newFakeWriter()
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.ErrorContains(t, err, "REFUSE: the design step wrote the decision")
+	assert.Len(t, requestsWith(rig.agentRig, designMarker), 2)
 }
