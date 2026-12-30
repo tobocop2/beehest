@@ -23,5 +23,5 @@ func TestRemoteBranch_ReadsTheRemoteAsACallerThatHoldsNoLockOfTheClone(t *testin
 	got, err := s.readRemoteBranch(t.Context(), testItem)
 
 	require.NoError(t, err)
-	require.Equal(t, headsTip, got.SHA)
+	require.Equal(t, headsTip, got.Outputs["sha"])
 }
