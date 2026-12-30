@@ -120,7 +120,7 @@ func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 		"prompt": &a.prompt, "model": &a.model, "runner": &a.runner, "inputs": &raw.inputs, "outputs": &raw.outputs, "pin": &a.pin,
 		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow, "output_tries": &a.tries, "sole_output": &a.soleOutput,
 		"edits": &a.edits, "subagents": &a.subagents, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "timeout_as_stop": &a.timeoutAsStop, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
-		"data": &raw.data, atKeyword: &a.at, workflow.FallbackKeyword: &raw.fallback, workflow.OutputCheckKeyword: &a.outputCheck,
+		"data": &raw.data, atKeyword: &a.at, workflow.FallbackKeyword: &raw.fallback, workflow.OutputCheckKeyword: &raw.check,
 	})
 	if err == nil && a.model == "" {
 		err = errors.New("an agent call needs a model. Add model = \"sonnet\" or the name of another model")
@@ -139,7 +139,7 @@ type agentRaw struct {
 	inputs, outputs        starlark.Value
 	allow, sandbox, budget starlark.Value
 	data                   starlark.Value
-	fallback               starlark.Value
+	fallback, check        starlark.Value
 }
 
 // read checks the raw arguments of an agent call and keeps the result in a.
@@ -163,13 +163,17 @@ func (a *agentArgs) read(raw agentRaw) (err error) {
 	return a.lists(raw)
 }
 
-// values reads the inputs of the prompt, the data of the data file and the fallback of an agent call.
+// values reads the inputs of the prompt, the data of the data file, the fallback and the output_check of an agent call.
 func (a *agentArgs) values(raw agentRaw) (err error) {
 	if a.data, err = workflow.InputMap(raw.inputs); err != nil {
 		return err
 	}
 
 	if err = a.fallbackOf(raw); err != nil {
+		return err
+	}
+
+	if a.outputCheck, err = workflow.ReadOutputCheck(raw.check); err != nil {
 		return err
 	}
 

@@ -18,7 +18,10 @@ subst fake/claude
 subst fake/codex
 subst fake/opencode
 subst fake/gemini
-chmod 755 fake/claude fake/codex fake/opencode fake/gemini
+chmod 755 fake/claude
+chmod 755 fake/codex
+chmod 755 fake/opencode
+chmod 755 fake/gemini
 exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -a -m gate
 
 # claude
