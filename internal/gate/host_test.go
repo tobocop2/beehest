@@ -205,6 +205,7 @@ func runProjectCommandOn(t *testing.T, project model.Project, first []string, en
 // runProjectCommandWithInput is runProjectCommandOn with stdin as the standard input of the command. The log holds stdout and stderr, as the host log does.
 func runProjectCommandWithInput(t *testing.T, project model.Project, first []string, stdin string, env ...string) (int, string, bool, string) {
 	t.Helper()
+	gate.RequireFlock(t)
 
 	return runProjectCommandAs(t, nil, project, first, stdin, env...)
 }
@@ -212,7 +213,6 @@ func runProjectCommandWithInput(t *testing.T, project model.Project, first []str
 // runProjectCommandAs is runProjectCommandWithInput with the words of a caller that start the shell of the command.
 func runProjectCommandAs(t *testing.T, caller []string, project model.Project, first []string, stdin string, env ...string) (int, string, bool, string) {
 	t.Helper()
-	gate.RequireFlock(t)
 
 	home, bin := t.TempDir(), t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(bin, "git"), gitShim))
@@ -342,10 +342,21 @@ func TestHostCommand_TheMarkerIsInTheCommandBeforeTheDelete(t *testing.T) {
 	assert.Equal(t, strings.Index(command, "echo beehest-gate-done"), strings.Index(command, "echo beehest-gate-done; rm -rf"))
 }
 
+// runToTheCheckout runs the command of a job that stops at its clone or its checkout. Such a job never asks for flock, so the test runs where flock is missing too.
+func runToTheCheckout(t *testing.T, env ...string) (code int, home string, ran bool) {
+	t.Helper()
+
+	project := hostProject()
+	project.Gate = `touch "$HOME/gate-ran"`
+	code, home, ran, _ = runProjectCommandAs(t, nil, project, nil, "", env...)
+
+	return code, home, ran
+}
+
 func TestHostCommand_AFailedCloneAlsoRemovesTheFolder(t *testing.T) {
 	t.Parallel()
 
-	code, home, _ := runGateCommand(t, "exit 0", "SHIM_HEAD="+headA, "SHIM_CLONE_FAILS=1")
+	code, home, _ := runToTheCheckout(t, "SHIM_HEAD="+headA, "SHIM_CLONE_FAILS=1")
 	assert.NotZero(t, code)
 
 	left, err := filepath.Glob(filepath.Join(home, "beehest-gate-*"))
@@ -386,23 +397,23 @@ func TestHostCommand_PassesWhenTheCheckedOutHeadIsTheSentCommit(t *testing.T) {
 func TestHostCommand_ACloneThatFailsIsAFailedGateAndTheGateDoesNotRun(t *testing.T) {
 	t.Parallel()
 
-	passed, ran := runHostCommand(t, "SHIM_HEAD="+headA, "SHIM_CLONE_FAILS=1")
-	assert.False(t, passed)
+	code, _, ran := runToTheCheckout(t, "SHIM_HEAD="+headA, "SHIM_CLONE_FAILS=1")
+	assert.NotZero(t, code)
 	assert.False(t, ran)
 }
 
 func TestHostCommand_ACommitThatIsNotPushedFailsTheCheckoutAndTheGateDoesNotRun(t *testing.T) {
 	t.Parallel()
 
-	passed, ran := runHostCommand(t, "SHIM_HEAD="+headA, "SHIM_CHECKOUT_FAILS=1")
-	assert.False(t, passed)
+	code, _, ran := runToTheCheckout(t, "SHIM_HEAD="+headA, "SHIM_CHECKOUT_FAILS=1")
+	assert.NotZero(t, code)
 	assert.False(t, ran)
 }
 
 func TestHostCommand_AHeadThatIsNotTheSentCommitFailsAndTheGateDoesNotRun(t *testing.T) {
 	t.Parallel()
 
-	passed, ran := runHostCommand(t, "SHIM_HEAD=ffffff")
-	assert.False(t, passed)
+	code, _, ran := runToTheCheckout(t, "SHIM_HEAD=ffffff")
+	assert.NotZero(t, code)
 	assert.False(t, ran)
 }
