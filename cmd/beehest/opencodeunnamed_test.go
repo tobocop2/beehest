@@ -41,7 +41,7 @@ func TestRealOpenCode_AConfinedStepThatNamesNoModelReachesTheModelOfTheConfig(t 
 
 			return providerConfig(t, url, nil)
 		},
-		"the model of the agent":  agentModelConfig,
+		"the model of the agent": agentModelConfig,
 	}
 
 	for name, config := range configs {

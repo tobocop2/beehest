@@ -544,9 +544,10 @@ func TestRunner_TheAskOfAConfinedRunReachesOnlyItsServer(t *testing.T) { //nolin
 	asks := plansOf(enforcer, func(argv []string) bool { return slices.Contains(argv, "jobs") || slices.Contains(argv, "active") })
 	require.Len(t, asks, 4)
 
-	servers := serverPorts(enforcer)
-	require.Len(t, servers, 1)
+	started := serverPorts(enforcer)
+	require.Len(t, started, 2, "the server that reads the config, then the server of the step")
 
+	servers := started[1:]
 	for _, ask := range asks {
 		assert.Equal(t, servers, ask.Loopback, "the ask connects to the port of the server of the step")
 		assert.False(t, ask.Network, "and has no network")
