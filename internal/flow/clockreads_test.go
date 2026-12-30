@@ -90,14 +90,14 @@ func reviewedClockReads() map[string]string {
 }
 
 // clockReadOf names the read of the machine clock that a selector is, with or without a call, or returns the empty text.
-func clockReadOf(sel *ast.SelectorExpr) string {
+func clockReadOf(sel *ast.SelectorExpr, held map[string]bool) string {
 	switch sel.Sel.Name {
 	case "Now", "Since", "Until":
 		if isPackageTime(sel.X) {
 			return "time." + sel.Sel.Name
 		}
-	case "now", "wall", "reading":
-		if isEngineClock(sel.X) {
+	case "now", "wall", "reading", "age", "ageWall":
+		if isEngineClock(sel.X, held) {
 			return "Clock." + sel.Sel.Name
 		}
 	}
@@ -105,16 +105,42 @@ func clockReadOf(sel *ast.SelectorExpr) string {
 	return ""
 }
 
-// isEngineClock reports whether the expression is the Clock field of the collaborators, or a variable named clock that holds it.
-func isEngineClock(expr ast.Expr) bool {
+// isEngineClock reports whether the expression is the Clock field of the collaborators, or a name that holds it.
+func isEngineClock(expr ast.Expr, held map[string]bool) bool {
 	switch x := expr.(type) {
 	case *ast.SelectorExpr:
 		return x.Sel.Name == "Clock"
 	case *ast.Ident:
-		return x.Name == "clock"
+		return held[x.Name]
 	}
 
 	return false
+}
+
+// clockNames returns the names that hold the clock in the declaration: a receiver or parameter of the type clock, and a variable that is set from the Clock field or from such a name.
+func clockNames(decl ast.Decl) map[string]bool {
+	held := map[string]bool{}
+
+	ast.Inspect(decl, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.Field:
+			if kind, ok := x.Type.(*ast.Ident); ok && kind.Name == "clock" {
+				for _, name := range x.Names {
+					held[name.Name] = true
+				}
+			}
+		case *ast.AssignStmt:
+			for i, value := range x.Rhs {
+				if name, ok := x.Lhs[i].(*ast.Ident); ok && isEngineClock(value, held) {
+					held[name.Name] = true
+				}
+			}
+		}
+
+		return true
+	})
+
+	return held
 }
 
 // clockReads lists the reads of the machine clock in the program files of the tree: file, function, read and count. The methods of the type clock are the clock itself.
@@ -168,9 +194,11 @@ func tallyClockReads(reads map[string]int, file string, decl ast.Decl) {
 		return
 	}
 
+	held := clockNames(decl)
+
 	ast.Inspect(decl, func(n ast.Node) bool {
 		if sel, ok := n.(*ast.SelectorExpr); ok {
-			if read := clockReadOf(sel); read != "" {
+			if read := clockReadOf(sel, held); read != "" {
 				reads[file+" "+function+" "+read]++
 			}
 		}
@@ -201,6 +229,10 @@ func (e *Engine) a() { _ = e.deps.Clock.wall(); _ = e.deps.Clock.wall(); _ = e.d
 
 func (s *script) b() { clock := s.e.deps.Clock; _ = clock.reading(); _ = s.reading() }
 
+func (s *script) d() { k := s.e.deps.Clock; j := k; _ = k.now(); _ = j.wall() }
+
+func e(clk clock, row claimHold) { _ = clk.now(); _ = clk.ageWall(x, y); _ = row.age(clk) }
+
 func c() { _ = time.Since(x); _ = time.Until(x); _ = time.Unix(1, 0) }
 
 func (c clock) now() time.Time { return time.Now() }
@@ -217,7 +249,11 @@ func (c clock) now() time.Time { return time.Now() }
 		"a.go Engine.a Clock.wall x2",
 		"a.go c time.Since x1",
 		"a.go c time.Until x1",
+		"a.go e Clock.ageWall x1",
+		"a.go e Clock.now x1",
 		"a.go script.b Clock.reading x1",
+		"a.go script.d Clock.now x1",
+		"a.go script.d Clock.wall x1",
 	}, got)
 }
 
