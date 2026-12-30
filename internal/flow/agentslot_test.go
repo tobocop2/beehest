@@ -123,4 +123,5 @@ func TestPhase_AStepThatWaitsForAWorkingAgentEndsWhenItsRunIsCanceled(t *testing
 	cancel()
 	require.ErrorIs(t, receive(t, ended), context.Canceled)
 	assert.Equal(t, 1, heldAgents(engine), "the canceled step took no slot")
+	assert.Zero(t, engine.slots.waitingIn(agentQueueName(false)), "the canceled step waits no more")
 }
