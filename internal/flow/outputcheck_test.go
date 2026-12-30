@@ -7,6 +7,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/agent"
 )
@@ -167,4 +168,23 @@ func TestOutputCheck_AnEngineStoppedInTheCorrectionKeepsTheReason(t *testing.T) 
 		assert.Contains(t, seen[2].request.Lost.Continue, "the verdict no is not ok")
 		assert.Equal(t, []string{"show ok"}, rig.h.commands.ran())
 	})
+}
+
+// The rule of the keyword refuses these values first, so no call of a workflow reaches this refusal.
+func TestOutputCheck_AValueThatIsNoFunctionIsRefusedAtTheReadToo(t *testing.T) {
+	t.Parallel()
+
+	args := agentArgs{}
+	err := args.values(agentRaw{check: starlark.MakeInt(3)})
+
+	require.ErrorContains(t, err, "output_check must be a function of one argument")
+}
+
+// The outputs of a step come from JSON, so no step reaches this error.
+func TestOutputCheck_AnOutputThatHasNoStarlarkFormIsAnError(t *testing.T) {
+	t.Parallel()
+
+	_, err := (&script{}).reasonOf(nil, map[string]any{"verdict": make(chan int)})
+
+	require.ErrorContains(t, err, `output "verdict"`)
 }
