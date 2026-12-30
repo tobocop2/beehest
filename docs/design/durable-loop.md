@@ -32,7 +32,7 @@ A wake only says that a read can find something. A lost wake costs time and no m
 
 **A command that sends.** `beehest send`, `beehest answer` and `beehest say` give up after two minutes with no answer from the database, and say what to check. If the server is silent, the end can take about 15 seconds more. If no write began, the error says to run the command again. A write that began can have stored the message, so the error then gives the key: the same command with that `--key` directly after its name stores no second message. A flag after `-- <text>` is a part of the text. Ctrl-C ends the command. If the server is silent, this takes up to about 15 seconds.
 
-**The end of a message.** A message stays in the store until its run is deleted. The retention deletes the messages of a run before the run. Each start of an engine also deletes the messages of runs that are gone, also when the engine keeps all runs. So a new run that gets an old id reads no old message.
+**The end of a message.** A message stays in the store until its run is deleted. The retention deletes the messages of a run before the run. Each start of an engine also deletes the messages of runs that are gone, also when the engine keeps all runs. So a new run that gets an old id reads no old message, with two exceptions. A client can start a run before the delete of the first start ends. A delete that fails only warns, and the old messages stay.
 
 ### Item and phase workflows
 
