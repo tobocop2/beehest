@@ -247,7 +247,6 @@ func assertCheckTable(t *testing.T, check checkTableCheck) {
 	for name, text := range check.texts {
 		function, args := check.call(text)
 		said, err := starlark.Call(&starlark.Thread{}, function, args, nil)
-
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 

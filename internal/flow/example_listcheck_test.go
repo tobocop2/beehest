@@ -140,7 +140,9 @@ func TestExampleList_AWrongUncausedListOfTheImplementStepAfterAnAnswerIsCorrecte
 
 	rig, _, file := holdingShort(t, "implement", holdNote, nil)
 	var seen atomic.Bool
-	rewrites(rig.agentRig, func(request AgentRequest) bool { return firstTry("implement", true)(request) && seen.CompareAndSwap(false, true) },
+	rewrites(rig.agentRig, func(request AgentRequest) bool {
+		return firstTry("implement", true)(request) && seen.CompareAndSwap(false, true)
+	},
 		func(outputs map[string]string) { outputs["uncaused"] = "none" })
 
 	_, err := answerHoldsWhileRunning(t, rig.h, holdAnswer, func() (ItemResult, error) { return runPipeline(rig.h.engine(t), file) })
