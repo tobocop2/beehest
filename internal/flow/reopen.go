@@ -734,15 +734,21 @@ func (c *Client) reopenCanceledPhase(id string, opts ...dbos.RewindWorkflowOptio
 		return nil
 	}
 
-	// A gate that runs on a build host waits for a build job. The job goes back to work first, so the gate that replays finds it queued.
-	// A gate that a person held keeps its job canceled: the release of the gate reopens it.
-	if child.Name == exclusiveName && !gateStillHeld(child) {
-		if err := c.reopenCanceledPhases(id, opts...); err != nil {
-			return err
-		}
+	if err := c.reopenBuildJob(child, opts...); err != nil {
+		return err
 	}
 
 	return c.reopen(id, opts...)
+}
+
+// reopenBuildJob puts the build job of a canceled gate back to work. A gate that runs on a build host waits for that job, so the job goes back first and the
+// gate that replays finds it queued. A gate that a person held keeps its job canceled: the release of the gate reopens it.
+func (c *Client) reopenBuildJob(phase dbos.WorkflowStatus, opts ...dbos.RewindWorkflowOption) error {
+	if phase.Name != exclusiveName || gateStillHeld(phase) {
+		return nil
+	}
+
+	return c.reopenCanceledPhases(phase.ID, opts...)
 }
 
 // waitsForItsRun reports whether the row is a merge or a command job. Its call waits for the claim of the run that queued it.
