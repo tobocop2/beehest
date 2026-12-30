@@ -116,7 +116,7 @@ type Client struct {
 	places        *placeStore
 	// inbox holds the messages to the runs. It opens at its first use, so a command that uses no message opens nothing.
 	inbox *inbox.Store
-	// progress is Options.Progress: a cancel of a canceled run writes there the runs it stopped.
+	// progress is Options.Progress: a long wait for the workflow tables is said there, and so are the runs that a cancel of a canceled run stopped.
 	progress io.Writer
 	// redact is the one redactor of the client: the log and the messages that send puts on an inbox pass it.
 	redact func(string) string
@@ -147,7 +147,7 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 func (c *Client) connect(ctx context.Context, state store) error {
 	c.logger, _ = newStoreLogger(state.log, c.redact, c.database)
 
-	setup, err := clientConfig(ctx, c.database, state, c.logger)
+	setup, err := clientConfig(ctx, c.database, state, c.logger, c.progress)
 	if err != nil {
 		return err
 	}

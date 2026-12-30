@@ -1379,6 +1379,8 @@ In the example, a pass of a stream that does not merge writes nothing to the bas
 
 On Postgres, `engine.lock` still guards the state folder of this machine. The engine also takes an advisory lock on the database, so one engine owns each database. A second engine on the same database refuses at once, even from another state folder or another machine, and says "another engine holds this database" with the host and no password. It tells the owner to stop that engine or to use another database.
 
+Every command that opens the database makes or updates the tables of the workflow library. The library takes no lock between processes, so each command takes a second advisory lock for that step, and one command at a time does it. A command waits for its turn, and the server frees the lock of a command that dies. The server can go on with the index build of that command, so the next one also waits while an index of the library is built or dropped. A `VACUUM` or an `ANALYZE` does not make it wait. After some seconds a command that waits says so.
+
 #### An engine that loses its lock on Postgres
 
 The advisory lock belongs to one connection, and the server frees the lock when that connection ends. The engine sends nothing on that connection, and no time limit of the engine closes it. A second connection asks the server every second who holds the lock:
@@ -1392,7 +1394,7 @@ When a look fails, the engine closes the connection that asks and opens a new on
 
 #### How long the server keeps the lock of a dead machine
 
-A server that hears nothing from a machine keeps its connections for about two hours by default. So a new engine would be refused for two hours after a cut of the network. The engine sets a shorter time on its two lock connections only: the server ends them 90 to 100 seconds after the last sign of life from the machine (`tcp_keepalives_idle`, `tcp_keepalives_interval`, `tcp_keepalives_count` and `tcp_user_timeout`).
+A server that hears nothing from a machine keeps its connections for about two hours by default. So a new engine would be refused for two hours after a cut of the network. beehest sets a shorter time on its lock connections only, the two of the engine and the one of the table step: the server ends them 90 to 100 seconds after the last sign of life from the machine (`tcp_keepalives_idle`, `tcp_keepalives_interval`, `tcp_keepalives_count` and `tcp_user_timeout`).
 
 The engine gives up 75 seconds after the last look that the server answered, and then kills its agents. So the agents have ended when the server frees the lock. No engine ends the session of another engine.
 
