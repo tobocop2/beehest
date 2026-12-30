@@ -114,6 +114,18 @@ func TestOutputCheck_NeedsOutputs(t *testing.T) {
 	assert.Empty(t, record.all())
 }
 
+func TestOutputCheck_MustBeAFunction(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	record := rig.answers([]string{goodVerdict}, exited)
+
+	_, err := rig.run(t, showVerdict(`outputs = ["verdict"], output_check = "verdict", `), againPrompt)
+
+	require.ErrorContains(t, err, "output_check must be a function of one argument")
+	assert.Empty(t, record.all())
+}
+
 func TestOutputCheck_AnEngineStoppedInTheCorrectionKeepsTheReason(t *testing.T) {
 	t.Parallel()
 

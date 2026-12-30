@@ -151,6 +151,24 @@ func TestReviewFix_AnAnsweredFixWithAWrongLedgerOutputIsCorrected(t *testing.T) 
 	assertCorrected(t, run.fixes[2], "the output resolved names the id zz-8")
 }
 
+// An answer of the caller's own agent call carries no output_check, and the ledger still refuses its lists.
+func TestReviewFix_AnAnsweredFixWithNoOutputCheckStillStopsTheItemOnAWrongLedgerOutput(t *testing.T) {
+	t.Parallel()
+
+	answered := `, lane_asks = lambda fix: "which one?" if fix.resolved == "ASK" else "", ` +
+		`lane_answers = lambda fix, asked, n, resume: agent(name = "answered", prompt = "prompts/fix.md", model = "sonnet", resume = fix.session, outputs = resume["outputs"])`
+
+	run := runLedgerLoop(t, ledgerScript{
+		review: raisedOnce(ledgerList(ledgerFinding("", "a.go", "a")), nil).review,
+		fix: func(n int, _ []ledgerEntry) (string, string) {
+			return []string{"ASK", `["zz-8"]`}[min(n, 2)-1], "[]"
+		},
+	}, answered)
+
+	require.ErrorContains(t, run.err, "REFUSE: the output resolved names the id zz-8")
+	assert.Len(t, run.fixes, 2)
+}
+
 func TestExample_ADecisionThatIsNotListedIsCorrectedInTheDesignStep(t *testing.T) {
 	t.Parallel()
 
