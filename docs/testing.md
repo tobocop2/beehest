@@ -18,13 +18,13 @@ CI divides the tests of `cmd/beehest` into parts, one job each: `CMD_SHARD_COUNT
 
 The file `scripts/flow-test-times.txt` holds the recorded time of each top-level flow test: one line of seconds and name, sorted by name. `scripts/flow-shards.sh` reads the list of tests and this file. It gives each test to the shard with the least planned time, the longest test first.
 
-A test with no line in the file goes after the tests with a line, by name, and counts as the mean recorded time of the listed tests. A line for a test that is no longer listed is ignored. A new test therefore moves no other test. The same list, the same file and the same number of shards give the same shards on every machine, so the CI jobs agree.
+A test with no line in the file goes after the tests with a line, by name, and counts as the mean recorded time of the listed tests. A line for a test that is no longer listed is ignored. Tests with a time of 0 go to the shards in turn. A new test therefore moves no other test with a time above 0. The same list, the same file and the same number of shards give the same shards on every machine, so the CI jobs agree.
 
-The time of a test is the larger of its own time and the sum of its direct subtests. A parent whose subtests call `t.Parallel` reports no time of its own.
+The time of a test is the larger of its own time and the sum of its lowest subtests, those with no subtest of their own. A parent whose subtests call `t.Parallel` reports no time of its own.
 
 ## When the file is stale
 
-`make test` fails after the shards end when a listed flow test has no line in the file, whatever its time. The check reads no time of the run, so it gives the same answer at any load of the host. The message names the command `make test-times-new`.
+`make test` fails after the shards end when a listed flow test has no line in the file, whatever its time. It also fails when the file is not sorted by name, and when a line names no test of `internal/flow`: delete that line, or give it the new name of its test. The check reads no time of the run, so it gives the same answer at any load of the host. The message names the command `make test-times-new`.
 
 The pull request that adds a flow test fails, not a later one. To fix it, run `make test-times-new` on a quiet host, and commit `scripts/flow-test-times.txt`. The command runs only the listed tests that have no line, and it adds one line for each. It changes no other line, and the file stays sorted by name. It runs no gate. The time of a new line comes from this scoped run, and a later CI run may replace it (see below). The line only plans the shards.
 

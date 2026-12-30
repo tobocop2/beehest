@@ -4,7 +4,8 @@
 #   flow-shards.sh assign <list> <times> <count>
 #       Print "<test> <shard>" for each test of <list>. A test with a recorded time in <times> goes first, longest first and then
 #       by name. A test with none goes after them, by name, and counts as the mean recorded time of the listed tests (a line for a test that is no longer listed is ignored). Each test goes to the shard
-#       with the least planned time, the lowest shard number on a tie. A missing <times> file means that no test has a time.
+#       with the least planned time, the lowest shard number on a tie. A test with a time of 0 adds nothing to a shard, so these tests go
+#       to the shards in turn. A missing <times> file means that no test has a time.
 #   flow-shards.sh times <list> <times> <report>...
 #       Write <times> from the JUnit reports of one run: a line "<seconds> <test>" for each top-level test, sorted by name.
 #       It writes nothing when a test of <list> has no time in the reports, so a run that did not finish cannot shrink the file.
@@ -14,16 +15,17 @@
 #       the reports, and it writes nothing when <times> is not sorted by name (the message names the first row out of order). The result
 #       ends with one newline. A missing <times> file means that no test has a line. A test that a report marks as skipped gets no line,
 #       because it did not run: the message names each such test on stderr, and the other lines are still written.
-#   flow-shards.sh check <list> <times>
-#       Fail when a test of <list> has no line in <times>, whatever its time. The check reads no time of a run, so it gives the same answer
-#       at any load of the host. It compares no shard time with a plan: the go test timeout of the Makefile is the one limit on the time
-#       of a shard.
+#   flow-shards.sh check <list> <times> <folder>
+#       Fail when a test of <list> has no line in <times>, whatever its time, when <times> is not sorted by name, and when a line names
+#       no test: a name that is not in <list> and that no *_test.go file of <folder> declares. A file of another system declares its tests
+#       too. The check reads no time of a run, so it gives the same answer at any load of the host. It compares no shard time with a plan:
+#       the go test timeout of the Makefile is the one limit on the time of a shard.
 #   flow-shards.sh share <report> <label> <timeout>
 #       Print the time of the package in the JUnit report of one run, named <label>, and its share of <timeout>, a go test duration such
 #       as 18m. Above two thirds of <timeout>, print a warning too. It never fails on the time.
 #
-# The cost of a top-level test is the larger of its own time and the sum of its direct subtests: a parent whose subtests call
-# t.Parallel reports no time of its own. All sums run in whole hundredths of a second, so every machine computes the same shards.
+# The cost of a top-level test is the larger of its own time and the sum of its lowest subtests, those with no subtest of their own: a
+# parent whose subtests call t.Parallel reports no time of its own. All sums run in whole hundredths of a second, so every machine computes the same shards.
 set -eu
 export LC_ALL=C
 
@@ -52,12 +54,22 @@ costs() {
 				cur = FILENAME " " name; curt = t; curskip = ($0 ~ /<skipped/)
 				if ($0 ~ /<\/testcase>[ \t]*$|\/>[ \t]*$/) finish()
 			}
-			else if (n == 2) kid[FILENAME " " p[1]] += t
+			else {
+				leaf[FILENAME " " name] += t
+				above = FILENAME " " p[1]
+				for (i = 2; i < n; i++) { above = above "/" p[i]; parent[above] = 1 }
+			}
 		}
 		/<skipped/ && cur != "" { curskip = 1 }
 		/<\/testcase>/ { finish() }
 		END {
 			finish()
+			for (x in leaf) {
+				if (x in parent) continue
+				# A report is named by a path, so the test name starts after the last space, and its top-level name ends at the first "/".
+				match(x, / [^ ]*$/); name = substr(x, RSTART + 1); sub(/\/.*/, "", name)
+				kid[substr(x, 1, RSTART) name] += leaf[x]
+			}
 			for (x in own) {
 				idle = (x in sk) && !(x in ran)
 				if (mode == "drop" && idle) continue
@@ -91,6 +103,7 @@ cmd_assign() {
 		FILENAME == ARGV[1] { c[$2] = int($1 * 100 + 0.5); next }
 		{
 			w = ($3 in c) ? c[$3] : mean; b = 1
+			if (w == 0) { print $3, zeros++ % k + 1; next }
 			for (s = 2; s <= k; s++) if (load[s] < load[b]) b = s
 			load[b] += w; print $3, b
 		}
@@ -117,6 +130,11 @@ cmd_times() {
 	printf '%s\n' "$new" > "$out"
 }
 
+# first_unsorted <times>: the name of the first row that comes after a larger name.
+first_unsorted() {
+	awk 'NF { if (seen && $2 < prev) { print $2; exit } prev = $2; seen = 1 }' "$1"
+}
+
 cmd_add() {
 	list=$1; out=$2; shift 2
 	readable "$list" "$@"
@@ -133,7 +151,7 @@ cmd_add() {
 		echo "$missing" | head -5 | sed 's/^/  /' >&2
 		exit 1
 	fi
-	unsorted=$(awk 'NF { if (seen && $2 < prev) { print $2; exit } prev = $2; seen = 1 }' "$have")
+	unsorted=$(first_unsorted "$have")
 	if [ -n "$unsorted" ]; then
 		echo "flow-shards: $out is not sorted by name: $unsorted comes after a larger name, so $out stays as it is. Sort the file, then run add again." >&2
 		exit 1
@@ -150,7 +168,7 @@ cmd_add() {
 }
 
 cmd_check() {
-	list=$1; times=$2
+	list=$1; times=$2; folder=$3
 	[ -f "$times" ] || times=/dev/null
 	readable "$list"
 	missing=$(awk 'FILENAME == ARGV[1] { have[$2] = 1; next } !($1 in have) { print "  " $1 }' "$times" "$list")
@@ -158,6 +176,21 @@ cmd_check() {
 		echo "make test: these flow tests have no recorded time in $times:" >&2
 		echo "$missing" >&2
 		echo "Run make test-times-new, and commit scripts/flow-test-times.txt. See docs/testing.md" >&2
+		exit 1
+	fi
+	unsorted=$(first_unsorted "$times")
+	if [ -n "$unsorted" ]; then
+		echo "make test: $times is not sorted by name: $unsorted comes after a larger name. Sort the file by its second column." >&2
+		exit 1
+	fi
+	unlisted=$(awk 'FILENAME == ARGV[1] { listed[$1] = 1; next } NF && !($2 in listed) { print $2 }' "$list" "$times")
+	[ -n "$unlisted" ] || return 0
+	gone=$({ cat "$folder"/*_test.go | sed -nE 's/^func ((Test|Example|Fuzz)[^([]*)\(.*/\1/p'; echo "--"; printf '%s\n' "$unlisted"; } |
+		awk '/^--$/ { rows = 1; next } !rows { declared[$1] = 1; next } !($1 in declared) { print "  " $1 }')
+	if [ -n "$gone" ]; then
+		echo "make test: these lines of $times name no test of $folder:" >&2
+		echo "$gone" >&2
+		echo "Delete each line, or give it the new name of its test." >&2
 		exit 1
 	fi
 }
@@ -181,7 +214,7 @@ cmd_share() {
 }
 
 usage() {
-	echo "usage: flow-shards.sh assign <list> <times> <count> | times <list> <times> <report>... | add <list> <times> <report>... | check <list> <times> | share <report> <label> <timeout>" >&2
+	echo "usage: flow-shards.sh assign <list> <times> <count> | times <list> <times> <report>... | add <list> <times> <report>... | check <list> <times> <folder> | share <report> <label> <timeout>" >&2
 	exit 2
 }
 
@@ -191,7 +224,7 @@ case $cmd in
 assign) [ "$#" -eq 3 ] || usage; cmd_assign "$@" ;;
 times) [ "$#" -ge 3 ] || usage; cmd_times "$@" ;;
 add) [ "$#" -ge 3 ] || usage; cmd_add "$@" ;;
-check) [ "$#" -eq 2 ] || usage; cmd_check "$@" ;;
+check) [ "$#" -eq 3 ] || usage; cmd_check "$@" ;;
 share) [ "$#" -eq 3 ] || usage; cmd_share "$@" ;;
 *) usage ;;
 esac

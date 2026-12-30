@@ -196,7 +196,7 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 		},
 		"a_heavy_package_runs_the_tests_of_the_changed_test_files": {
 			change: map[string]string{"internal/flow/engine.go": "package flow // new\n", "internal/flow/new_test.go": "package flow\n\nfunc TestNew(t *testing.T) {}\n\nfunc TestNewer(t *testing.T) {}\n\nfunc helper() {}\n"},
-			want:   []string{"-run ^(TestNew|TestNewer)$ ./internal/flow\n", wholeCommand, "ran scripts/flow-shards.sh check test-flow-list.log scripts/flow-test-times.txt\n"},
+			want:   []string{"-run ^(TestNew|TestNewer)$ ./internal/flow\n", wholeCommand, "ran scripts/flow-shards.sh check test-flow-list.log scripts/flow-test-times.txt internal/flow\n"},
 			never:  []string{"TestEngine", "helper"},
 		},
 		"a_module_file_runs_the_command": {

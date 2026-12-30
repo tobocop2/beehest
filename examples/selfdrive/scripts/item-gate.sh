@@ -299,7 +299,7 @@ case " $(lines $packages | tr '\n' ' ') " in
 *' internal/flow '*)
 	# A new flow test needs its recorded time, or make test of the batch fails.
 	step flow-list sh -c 'go test -race -list ".*" ./internal/flow | grep -E "^(Test|Example|Fuzz)" > test-flow-list.log'
-	step flow-times sh scripts/flow-shards.sh check test-flow-list.log scripts/flow-test-times.txt
+	step flow-times sh scripts/flow-shards.sh check test-flow-list.log scripts/flow-test-times.txt internal/flow
 	;;
 esac
 
