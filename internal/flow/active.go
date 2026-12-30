@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -27,6 +28,14 @@ func (e *Engine) Active() (bool, error) {
 	}
 
 	return false, nil
+}
+
+// gatherAs is gather with the run marked, so Active counts it through its child runs.
+func (e *Engine) gatherAs(ctx context.Context, run string, in ItemInput, refs []spawnedRun, rule gatherRule) (gathered, error) {
+	e.gathering.Store(run, true)
+	defer e.gathering.Delete(run)
+
+	return e.gather(ctx, in, refs, rule)
 }
 
 // waitsForAPerson reports whether the run asks a question or waits for the owner to merge.

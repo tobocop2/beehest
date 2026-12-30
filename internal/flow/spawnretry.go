@@ -92,10 +92,7 @@ func (s *script) gatherRetried(name string, spawned []spawnedRun, rule gatherRul
 
 	for round := 1; ; round++ {
 		done, err := runStep(s.e, s.ctx, step, func(c context.Context) (gathered, error) {
-			s.e.gathering.Store(run, true)
-			defer s.e.gathering.Delete(run)
-
-			return s.e.gather(c, s.in, refs, rule)
+			return s.e.gatherAs(c, run, s.in, refs, rule)
 		})
 		if err != nil || len(done.Retry) == 0 {
 			countAttempts(done.Outcomes, restarts)
