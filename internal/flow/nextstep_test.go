@@ -20,7 +20,7 @@ import (
 // testPass is the first pass of the round of testRound, and endThePass is the sentence that ends it and starts the round again.
 const (
 	testPass   = "round-integration/s1-r1-p1"
-	endThePass = "Run beehest cancel --run " + testPass + " to end it, then run beehest run " + testRound + " to start again from the first step"
+	endThePass = "Run beehest cancel --run " + testPass + " to end it, then run beehest run " + testRound + " " + testProject + " to start again from the first step"
 )
 
 // inPass puts the body of a flow behind the first run of a round item, so the body runs in a pass.

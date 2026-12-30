@@ -92,7 +92,7 @@ func TestResume_ARunIDInPlaceOfTheItemNamesTheItemAndTheStateOfTheRun(t *testing
 
 	for name, err := range runIDRefusals(t, client, testRun) {
 		require.ErrorIs(t, err, errNoRun, name)
-		require.EqualError(t, err, "item-12-r1 is a run id, not an item id: that run of item 12 is done. Run beehest run 12 to start again", name)
+		require.EqualError(t, err, "item-12-r1 is a run id, not an item id: that run of item 12 is done. Run beehest run 12 p to start again", name)
 	}
 
 	require.ErrorContains(t, client.Resume("item-12-r9"), "start item item-12-r9 with beehest run item-12-r9", "no run has this id")
@@ -118,7 +118,7 @@ func TestHints_AFailedRunIsEndedBeforeANewRun(t *testing.T) {
 	harness.agents.err = nil
 	harness.agents.mu.Unlock()
 
-	require.ErrorContains(t, client.Reply(testItem, Reply{Text: "x"}), "item-12-r1 is failed and waits for no answer. "+end+"Run beehest run 12 to start again")
+	require.ErrorContains(t, client.Reply(testItem, Reply{Text: "x"}), "item-12-r1 is failed and waits for no answer. "+end+"Run beehest run 12 p to start again")
 
 	_, err = client.Send(testItem, Outgoing{Topic: "go", Value: text(t, "x")})
 	require.ErrorContains(t, err, "item 12 has no open run. "+end+"Run beehest status to see the runs, or beehest run 12 to start one")
@@ -233,7 +233,7 @@ func TestNoRunError_AReadThatFailsIsTheErrorAndARunWithNoAttemptOfItsItemStandsF
 	require.ErrorContains(t, of(listAnswer{rows: []dbos.WorkflowStatus{unread}}), "read the input of run round-12-r1-p1")
 	require.ErrorIs(t, of(listAnswer{rows: []dbos.WorkflowStatus{pass}}, listAnswer{err: broken}), broken)
 	require.EqualError(t, of(listAnswer{rows: []dbos.WorkflowStatus{pass}}, listAnswer{}),
-		"round-12-r1-p1 is a run id, not an item id: that run of item 12 is done. Run beehest run 12 to start again")
+		"round-12-r1-p1 is a run id, not an item id: that run of item 12 is done. Run beehest run 12 p to start again")
 }
 
 func TestHints_AReadThatFailsAfterTheRunIsTheError(t *testing.T) {

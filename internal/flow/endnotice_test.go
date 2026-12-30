@@ -152,7 +152,7 @@ func TestEndNotice_AStoppedRunNamesTheStepAndTheCommandThatStartsAgain(t *testin
 
 	require.NoError(t, runFlowText(t, engine, testItem, "def main(item):\n    command(name = \"look\", run = [\"check\"], stop_on_rc = [3])\n"))
 	require.NoError(t, engine.Shutdown(t.Context()))
-	assert.Equal(t, []string{"Item " + testItem + ` stopped before it was done: "the step command:look#1 ended with 3: not today". Run beehest run ` + testItem + " to start again."}, noticeTexts(h))
+	assert.Equal(t, []string{"Item " + testItem + ` stopped before it was done: "the step command:look#1 ended with 3: not today". Run beehest run ` + testItem + " " + testProject + " to start again."}, noticeTexts(h))
 }
 
 func TestEndNotice_FailuresWithOneCauseGiveOneNoticeAndAnotherCauseGetsItsOwn(t *testing.T) {
@@ -677,7 +677,7 @@ func TestEndNotice_AFailedPassGivesOneNoticeWithTheCauseTheCountsAndTheCommandsT
 	require.Len(t, texts, 1)
 	assert.Contains(t, texts[0], "Round "+testRound+` failed: "`)
 	assert.Contains(t, texts[0], "no base")
-	assert.Contains(t, texts[0], "Its items: 0 done, 0 failed, 0 waiting. Run beehest cancel --run "+pass+" to end it, then run beehest run "+testRound+" to start again from the first step.")
+	assert.Contains(t, texts[0], "Its items: 0 done, 0 failed, 0 waiting. Run beehest cancel --run "+pass+" to end it, then run beehest run "+testRound+" "+testProject+" to start again from the first step.")
 
 	require.NoError(t, client.CancelRun(pass))
 	require.NoError(t, runFlowText(t, engine, testRound, noticeDoneFlow))

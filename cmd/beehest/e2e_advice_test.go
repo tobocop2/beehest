@@ -37,7 +37,7 @@ func cmdAdvised(ts *testscript.TestScript, _ bool, args []string) {
 }
 
 // commandEnd are the words that follow a command in the sentence of a hint and are no part of it.
-var commandEnd = map[string]bool{"to": true, "again": true, "or": true, "and": true}
+var commandEnd = map[string]bool{"to": true, "again": true, "or": true, "and": true, "first": true}
 
 // advisedCommands reads the commands that the last error names, each as the words that follow beehest.
 func advisedCommands(ts *testscript.TestScript, item, after string) [][]string {

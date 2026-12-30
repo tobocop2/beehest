@@ -19,7 +19,6 @@ stderr 'a resume replays this answer, and only a new run asks again'
 
 exec beehestreal cancel day-3
 exec beehestreal resume day-3
-? exec beehestreal answer day-3 skip
 ! exec beehestreal run day-3 pipeline
 stderr 'REFUSE: no answer about day 2026-04-03 within 2s'
 

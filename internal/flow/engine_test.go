@@ -371,7 +371,7 @@ func TestEngine_ARunAfterTheShutdownIsRefusedByTheEngine(t *testing.T) {
 	_, err := engine.Run(testItem, testProject)
 
 	require.ErrorIs(t, err, errEngineShutDown)
-	require.ErrorContains(t, err, "item 12 was not started: run beehest run 12 again")
+	require.ErrorContains(t, err, "item 12 was not started: run beehest run 12 p again")
 	assert.Empty(t, rowsOf(t, harness.client(t, testVersion), testItem), "a refused run stores no row")
 }
 

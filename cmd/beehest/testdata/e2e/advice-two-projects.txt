@@ -24,6 +24,8 @@ exec beehestreal run note-1 review
 stdout 'item note-1 finished'
 
 ! exec beehestreal resume note-1
+cp ../approve ../verdicts
+rm ../calls.log
 advised note-1
 stdout 'item note-1 finished'
 ! stderr 'name the project'

@@ -118,7 +118,7 @@ func TestClient_ResumeOnThisFileRefusesARunThatIsDone(t *testing.T) {
 
 	require.ErrorIs(t, err, ErrWrongState)
 	require.ErrorContains(t, err, "only a cancelled, failed or open run moves") //nolint:misspell // user-facing state word
-	require.ErrorContains(t, err, "beehest run "+testItem+" to start again")
+	require.ErrorContains(t, err, "beehest run "+testItem+" "+testProject+" to start again")
 }
 
 func TestClient_ResumeOnThisFileRefusesAnItemWithNoRun(t *testing.T) {
