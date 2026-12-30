@@ -72,7 +72,7 @@ def resolve(item):
 
 def tip(name, branch):
     remote = env("REMOTE", default = "https://github.com/" + env("REPO") + ".git")
-    found = command(name = name, run = ["git", "ls-remote", remote, "refs/heads/" + branch], timeout = SHORT_TIMEOUT)
+    found = command(name = name, run = ["git", "ls-remote", remote, "refs/heads/" + branch], retries = 4, backoff = "2s", timeout = SHORT_TIMEOUT)
     if found.rc != 0:
         fail("cannot read the branch %s of %s" % (branch, remote))
     return found.stdout.split()[0] if found.stdout.strip() != "" else ""
