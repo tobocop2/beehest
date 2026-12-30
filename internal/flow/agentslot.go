@@ -178,14 +178,11 @@ func (p *agentSlots) leave(a *agentSlot) {
 
 // limitInAll is the limit over all logins that the queue holds now.
 func (e *Engine) limitInAll(queue string) int {
-	switch {
-	case queue == reviewsQueueName:
-		return e.maxReviewConcurrent
-	case e.adaptive():
+	if queue != reviewsQueueName && e.adaptive() {
 		return int(e.adaptiveLimit.Load())
-	default:
-		return e.maxConcurrent
 	}
+
+	return e.ceilingInAll(queue)
 }
 
 // ceilingInAll is the highest value that limitInAll can reach for the queue.
