@@ -667,7 +667,7 @@ func (e *Engine) awaitExclusive(run dbos.Context, handle dbos.WorkflowHandle[Exc
 		err error
 	)
 
-	// A resume leaves a canceled merge and a canceled command job for their run to reopen (leaveForRun).
+	// A resume leaves a canceled or refused merge and command job for their run to reopen (leaveForRun).
 	if in.Kind == kindGate {
 		out, err = awaitResult(run, e.ctx, handle, e.deps.Clock.resultOptions())
 	} else {

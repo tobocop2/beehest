@@ -352,8 +352,13 @@ func isOldFailure(one childOutcome, row dbos.WorkflowStatus) bool {
 // A parent that raised after a gather canceled its open children, so a resumed parent opens them again with the failed one.
 // A child that a user canceled by hand is not in canceled and stays canceled.
 // In a move to this build (opts holds the restamp) every canceled item run counts: the cancel of the move reached it.
+// A merge and a command job that was refused goes back through leaveForRun, so it holds no place before its run does.
 func (c *Client) reopenRow(row dbos.WorkflowStatus, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (reopens bool, err error) {
 	reopens = reopensOnResume(row, canceled, len(opts) > 0)
+	if !reopens && waitsForItsRun(row) && stateOf(row.Status) != runCancelled {
+		return c.leaveForRun(row, opts...)
+	}
+
 	if !reopens {
 		reopens, err = c.refusedRun(row)
 	}
@@ -720,7 +725,9 @@ func (c *Client) reopenCanceledPhase(id string, opts ...dbos.RewindWorkflowOptio
 	}
 
 	if waitsForItsRun(child) {
-		return c.leaveForRun(child, opts...)
+		_, err := c.leaveForRun(child, opts...)
+
+		return err
 	}
 
 	if stateOf(child.Status) != runCancelled {
@@ -747,27 +754,30 @@ func waitsForItsRun(row dbos.WorkflowStatus) bool {
 	return ok && json.Unmarshal([]byte(text), &in) == nil && (in.Kind == kindMerge || in.Kind == kindCommand)
 }
 
-// leaveForRun makes a canceled merge or command job ready to run again and leaves it canceled, so it holds no place in a queue. The run of the job reopens it
+// leaveForRun makes a merge or command job that was canceled or refused (see endedOnRefusal) ready to run again and leaves it canceled, so it holds no place
+// in a queue, and reports whether it did. It leaves any other job as it is. The run of the job reopens it
 // when it waits for it (awaitHeld), and the run then has its item place and its claim. A job that took its place first would wait for a run that may wait for that place.
 // The rewind drops the steps that the cancel failed. It queues the job on the queue that no engine serves, and the cancel follows. A resume that stopped
 // between those two writes left the job queued there on the build of that resume, and its run would wait for it for ever: the next resume, or the next
 // move to another build, cancels it and writes it again.
-func (c *Client) leaveForRun(job dbos.WorkflowStatus, opts ...dbos.RewindWorkflowOption) error {
+func (c *Client) leaveForRun(job dbos.WorkflowStatus, opts ...dbos.RewindWorkflowOption) (bool, error) {
 	switch {
 	case stateOf(job.Status) == runCancelled:
 	case job.QueueName == heldQueueName && job.Status == dbos.WorkflowStatusEnqueued:
 		if err := dbos.CancelWorkflow(c.flow, job.ID); err != nil {
-			return err //nolint:wrapcheck // the caller names the step
+			return false, err //nolint:wrapcheck // the caller names the step
 		}
 	default:
-		return nil
+		if refused, err := c.refusedRun(job); err != nil || !refused {
+			return false, err
+		}
 	}
 
 	if err := c.reopen(job.ID, append(slices.Clone(opts), dbos.WithRewindQueue(heldQueueName))...); err != nil {
-		return err
+		return false, err
 	}
 
-	return dbos.CancelWorkflow(c.flow, job.ID) //nolint:wrapcheck // the caller names the step
+	return true, dbos.CancelWorkflow(c.flow, job.ID) //nolint:wrapcheck // the caller names the step
 }
 
 // rewind drops the history of the run from one step on and queues the run again. A phase goes back to the queue of its kind, in the partition of its login.
