@@ -69,6 +69,7 @@ func reviewedClockReads() map[string]string {
 		"join.go engineWatch.check time.Since x1":               readsEngine,
 		"lost.go Engine.markStart Clock.wall x1":                readsEngine,
 		"phase.go Engine.judgePhase Clock.wall x1":              readsEngine,
+		"postgres.go waitForTurn time.Now x2":                   readsEngine,
 		"progress.go script.traced time.Now x1":                 readsEngine,
 		"progress.go script.traced time.Since x1":               readsEngine,
 		"resumehere.go Client.requireNoLiveHolder Clock.now x1": readsEngine,
