@@ -46,7 +46,7 @@ func advisedCommands(ts *testscript.TestScript, item, after string) [][]string {
 	advice := ""
 
 	for line := range strings.Lines(said) {
-		if len(commandsOf(line, item)) > 0 {
+		if len(saidCommands(line, item)) > 0 {
 			advice = line
 		}
 	}
@@ -55,7 +55,7 @@ func advisedCommands(ts *testscript.TestScript, item, after string) [][]string {
 		advice = rest
 	}
 
-	commands := commandsOf(advice, item)
+	commands := saidCommands(advice, item)
 	if len(commands) == 0 {
 		ts.Fatalf("the error names no command: %s", said)
 	}
@@ -63,10 +63,10 @@ func advisedCommands(ts *testscript.TestScript, item, after string) [][]string {
 	return commands
 }
 
-// commandsOf returns each command that the text names, as the words that follow beehest. A command ends at a punctuation mark or at a word of commandEnd,
+// saidCommands returns each command that the text names, as the words that follow beehest. A command ends at a punctuation mark or at a word of commandEnd,
 // so each word of it is run as written: a wrong item, a wrong word after the item and a command that beehest does not have all make the run fail.
 // The placeholders "<item>" and "for the item" stand for item.
-func commandsOf(text, item string) [][]string {
+func saidCommands(text, item string) [][]string {
 	text = strings.ReplaceAll(text, "for the item", item)
 	text = strings.ReplaceAll(text, "<item>", item)
 
@@ -97,7 +97,7 @@ func commandsOf(text, item string) [][]string {
 	return commands
 }
 
-func TestCommandsOf_ReadsEachWordOfEachCommand(t *testing.T) {
+func TestSaidCommands_ReadsEachWordOfEachCommand(t *testing.T) {
 	t.Parallel()
 
 	for said, want := range map[string][][]string{
@@ -108,6 +108,6 @@ func TestCommandsOf_ReadsEachWordOfEachCommand(t *testing.T) {
 		"Run beehest resume day-3 --on-this-build to continue it":    {{"resume", "day-3", "--on-this-build"}},
 		"run beehest resume <item>, then beehest cancel for the item": {{"resume", "day-3"}, {"cancel", "day-3"}},
 	} {
-		assert.Equal(t, want, commandsOf(said, "day-3"), said)
+		assert.Equal(t, want, saidCommands(said, "day-3"), said)
 	}
 }
