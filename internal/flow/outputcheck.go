@@ -3,6 +3,7 @@ package flow
 import (
 	"fmt"
 	"maps"
+	"strings"
 
 	"go.starlark.net/starlark"
 )
@@ -62,5 +63,7 @@ func (a agentArgs) judged(outputs map[string]any) (string, error) {
 		return "", nil
 	}
 
-	return a.judge(outputs)
+	reason, err := a.judge(outputs)
+
+	return strings.TrimSpace(reason), err
 }

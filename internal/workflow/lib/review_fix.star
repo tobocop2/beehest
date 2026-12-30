@@ -338,10 +338,19 @@ LEDGER_REVIEW_OUTPUT = "findings"
 LEDGER_FIX_OUTPUTS = ["resolved", "wontfix"]
 FINDING_KEYS = ["id", "severity", "path", "text"]
 
+def _cut(text):
+    """The text of an agent in a refusal, cut after 200 characters. The engine cuts a long refusal at its end, so a long text must not push the reason out."""
+    points = list(text.codepoints())
+    return text if len(points) <= 200 else "".join(points[:200]) + "..."
+
+def _shown(value):
+    """The value of a wrong output as a refusal shows it, behind the reason."""
+    return _cut(repr(value))
+
 def _list_problem(text, name):
     """What is wrong with an output of the ledger that must hold a JSON list, or an empty text."""
     if type(json.decode(text, default = None)) != "list":
-        return "REFUSE: the output %s is %r, and it is not a JSON list. Write the list as JSON text, and [] for none." % (name, text)
+        return "REFUSE: the output %s is wrong: it is not a JSON list. Write the list as JSON text, and [] for none. The text is %s" % (name, _shown(text))
     return ""
 
 def _entry_of(loop, id):
@@ -355,16 +364,16 @@ def _unknown_id(loop, source, id, new, none):
     """The refusal of an id that the ledger does not hold. new says what to write for no known id, and none says it for a ledger with no finding."""
     known = [entry["id"] for entry in loop.book["entries"]]
     how = "%s The known ids are %s." % (new, ", ".join(known)) if known else "The ledger holds no finding yet, so %s." % none
-    return "REFUSE: %s names the id %s, which the ledger does not hold. %s" % (source, id, how)
+    return "REFUSE: %s names the id %s, which the ledger does not hold. %s" % (source, _cut(id), how)
 
 def _finding_problem(finding):
     """What is wrong with the form of one finding of the output findings, or an empty text."""
     keys = ", ".join(FINDING_KEYS)
     if type(finding) != "dict":
-        return "REFUSE: the output findings holds %r, and a finding is an object with the keys %s." % (finding, keys)
+        return "REFUSE: the output findings holds an entry that is no object, and a finding is an object with the keys %s. The entry is %s" % (keys, _shown(finding))
     missing = [key for key in FINDING_KEYS if type(finding.get(key)) != "string"]
     if missing:
-        return "REFUSE: a finding in the output findings has no text for the key %s. A finding is an object with the text keys %s. The finding is: %r." % (" and ".join(missing), keys, finding)
+        return "REFUSE: a finding in the output findings has no text for the key %s. A finding is an object with the text keys %s. The finding is %s" % (" and ".join(missing), keys, _shown(finding))
     return ""
 
 def _findings_problem(loop, text):
@@ -381,7 +390,7 @@ def _findings_problem(loop, text):
 
         id = finding["id"]
         if id in seen:
-            return "REFUSE: the review raised the id %s twice. Raise each finding once." % id
+            return "REFUSE: the review raised the id %s twice. Raise each finding once." % _cut(id)
         if id != "":
             if _entry_of(loop, id) == None:
                 return _unknown_id(loop, "the review", id, "Leave id empty for a new finding.", "leave every id empty")
@@ -392,7 +401,7 @@ def _findings_problem(loop, text):
 def _wontfix_problem(loop, item):
     """What is wrong with one entry of the output wontfix, or an empty text."""
     if type(item) != "dict" or type(item.get("id")) != "string" or type(item.get("reason")) != "string":
-        return "REFUSE: the output wontfix holds %r, and an entry is an object with the text keys id and reason." % (item,)
+        return "REFUSE: the output wontfix holds a wrong entry, and an entry is an object with the text keys id and reason. The entry is %s" % _shown(item)
     if _entry_of(loop, item["id"]) == None:
         return _unknown_id(loop, "the output wontfix", item["id"], "List only known ids.", "write [] in the output wontfix")
     if item["reason"].strip() == "":
@@ -566,7 +575,7 @@ def _check_candidate(loop, inner, outer):
 def _decision_problem(decision):
     """What is wrong with the output decision of the design step, or an empty text."""
     if decision not in DECISIONS:
-        return "REFUSE: the design step wrote the decision %r. Use one of: %s." % (decision, ", ".join(DECISIONS))
+        return "REFUSE: the design step wrote the decision %s. Use one of: %s." % (_shown(decision), ", ".join(DECISIONS))
     return ""
 
 def _design_round(loop, pending, fixes, decided, outer, lane):

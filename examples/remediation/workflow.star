@@ -2847,8 +2847,9 @@ def hold_claimed(item, project, round_settings, foreign, comments):
 
 def _hold_checked(call):
     """The keywords of a fix of the review loop, with the check of its hold note in front of the check of the loop."""
-    check = call["output_check"]
-    return dict(call, output_check = lambda lane: hold_check(lane) or check(lane))
+    # The library files of a run that began before the check give no output_check.
+    check = call.get("output_check")
+    return dict(call, output_check = lambda lane: hold_check(lane) or (check(lane) if check else ""))
 
 def answered_plan(round_settings, plan, held, number, outputs):
     """The plan session, resumed with the answer to its question. It has the model, the runner, the sandbox, the outputs and the limits of the plan step."""

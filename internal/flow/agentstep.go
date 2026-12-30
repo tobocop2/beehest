@@ -757,7 +757,7 @@ func withSkills(earlier, last []string) []string {
 
 // correction is what the next try gets after beehest refused the output file of a run. session is empty when the run named none.
 func correction(file, problem, session string) *LostRun {
-	told := "beehest refused the output file of this step: " + problem + ". Read `git status`, `git diff` and " + file +
+	told := "beehest refused the output file of this step: " + strings.TrimSuffix(problem, ".") + ". Read `git status`, `git diff` and " + file +
 		" first. If the work of the step is complete, correct the file only. If it is not, complete the work, then write the file." +
 		" An empty diff does not show that the work is complete."
 
