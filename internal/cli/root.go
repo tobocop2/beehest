@@ -56,6 +56,8 @@ type BuildInfo struct {
 	Agents InitAgents
 	// InterruptIgnored says that SIGINT was ignored when the process started, so it does not stop run or serve.
 	InterruptIgnored bool
+	// HangupStops says that SIGHUP was not ignored when the process started, so it stops serve.
+	HangupStops bool
 }
 
 // newRootCommand builds the command tree. ctx is the context of the commands that call out. env is the process environment, read once by the caller.
@@ -72,7 +74,7 @@ func newRootCommand(ctx context.Context, info BuildInfo, env map[string]string, 
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 
 	root.AddCommand(newCheckCommand(ctx, env, info.Modules, info.Adapters, info.RunnerSkills, info.RunnerSandbox, info.Registry, info.GateRefusal, info.GateList), newDoctorCommand(ctx, env, info.Doctor, info.Registry), newInitCommand(ctx, env, info), newWorkflowCommand(info.Modules), newVersionCommand(info.Version))
-	commands := flowCommands{ctx: ctx, env: env, modules: info.Modules, version: info.Version, factory: info.Flow, items: info.Items, registry: info.Registry, ownProgram: info.OwnProgram, console: info.Console.orProcess(), interruptIgnored: info.InterruptIgnored}
+	commands := flowCommands{ctx: ctx, env: env, modules: info.Modules, version: info.Version, factory: info.Flow, items: info.Items, registry: info.Registry, ownProgram: info.OwnProgram, console: info.Console.orProcess(), interruptIgnored: info.InterruptIgnored, hangupStops: info.HangupStops}
 	commands.add(root) //nolint:contextcheck // the commands hold the context of the program, and a command that sends takes its limited context from it
 	commands.addItems(root)
 	hostCommands{ctx: ctx, env: env, registry: info.Registry, drains: info.Hosts}.add(root)

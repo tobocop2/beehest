@@ -1207,7 +1207,7 @@ A workflow file has no reader of the stream. The `transcript` field of the agent
 
 A person says something to the agent of an open run in two ways:
 
-- In `beehest status <run id or item> --follow`, type a line and press Enter. Each line is one message, so a pasted text of several lines is several messages, in their order. Ctrl-C leaves the view, and the run goes on. The view reads the keyboard only when its standard input is a terminal, the view is in the foreground of its shell and the run is open. In every other case it is read-only. A view that the shell moves to the background goes on, says that it reads the keyboard no more, and stays read-only.
+- In `beehest status <run id or item> --follow`, type a line and press Enter. Each line is one message, so a pasted text of several lines is several messages, in their order. Ctrl-C leaves the view, and the run goes on. If SIGINT was ignored when `beehest` started, the view names the `kill` command that leaves it. The view reads the keyboard only when its standard input is a terminal, the view is in the foreground of its shell and the run is open. In every other case it is read-only. A view that the shell moves to the background goes on, says that it reads the keyboard no more, and stays read-only.
 - From any terminal, run `beehest say <item or run id> <text>`. It prints the id of the message. A second message with the same `--key` to the same run stores nothing.
 
 **The store.** The message goes to the inbox of the run under the reserved topic `beehest.talk`, with its sender (`cli:<user>`), after the redactor. The limit is the one of `beehest send`. No builtin of a workflow file can write or read that topic. A run that ended refuses the message, and so does a run of another build.
@@ -1375,7 +1375,7 @@ In the example, a pass of a stream that does not merge writes nothing to the bas
 
 #### The engine lock
 
-`beehest run` and `beehest serve` take an exclusive lock on `engine.lock` in the state folder and hold it until the command ends. `beehest serve` runs in the foreground until SIGINT or SIGTERM. It starts no daemon and writes no pid file (see `docs/serve.md`). A SIGINT or SIGHUP that was ignored when `beehest` started, as under `nohup` or in the background of a script, stops neither command, and each program that `beehest` starts gets the default handling of both. A second engine on the same state folder (`beehest serve` or `beehest run`) refuses at once and tells the owner to wait or to run `beehest status`.
+`beehest run` and `beehest serve` take an exclusive lock on `engine.lock` in the state folder and hold it until the command ends. `beehest serve` runs in the foreground until SIGINT, SIGHUP or SIGTERM. It starts no daemon and writes no pid file (see `docs/serve.md`). A SIGINT or SIGHUP that was ignored when `beehest` started, as under `nohup` or in the background of a script, stops neither command, and each program that `beehest` starts gets the default handling of both. A second engine on the same state folder (`beehest serve` or `beehest run`) refuses at once and tells the owner to wait or to run `beehest status`.
 
 On Postgres, `engine.lock` still guards the state folder of this machine. The engine also takes an advisory lock on the database, so one engine owns each database. A second engine on the same database refuses at once, even from another state folder or another machine, and says "another engine holds this database" with the host and no password. It tells the owner to stop that engine or to use another database.
 
