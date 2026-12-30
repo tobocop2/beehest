@@ -16,26 +16,43 @@ func (s *script) judge(check starlark.Callable) func(map[string]any) (string, er
 		return nil
 	}
 
-	return func(outputs map[string]any) (string, error) {
-		step, err := result(withZeros(maps.Clone(outputs), agentZeros()))
-		if err != nil {
-			return "", err
+	return func(outputs map[string]any) (string, error) { return s.reasonOf(check, outputs) }
+}
+
+// reasonOf is what check returns for a step with the outputs.
+func (s *script) reasonOf(check starlark.Callable, outputs map[string]any) (string, error) {
+	step, err := result(withZeros(maps.Clone(outputs), agentZeros()))
+	if err != nil {
+		return "", err
+	}
+
+	thread := s.e.thread(s.in.Item)
+	thread.SetLocal(judgingLocal, true)
+
+	said, err := starlark.Call(thread, check, starlark.Tuple{step}, nil)
+	if err != nil {
+		return "", where(err)
+	}
+
+	reason, isText := starlark.AsString(said)
+	if !isText {
+		return "", fmt.Errorf("the output_check returned a %s. Return a text: empty when the outputs are good, else the reason", said.Type())
+	}
+
+	return reason, nil
+}
+
+// builtinCall is the Go function of a Starlark builtin.
+type builtinCall = func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error)
+
+// noStepInCheck refuses the builtin on the thread of an output_check, which only reads. struct builds a value and stays.
+func noStepInCheck(call builtinCall) builtinCall {
+	return func(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		if thread.Local(judgingLocal) != nil && b.Name() != structBuiltin {
+			return nil, fmt.Errorf("an output_check reads the outputs only and cannot call %s. Call it after the agent step returns", b.Name())
 		}
 
-		thread := s.e.thread(s.in.Item)
-		thread.SetLocal(judgingLocal, true)
-
-		said, err := starlark.Call(thread, check, starlark.Tuple{step}, nil)
-		if err != nil {
-			return "", where(err)
-		}
-
-		reason, isText := starlark.AsString(said)
-		if !isText {
-			return "", fmt.Errorf("the output_check returned a %s. Return a text: empty when the outputs are good, else the reason", said.Type())
-		}
-
-		return reason, nil
+		return call(thread, b, args, kwargs)
 	}
 }
 

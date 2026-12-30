@@ -277,8 +277,6 @@ func (s *script) agent(b *starlark.Builtin, args starlark.Tuple, kwargs []starla
 		return nil, err
 	}
 
-	a.judge = s.judge(a.outputCheck)
-
 	outputs, err := s.agentAndCommit(name, a, a.phase(s.in, login, prompt, s.treeStart, a.place))
 	if err != nil {
 		return nil, err
@@ -318,6 +316,7 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 		return "", "", "", err
 	}
 
+	a.judge = s.judge(a.outputCheck)
 	a.box = a.sandbox.effective(s.runMode())
 	a.place = s.nextPlace(label)
 
@@ -1001,22 +1000,9 @@ func readAgent(ctx context.Context, a agentArgs, ended PhaseOutput) (stepResult,
 // readAll reads the declared outputs and then the commit message from the output file. The first problem is the Note of the result, and the run still
 // costs what it cost.
 func (a agentArgs) readAll(ctx context.Context, outputs map[string]any, ended PhaseOutput) (stepResult, error) {
-	problem := a.readOutputs(outputs, ended.Denials)
-
-	if problem == "" {
-		var err error
-
-		if problem, err = a.readCommit(ctx, outputs); err != nil {
-			return stepResult{}, err
-		}
-	}
-
-	if problem == "" {
-		var err error
-
-		if problem, err = a.judged(outputs); err != nil {
-			return stepResult{}, err
-		}
+	problem, err := a.problemIn(ctx, outputs, ended.Denials)
+	if err != nil {
+		return stepResult{}, err
 	}
 
 	if problem != "" {
@@ -1028,6 +1014,20 @@ func (a agentArgs) readAll(ctx context.Context, outputs map[string]any, ended Ph
 	}
 
 	return stepResult{Outputs: outputs}, nil
+}
+
+// problemIn reads the outputs of the step into outputs and returns what is wrong with them: with the file, then with the commit, then by the output_check.
+func (a agentArgs) problemIn(ctx context.Context, outputs map[string]any, denials []agent.Denial) (string, error) {
+	if problem := a.readOutputs(outputs, denials); problem != "" {
+		return problem, nil
+	}
+
+	problem, err := a.readCommit(ctx, outputs)
+	if err != nil || problem != "" {
+		return problem, err
+	}
+
+	return a.judged(outputs)
 }
 
 // agentStopOf names the stop of a run: the cap that ended it, or timeout for a run that a timeout ended when the step asks for it. It returns "" for any other run.

@@ -34,7 +34,7 @@ func TestOutputCheck_AReasonRefusesTheFileAndTheNextTryCorrectsIt(t *testing.T) 
 	require.NotNil(t, lost)
 	assert.Equal(t, "sess-1", lost.Session)
 	assert.Contains(t, lost.Continue, "the verdict no is not ok")
-	assert.Equal(t, `{"verdict":"no"}`, seen[1].file, "the refused file is there to correct")
+	assert.JSONEq(t, `{"verdict":"no"}`, seen[1].file, "the refused file is there to correct")
 
 	lines := refusalLines(shown.String())
 	require.Len(t, lines, 1)
