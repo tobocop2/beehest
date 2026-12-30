@@ -624,7 +624,7 @@ func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, cl
 
 	clock.answer.stop()
 
-	killLeftovers(child)
+	killLeftovers(ctx, child)
 	stopNote := stop()
 
 	result := finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail)
@@ -788,10 +788,10 @@ func capArgs(spec Spec, p Profile) []string {
 }
 
 // killLeftovers kills the group of a command that started.
-func killLeftovers(cmd *exec.Cmd) {
+func killLeftovers(ctx context.Context, cmd *exec.Cmd) {
 	if cmd.Process != nil {
 		// The group may hold no member now; the start-time guard against a reused group id comes later.
-		_ = proc.KillGroup(cmd) //nolint:errcheck // ESRCH means nothing was left to kill
+		_ = proc.KillGroupNoted(ctx, cmd) //nolint:errcheck // ESRCH means nothing was left to kill
 	}
 }
 

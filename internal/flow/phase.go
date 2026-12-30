@@ -303,7 +303,7 @@ func (e *Engine) noticeAgentStop(ctx context.Context, in PhaseInput) func() {
 // runRequest runs the agent for a request and judges the end of the phase. A call with edits = False also gets the start of the tracked files in its output.
 func (e *Engine) runRequest(ctx, agentCtx context.Context, in PhaseInput, execution string, lost *LostRun, request AgentRequest) (PhaseOutput, error) {
 	start := e.trackStart(ctx, in, &request)
-	result, err := e.deps.Agents.Run(agentCtx, request)
+	result, err := e.deps.Agents.Run(e.noteLeft(agentCtx), request)
 
 	out, err := e.finishAgent(ctx, in, execution, lost, result, err)
 	out.StartTracked = start()
@@ -581,11 +581,18 @@ func (e *Engine) dropGroup(ctx context.Context, a *attempt, in PhaseInput) func(
 func (e *Engine) trackJobs(ctx context.Context) (context.Context, func()) {
 	holder := &attempt{}
 
-	return proc.WithStarted(ctx, func(pid int, scope string) {
+	return proc.WithStarted(e.noteLeft(ctx), func(pid int, scope string) {
 		if err := e.procs.add(ctx, holder, pid, scope); err != nil {
 			e.logger.WarnContext(ctx, "cannot record the process of a command", "error", err)
 		}
 	}), func() { e.endGroups(holder) }
+}
+
+// noteLeft returns a context under which the stop of a program logs the processes that it could not end.
+func (e *Engine) noteLeft(ctx context.Context) context.Context {
+	return proc.WithLeft(ctx, func(err error) {
+		e.logger.WarnContext(ctx, "processes may still run after the stop of a step", "error", err)
+	})
 }
 
 // endGroups forgets the process groups of one attempt in the process file.

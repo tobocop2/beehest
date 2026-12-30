@@ -29,20 +29,20 @@ func WithInterrupt(ctx context.Context, asks func() bool, grace time.Duration) c
 func cancelOf(ctx context.Context, cmd *exec.Cmd) func() error {
 	soft, ok := ctx.Value(interruptKey{}).(softStop) // the value of a private key: only WithInterrupt sets it
 	if !ok {
-		return func() error { return KillGroup(cmd) }
+		return func() error { return KillGroupNoted(ctx, cmd) }
 	}
 
 	return func() error {
 		if !soft.asks() {
-			return KillGroup(cmd)
+			return KillGroupNoted(ctx, cmd)
 		}
 
-		return interruptGroup(cmd, soft)
+		return interruptGroup(ctx, cmd, soft)
 	}
 }
 
 // interruptGroup sends SIGINT to the process group of cmd and returns when the group has no member left, or kills it after the grace. It waits for the whole group and not for the leader: a sandbox program can end on the signal before the command inside it.
-func interruptGroup(cmd *exec.Cmd, soft softStop) error {
+func interruptGroup(ctx context.Context, cmd *exec.Cmd, soft softStop) error {
 	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil {
 		return err
 	}
@@ -53,5 +53,5 @@ func interruptGroup(cmd *exec.Cmd, soft softStop) error {
 		}
 	}
 
-	return KillGroup(cmd)
+	return KillGroupNoted(ctx, cmd)
 }
