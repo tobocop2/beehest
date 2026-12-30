@@ -94,7 +94,7 @@ func TestSleepLock_ACommandThatEndsOnItsOwnIsSaidOnceAndTheLockStaysOff(t *testi
 func TestSleepLock_AMissingCommandOrAnUnknownSystemIsSaidOnce(t *testing.T) {
 	t.Parallel()
 
-	for goos, want := range map[string]string{"linux": "systemd-inhibit", "plan9": "beehest has no sleep lock for plan9"} {
+	for goos, want := range map[string]string{"linux": "systemd-inhibit: executable file not found", "plan9": "beehest has no sleep lock for plan9"} {
 		var said []string
 
 		lock := NewSleepLock(goos, t.TempDir(), func(line string) { said = append(said, line) })
