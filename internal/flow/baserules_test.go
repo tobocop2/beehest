@@ -48,3 +48,12 @@ func TestRoundPass_TheFirstPassRefusesABaseThatLacksARuleAndTheAdviceStartsTheRo
 	want := testProject + "|integration/s1|run `beehest resume " + testRound + "` and then `beehest run " + testRound + "`"
 	assert.Equal(t, []string{want, want}, asked, "the refused start and the start after it, and no later pass")
 }
+
+func TestRoundPass_AnEngineWithNoRoundWriterAsksForNoRule(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	engine := launchedWith(t, h, func(deps *Deps) { deps.Rounds = nil })
+
+	require.NoError(t, runFlowText(t, engine, testRound, "def main(item):\n    round_pass()\n"))
+}
