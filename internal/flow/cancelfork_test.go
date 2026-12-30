@@ -58,6 +58,22 @@ func forkedHeld(t *testing.T, base *agentRig, forks int) (*heldRig, string) {
 	return rig, last
 }
 
+// openFork forks the failed first run while its child runs, and returns the fork when the engine has taken it.
+func openFork(t *testing.T, rig *heldRig) string {
+	t.Helper()
+
+	// The engine ends a fork of a changed file, and an ended run holds no child.
+	require.NoError(t, os.WriteFile(rig.file, []byte(rig.flow), 0o600))
+
+	rig.failsInParent(0)
+	fork, err := rig.client.Fork(ForkRequest{Run: testRun, Step: "command#2"})
+	require.NoError(t, err)
+
+	waitOn(t, condition(func() bool { return rig.status(t, fork) == dbos.WorkflowStatusPending }))
+
+	return fork
+}
+
 // TestCancelFork_ACancelOfAForkStopsTheChildThatItsResumeOpened has a child that failed. The resume of the last run of the line opens it again, and the user cancels the item while it runs.
 func TestCancelFork_ACancelOfAForkStopsTheChildThatItsResumeOpened(t *testing.T) {
 	t.Parallel()
@@ -187,9 +203,7 @@ func TestCancelFork_ACancelLeavesAChildThatAnOpenForkHolds(t *testing.T) {
 		rig := newHeldRig(t, base, "21")
 		defer close(rig.free)
 
-		rig.failsInParent(0)
-		fork, err := rig.client.Fork(ForkRequest{Run: testRun, Step: "command#2"})
-		require.NoError(t, err)
+		fork := openFork(t, rig)
 
 		below, err := rig.client.rowsUnder(fork)
 		require.NoError(t, err)
@@ -214,9 +228,7 @@ func TestCancelFork_AFailedReadOfTheStoreIsAnError(t *testing.T) {
 		rig := newHeldRig(t, base, "21")
 		defer close(rig.free)
 
-		rig.failsInParent(0)
-		fork, err := rig.client.Fork(ForkRequest{Run: testRun, Step: "command#2"})
-		require.NoError(t, err)
+		fork := openFork(t, rig)
 
 		row, err := rig.client.row(fork)
 		require.NoError(t, err)
@@ -265,9 +277,7 @@ func TestCancelFork_ACancelOfOneForkLeavesAChildThatAnotherForkHolds(t *testing.
 		rig, first := forkedHeld(t, base, 1)
 		defer close(rig.free)
 
-		rig.failsInParent(0)
-		second, err := rig.client.Fork(ForkRequest{Run: testRun, Step: "command#2"})
-		require.NoError(t, err)
+		second := openFork(t, rig)
 
 		require.NoError(t, rig.client.CancelRun(first))
 		require.Equal(t, dbos.WorkflowStatusPending, rig.status(t, childOne), "the second fork holds the child")
