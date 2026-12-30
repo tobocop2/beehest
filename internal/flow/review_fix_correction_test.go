@@ -42,18 +42,14 @@ func TestReviewFix_AnApprovedFindingWithOtherKeysIsCorrectedAndTheItemGoesToItsG
 
 	run := runLedgerLoop(t, ledgerScript{
 		review: func(n int, _ []ledgerEntry) string {
-			if n == 0 {
-				return namedOtherwise
-			}
-
-			return ledgerList(ledgerFinding("", "a.go", "the retry never stops"))
+			return []string{namedOtherwise, ledgerList(ledgerFinding("", "a.go", "the retry never stops")), "[]"}[min(n, 2)]
 		},
 		fix:     noFix,
 		verdict: "approve",
 	}, ledgerExtra)
 
 	require.NoError(t, run.err)
-	require.Len(t, run.reviews, 2)
+	require.Len(t, run.reviews, 3, "the review, its correction and the review of the candidate")
 	assertCorrected(t, run.reviews[1], "has no text for the key path and text. A finding is an object with the text keys id, severity, path, text.")
 	assert.Equal(t, 1, run.gates)
 	require.Len(t, run.ledger, 1)
@@ -120,18 +116,14 @@ func TestReviewFix_AnIdInTheFirstReviewIsCorrectedAndTheItemGoesToItsGate(t *tes
 
 	run := runLedgerLoop(t, ledgerScript{
 		review: func(n int, _ []ledgerEntry) string {
-			if n == 0 {
-				return ledgerList(ledgerFinding("N1", "a.go", "a"))
-			}
-
-			return ledgerList(ledgerFinding("", "a.go", "a"))
+			return []string{ledgerList(ledgerFinding("N1", "a.go", "a")), ledgerList(ledgerFinding("", "a.go", "a")), "[]"}[min(n, 2)]
 		},
 		fix:     noFix,
 		verdict: "approve",
 	}, ledgerExtra)
 
 	require.NoError(t, run.err)
-	require.Len(t, run.reviews, 2)
+	require.Len(t, run.reviews, 3, "the review, its correction and the review of the candidate")
 	assertCorrected(t, run.reviews[1], unknownInFirstReview)
 	assert.Equal(t, 1, run.gates)
 }
