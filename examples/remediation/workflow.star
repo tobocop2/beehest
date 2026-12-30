@@ -4,7 +4,7 @@
 load("@beehest//batch.star", "batch_merge")
 load("@beehest//claims.star", "claim_stop")
 load("@beehest//handoff.star", "HANDOFF_CAP", "HANDOFF_ITEM_LIMIT", "HANDOFF_STEP_LIMIT", "handoff_agent")
-load("@beehest//hold.star", "HOLD_ASKS", "asked_people", "hold_item")
+load("@beehest//hold.star", "HOLD_ASKS", "asked_people", "hold_check", "hold_item")
 load("@beehest//pull.star", "pull_checks", "tag_pull")
 load("@beehest//queue.star", "SEVERITIES", "queue", "rank")
 load("@beehest//scope.star", "fix_scope", "hold_scope")
@@ -2845,6 +2845,11 @@ def hold_claimed(item, project, round_settings, foreign, comments):
     item_status(name = "hold-claimed", id = item.id, status = "hold")
     return True
 
+def _hold_checked(call):
+    """The keywords of a fix of the review loop, with the check of its hold note in front of the check of the loop."""
+    check = call["output_check"]
+    return dict(call, output_check = lambda lane: hold_check(lane) or check(lane))
+
 def answered_plan(round_settings, plan, held, number, outputs):
     """The plan session, resumed with the answer to its question. It has the model, the runner, the sandbox, the outputs and the limits of the plan step."""
     return agent(
@@ -2858,6 +2863,8 @@ def answered_plan(round_settings, plan, held, number, outputs):
         label = "plan",
         outputs = outputs,
         sole_output = HOLD_OUTPUT,
+        output_check = hold_check,
+        output_tries = 2,
         idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
         inputs = {"note": held.note, "answer": held.answer, "by": held.by},
@@ -2875,6 +2882,8 @@ def answered_implement(round_settings, lane_box, scope, implement, held, number,
         label = "implement",
         outputs = outputs,
         sole_output = HOLD_OUTPUT,
+        output_check = hold_check,
+        output_tries = 2,
         idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": draft_text},
@@ -2977,6 +2986,8 @@ def _lane(item, project, round_settings):
         edits = False,
         outputs = plan_outputs,
         sole_output = HOLD_OUTPUT,
+        output_check = hold_check,
+        output_tries = 2,
         # The plan reads the earlier pull requests of the item from its data file, so its shell reaches no host.
         idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
@@ -3030,6 +3041,8 @@ def _lane(item, project, round_settings):
         label = "implement",
         outputs = outputs,
         sole_output = HOLD_OUTPUT,
+        output_check = hold_check,
+        output_tries = 2,
         idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"], "draft_text": draft_text, "plan_script": plan.acceptance_script if asking and plan.acceptance_script.strip() != "" else "", "allow_paths": scope.get("allow_paths", [])},
@@ -3230,11 +3243,11 @@ def _reviewed(item, project, round_settings, work):
         held = hold_item(name = "hold-fix-%d" % number, id = item.id, raw = note, forbid_text = public_rules(project), shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold), people = work.people)
         answered(lane_data, held)
         name = "fix-answer-%d" % number
-        return read_messages(agent(name = name, prompt = "prompts/answer.md", resume = fix.session, sole_output = HOLD_OUTPUT, inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": words != None}, **resume), name)
+        return read_messages(agent(name = name, prompt = "prompts/answer.md", resume = fix.session, sole_output = HOLD_OUTPUT, inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": words != None}, **_hold_checked(resume)), name)
 
     # Each fix hands off through the same `left` as the implement step.
     def fix_handed_off(**call):
-        return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, sole_output = HOLD_OUTPUT, **call), call["name"])
+        return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, sole_output = HOLD_OUTPUT, **_hold_checked(call)), call["name"])
 
     loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"] + (DRAFT_OUTPUTS if words != None else []), lane_check = report_of, lane_check_first = patched("report-before-gate"), gate_when_ready = patched("gate-when-ready"), lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
 
