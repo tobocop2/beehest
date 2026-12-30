@@ -1,6 +1,6 @@
 # A review approves, and its finding has the keys title and body in place of path and text. The next try of the step corrects the file, and the item
 # goes on to its gate. The engine dies while that try runs, so the second beehest run makes it. Each agent CLI that can resume goes on in its session.
-# Gemini starts a new agent with the reason in its prompt. The item id names the runner of every step.
+# Gemini starts a new agent with the reason in its prompt. The item id ends in the name of the runner of every step.
 isolate
 env HOME=$WORK/home
 
@@ -25,56 +25,56 @@ chmod 755 fake/gemini
 exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -a -m gate
 
 # claude
-exec beehestreal item add local claude --title 'Add a greeting' --body-file body.txt
-! exec beehestreal run claude local --workflow workflow.star &
+exec beehestreal item add local fix-claude --title 'Add a greeting' --body-file body.txt
+! exec beehestreal run fix-claude local --workflow workflow.star &
 waitfile claude.hung
 kill -KILL
 wait
 ! exists gates.log
-exec beehestreal run claude local --workflow workflow.star
-stdout 'item claude finished'
+exec beehestreal run fix-claude local --workflow workflow.star
+stdout 'item fix-claude finished'
 grep -count=1 '^claude review ' calls.log
 grep -count=2 '^claude correct .*--resume s1' calls.log
 grep -count=1 gate gates.log
 
 # codex
 rm gates.log
-exec beehestreal item add local codex --title 'Add a greeting' --body-file body.txt
-! exec beehestreal run codex local --workflow workflow.star &
+exec beehestreal item add local fix-codex --title 'Add a greeting' --body-file body.txt
+! exec beehestreal run fix-codex local --workflow workflow.star &
 waitfile codex.hung
 kill -KILL
 wait
 ! exists gates.log
-exec beehestreal run codex local --workflow workflow.star
-stdout 'item codex finished'
+exec beehestreal run fix-codex local --workflow workflow.star
+stdout 'item fix-codex finished'
 grep -count=1 '^codex review ' calls.log
 grep -count=2 '^codex correct .*resume .*t1' calls.log
 grep -count=1 gate gates.log
 
 # opencode
 rm gates.log
-exec beehestreal item add local opencode --title 'Add a greeting' --body-file body.txt
-! exec beehestreal run opencode local --workflow workflow.star &
+exec beehestreal item add local fix-opencode --title 'Add a greeting' --body-file body.txt
+! exec beehestreal run fix-opencode local --workflow workflow.star &
 waitfile opencode.hung
 kill -KILL
 wait
 ! exists gates.log
-exec beehestreal run opencode local --workflow workflow.star
-stdout 'item opencode finished'
+exec beehestreal run fix-opencode local --workflow workflow.star
+stdout 'item fix-opencode finished'
 grep -count=1 '^opencode review ' calls.log
 grep -count=2 '^opencode correct .*--session s1' calls.log
 grep -count=1 gate gates.log
 
 # gemini
 rm gates.log
-exec beehestreal item add local gemini --title 'Add a greeting' --body-file body.txt
-! exec beehestreal run gemini local --workflow workflow.star &
+exec beehestreal item add local fix-gemini --title 'Add a greeting' --body-file body.txt
+! exec beehestreal run fix-gemini local --workflow workflow.star &
 waitfile gemini.hung
 kill -KILL
 wait
 ! exists gates.log
-exec beehestreal run gemini local --workflow workflow.star
-stdout 'item gemini finished'
+exec beehestreal run fix-gemini local --workflow workflow.star
+stdout 'item fix-gemini finished'
 grep -count=1 '^gemini review ' calls.log
 grep -count=2 '^gemini correct ' calls.log
 grep -count=1 gate gates.log
@@ -83,9 +83,10 @@ grep -count=1 gate gates.log
 load("@beehest//review_fix.star", "review_fix")
 
 def main(item):
-    model = "local/coder" if item.id == "opencode" else "m-1"
-    impl = agent(name = "implement", prompt = "prompts/impl.md", model = model, runner = item.id)
-    step = {"model": model, "runner": item.id}
+    cli = item.id.removeprefix("fix-")
+    model = "local/coder" if cli == "opencode" else "m-1"
+    impl = agent(name = "implement", prompt = "prompts/impl.md", model = model, runner = cli)
+    step = {"model": model, "runner": cli}
     loop = review_fix(item, impl, "prompts/review.md", "prompts/fix.md", base = "main", rounds = 1, steps = {"implement": step, "review": step, "fix": step})
     return {"approved": loop.verdict}
 -- prompts/impl.md --
