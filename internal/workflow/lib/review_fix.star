@@ -560,10 +560,10 @@ def _check_candidate(loop, inner, outer):
 
     return _check_review(loop, check, inner, outer)
 
-def _decision_problem(loop, decision):
+def _decision_problem(decision):
     """What is wrong with the output decision of the design step, or an empty text."""
     if decision not in DECISIONS:
-        return "REFUSE: the design step wrote the decision %r. Use one of: %s. %s" % (decision, ", ".join(DECISIONS), restart_steps(loop.item))
+        return "REFUSE: the design step wrote the decision %r. Use one of: %s." % (decision, ", ".join(DECISIONS))
     return ""
 
 def _design_round(loop, pending, fixes, decided, outer, lane):
@@ -584,7 +584,7 @@ def _design_round(loop, pending, fixes, decided, outer, lane):
         fallback = loop.steps["design"]["fallback"],
         outputs = ["decision", "reason"],
         output_tries = 2,
-        output_check = lambda design: _decision_problem(loop, design.decision),
+        output_check = lambda design: _decision_problem(design.decision),
         edits = False,
         at = "",
         inputs = {"item": loop.item, "mechanism": mechanism, "fixes": fixes.get(mechanism, 0), "dependency": pending.blamed, "findings": pending.findings, "facts": loop.facts},
