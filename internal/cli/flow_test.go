@@ -757,10 +757,10 @@ func TestRun_ARunThatDoesNotFinishSaysItsProjectWhenTheConfigHoldsMore(t *testin
 		args  []string
 		says  bool
 	}{
-		"a failed run":          {true, func(r *flowRig) { r.runner.runErr = errFake }, []string{"run", "12", "p"}, true},
-		"a stopped run":         {true, func(r *flowRig) { r.runner.stopped = &flow.Stopped{Step: "check", RC: 2} }, []string{"run", "12", "p"}, true},
-		"a finished run":        {true, func(*flowRig) {}, []string{"run", "12", "p"}, false},
-		"the only project":      {false, func(r *flowRig) { r.runner.runErr = errFake }, []string{"run", "12"}, false},
+		"a failed run":     {true, func(r *flowRig) { r.runner.runErr = errFake }, []string{"run", "12", "p"}, true},
+		"a stopped run":    {true, func(r *flowRig) { r.runner.stopped = &flow.Stopped{Step: "check", RC: 2} }, []string{"run", "12", "p"}, true},
+		"a finished run":   {true, func(*flowRig) {}, []string{"run", "12", "p"}, false},
+		"the only project": {false, func(r *flowRig) { r.runner.runErr = errFake }, []string{"run", "12"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -121,7 +121,7 @@ func TestHints_AFailedRunIsEndedBeforeANewRun(t *testing.T) {
 	require.ErrorContains(t, client.Reply(testItem, Reply{Text: "x"}), "item-12-r1 is failed and waits for no answer. "+end+"Run beehest run 12 p to start again")
 
 	_, err = client.Send(testItem, Outgoing{Topic: "go", Value: text(t, "x")})
-	require.ErrorContains(t, err, "item 12 has no open run. "+end+"Run beehest status to see the runs, or beehest run 12 to start one")
+	require.ErrorContains(t, err, "item 12 has no open run. "+end+"Run beehest status to see the runs, or beehest run 12 p to start one")
 
 	for _, target := range []string{testItem, testRun} {
 		_, err = client.Listening(target)
@@ -233,7 +233,7 @@ func TestNoRunError_AReadThatFailsIsTheErrorAndARunWithNoAttemptOfItsItemStandsF
 	require.ErrorContains(t, of(listAnswer{rows: []dbos.WorkflowStatus{unread}}), "read the input of run round-12-r1-p1")
 	require.ErrorIs(t, of(listAnswer{rows: []dbos.WorkflowStatus{pass}}, listAnswer{err: broken}), broken)
 	require.EqualError(t, of(listAnswer{rows: []dbos.WorkflowStatus{pass}}, listAnswer{}),
-		"round-12-r1-p1 is a run id, not an item id: that run of item 12 is done. Run beehest run 12 p to start again")
+		"round-12-r1-p1 is a run id, not an item id: that run of item 12 is done. Run beehest run 12 to start again")
 }
 
 func TestHints_AReadThatFailsAfterTheRunIsTheError(t *testing.T) {

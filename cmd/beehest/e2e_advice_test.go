@@ -37,7 +37,7 @@ func cmdAdvised(ts *testscript.TestScript, _ bool, args []string) {
 }
 
 // commandEnd are the words that follow a command in the sentence of a hint and are no part of it.
-var commandEnd = map[string]bool{"to": true, "again": true, "or": true, "and": true, "first": true}
+var commandEnd = map[string]bool{"to": true, "again": true, "or": true, "and": true}
 
 // advisedCommands reads the commands that the last error names, each as the words that follow beehest.
 func advisedCommands(ts *testscript.TestScript, item, after string) [][]string {
@@ -101,11 +101,11 @@ func TestSaidCommands_ReadsEachWordOfEachCommand(t *testing.T) {
 	t.Parallel()
 
 	for said, want := range map[string][][]string{
-		"Run beehest run day-3 shop to start again":                  {{"run", "day-3", "shop"}},
-		"Run beehest run day-3x to start again":                      {{"run", "day-3x"}},
-		"Run beehest run day-3 now please.":                          {{"run", "day-3", "now", "please"}},
-		"run beehest redo day-3, then beehest run day-3.":            {{"redo", "day-3"}, {"run", "day-3"}},
-		"Run beehest resume day-3 --on-this-build to continue it":    {{"resume", "day-3", "--on-this-build"}},
+		"Run beehest run day-3 shop to start again":                   {{"run", "day-3", "shop"}},
+		"Run beehest run day-3x to start again":                       {{"run", "day-3x"}},
+		"Run beehest run day-3 now please.":                           {{"run", "day-3", "now", "please"}},
+		"run beehest redo day-3, then beehest run day-3.":             {{"redo", "day-3"}, {"run", "day-3"}},
+		"Run beehest resume day-3 --on-this-build to continue it":     {{"resume", "day-3", "--on-this-build"}},
 		"run beehest resume <item>, then beehest cancel for the item": {{"resume", "day-3"}, {"cancel", "day-3"}},
 	} {
 		assert.Equal(t, want, saidCommands(said, "day-3"), said)

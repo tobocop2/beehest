@@ -449,17 +449,19 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 	opts.OverCap = overCap
 
 	err = f.runItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file)
-	if err != nil && len(cfg.Projects) > 1 {
-		sayProject(cmd.ErrOrStderr(), cfg, args[0], project)
-	}
 
-	return err
+	return sayProject(cmd.ErrOrStderr(), cfg, args[0], project, err)
 }
 
 // sayProject says the project that the command named, after an error. A stop text of a workflow file cannot name it, and beehest run needs it.
-func sayProject(stderr io.Writer, cfg config.Config, item, project string) {
-	// A failed write to stderr has no recovery.
-	_, _ = fmt.Fprintf(stderr, "item %s: this command named project %s. The config holds %d projects, so name the project after the item when you run it again\n", item, project, len(cfg.Projects))
+// It returns err as it is.
+func sayProject(stderr io.Writer, cfg config.Config, item, project string, err error) error {
+	if err != nil && len(cfg.Projects) > 1 {
+		// A failed write to stderr has no recovery.
+		_, _ = fmt.Fprintf(stderr, "item %s: this command named project %s. The config holds %d projects, so name the project after the item when you run it again\n", item, project, len(cfg.Projects))
+	}
+
+	return err
 }
 
 // sayOffLine prints the line for a run that uses the sandbox mode off. An open run continues with the mode that it stored.

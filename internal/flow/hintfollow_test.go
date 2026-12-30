@@ -108,7 +108,7 @@ func TestHints_TheErrorOfAFailedPhaseNamesOneWayOnForTheRunItEnds(t *testing.T) 
 		advice      = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it. "
 		ofItem      = "the agent step of item 12 ended as not-started (exit 0): "
 		ofPass      = "the agent step of item round/integration/s1 ended as not-started (exit 0): "
-		endTheRound = "Run beehest cancel --run round-integration/s1-r1-p1 to end it, then run beehest run round/integration/s1 p to start again from the first step"
+		endTheRound = "Run beehest cancel --run round-integration/s1-r1-p1 to end it, then run beehest run round/integration/s1 to start again from the first step"
 	)
 
 	item := PhaseInput{Run: testRun, Item: testItem}
@@ -197,7 +197,7 @@ func TestHints_AMoveOfAFailedRunThatEndedNamesCommandsThatWork(t *testing.T) {
 		err := client.moveNamed(t.Context(), attemptPlan{Join: testRun, Move: true}, testItem, "")
 
 		require.ErrorIs(t, err, ErrWrongState)
-		require.EqualError(t, err, ErrWrongState.Error()+": "+testRun+" ended before it could move to this build. Run beehest run "+testItem+" to start again")
+		require.EqualError(t, err, ErrWrongState.Error()+": "+testRun+" ended before it could move to this build. Run beehest run "+testItem+" "+testProject+" to start again")
 		require.Equal(t, []string{"run " + testItem}, namedCommands(err), "%v", err)
 
 		require.NoError(t, s.engine.Shutdown(t.Context()))
@@ -223,7 +223,7 @@ func TestHints_AMoveOfAFailedRunThatEndedNamesCommandsThatWork(t *testing.T) {
 
 		require.ErrorIs(t, err, ErrWrongState)
 		require.EqualError(t, err, ErrWrongState.Error()+": "+pass+" ended before it could move to this build. Run beehest cancel --run "+pass+
-			" to end it, then run beehest run "+testRound+" to start again from the first step")
+			" to end it, then run beehest run "+testRound+" "+testProject+" to start again from the first step")
 		require.Equal(t, []string{"cancel --run " + pass, "run " + testRound}, namedCommands(err), "%v", err)
 
 		require.NoError(t, client.CancelRun(pass), "the first command of the hint works")
