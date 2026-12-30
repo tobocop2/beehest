@@ -94,10 +94,31 @@ func (s *script) fillBranch(ctx context.Context, item string, read *model.Remote
 		return nil
 	}
 
-	held, err := s.e.deps.Trees.Holds(ctx, s.in.Project, item, s.in.Base, read.SHA)
+	base, err := s.baseOf(item)
+	if err != nil {
+		return err
+	}
+
+	held, err := s.e.deps.Trees.Holds(ctx, s.in.Project, item, base, read.SHA)
 	read.Held = held
 
 	return err //nolint:wrapcheck // the caller logs or wraps the read
+}
+
+// baseOf is the base of the next run of the item: the base of this run for its own item, else the base of the last run of the item, and none with no run.
+func (s *script) baseOf(item string) (string, error) {
+	if item == s.in.Item {
+		return s.in.Base, nil
+	}
+
+	last, found, err := latestRun(s.e.store(), item)
+	if err != nil {
+		return "", err
+	}
+
+	next, err := ItemInput{}.withBaseOf(last, found)
+
+	return next.Base, err //nolint:wrapcheck // withBaseOf returns the error of the stored input, which names it
 }
 
 // branchTip finds the commit of the branch in the lines of git ls-remote --heads.
