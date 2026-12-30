@@ -246,16 +246,22 @@ func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flo
 		return cfg, flow.Options{}, &ExitError{Code: exitProblems}
 	}
 
+	opts, err := f.stateOptions(cfg, stderr)
+
+	return cfg, opts, err
+}
+
+// stateOptions builds the options of the state folder. A command says on stderr that it waits for another one before its database opens.
+func (f flowCommands) stateOptions(cfg config.Config, stderr io.Writer) (flow.Options, error) {
 	state, err := f.stateFolder(cfg)
 	if err != nil {
-		return cfg, flow.Options{}, err
+		return flow.Options{}, err
 	}
 
 	opts, err := f.digestedOptions(cfg, state)
-	// Each command can have to wait for another one before its database opens, and says so here.
 	opts.Progress = stderr
 
-	return cfg, opts, err
+	return opts, err
 }
 
 // stateFolder returns the state folder. It refuses a state folder, or else a temporary folder, that lies inside the source folder of a project.

@@ -599,7 +599,8 @@ func TestRun_TheFirstClientOfARunWritesItsWaitToTheErrorOutput(t *testing.T) {
 	rig := newRig(t)
 	rig.clientOf = func() error {
 		if rig.options.Progress != nil {
-			_, _ = io.WriteString(rig.options.Progress, "a line of the client\n")
+			_, err := io.WriteString(rig.options.Progress, "a line of the client\n")
+			assert.NoError(t, err)
 		}
 
 		return errFake
