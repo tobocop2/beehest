@@ -1,0 +1,10 @@
+# A hangup stops beehest serve that started without it ignored, as SIGTERM does. The script starts the beehest command with its own main.
+isolate
+! exec bd version
+! exec gh version
+
+exec sh -c 'echo $$ > serve.pid; exec beehestmain serve' &serve&
+waitstatus 'engine: serve, pid'
+exec sh -c 'kill -HUP "$(cat serve.pid)"'
+waitstatus 'no engine runs'
+wait serve

@@ -33,6 +33,7 @@ const (
 // A spend row is one agent execution. call is the id of that execution, so no workflow id or step number gives a row its identity.
 // A NULL cost means the cost is unknown. A row with an empty session is an execution that has not ended or that was lost, and its cost is the most that it can have spent. The index rounds_one_open lets a base hold at most one open round.
 // A spend_login row names the login that ran a spend row.
+// The index spend_by_run stands before the statements of spend_login, so Postgres locks the two tables in the order that the start of a call writes them.
 // A pass row is one pass workflow of a round, with the loop state that the pass before it carried.
 // A notice row is a run that ended and that the project was not told about yet.
 const schema = `
@@ -71,6 +72,7 @@ CREATE TABLE IF NOT EXISTS spend (
 	cost         DOUBLE PRECISION,
 	at           BIGINT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS spend_by_run ON spend (run_id);
 CREATE TABLE IF NOT EXISTS spend_login (
 	call  TEXT NOT NULL PRIMARY KEY,
 	login TEXT NOT NULL
@@ -128,6 +130,7 @@ func Open(ctx context.Context, database config.Database, stateDir string) (*Ledg
 		Schema:   schema,
 		Version:  schemaVersion,
 		Owned:    []string{"rounds", "round_items", "spend", "spend_login", "passes", "notices"},
+		Indexes:  []string{"spend_by_run"},
 		BusyMs:   busyTimeoutMs,
 		MoveWith: []string{store.WorkflowFile, store.InboxFile},
 	})

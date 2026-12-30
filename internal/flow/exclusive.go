@@ -212,17 +212,19 @@ func (e *Engine) endCall(out *ExclusiveOutput, err error) (ExclusiveOutput, erro
 // trackGate makes the attempt of a gate, a merge or a command job. The tick cancels it, and a run that reopens the job waits for its end first (stopJob).
 // DBOS does not interrupt a step that runs, so a gate that a newer head or a person canceled stops when the tick cancels its context, and a wait
 // for the proof of a lost job reads the proof once more (lostStopped). The tick cancels a gate with the cause that stops the job on the host.
-// A stop of the engine ends the context with no such cause, so the job goes on for the next engine. A merge and a command job keep their context:
-// the tick does not cancel them. The returned function ends the run: it cancels the context of a gate and marks the run as ended.
+// A stop of the engine ends the context with no such cause, so the job goes on for the next engine. The tick cancels a command that runs as a host job too,
+// with a cause that ends the wait and leaves the job. A merge and any other command keep their context. The returned function ends the run: it cancels
+// the context that the tick can cancel and marks the run as ended.
 func (e *Engine) trackGate(parent dbos.Context, in ExclusiveInput) (dbos.Context, *attempt, func()) { //nolint:ireturn // the context of a run is the interface of the workflow library
+	cut := e.cutCause(in)
 	run, cancel := parent, context.CancelCauseFunc(func(error) {})
-	if in.Kind == kindGate {
+	if cut != nil {
 		run, cancel = dbos.WithCancelCause(parent)
 	}
 
 	a := &attempt{ended: make(chan struct{}), cutOff: make(chan struct{}), gate: true}
 	a.cancel = func() {
-		cancel(errGateCut)
+		cancel(cut)
 		close(a.cutOff)
 	}
 
@@ -234,6 +236,18 @@ func (e *Engine) trackGate(parent dbos.Context, in ExclusiveInput) (dbos.Context
 		cancel(nil)
 		close(a.ended)
 	}
+}
+
+// cutCause is the cause with which the tick cancels the context of the exclusive run of in, or nil for a run that keeps its context.
+func (e *Engine) cutCause(in ExclusiveInput) error {
+	switch {
+	case in.Kind == kindGate:
+		return errGateCut
+	case in.Kind == kindCommand && splitsHostJob(e.deps.Commands.HostJobs(), in):
+		return errWaitCut
+	}
+
+	return nil
 }
 
 // exclusiveCall runs the call of one kind and stores its result in out. A gate that runs on a build host runs as a job on the slot queue of the class gate,
@@ -653,7 +667,7 @@ func (e *Engine) awaitExclusive(run dbos.Context, handle dbos.WorkflowHandle[Exc
 		err error
 	)
 
-	// A resume leaves a canceled merge and a canceled command job for their run to reopen (leaveForRun).
+	// A resume leaves a canceled or refused merge and command job for their run to reopen (leaveForRun).
 	if in.Kind == kindGate {
 		out, err = awaitResult(run, e.ctx, handle, e.deps.Clock.resultOptions())
 	} else {
