@@ -55,7 +55,7 @@ func afterResetProbeAs(t *testing.T, caller []string, tools map[string]string, l
 	ctx, cancel := context.WithTimeout(t.Context(), resetProbeWait)
 	defer cancel()
 
-	words := append(append([]string{}, caller...), "/bin/sh", "-c", resetProbe+line)
+	words := append(append([]string{}, caller...), "/bin/sh", "-c", endGroup+resetProbe+line)
 	cmd := exec.CommandContext(ctx, words[0], words[1:]...) //nolint:gosec // the words under test
 	cmd.WaitDelay = time.Second
 	cmd.Env = append([]string{"PATH=" + strings.Join(append(dirs, "/usr/bin", "/bin"), ":")}, env...)

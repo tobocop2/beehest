@@ -43,7 +43,7 @@ func TestProcessTable_AHangupOfTheGroupDoesNotEndPs(t *testing.T) {
 
 		t.Setenv("PATH", filepath.Dir(program)+":/usr/bin:/bin")
 
-		table, err := processTable()
+		table, err := processTable(time.Now().Add(time.Minute))
 
 		require.NoError(t, err)
 		require.Len(t, table, 1)
