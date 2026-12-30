@@ -80,7 +80,7 @@ func TestMain(m *testing.M) {
 		fakeHold()
 	}
 
-	testscript.Main(m, map[string]func(){"beehest": e2eBeehest, "beehestreal": e2eReal, "beehestswarm": e2eSwarm, "beehestround": e2eRound, "beehestprompt": e2ePrompt})
+	testscript.Main(m, map[string]func(){"beehest": e2eBeehest, "beehestmain": main, "beehestreal": e2eReal, "beehestswarm": e2eSwarm, "beehestround": e2eRound, "beehestprompt": e2ePrompt})
 }
 
 // e2eBeehest is the beehest command of the scripts. It matches main, with the fake collaborators.
@@ -278,7 +278,7 @@ func (f e2eFiles) event(name, item string) error {
 	return errJoin(err, log.Close())
 }
 
-func (f e2eFiles) Claim(_ context.Context, _, item string) (string, error) {
+func (f e2eFiles) Claim(_ context.Context, _, item, _ string) (string, error) {
 	return "owner", f.event("claim", item)
 }
 
@@ -933,8 +933,19 @@ func writeE2EFile(path string, file e2eFile) error {
 	return os.WriteFile(path, []byte(file.text), e2eFileMode)
 }
 
+// takeStopSignals gives the beehest of a script the default SIGINT and SIGHUP, also when the test process was started with one of them ignored.
+func takeStopSignals() {
+	exectest.TakeInterrupt()
+
+	if signal.Ignored(syscall.SIGHUP) {
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
+	}
+}
+
 // e2eSetup writes the config folder and the fake claude into the work folder of a script.
 func e2eSetup(env *testscript.Env) error {
+	takeStopSignals()
+
 	work := env.WorkDir
 
 	example, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))

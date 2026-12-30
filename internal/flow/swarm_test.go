@@ -702,12 +702,12 @@ type claimFails struct {
 	item string
 }
 
-func (c claimFails) Claim(ctx context.Context, project, item string) (string, error) {
+func (c claimFails) Claim(ctx context.Context, project, item, key string) (string, error) {
 	if item == c.item {
 		return "", errFake
 	}
 
-	return c.fakeLifecycle.Claim(ctx, project, item)
+	return c.fakeLifecycle.Claim(ctx, project, item, key)
 }
 
 // failedAgentSwarm runs agentSwarm to its failure and returns the engine.

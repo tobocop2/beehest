@@ -211,12 +211,12 @@ type claimSometimes struct {
 	off  *atomic.Bool
 }
 
-func (c claimSometimes) Claim(ctx context.Context, project, item string) (string, error) {
+func (c claimSometimes) Claim(ctx context.Context, project, item, key string) (string, error) {
 	if item == c.item && c.off.Load() {
 		return "", errFake
 	}
 
-	return c.fakeLifecycle.Claim(ctx, project, item)
+	return c.fakeLifecycle.Claim(ctx, project, item, key)
 }
 
 func TestSpawnGather_AResumeThatFailsOnTheSecondChildLeavesTheParentAndLetsTheFirstRun(t *testing.T) {

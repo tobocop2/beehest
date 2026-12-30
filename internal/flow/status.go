@@ -3,6 +3,7 @@ package flow
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -609,7 +610,7 @@ func (c *Client) claimFresh(ctx context.Context, project, item, id, again string
 	bound, cancel := c.give.limit(context.WithoutCancel(ctx))
 	defer cancel()
 
-	owner, err := c.give.Lifecycle.Claim(bound, project, item)
+	owner, err := c.give.Lifecycle.Claim(bound, project, item, rand.Text())
 	if err != nil {
 		return "", fmt.Errorf("%s of item %s: %w. If a canceled run holds the claim, the next beehest run frees it. Then run %s again", model.StepClaim, item, err, again)
 	}

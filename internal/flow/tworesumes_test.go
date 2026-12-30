@@ -26,7 +26,7 @@ type rowLife struct {
 	before func()
 }
 
-func (l *rowLife) Claim(ctx context.Context, project, item string) (string, error) {
+func (l *rowLife) Claim(ctx context.Context, project, item, _ string) (string, error) {
 	if before := l.before; before != nil {
 		l.before = nil
 		before()

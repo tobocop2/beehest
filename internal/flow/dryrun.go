@@ -739,7 +739,9 @@ func (dryLogins) Standing(context.Context, string, string) (Standing, error) {
 
 type dryLifecycle struct{}
 
-func (dryLifecycle) Claim(context.Context, string, string) (string, error) { return dryOwner, nil }
+func (dryLifecycle) Claim(context.Context, string, string, string) (string, error) {
+	return dryOwner, nil
+}
 
 func (dryLifecycle) Release(context.Context, string, string, string) error { return nil }
 

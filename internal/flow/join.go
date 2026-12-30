@@ -403,9 +403,7 @@ func (c *Client) startAttempt(plan attemptPlan, in ItemInput) (dbos.WorkflowHand
 		return c.debounce(in, plan.Attempt)
 	}
 
-	in.StateID = stateIDOf(c.dir)
-
-	handle, err := dbos.Enqueue[ItemResult](c.flow, rootsQueueName, itemName, in,
+	handle, err := dbos.Enqueue[ItemResult](c.flow, rootsQueueName, itemName, in.startedIn(c.dir),
 		dbos.WithEnqueueWorkflowID(runID(in.Item, plan.Attempt)), dbos.WithEnqueueApplicationVersion(c.version))
 	if err != nil {
 		return nil, fmt.Errorf("queue the run of item %s: %w", in.Item, err)
