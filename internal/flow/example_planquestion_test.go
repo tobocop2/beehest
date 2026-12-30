@@ -221,7 +221,7 @@ func TestExamplePlanQuestion_ARunThatPlannedOnTheOldFileGoesOnWithNoQuestionAndN
 	old := strings.NewReplacer(
 		`asking = patched("plan-question")`, "asking = False",
 		`PLAN_OUTPUTS = [HOLD_OUTPUT, "acceptance_script"]`, "PLAN_OUTPUTS = []",
-		"        sole_output = HOLD_OUTPUT,\n        # The plan reads", "        # The plan reads",
+		"        sole_output = HOLD_OUTPUT,\n        output_check = hold_check,\n        output_tries = 2,\n        # The plan reads", "        # The plan reads",
 	).Replace(string(now))
 	require.NotContains(t, old, `patched("plan-question")`)
 	require.Contains(t, old, "PLAN_OUTPUTS = []")
