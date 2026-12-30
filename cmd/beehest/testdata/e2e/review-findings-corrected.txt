@@ -18,6 +18,8 @@ subst fake/claude
 subst fake/codex
 subst fake/opencode
 subst fake/gemini
+# The setup of the scripts writes its own runners.star over the one of a script, so the script copies its file in.
+cp runners.star config/runners.star
 chmod 755 fake/claude
 chmod 755 fake/codex
 chmod 755 fake/opencode
@@ -111,7 +113,7 @@ Add a file with a greeting.
 [user]
 	name = e2e
 	email = e2e@example.com
--- config/runners.star --
+-- runners.star --
 agents(reap_leftovers = True)
 runner(name = "claude", agent = "claude", config_dir = "~/.claude")
 runner(name = "codex", agent = "codex", config_dir = "~/.codex")
