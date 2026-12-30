@@ -36,7 +36,7 @@ wait
 ! exists gates.log
 exec beehestreal run fix-claude local --workflow workflow.star
 stdout 'item fix-claude finished'
-grep -count=1 '^claude review ' calls.log
+grep -count=2 '^claude review ' calls.log
 grep -count=2 '^claude correct .*--resume s1' calls.log
 grep -count=1 gate gates.log
 
@@ -50,7 +50,7 @@ wait
 ! exists gates.log
 exec beehestreal run fix-codex local --workflow workflow.star
 stdout 'item fix-codex finished'
-grep -count=1 '^codex review ' calls.log
+grep -count=2 '^codex review ' calls.log
 grep -count=2 '^codex correct .*resume .*t1' calls.log
 grep -count=1 gate gates.log
 
@@ -64,7 +64,7 @@ wait
 ! exists gates.log
 exec beehestreal run fix-opencode local --workflow workflow.star
 stdout 'item fix-opencode finished'
-grep -count=1 '^opencode review ' calls.log
+grep -count=2 '^opencode review ' calls.log
 grep -count=2 '^opencode correct .*--session s1' calls.log
 grep -count=1 gate gates.log
 
@@ -78,7 +78,7 @@ wait
 ! exists gates.log
 exec beehestreal run fix-gemini local --workflow workflow.star
 stdout 'item fix-gemini finished'
-grep -count=1 '^gemini review ' calls.log
+grep -count=2 '^gemini review ' calls.log
 grep -count=2 '^gemini correct ' calls.log
 grep -count=1 gate gates.log
 
@@ -145,7 +145,9 @@ echo "$cli $step $args" >> "@WORK@/calls.log"
 out=
 case $step in
   implement) echo hello > greeting.txt; out='{"commit_subject":"add a greeting"}' ;;
-  review) out='{"verdict":"approve","findings":"[{\"id\":\"\",\"severity\":\"minor\",\"title\":\"greeting.txt\",\"body\":\"no newline\"}]"}' ;;
+  review) out='{"verdict":"approve","findings":"[{\"id\":\"\",\"severity\":\"minor\",\"title\":\"greeting.txt\",\"body\":\"no newline\"}]"}'
+    # The review of the candidate comes after the corrected review, and it finds nothing.
+    if [ -e "@WORK@/$cli.hung" ]; then out='{"verdict":"approve","findings":"[]"}'; fi ;;
   correct)
     if [ ! -e "@WORK@/$cli.hung" ]; then : > "@WORK@/$cli.hung"; exec sleep 30; fi
     out='{"verdict":"approve","findings":"[{\"id\":\"\",\"severity\":\"minor\",\"path\":\"greeting.txt\",\"text\":\"no newline\"}]"}' ;;
