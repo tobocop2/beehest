@@ -53,6 +53,18 @@ exec sh repo/scripts/mutation-pr.sh main
 grep -count=1 '^diff a$' starts
 grep -count=1 '^mutant m1$' starts
 
+# A signal that ends gremlins in the run of one mutant gives no verdict and keeps nothing of that mutant.
+rm starts
+env ENDS_m1=143
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: no verdict: a signal ended gremlins in the run of the mutant internal/flow/f\.go:F:m1$'
+! stdout 'exited with status'
+rm starts
+env ENDS_m1=0
+exec sh repo/scripts/mutation-pr.sh main
+! grep '^diff a$' starts
+grep -count=1 '^mutant m1$' starts
+
 # A tree with a change that is not committed keeps nothing.
 cp gomod repo/untracked
 env ENDS_m2=124
