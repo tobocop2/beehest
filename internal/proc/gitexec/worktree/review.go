@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/fstree"

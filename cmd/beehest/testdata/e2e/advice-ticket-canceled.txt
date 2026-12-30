@@ -1,0 +1,42 @@
+# A canceled run keeps the recorded timeout of its question, so a resume does not ask again. The text says so. A new run asks again.
+[!exec:jq] skip
+[!exec:sqlite3] skip
+isolate
+rm config/projects/shop.star
+! exec bd version
+! exec gh version
+
+pipeinit
+pipefakes
+env HOME=$WORK/home
+env PIPE_DIR=$WORK/pl
+env PIPE_HOME=$WORK/pipe
+env ODD_TIMEOUT=2s
+
+exec beehestreal item add pipeline day-3 --title 'April 3' --body-file day3.json
+! exec beehestreal run day-3 pipeline --workflow pl/partition.star
+stderr 'a resume replays this answer, and only a new run asks again'
+
+exec beehestreal cancel day-3
+exec beehestreal resume day-3
+? exec beehestreal answer day-3 skip
+! exec beehestreal run day-3 pipeline
+stderr 'REFUSE: no answer about day 2026-04-03 within 2s'
+
+# The new run asks again, and the answer counts. The long timeout keeps a slow host from ending the question first.
+exec beehestreal cancel day-3
+env ODD_TIMEOUT=120s
+exec beehestreal run day-3 pipeline --workflow pl/partition.star &asks&
+waitstatus 'Day 2026-04-03'
+exec beehestreal answer day-3 skip
+wait asks
+stdout 'item day-3 finished'
+
+-- day3.json --
+{"day":"2026-04-03"}
+-- mode-2026-04-03 --
+unsure
+-- pipe/config --
+SOURCE_API=http://source.test
+-- pipe/credential.header --
+X-Token: TESTONLY
