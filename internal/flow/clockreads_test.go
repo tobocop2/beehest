@@ -126,31 +126,39 @@ func clockNames(decl ast.Decl) map[string]bool {
 	held := map[string]bool{}
 
 	ast.Inspect(decl, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.Field:
-			if kind, ok := x.Type.(*ast.Ident); ok && kind.Name == "clock" {
-				for _, name := range x.Names {
-					held[name.Name] = true
-				}
-			}
-		case *ast.ValueSpec:
-			for i, value := range x.Values {
-				if isEngineClock(value, held) {
-					held[x.Names[i].Name] = true
-				}
-			}
-		case *ast.AssignStmt:
-			for i, value := range x.Rhs {
-				if name, ok := x.Lhs[i].(*ast.Ident); ok && isEngineClock(value, held) {
-					held[name.Name] = true
-				}
-			}
-		}
+		noteClockNames(held, n)
 
 		return true
 	})
 
 	return held
+}
+
+// noteClockNames adds to held the names that the node makes hold the clock.
+func noteClockNames(held map[string]bool, n ast.Node) {
+	switch x := n.(type) {
+	case *ast.Field:
+		if kind, ok := x.Type.(*ast.Ident); ok && kind.Name == "clock" {
+			for _, name := range x.Names {
+				held[name.Name] = true
+			}
+		}
+	case *ast.ValueSpec:
+		for i, value := range x.Values {
+			noteClockValue(held, x.Names[i], value)
+		}
+	case *ast.AssignStmt:
+		for i, value := range x.Rhs {
+			noteClockValue(held, x.Lhs[i], value)
+		}
+	}
+}
+
+// noteClockValue adds the target to held when it is a name and the value is the clock.
+func noteClockValue(held map[string]bool, target, value ast.Expr) {
+	if name, ok := target.(*ast.Ident); ok && isEngineClock(value, held) {
+		held[name.Name] = true
+	}
 }
 
 // clockReads lists the reads of the machine clock in the program files of the tree: file, function, read and count. The methods of the type clock are the clock itself.

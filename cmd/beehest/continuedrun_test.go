@@ -175,6 +175,8 @@ var errNeverHappened = errors.New("the state that the test waits for never came"
 
 // until reads check again and again until it is true. The limit is near the end of the test, and only a fault reaches it.
 func until(t *testing.T, check func() (bool, error)) error {
+	t.Helper()
+
 	for limit := testEnd(t); time.Now().Before(limit); time.Sleep(continuedPoll) {
 		if ok, err := check(); ok || err != nil {
 			return err
@@ -186,6 +188,8 @@ func until(t *testing.T, check func() (bool, error)) error {
 
 // testEnd is the time at which a wait of a test gives up: near the end of the test, or after e2eWait when the test has no limit.
 func testEnd(t *testing.T) time.Time {
+	t.Helper()
+
 	if end, limited := t.Deadline(); limited {
 		return end.Add(-time.Until(end) / e2eEndShare)
 	}
