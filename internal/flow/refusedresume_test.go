@@ -263,6 +263,29 @@ func TestHostResult_AResumeFinishesAParkThatAnEarlierResumeLeftHalfDone(t *testi
 	rig.ends(kind)
 }
 
+func TestHostResult_AResumeLeavesAJobThatWasCanceledByHandWhereItIs(t *testing.T) {
+	t.Parallel()
+
+	rig := newRefusedRig(t, "a command with slots", false)
+	id := rig.refuse()
+	client := rig.h.client(t, testVersion)
+
+	require.NoError(t, client.reopen(id))
+	require.NoError(t, dbos.CancelWorkflow(client.flow, id))
+
+	before, err := client.row(id)
+	require.NoError(t, err)
+
+	reopens, err := client.reopenRow(before, nil)
+	require.NoError(t, err)
+	assert.False(t, reopens, "a job that was canceled by hand stays canceled")
+
+	after, err := client.row(id)
+	require.NoError(t, err)
+	assert.Equal(t, dbos.WorkflowStatusCancelled, after.Status)
+	assert.Equal(t, before.QueueName, after.QueueName, "the resume does not park it for its run")
+}
+
 func TestHostResult_AResumeOfARoundWithNoPlaceForARefusedJobEnds(t *testing.T) {
 	t.Parallel()
 
