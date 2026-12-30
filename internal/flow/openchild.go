@@ -119,7 +119,20 @@ func (c *Client) nextNote(row dbos.WorkflowStatus, raised []string, last map[str
 		return note.next(row.ID, raised, nil), err
 	}
 
-	moved, err := c.canceledOf(slices.Sorted(maps.Values(last)))
+	// The move cancels the children of the fork line too, also one that the run holds no record of yet. Its mark names them.
+	line, err := c.childrenOfLine(row.ID, c.store().Exact)
+	if err != nil {
+		return resumeNote{}, err
+	}
+
+	ids := slices.Collect(maps.Values(last))
+	for _, child := range line {
+		if _, marked := moveMarkOf(child); marked {
+			ids = append(ids, child.ID)
+		}
+	}
+
+	moved, err := c.canceledOf(ids)
 
 	return note.next(row.ID, raised, moved), err
 }
@@ -455,7 +468,7 @@ func (c *Client) addClaimWait(row dbos.WorkflowStatus, progress *RunProgress) er
 		return err
 	}
 
-	children, err := c.childrenOfLine(row.ID)
+	children, err := c.childrenOfLine(row.ID, c.store().List)
 	if err != nil {
 		return err
 	}
@@ -465,14 +478,14 @@ func (c *Client) addClaimWait(row dbos.WorkflowStatus, progress *RunProgress) er
 	return err
 }
 
-// childrenOfLine reads the item runs that the run, or a run that it was forked from, started.
-func (c *Client) childrenOfLine(id string) ([]dbos.WorkflowStatus, error) {
+// childrenOfLine reads with read the item runs that the run, or a run that it was forked from, started.
+func (c *Client) childrenOfLine(id string, read func(...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error)) ([]dbos.WorkflowStatus, error) {
 	line, err := forkLine(c.store(), id)
 	if err != nil {
 		return nil, err
 	}
 
-	children, err := c.store().List(dbos.WithFilterParentWorkflowID(line...), dbos.WithFilterName(itemName))
+	children, err := read(dbos.WithFilterParentWorkflowID(line...), dbos.WithFilterName(itemName))
 	if err != nil {
 		return nil, fmt.Errorf("read the children of %s: %w", id, err)
 	}

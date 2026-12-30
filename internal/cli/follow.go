@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,6 +25,7 @@ func (f flowCommands) follow(cmd *cobra.Command, flag, item string, args []strin
 	}
 
 	printer := newFollowPrinter(cmd.OutOrStdout(), flag)
+	printer.interruptIgnored = f.interruptIgnored
 
 	return f.withClient(cmd, flag, func(client Steering) error {
 		// The client closes when this function returns, so no line may use it after that.
@@ -83,7 +85,9 @@ type followPrinter struct {
 	item, run string
 	// sayCommand is beehest say with the config folder that the person gave to the view.
 	sayCommand string
-	closed     bool
+	// interruptIgnored says that Ctrl-C does not leave the view.
+	interruptIgnored bool
+	closed           bool
 }
 
 func newFollowPrinter(out io.Writer, folder string) *followPrinter {
@@ -123,7 +127,16 @@ func (p *followPrinter) talkTo(open flow.TalkRun) {
 	defer p.mu.Unlock()
 
 	p.item, p.run = open.Item, open.ID
-	p.say("-- type a line and press Enter to send it to the agent. Each line is one message. Ctrl-C leaves this view, and the run goes on")
+	p.say("-- type a line and press Enter to send it to the agent. Each line is one message. " + p.leaveHint())
+}
+
+// leaveHint says how to leave the view.
+func (p *followPrinter) leaveHint() string {
+	if p.interruptIgnored {
+		return "Ctrl-C was ignored when beehest started, so to leave this view, run kill " + strconv.Itoa(os.Getpid()) + " in another shell. The run goes on"
+	}
+
+	return "Ctrl-C leaves this view, and the run goes on"
 }
 
 // send gives one typed line to say and prints what became of it. It holds the lock while the line is stored, so close waits for a line that is on its way.

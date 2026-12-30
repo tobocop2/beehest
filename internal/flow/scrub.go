@@ -58,7 +58,7 @@ type redactedCommands struct {
 	track  func(ctx context.Context) (context.Context, func())
 }
 
-// HostJobs passes the host job runner of the inner commands on. The engine removes the secrets from the output of a host job in claimedAwait.
+// HostJobs passes the host job runner of the inner commands on. The engine removes the secrets from the output of a host job in awaitHostJob.
 func (c redactedCommands) HostJobs() HostJobRunner { return c.inner.HostJobs() } //nolint:ireturn // the commands contract of the engine returns the interface
 
 func (c redactedCommands) Run(ctx context.Context, request CommandRequest) (CommandOutput, error) {

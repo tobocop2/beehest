@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // linkerCache is the list of library folders that the glibc dynamic linker reads to find a library by its name.
@@ -29,6 +30,7 @@ func gitLibraries(ctx context.Context, binary string) ([]string, error) {
 
 	list := exec.CommandContext(ctx, linker, "--list", binary) //nolint:gosec // the linker that the git of the engine names
 	list.Env = []string{}
+	list.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	out, err := list.Output()
 	if err != nil {

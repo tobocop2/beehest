@@ -38,10 +38,12 @@ func main() {
 
 	syscall.Umask(privateUmask)
 
+	// Read before stopContext takes the signal: a signal that the process takes no longer reads as ignored.
+	hangupStops := !signal.Ignored(syscall.SIGHUP)
 	ctx, stop, interruptIgnored := stopContext()
 	env := config.ProcessEnv()
 	info := buildInfo(env, resolveVersion(version, debug.ReadBuildInfo), flowFactory())
-	info.InterruptIgnored = interruptIgnored
+	info.InterruptIgnored, info.HangupStops = interruptIgnored, hangupStops
 	code := cli.Execute(ctx, os.Args[1:], info, env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)

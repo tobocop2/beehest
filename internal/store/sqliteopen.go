@@ -47,6 +47,7 @@ const (
 // Name is the file name in the folder. Store is the name of the store in the table beehest_schema, which holds Version.
 // Schema is a list of statements that each run again on a file that has them. Upgrade moves a file whose SQLite header holds version Version-1 to Version, before Schema runs, and the file must then hold only owned objects.
 // Owned names every table the schema creates: a new file that holds another name is not a file of beehest.
+// Indexes names each index of Schema that a file of Version can lack. A file or a database that lacks one runs Schema again at its open.
 // BusyMs is the time that a connection waits for a lock.
 // MoveWith names the other files of the folder that a user moves away with this one, because they are of no use beside a new one.
 // Postgres is a list of statements that run after Schema in Postgres only, and each may run again. A store that takes its order from a counter uses them to give the counter to the database, which is the one place that hands out a number to two writers at once.
@@ -58,6 +59,7 @@ type SQLiteFile struct {
 	Upgrade  string
 	Version  int
 	Owned    []string
+	Indexes  []string
 	BusyMs   int
 	MoveWith []string
 }
@@ -65,7 +67,7 @@ type SQLiteFile struct {
 // OpenSQLite opens a SQLite file in dir and makes its tables when they are missing. The folder must exist.
 // The file has mode 0600, and so have its -wal and -shm files, also when they exist already with a wider mode.
 // It refuses a symbolic link at the path of the file, a file of another schema version, and a file of version 0 that holds tables of another owner.
-// A new file is in WAL mode and holds its tables when it first appears. A file at the version of the build with every owned table opens with no write lock.
+// A new file is in WAL mode and holds its tables when it first appears. A file at the version of the build with every owned table and every index of Indexes opens with no write lock.
 // Otherwise the version is read and the schema runs in one transaction, so two openers never run the schema between them.
 func OpenSQLite(ctx context.Context, dir string, file SQLiteFile) (*sql.DB, error) {
 	if err := secureFiles(ctx, dir, file); err != nil {
@@ -331,16 +333,16 @@ func refuseVersion(file SQLiteFile, version int64) error {
 	return fmt.Errorf("the file has schema version %d, and this build knows version %d. Use a build that knows version %d, or move %s", version, file.Version, version, file.away())
 }
 
-// upToDate reports whether the file holds every owned table and the version of the build. It takes no write lock.
+// upToDate reports whether the file holds every owned table, every index of Indexes and the version of the build. It takes no write lock.
 func upToDate(ctx context.Context, db *sql.DB, file SQLiteFile) (bool, error) {
-	var tables, version int
+	var found, version int
 
-	owned := ownedNames(file)
-	list, args := InList(1, owned)
-	query := `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ` + list
+	needed := slices.Concat(ownedNames(file), file.Indexes)
+	list, args := InList(1, needed)
+	query := `SELECT count(*) FROM sqlite_master WHERE type IN ('table', 'index') AND name IN ` + list
 
-	err := db.QueryRowContext(ctx, query, args...).Scan(&tables)
-	if err != nil || tables < len(owned) {
+	err := db.QueryRowContext(ctx, query, args...).Scan(&found)
+	if err != nil || found < len(needed) {
 		return false, err
 	}
 
