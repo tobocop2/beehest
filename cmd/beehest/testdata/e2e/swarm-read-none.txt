@@ -1,0 +1,28 @@
+# A task ends and pushes no branch. A read that finds no branch is an answer: the swarm reads once and holds the task.
+isolate
+swarmfakes
+subst counting-git
+exec cp counting-git fake/git
+chmod 755 fake/git
+replace fake/claude 'git push -q origin "HEAD:refs/heads/$id"' ':'
+
+exec beehestswarm item add swarm swarm-1 --title 'The swarm' --body-file backlog.txt
+exec beehestswarm run swarm-1 swarm --workflow swarm/workflow.star
+
+grep -count=1 '^read$' reads.log
+! exists forge/calls.log
+exec grep -rhao 'The task ended and left no branch' state
+exec grep -rhao '0 landed, 1 need a person, 0 not started' state
+
+-- counting-git --
+#!/bin/sh
+# The git of this script. A command step runs in a folder of its own, so only the branch read of the workflow is counted.
+case "$PWD $1 $3" in
+*/beehest-command-*' ls-remote refs/heads/swarm-2')
+	echo read >> '@WORK@/reads.log'
+	;;
+esac
+PATH=${PATH#*:}
+exec git "$@"
+-- backlog.txt --
+P0	one	a.txt

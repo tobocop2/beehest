@@ -39,7 +39,14 @@ const (
 	swarmAgentLogin = "agent"
 	swarmAgentEmail = "agent@example.com"
 	swarmClaude     = "swarm-claude.sh"
+	// swarmEndMarker stands in the fake claude for the time, in seconds of Unix, at which its waits end.
+	swarmEndMarker = "@END@"
 )
+
+// swarmFake is the fake claude of the swarm scripts, whose waits for an event end at end.
+func swarmFake(text []byte, end time.Time) []byte {
+	return []byte(strings.ReplaceAll(string(text), swarmEndMarker, strconv.FormatInt(end.Unix(), 10)))
+}
 
 // swarmPoll is the interval at which the engine of a swarm script looks for work and for the result of a run. It is short, so that a script does not wait for the engine default (seconds) at every step.
 const swarmPoll = 50 * time.Millisecond
@@ -678,7 +685,7 @@ func cmdSwarmFakes(ts *testscript.TestScript, _ bool, args []string) {
 		ts.Fatalf("swarmfakes: %v", err)
 	}
 
-	if err := writeFake(ts, "fake/claude", text); err != nil {
+	if err := writeFake(ts, "fake/claude", swarmFake(text, e2eEnd(ts))); err != nil {
 		ts.Fatalf("swarmfakes: %v", err)
 	}
 
