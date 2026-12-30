@@ -424,3 +424,36 @@ func TestGivenUp_AChildWhoseParentIsGoneHasNoParentThatEnded(t *testing.T) {
 	assert.False(t, ended)
 	require.NoError(t, engine.Shutdown(t.Context()))
 }
+
+func TestGivenUp_ARunThatALaterRunReplacedGetsNoReleaseAndNoNotice(t *testing.T) {
+	t.Parallel()
+
+	var logged bytes.Buffer
+
+	h := noticeHarness(t)
+	engine := unrecorded(t, h, &logged)
+	execStore(t, engine, fmt.Sprintf("INSERT INTO workflow_status (workflow_uuid, status, name) VALUES ('%s', '%s', '%s')", runID(testItem, 2), dbos.WorkflowStatusSuccess, itemName))
+
+	assert.Empty(t, recordedRows(t, engine))
+	assert.Empty(t, h.life.released)
+	require.NoError(t, engine.Shutdown(t.Context()))
+}
+
+func TestGivenUp_ARunWhoseItemCannotBeListedIsLeftForTheNextLook(t *testing.T) {
+	t.Parallel()
+
+	var logged bytes.Buffer
+
+	h := noticeHarness(t)
+	engine := unrecorded(t, h, &logged)
+	whole := engine.ctx
+	engine.ctx = &failingRead{Context: whole, at: 2}
+
+	assert.Empty(t, recordedRows(t, engine))
+
+	engine.ctx = whole
+
+	assert.Contains(t, logged.String(), "list the runs of item "+testItem)
+	assert.Equal(t, []string{testRun}, recordedRows(t, engine))
+	require.NoError(t, engine.Shutdown(t.Context()))
+}

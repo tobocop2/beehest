@@ -40,22 +40,37 @@ func (e *Engine) recordGivenUp() {
 }
 
 // recordOneGivenUp releases the claim of the run of the row, so the resume that the notice names can take the item, and records the notice.
-// The worktree stays for that resume. The mark comes last, so an engine that stops before it does both again.
+// The worktree stays for that resume. A run that a later run of its item replaced gets neither: beehest resume continues the later run.
+// The mark comes last, so an engine that stops before it does the work again.
 func (e *Engine) recordOneGivenUp(row dbos.WorkflowStatus) error {
 	in, err := run{Status: row}.input()
 	if err != nil {
 		return err
 	}
 
-	e.releaseGivenUp(row.ID, in)
+	last, _, err := latestRun(e.store(), in.Item)
+	if err != nil {
+		return err
+	}
 
-	if len(e.facts(in.Project).Notify) > 0 {
-		if err = e.recordNotice(e.noticeCtx, row.ID, in); err != nil {
+	if last.Status.ID == row.ID {
+		if err = e.releaseAndRecord(row.ID, in); err != nil {
 			return err
 		}
 	}
 
 	return dbos.SetWorkflowAttributes(e.ctx, row.ID, map[string]any{givenUpAttribute: giveUpMark(row)}, dbos.WithMergeAttributes())
+}
+
+// releaseAndRecord releases the claim of the run and records its notice when the project has a notify command.
+func (e *Engine) releaseAndRecord(id string, in ItemInput) error {
+	e.releaseGivenUp(id, in)
+
+	if len(e.facts(in.Project).Notify) == 0 {
+		return nil
+	}
+
+	return e.recordNotice(e.noticeCtx, id, in)
 }
 
 // giveUpMark is the time of the last give-up of the run of the row, as givenUpAttribute holds it.
