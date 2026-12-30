@@ -40,6 +40,10 @@ func reviewedClockReads() map[string]string {
 		"take.go Engine.untilWake Clock.reading x1":    readsRealWait,
 
 		"beat.go Engine.awaitClaim Clock.now x1":    readsClaim,
+		"beat.go Engine.trust Clock.ageWall x1":     readsClaim,
+		"beat.go claimHold.age Clock.ageWall x1":    readsClaim,
+		"beat.go claimHold.woke Clock.now x1":       readsClaim,
+		"item.go Engine.firstRenewal Clock.age x2":  readsClaim,
 		"beat.go Engine.beatClaims Clock.now x1":    readsClaim,
 		"beat.go Engine.beatClaims Clock.wall x1":   readsClaim,
 		"beat.go Engine.verify Clock.now x1":        readsClaim,
