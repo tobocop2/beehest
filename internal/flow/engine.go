@@ -761,6 +761,13 @@ func (e *Engine) launchAndSchedule() error {
 	return nil
 }
 
+// warnRunning logs the processes that a kill left running, when there are any.
+func (e *Engine) warnRunning(ctx context.Context, message string, running error) {
+	if running != nil {
+		e.logger.WarnContext(ctx, message, "error", running)
+	}
+}
+
 // reapLeft stops the agent processes that a crashed worker left.
 func (e *Engine) reapLeft() error {
 	done, err := e.procs.reap(e.ctx)
@@ -771,6 +778,8 @@ func (e *Engine) reapLeft() error {
 	if done.failed != nil {
 		e.logger.Warn("cannot stop the systemd scope of an agent that a crashed worker left", "error", done.failed)
 	}
+
+	e.warnRunning(e.ctx, "processes of an agent that a crashed worker left may still run", done.running)
 
 	if done.killed > 0 {
 		e.logger.Warn("stopped agent processes that a crashed worker left", "groups", done.killed)
@@ -1234,6 +1243,8 @@ func (e *Engine) killAgents(ctx context.Context) error {
 	if done.failed != nil {
 		e.logger.WarnContext(ctx, "cannot stop the systemd scope of an agent at shutdown", "error", done.failed)
 	}
+
+	e.warnRunning(ctx, "processes of an agent may still run after the shutdown", done.running)
 
 	return err
 }
