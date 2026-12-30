@@ -178,7 +178,7 @@ func TestOpenSQLite_RefusesAFileOfAnOlderSchemaVersionAndNamesTheFix(t *testing.
 	spec.Version = 3
 
 	_, err := store.OpenSQLite(t.Context(), dir, spec)
-	require.EqualError(t, err, "cannot open test.db: the file has schema version 1, and this build knows version 3. Use a build that knows version 1, or move test.db away")
+	require.EqualError(t, err, "cannot open test.db: the file has schema version 1, and this build knows version 3. Use a build that knows version 1, or move test.db away with its -wal and -shm files")
 }
 
 func TestOpenSQLite_ARefusalNamesEveryFileThatMovesWithTheFile(t *testing.T) {
@@ -232,7 +232,7 @@ func TestOpenSQLite_AnOlderBuildRefusesAnUpgradedFileAsOneOfANewerVersion(t *tes
 	require.NoError(t, upgraded.Close())
 
 	_, err = store.OpenSQLite(t.Context(), dir, testSpec())
-	require.EqualError(t, err, "cannot open test.db: the file has schema version 2, and this build knows version 1. Use a build that knows version 2, or move test.db away")
+	require.EqualError(t, err, "cannot open test.db: the file has schema version 2, and this build knows version 1. Use a build that knows version 2, or move test.db away with its -wal and -shm files")
 }
 
 func TestOpenSQLite_RefusesAFileOfANewerVersionThatHoldsEveryOwnedTable(t *testing.T) {
@@ -254,7 +254,7 @@ func TestOpenSQLite_RefusesANewFileThatHoldsATableOfAnotherOwnerAndNamesTheFix(t
 
 	_, err := store.OpenSQLite(t.Context(), dir, testSpec())
 	require.ErrorContains(t, err, `holds "other", which beehest does not own`)
-	require.ErrorContains(t, err, "Move test.db away")
+	require.ErrorContains(t, err, "Move test.db away with its -wal and -shm files")
 }
 
 func TestOpenSQLite_TakesAFileOfVersionZeroThatHoldsOnlyItsOwnTables(t *testing.T) {
@@ -314,7 +314,7 @@ func TestOpenSQLite_RefusesAnUpgradeThatLeavesATableOfAnotherOwnerAndKeepsTheFil
 	rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); CREATE TABLE other (x INTEGER); CREATE INDEX t_x ON t (x); PRAGMA user_version = 1`)
 
 	_, err := store.OpenSQLite(t.Context(), dir, upgradeSpec())
-	require.EqualError(t, err, `cannot open test.db: the file holds "other", which beehest does not own. Move test.db away, and beehest makes a new file`,
+	require.EqualError(t, err, `cannot open test.db: the file holds "other", which beehest does not own. Move test.db away with its -wal and -shm files, and beehest makes a new file`,
 		"the index of the owned table t is not foreign, and the table other is")
 
 	db, err := sql.Open("sqlite", filepath.Join(dir, testFile))
@@ -338,7 +338,7 @@ func TestOpenSQLite_RefusesAFileWithNoVersionRowWhoseHeaderHoldsTheVersionOfTheB
 
 		_, err := store.OpenSQLite(t.Context(), dir, upgradeSpec())
 		require.EqualError(t, err, "cannot open test.db: the file has no schema version for the store test, and its SQLite header holds version "+header+
-			". It is a file of another store, or a damaged file. Move test.db away, and beehest makes a new file")
+			". It is a file of another store, or a damaged file. Move test.db away with its -wal and -shm files, and beehest makes a new file")
 	}
 }
 
@@ -422,7 +422,7 @@ func TestOpenSQLite_RefusesAFileThatIsNotADatabaseAndNamesTheFix(t *testing.T) {
 
 	_, err := store.OpenSQLite(t.Context(), dir, testSpec())
 	require.ErrorContains(t, err, "cannot open test.db")
-	require.ErrorContains(t, err, "move test.db away")
+	require.ErrorContains(t, err, "move test.db away with its -wal and -shm files")
 }
 
 func TestOpenSQLite_AFolderThatCannotBeWrittenNamesItsOwnCauseAndNeverTellsTheOwnerToMoveTheFile(t *testing.T) {
