@@ -105,13 +105,13 @@ func clockReadOf(sel *ast.SelectorExpr, held map[string]bool) string {
 	return ""
 }
 
-// isEngineClock reports whether the expression is the Clock field of the collaborators, or a name that holds it.
+// isEngineClock reports whether the expression is the Clock field of the collaborators, a variable named clock, or a name that holds it.
 func isEngineClock(expr ast.Expr, held map[string]bool) bool {
 	switch x := expr.(type) {
 	case *ast.SelectorExpr:
 		return x.Sel.Name == "Clock"
 	case *ast.Ident:
-		return held[x.Name]
+		return x.Name == "clock" || held[x.Name]
 	}
 
 	return false
@@ -127,6 +127,12 @@ func clockNames(decl ast.Decl) map[string]bool {
 			if kind, ok := x.Type.(*ast.Ident); ok && kind.Name == "clock" {
 				for _, name := range x.Names {
 					held[name.Name] = true
+				}
+			}
+		case *ast.ValueSpec:
+			for i, value := range x.Values {
+				if isEngineClock(value, held) {
+					held[x.Names[i].Name] = true
 				}
 			}
 		case *ast.AssignStmt:
@@ -233,6 +239,8 @@ func (s *script) d() { k := s.e.deps.Clock; j := k; _ = k.now(); _ = j.wall() }
 
 func e(clk clock, row claimHold) { _ = clk.now(); _ = clk.ageWall(x, y); _ = row.age(clk) }
 
+func f(d deps) { var k = d.Clock; _ = k.now(); _ = clock.wall() }
+
 func c() { _ = time.Since(x); _ = time.Until(x); _ = time.Unix(1, 0) }
 
 func (c clock) now() time.Time { return time.Now() }
@@ -251,6 +259,8 @@ func (c clock) now() time.Time { return time.Now() }
 		"a.go c time.Until x1",
 		"a.go e Clock.ageWall x1",
 		"a.go e Clock.now x1",
+		"a.go f Clock.now x1",
+		"a.go f Clock.wall x1",
 		"a.go script.b Clock.reading x1",
 		"a.go script.d Clock.now x1",
 		"a.go script.d Clock.wall x1",
