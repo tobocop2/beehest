@@ -14,7 +14,7 @@ The command opens the engine and resumes the open runs of this build. It applies
 
 While a run is active, `beehest serve` holds the sleep lock of the system, so an idle machine does not sleep in the middle of a round. It uses `caffeinate -i` on macOS and `systemd-inhibit --what=idle` on Linux. It needs no setting.
 
-A run is active while it works or waits on the clock, such as for a `sleep` or for a login limit to reset. A run that waits for a person is not active: one that asks a question, or waits for you to merge. A machine that sleeps then reads a new comment on a pull request only after it wakes.
+A run is active while it works or waits on the clock, such as for a `sleep` or for a login limit to reset. A run that waits for a person is not active: one that asks a question, or waits for you to merge. A machine that sleeps then reads a new comment on a pull request only after it wakes. A run that stopped at a cost cap is active, because it looks at the cap again on the clock.
 
 The lock holds on battery too. It does not stop a sleep that you ask for, and a closed laptop lid can still put the machine to sleep. A wait that ends while the machine sleeps ends soon after it wakes.
 

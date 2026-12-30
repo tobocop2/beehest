@@ -6,17 +6,18 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 )
 
-// Active reports whether an open run of this build works or waits on the clock and not for a person. A run with open child runs counts through them.
+// Active reports whether an open run of this build works or waits on the clock and not for a person. A run that is in gather counts through its child runs.
 func (e *Engine) Active() (bool, error) {
 	rows, err := e.store().List(dbos.WithFilterName(itemName), dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusDelayed))
 	if err != nil {
 		return false, fmt.Errorf("list the open runs: %w", err)
 	}
 
-	parents, client := e.openParents(rows), e.asClient()
+	client := e.asClient()
 
 	for _, row := range rows {
-		if row.ApplicationVersion != e.version || parents[row.ID] {
+		// A run of another build never runs on this engine. A run in gather only waits for its child runs.
+		if _, gathers := e.gathering.Load(row.ID); gathers || row.ApplicationVersion != e.version {
 			continue
 		}
 
@@ -26,20 +27,6 @@ func (e *Engine) Active() (bool, error) {
 	}
 
 	return false, nil
-}
-
-// openParents is the set of the runs that have an open child run of this build.
-func (e *Engine) openParents(rows []dbos.WorkflowStatus) map[string]bool {
-	parents := map[string]bool{}
-
-	for _, row := range rows {
-		// A run of another build never runs on this engine.
-		if row.ApplicationVersion == e.version {
-			parents[row.ParentWorkflowID] = true
-		}
-	}
-
-	return parents
 }
 
 // waitsForAPerson reports whether the run asks a question or waits for the owner to merge.

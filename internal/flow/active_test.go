@@ -11,6 +11,9 @@ import (
 const askingWorker = "def worker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
 	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    gather(runs, name = \"fan\")\n"
 
+const workingParent = "def worker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    sleep(\"1h\", name = \"own\")\n    gather(runs, name = \"fan\")\n"
+
 const sleepingWorker = "def worker(item):\n    sleep(\"1h\", name = \"nap\")\n\n" +
 	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    gather(runs, name = \"fan\")\n"
 
@@ -73,6 +76,8 @@ func TestActive_ARunThatWaitsOnTheClockIsActiveAndOneThatWaitsForAPersonIsNot(t 
 		"a_question":                 {"def main(item):\n    wait(name = \"ask\", question = \"Go?\")\n", asking(testItem), false},
 		"a_round_whose_child_asks":   {askingWorker, asking("21"), false},
 		"a_round_whose_child_sleeps": {sleepingWorker, asleep("21"), true},
+		// The parent goes on after spawn, so its own work counts while its child asks.
+		"a_round_whose_parent_works_and_whose_child_asks": {workingParent, asleep(testItem), true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -83,6 +88,10 @@ func TestActive_ARunThatWaitsOnTheClockIsActiveAndOneThatWaitsForAPersonIsNot(t 
 
 			runInBackground(engine, testItem)
 			shows(t, h.client(t, testVersion), row.shown)
+
+			if row.flow == workingParent {
+				shows(t, h.client(t, testVersion), asking("21"))
+			}
 
 			activeIs(t, engine, row.active)
 		})
