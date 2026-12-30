@@ -21,7 +21,7 @@ const executableBits os.FileMode = 0o111
 // platformHooks holds the system reads that the per-user cap needs. A nil field means the system read; tests supply others.
 type platformHooks struct {
 	// count returns the count of the processes of the user. Nil means ps.
-	count func() (int, error)
+	count func(context.Context) (int, error)
 
 	// executable returns the path of the running program, which the cap helper re-executes. Nil means os.Executable.
 	executable func() (string, error)
@@ -61,7 +61,7 @@ func (r ExecRunner) cappedCommand(ctx context.Context, args, env []string) (*exe
 
 // capHelper returns the helper command that sets the process limit, then runs found with args.
 func (r ExecRunner) capHelper(ctx context.Context, found string, args []string) (*exec.Cmd, error) {
-	limit, err := r.limit()
+	limit, err := r.limit(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -158,13 +158,13 @@ func (r ExecRunner) startablePath(self string) (string, error) {
 }
 
 // limit returns the process limit to set: the count of the user now plus MaxNewProcesses.
-func (r ExecRunner) limit() (int, error) {
+func (r ExecRunner) limit(ctx context.Context) (int, error) {
 	count := r.hooks.count
 	if count == nil {
 		count = userProcesses
 	}
 
-	now, err := count()
+	now, err := count(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("could not count the user's processes: %w", err)
 	}
