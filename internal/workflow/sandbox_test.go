@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/workflow"
@@ -136,8 +137,8 @@ func TestCheck_LeavesANonLiteralSandboxListAndASplatCallToTheRun(t *testing.T) {
 func TestCheck_ReportsASandboxCallWithAnUnknownKeywordOrTheWrongKind(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, problemsOf(t, `sandbox(read = [])`)[0], "sandbox takes no argument read. Use one of: network.")
-	assert.Contains(t, problemsOf(t, `sandbox(allow_write = ["out"])`)[0], "sandbox takes no argument allow_write. Use one of: network.")
+	assert.Contains(t, problemsOf(t, `sandbox(read = [])`)[0], "sandbox takes no argument read. Use one of: network, credential.")
+	assert.Contains(t, problemsOf(t, `sandbox(allow_write = ["out"])`)[0], "sandbox takes no argument allow_write. Use one of: network, credential.")
 	assert.Contains(t, problemsOf(t, `sandbox(network = "api.example.org")`)[0], "network must be a list, not a text.")
 }
 
@@ -244,18 +245,13 @@ func TestSignature_TheAgentTakesTheSandboxKeywordAndTheSandboxBuiltinHasItsOwnSi
 		boxNames = append(boxNames, param.Name)
 	}
 
-	assert.Equal(t, []string{"network"}, boxNames, "the sandbox builtin takes only its own keywords")
+	assert.Equal(t, []string{"network", "credential"}, boxNames, "the sandbox builtin takes only its own keywords")
 	assert.NotContains(t, boxNames, "sandbox")
 }
 
-func TestSignature_TheSandboxBuiltinTakesOnlyTheNetwork(t *testing.T) {
+func TestSignature_TheSandboxBuiltinTakesNoSkills(t *testing.T) {
 	t.Parallel()
 
-	box, ok := workflow.Signature("sandbox")
-	require.True(t, ok)
-
-	require.Len(t, box, 1)
-	assert.Equal(t, "network", box[0].Name)
 	assert.Contains(t, problemsOf(t, `sandbox(skills = ["review"])`)[0], "sandbox takes no argument skills. The prompt declares the skills of a step with the template function skill")
 }
 
@@ -317,4 +313,12 @@ func TestCheckSandboxNone_AStepWithABoxOrAComputedValueOrNoKeywordGetsNoProblem(
 
 		assert.Empty(t, workflow.FixtureChecker().CheckSandboxNone(file, "desk", model.SandboxOn), body)
 	}
+}
+
+func TestStepCredential_AValueThatIsNoTextIsRefused(t *testing.T) {
+	t.Parallel()
+
+	_, err := workflow.StepCredential(starlark.MakeInt(2))
+
+	require.EqualError(t, err, "credential must be a text, not int")
 }

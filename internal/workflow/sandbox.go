@@ -74,9 +74,9 @@ func (g *graph) sandboxes(parsed *syntax.File) {
 	})
 }
 
-// sandboxCall checks the sandbox keyword of an agent or command call. The lists of a sandbox call are keywords like any other. A name that the file defines is not the builtin.
+// sandboxCall checks the sandbox keyword of an agent, command or write call. The lists of a sandbox call are keywords like any other. A name that the file defines is not the builtin.
 func (g *graph) sandboxCall(call *syntax.CallExpr, shadowed []string) {
-	if name := callee(call); (name == agentName || name == commandName) && !slices.Contains(shadowed, name) {
+	if name := callee(call); (name == agentName || name == commandName || name == writeName) && !slices.Contains(shadowed, name) {
 		g.sandboxValue(call)
 	}
 }

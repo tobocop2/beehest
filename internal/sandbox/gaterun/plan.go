@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,11 +104,15 @@ func stopScope(ctx context.Context, unit string) string {
 }
 
 // commandEnv returns the environment of the command: the one of envOf without the SSH agent, its temporary folder, and for a command call the git variables
-// of the engine.
+// of the engine. A call with a credential also gets its token, and a config folder of gh that does not exist yet, so gh reads no file of the owner.
 func (g Sandbox) commandEnv(ctx context.Context, project config.Project, env []string, tmp string, git gitexec.Runner) []string {
 	run := append(g.Policy.WithoutSocket(g.envOf(project, env)), "TMPDIR="+tmp)
 	if g.ownGit {
 		run = append(run, gitVariables(g.Policy.GitIdentity(ctx, git))...)
+	}
+
+	if g.token != "" {
+		run = append(run, model.CredentialEnv(g.token, filepath.Join(tmp, "gh"))...)
 	}
 
 	return run

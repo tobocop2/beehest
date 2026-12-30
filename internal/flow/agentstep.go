@@ -156,7 +156,7 @@ func (a *agentArgs) read(raw agentRaw) (err error) {
 		return err
 	}
 
-	if a.sandbox, err = readSandbox(raw.sandbox); err != nil {
+	if a.sandbox, err = agentSandbox(raw.sandbox); err != nil {
 		return err
 	}
 

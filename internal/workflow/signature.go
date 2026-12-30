@@ -391,7 +391,7 @@ func commandParams() []Param {
 func writeParams() []Param {
 	return []Param{
 		runParam(), words("read_back"), words("undo"), opt("stdin", KindText), ruled(envName, KindDict, envRule),
-		ruled("timeout", KindText, durationRule("timeout")), opt(nameKeyword, KindText),
+		ruled("timeout", KindText, durationRule("timeout")), opt(sandboxKeyword, KindAny), opt(nameKeyword, KindText),
 		ruled(retriesKeyword, KindInt, retriesRule), ruled(backoffKeyword, KindText, backoffRule),
 	}
 }
@@ -438,7 +438,7 @@ func stepSignatures() map[string][]Param {
 
 	return map[string][]Param{
 		agentName:   agentParams(),
-		sandboxName: {ruled("network", KindList, networkRule)},
+		sandboxName: {ruled("network", KindList, networkRule), {Name: "credential", Kind: KindText, AsValue: true, Rule: stepCredentialRule}},
 		commandName: commandParams(),
 		writeName:   writeParams(),
 		gateName: {
@@ -745,6 +745,7 @@ func (g *graph) pairs(call *syntax.CallExpr, builtin string, params []Param) {
 	case commandName:
 		g.commandPairs(call, params)
 	case writeName:
+		g.sandboxPairs(call, builtin, params)
 		g.retrying(call, builtin, params)
 	case waitName:
 		g.asking(call, params)
@@ -802,12 +803,12 @@ func literalOutputs(arg syntax.Expr) (declared []Output, known bool) {
 func (g *graph) commandPairs(call *syntax.CallExpr, params []Param) {
 	g.hostWithCap(call, params)
 	g.hostWithSlots(call, params)
-	g.sandboxPairs(call, params)
+	g.sandboxPairs(call, commandName, params)
 	g.retrying(call, commandName, params)
 }
 
-// sandboxPairs checks the sandbox keyword of a command call against host, stdin and max_new_processes with the rule of the run. A value that is not a literal is left to the run.
-func (g *graph) sandboxPairs(call *syntax.CallExpr, params []Param) {
+// sandboxPairs checks the sandbox keyword of a command or write call against host, stdin and max_new_processes with the rule of the run. A value that is not a literal is left to the run.
+func (g *graph) sandboxPairs(call *syntax.CallExpr, builtin string, params []Param) {
 	box := paramArg(call, params, sandboxKeyword)
 	if box == nil || isNone(box) {
 		return
@@ -826,7 +827,7 @@ func (g *graph) sandboxPairs(call *syntax.CallExpr, params []Param) {
 	}
 
 	if err := SandboxWith(host, stdin, processes); err != nil {
-		g.report(placeOf(syntax.Start(box)), commandName+": "+err.Error()+".")
+		g.report(placeOf(syntax.Start(box)), builtin+": "+err.Error()+".")
 	}
 }
 
@@ -846,9 +847,14 @@ func (g *graph) deadlineMode(call *syntax.CallExpr, params []Param) {
 	}
 }
 
-// paramArg returns the expression of the keyword of a call, found by the place of the keyword in the signature. It is nil when the call leaves it out.
+// paramArg returns the expression of the keyword of a call, found by the place of the keyword in the signature. It is nil when the call leaves it out, and when the signature has no such keyword.
 func paramArg(call *syntax.CallExpr, params []Param, keyword string) syntax.Expr { //nolint:ireturn // the syntax tree of starlark-go holds expressions as an interface
-	return argument(call, keyword, slices.IndexFunc(params, func(p Param) bool { return p.Name == keyword }))
+	place := slices.IndexFunc(params, func(p Param) bool { return p.Name == keyword })
+	if place < 0 {
+		return nil
+	}
+
+	return argument(call, keyword, place)
 }
 
 // hostWithCap checks max_new_processes of a command call with the rule of the run and the real pair of values the run passes it: the value and

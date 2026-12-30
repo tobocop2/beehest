@@ -142,7 +142,7 @@ def command(run: list, host: str = None, stdin: str = None, env: dict = None, ti
         stop_on_rc: the list of exit codes, from 1 to 255, that end the item.
         max_new_processes: the cap of the tasks that the program starts, from 1 to 100000.
         slots: the name of the slot class that limits the host jobs of one kind. It needs host.
-        sandbox: the sandbox of the program, as sandbox(network = [...]) or None.
+        sandbox: the sandbox of the program, as sandbox(network = [...], credential = "name") or None.
         at: the head that a gate or a pr_fetch of this run returned. The program runs in a checkout at that commit, and with host in a clone on the build host. Any other commit is refused. After a pr_fetch, a call needs at. An empty text runs the program in the item folder.
         name: the suffix of the name of the step in the record.
         retries: the number of new tries after a failed try, from 0 to 10.
@@ -1242,11 +1242,12 @@ def run_read(items: list, name: str = None) -> RunReadResult:
     pass
 
 
-def sandbox(network: list = None) -> dict:
+def sandbox(network: list = None, credential: str = None) -> dict:
     """Make the sandbox value for the sandbox keyword of a command step.
 
     Args:
         network: the list of hosts that the program may reach.
+        credential: the name of a credential of the project. A command or write step gets its token in GH_TOKEN, and an agent step cannot name one.
     """
     pass
 
@@ -1369,7 +1370,7 @@ class WriteResult:
     attempts = None
 
 
-def write(run: list, read_back: list = None, undo: list = None, stdin: str = None, env: dict = None, timeout: str = None, name: str = None, retries: int = 0, backoff: str = None) -> WriteResult:
+def write(run: list, read_back: list = None, undo: list = None, stdin: str = None, env: dict = None, timeout: str = None, sandbox=None, name: str = None, retries: int = 0, backoff: str = None) -> WriteResult:
     """Run a program that changes a system outside the run, with a read-back and an undo, and return its result.
 
     Args:
@@ -1379,6 +1380,7 @@ def write(run: list, read_back: list = None, undo: list = None, stdin: str = Non
         stdin: the text that the program reads on its standard input.
         env: a dict of text that the program gets as environment variables.
         timeout: a duration text that limits the program.
+        sandbox: the sandbox of the program, the read-back and the undo, as sandbox(network = [...], credential = "name") or None.
         name: the suffix of the name of the step in the record.
         retries: the number of new tries after a failed try, from 0 to 10.
         backoff: the wait before the first retry, as a duration text. It needs retries.

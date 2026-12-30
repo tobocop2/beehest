@@ -114,7 +114,7 @@ keyword command.max_new_processes	139aba3d066db8e8
 keyword command.name	f5bacb57f71de6ea
 keyword command.retries	6287c94b15f29b90
 keyword command.run	2ebe02b878c0c8d0
-keyword command.sandbox	1cac4e70ee89c857
+keyword command.sandbox	7d570bc1dc2164d0
 keyword command.slots	b4bd8899248f9e6e
 keyword command.stdin	0025e7131b480b8f
 keyword command.stop_on_rc	6b9f6f6de551a864
@@ -330,6 +330,7 @@ keyword round_sync.name	f5bacb57f71de6ea
 keyword round_sync.trunk	0eca64aaf2f2cb4b
 keyword run_read.items	8300c23e4f8b7975
 keyword run_read.name	f5bacb57f71de6ea
+keyword sandbox.credential	1985921d895d9faa
 keyword sandbox.network	b220508ee24cda55
 keyword send.name	f5bacb57f71de6ea
 keyword send.to	ad8871478e23aaa1
@@ -364,6 +365,7 @@ keyword write.name	f5bacb57f71de6ea
 keyword write.read_back	45412645005dc232
 keyword write.retries	6287c94b15f29b90
 keyword write.run	10b9b59717b5c8ca
+keyword write.sandbox	d2c9700395671b45
 keyword write.stdin	0025e7131b480b8f
 keyword write.timeout	552b70b4bc8723ed
 keyword write.undo	4c78eb1e10b90ad5

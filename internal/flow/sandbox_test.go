@@ -94,8 +94,8 @@ func TestAgentStep_ARefusedSandboxValueStopsTheStepBeforeTheAgentStarts(t *testi
 		`sandbox = sandbox(network = "x"), `:               "network must be a list, not a text.",
 		`sandbox = sandbox(network = [3]), `:               "network must hold strings only",
 		`sandbox = sandbox(network = ["https://x.org"]), `: "not a domain name",
-		`sandbox = sandbox(allow_write = ["out"]), `:       "sandbox takes no argument allow_write. Use one of: network.",
-		`sandbox = sandbox(read = []), `:                   "sandbox takes no argument read. Use one of: network.",
+		`sandbox = sandbox(allow_write = ["out"]), `:       "sandbox takes no argument allow_write. Use one of: network, credential.",
+		`sandbox = sandbox(read = []), `:                   "sandbox takes no argument read. Use one of: network, credential.",
 		`sandbox = sandbox(network = [3] + []), `:          "network must hold strings only",
 	} {
 		t.Run(extra, func(t *testing.T) {

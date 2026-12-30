@@ -31,7 +31,9 @@ type writers struct {
 	byProject map[string]writerRole
 	// trackers is the tracker token of each project that declares one.
 	trackers map[string]string
-	env      map[string]string
+	// steps holds the tokens that a step can ask for, by project and by the name of the credential.
+	steps map[string]map[string]string
+	env   map[string]string
 	// owner is the token of the owner for each https host, for the git calls of the projects that have no writer.
 	owner ownerTokens
 	// forges builds the forge of a project, which answers whether the writer token can change CI.
@@ -50,6 +52,10 @@ func (w *writers) start(ctx context.Context, cfg config.Config, opts flow.Option
 	}
 
 	if err := w.loadTrackerTokens(ctx, cfg, opts); err != nil {
+		return err
+	}
+
+	if err := w.loadStepTokens(ctx, cfg, opts); err != nil {
 		return err
 	}
 

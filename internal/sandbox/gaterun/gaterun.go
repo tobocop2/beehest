@@ -3,6 +3,7 @@ package gaterun
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -72,6 +73,10 @@ type Sandbox struct {
 	ownGit bool
 	// call is true for a command call, which is no gate.
 	call bool
+	// Credential returns the token of the credential of a project by its name. A command call whose sandbox names one gets it.
+	Credential func(project, name string) (string, error)
+	// credential is the name of the credential that the call asks for, or empty. token is its token, which only runAt sets.
+	credential, token string
 	// keep is the most bytes of output that a command holds, or zero for model.OutputLimit. The project gate reads the end of an output only.
 	keep int
 	// Developer is the developer folder of Apple that the engine found at start, or "" when it found none. A gate plan reads it, and the command env names it.
@@ -93,7 +98,7 @@ func (g Sandbox) Asked(project string, box *model.Sandbox) Sandbox {
 
 	g.Projects = maps.Clone(g.Projects)
 	g.Projects[project] = found
-	g.ownGit, g.call = true, true
+	g.ownGit, g.call, g.credential = true, true, box.Credential
 
 	return g
 }
@@ -163,8 +168,25 @@ func (g Sandbox) RunOwn(ctx context.Context, project, dir string, argv, env []st
 	return g.runAt(ctx, project, folder{path: dir, own: true}, argv, env, limit)
 }
 
-// runAt is Run for the folder at. A folder with no .git that is not own is read-only for the project gate and the program gate alike.
+// runAt is Run for the folder at. It reads the token of a call with a credential, and removes the token from the output.
 func (g Sandbox) runAt(ctx context.Context, project string, at folder, argv, env []string, limit time.Duration) (out string, code int) {
+	token, err := g.tokenOf(project)
+	if err != nil {
+		return notStarted(err.Error())
+	}
+
+	if token == "" {
+		return g.runBoxed(ctx, project, at, argv, env, limit)
+	}
+
+	g.token = token
+	out, code = g.runBoxed(ctx, project, at, argv, env, limit)
+
+	return agent.Redactor(token)(out), code
+}
+
+// runBoxed runs the program for the folder at. A folder with no .git that is not own is read-only for the project gate and the program gate alike.
+func (g Sandbox) runBoxed(ctx context.Context, project string, at folder, argv, env []string, limit time.Duration) (out string, code int) {
 	dir := at.path
 	found := g.Projects[project]
 
@@ -183,6 +205,21 @@ func (g Sandbox) runAt(ctx context.Context, project string, at folder, argv, env
 	defer func() { out += worktree.Discard(context.WithoutCancel(ctx), tmp, dir, clone) }()
 
 	return g.runIn(ctx, enforcer, found, tmp, at, clone, argv, env, limit)
+}
+
+// errNoCredentials is the refusal of a build that wires no credentials.
+var errNoCredentials = errors.New("this build has no credentials for a step")
+
+// tokenOf returns the token of the credential that the call asks for, or "" for a call that asks for none.
+func (g Sandbox) tokenOf(project string) (string, error) {
+	switch {
+	case g.credential == "":
+		return "", nil
+	case g.Credential == nil:
+		return "", errNoCredentials
+	}
+
+	return g.Credential(project, g.credential)
 }
 
 // source is the clone of the project that a copy is made from.

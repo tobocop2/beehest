@@ -33,7 +33,8 @@ func TestLoadFolder_ACredentialThatIsNotExactlyOneSourceOrNotInAWriterEntryIsRef
 		"an empty file":      {`credentials = {"writer": credential(file = " ")}`, "`file` of `credential` is empty"},
 		"an empty command":   {`credentials = {"writer": credential(command = [])}`, "holds no program"},
 		"an empty word":      {`credentials = {"writer": credential(command = ["a", ""])}`, "holds no program or an empty word"},
-		"a role that is not": {`credentials = {"reader": credential(file = "a")}`, "is not a role"},
+		"no ci_locked":       {`credentials = {"notes": credential(file = "a")}`, "set `ci_locked = True`"},
+		"a bad step name":    {`credentials = {"a/b": credential(file = "a", ci_locked = True)}`, "is not the name of a credential"},
 		"a key that is text": {`credentials = {1: credential(file = "a")}`, "is not a role"},
 		"a value not a call": {`credentials = {"writer": "token"}`, "want credential(...)"},
 		"not a dict":         {`credentials = ["writer"]`, "want a dict"},
@@ -82,6 +83,16 @@ func TestCredentials_AcceptsTheTrackerRole(t *testing.T) {
 		model.RoleTracker: {File: "~/.config/beehest/credentials/jira.token"},
 		model.RoleWriter:  {Command: []string{"pass", "gh"}},
 	}, file.Credentials)
+}
+
+func TestCredentials_AcceptsACredentialThatAStepAsksForByName(t *testing.T) {
+	t.Parallel()
+
+	file, problems := loadProjectText(t, call(localProject+`, credentials = {"notes": credential(file = "~/.config/beehest/credentials/notes.token", ci_locked = True)}`))
+
+	require.Empty(t, problems)
+	require.Equal(t, map[model.Role]model.Credential{"notes": {File: "~/.config/beehest/credentials/notes.token", CILocked: true}}, file.Credentials)
+	require.False(t, model.Project{Credentials: file.Credentials}.HasWriter(), "a credential of a step makes no writer")
 }
 
 func TestCredentials_RefusesCILockedOnTheTrackerRole(t *testing.T) {

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
@@ -29,11 +31,14 @@ type sandboxChoice struct {
 	box *model.Sandbox
 }
 
-// sandbox is the builtin sandbox(network = [...]). It checks the list and returns a value for the sandbox keyword of an agent call.
-func (s *script) sandbox(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
-	var network starlark.Value
+// credentialKeyword is the name of the credential keyword of the sandbox builtin.
+const credentialKeyword = "credential"
 
-	if err := unpack(b, args, kwargs, map[string]any{"network": &network}); err != nil {
+// sandbox is the builtin sandbox(network = [...], credential = "name"). It checks both and returns a value for the sandbox keyword of an agent, command or write call.
+func (s *script) sandbox(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
+	var network, credential starlark.Value
+
+	if err := unpack(b, args, kwargs, map[string]any{"network": &network, credentialKeyword: &credential}); err != nil {
 		return nil, err
 	}
 
@@ -42,7 +47,11 @@ func (s *script) sandbox(b *starlark.Builtin, args starlark.Tuple, kwargs []star
 		return nil, err
 	}
 
-	return starlarkstruct.FromKeywords(sandboxMark, []starlark.Tuple{{starlark.String("network"), stringList(box.Network)}}), nil
+	if box.Credential, err = workflow.StepCredential(credential); err != nil {
+		return nil, err
+	}
+
+	return starlarkstruct.FromKeywords(sandboxMark, []starlark.Tuple{{starlark.String("network"), stringList(box.Network)}, {starlark.String(credentialKeyword), starlark.String(box.Credential)}}), nil
 }
 
 func stringList(items []string) *starlark.List {
@@ -85,8 +94,46 @@ func sandboxFromStruct(value *starlarkstruct.Struct) (sandboxChoice, error) {
 	value.ToStringDict(fields)
 
 	box, err := boxOf(fields["network"])
+	if err == nil {
+		box.Credential, _ = starlark.AsString(fields[credentialKeyword]) // the builtin made the value, so it is text
+	}
 
 	return sandboxChoice{set: true, box: box}, err
+}
+
+// errAgentCredential is returned for an agent call whose sandbox names a credential.
+var errAgentCredential = errors.New("an agent step gets no credential. Remove credential from its sandbox, and make the forge write in a builtin, or in a write or command step after the agent")
+
+// agentSandbox reads the sandbox keyword of an agent call. It refuses one that names a credential: an agent never holds a token.
+func agentSandbox(v starlark.Value) (sandboxChoice, error) {
+	choice, err := readSandbox(v)
+	if err == nil && choice.box != nil && choice.box.Credential != "" {
+		return sandboxChoice{}, errAgentCredential
+	}
+
+	return choice, err
+}
+
+// errCredentialAt is returned for a step that names a credential and a commit.
+var errCredentialAt = errors.New("a step with a credential cannot use at: the code of that commit would hold the token. Remove at or credential")
+
+// credentialRefused refuses a request whose sandbox names a credential when it also runs the code of a pull request, or sets a variable that the credential sets.
+func credentialRefused(request *CommandRequest) error {
+	if request.Sandbox == nil || request.Sandbox.Credential == "" {
+		return nil
+	}
+
+	if request.At != "" {
+		return errCredentialAt
+	}
+
+	for _, pair := range request.Env {
+		if name, _, _ := strings.Cut(pair, "="); slices.Contains(model.CredentialVars(), name) {
+			return fmt.Errorf("env cannot set `%s` in a step with a credential, because the credential sets it. Remove it from env", name)
+		}
+	}
+
+	return nil
 }
 
 // errUnsandboxed is returned for a step that sets sandbox = None in a run whose project has the sandbox on.

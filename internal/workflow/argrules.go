@@ -237,6 +237,26 @@ func NetworkDomains(v starlark.Value) ([]string, error) {
 	return domains, model.CheckNetwork(domains)
 }
 
+// StepCredential reads the credential keyword of a sandbox call. A call that leaves it out, or gives None, names no credential.
+func StepCredential(v starlark.Value) (string, error) {
+	if v == nil || v == starlark.None {
+		return "", nil
+	}
+
+	name, isText := starlark.AsString(v)
+	if !isText {
+		return "", fmt.Errorf("credential must be a text, not %s", v.Type())
+	}
+
+	return name, model.CheckStepCredential(name)
+}
+
+func stepCredentialRule(v starlark.Value) error {
+	_, err := StepCredential(v)
+
+	return err
+}
+
 func networkRule(v starlark.Value) error {
 	_, err := NetworkDomains(v)
 

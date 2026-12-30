@@ -73,7 +73,7 @@ command(run)
 | `stop_on_rc` | list |  |  | the list of exit codes, from 1 to 255, that end the item. |
 | `max_new_processes` | int |  |  | the cap of the tasks that the program starts, from 1 to 100000. |
 | `slots` | text |  |  | the name of the slot class that limits the host jobs of one kind. It needs host. |
-| `sandbox` | any |  |  | the sandbox of the program, as sandbox(network = [...]) or None. |
+| `sandbox` | any |  |  | the sandbox of the program, as sandbox(network = [...], credential = "name") or None. |
 | `at` | text |  |  | the head that a gate or a pr_fetch of this run returned. The program runs in a checkout at that commit, and with host in a clone on the build host. Any other commit is refused. After a pr_fetch, a call needs at. An empty text runs the program in the item folder. |
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 | `retries` | int |  | `0` | the number of new tries after a failed try, from 0 to 10. |
@@ -121,6 +121,7 @@ write(run)
 | `stdin` | text |  |  | the text that the program reads on its standard input. |
 | `env` | dict |  |  | a dict of text that the program gets as environment variables. |
 | `timeout` | text |  |  | a duration text that limits the program. |
+| `sandbox` | any |  |  | the sandbox of the program, the read-back and the undo, as sandbox(network = [...], credential = "name") or None. |
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 | `retries` | int |  | `0` | the number of new tries after a failed try, from 0 to 10. |
 | `backoff` | text |  |  | the wait before the first retry, as a duration text. It needs retries. |
@@ -138,6 +139,7 @@ sandbox()
 | Argument | Type | Required | Default | What it is |
 |---|---|---|---|---|
 | `network` | list |  |  | the list of hosts that the program may reach. |
+| `credential` | text |  |  | the name of a credential of the project. A command or write step gets its token in GH_TOKEN, and an agent step cannot name one. |
 
 ### host_up
 

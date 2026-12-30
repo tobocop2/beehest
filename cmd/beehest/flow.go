@@ -270,6 +270,7 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 func commandsOf(cfg config.Config, trees worktrees, folders *fstree.Folders, table adapters) (box gaterun.Sandbox, programs program.Programs, scoped func() bool) {
 	box = newGateSandbox(cfg.Projects, worktree.CloneLock{Repos: trees.repos}, folders, trees.guard)
 	box.Developer = table.developer
+	box.Credential = table.writers.stepToken
 	scoped = proc.ScopesStart(cfg.Agents.ReapLeftovers, proc.ProbeScope, table.runLog.logger)
 	box.Scoped = scoped
 	wiring := wiringOf(cfg, trees, box, table)

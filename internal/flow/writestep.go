@@ -63,7 +63,7 @@ func writeCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 	var w writeRaw
 
 	err := unpack(b, args, kwargs, map[string]any{
-		runKeyword: &w.run, "read_back": &w.readBack, "undo": &w.undo, "stdin": &w.stdin, envKeyword: &w.own, timeoutKeyword: &w.timeout, nameKeyword: &w.label,
+		runKeyword: &w.run, "read_back": &w.readBack, "undo": &w.undo, "stdin": &w.stdin, envKeyword: &w.own, timeoutKeyword: &w.timeout, string(sandboxKeyword): &w.sandbox, nameKeyword: &w.label,
 		retriesKeyword: &w.retries, backoffKeyword: &w.backoff,
 	})
 	w.failure = string(workflow.FailureRaise)

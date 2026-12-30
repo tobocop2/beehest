@@ -1316,11 +1316,12 @@ The returned struct also holds `stderr`, the second output stream of the program
 
 #### `sandbox`
 
-`sandbox` runs the program of a `command` step under the sandbox enforcer that the gate uses (Seatbelt on macOS, Landlock on Linux). Use it for a program that runs code an agent wrote, such as `make` or a test run.
+`sandbox` runs the program of a `command` or `write` step under the sandbox enforcer that the gate uses (Seatbelt on macOS, Landlock on Linux). Use it for a program that runs code an agent wrote, such as `make` or a test run.
 
-- The value is `sandbox(network = [...])` or `None`. A step that leaves the keyword out, or gives `None`, runs with no sandbox. The `sandbox` key of the project does not apply to a `command` step.
+- The value is `sandbox(network = [...], credential = "<name>")` or `None`. Both keywords of `sandbox` are optional. A step that leaves the keyword out, or gives `None`, runs with no sandbox. The `sandbox` key of the project does not apply to a `command` or `write` step.
 - The plan is the plan of the program gate (see [the program gate](sandbox.md#the-program-gate)). The program reads the system folders, the work folder, the shared git folders and the `sandbox_read` paths. It writes a disposable copy of the work folder, its own temporary folder and the `gate_allow_write` paths. It cannot read the home folder of the owner, so it cannot read the `gh` login, the keychain or `~/.ssh`.
 - The `network` list replaces `gate_network` of the project for this step. The default is no network.
+- `credential` names a credential of the project (see [the credential of a step](trust.md#the-credential-of-a-step)). The program gets its token in `GH_TOKEN` and an empty `GH_CONFIG_DIR`. beehest removes the token from the output. Use it for a forge write that no builtin does, with a token that can do only that write. The step cannot use it together with `at`, and `env` cannot set `GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR` or `GH_PROMPT_DISABLED`. An `agent` step cannot name one.
 - Git reads the `user.name` and `user.email` of the engine, from variables of the step, and no config file of the owner. Go and `bd` start and answer: `go env GOCACHE`, `git config user.name` and `bd --version` print their values. `go env GOCACHE` computes the default path from `HOME` and reads no file in the cache. A program that compiles needs the Go folders (the build cache, the module cache and `GOPATH`): the project lists them in `sandbox_read` and `gate_allow_write`, the same two keys that give them to the gate.
 - The step cannot use `sandbox` together with `host`, `stdin` or `max_new_processes`. A sandboxed program gets no input and no process cap.
 - The step is refused, and the program does not run, when the folder of the item is not a clone or a worktree of beehest, or when no enforcer can run here. The output then starts with "beehest sandbox:" and the code is 1.
@@ -1338,9 +1339,9 @@ A gate that runs in the sandbox of the project gets no `SSH_AUTH_SOCK`, and the 
 
 ### `write`
 
-`write(run, read_back, undo, stdin, env, timeout, name)` is a `command` step for a program that changes a system outside the run.
+`write(run, read_back, undo, stdin, env, timeout, sandbox, name)` is a `command` step for a program that changes a system outside the run.
 
-- It takes `run`, `stdin`, `env` and `timeout` with the rules of `command`. It takes no `host`, `stop_on_rc`, `max_new_processes` or `sandbox`.
+- It takes `run`, `stdin`, `env` and `timeout` with the rules of `command`. It takes `sandbox` with the rules of `command`, and the sandbox holds for `run`, `read_back` and `undo`. It takes no `host`, `stop_on_rc` or `max_new_processes`.
 - The result has the fields `stdout`, `stderr`, `rc`, `attempts`, `key` and `skipped`.
 - It takes `retries` and `backoff` with the rules of `command`, and no `failure`. Each try runs the read-back first, so a try after a write that landed is skipped. All the tries have the same key.
 - A write runs on this machine only.

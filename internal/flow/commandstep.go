@@ -107,7 +107,7 @@ func (s *script) commandRequest(c commandRaw) (CommandRequest, []int, error) {
 		return request, nil, err
 	}
 
-	if err = errors.Join(s.confine(&request, c), s.setCommit(&request, builtinCommand, c.at, c.atGiven)); err != nil {
+	if err = errors.Join(s.confine(&request, c), s.setCommit(&request, builtinCommand, c.at, c.atGiven), credentialRefused(&request)); err != nil {
 		return request, nil, err
 	}
 

@@ -110,6 +110,19 @@ func swarmPins() []docPin {
 	}
 }
 
+// stepCredentialPins pins the sentences of the help texts that say which step gets the credential of a sandbox.
+func stepCredentialPins() []docPin {
+	return []docPin{
+		{"keyword command.sandbox", `the sandbox of the program, as sandbox(network = [...], credential = "name") or None.`, []string{"TestWalk_TheCredentialOfACommandReachesTheRunnerAsANameOnly"}},
+		{"keyword write.sandbox", `the sandbox of the program, the read-back and the undo, as sandbox(network = [...], credential = "name") or None.`, []string{"TestWalk_TheSandboxOfAWriteHoldsForItsReadBackToo", "TestWalk_TheSandboxOfAWriteHoldsForItsUndoToo"}},
+		{"keyword sandbox.credential", "A command or write step gets its token in GH_TOKEN, and an agent step cannot name one.", []string{
+			"TestSandbox_ACallWithACredentialGetsItsTokenAndANewConfigFolderAndTheOutputHidesTheToken",
+			"TestCheck_TheSandboxOfACommandAndOfAWriteTakesACredential",
+			"TestWalk_ACredentialThatTheStepCannotHoldIsRefusedBeforeAnythingRuns",
+		}},
+	}
+}
+
 // docPins lists every pin. A function holds the list, so no package variable does.
 func docPins() []docPin {
 	pins := []docPin{
@@ -138,6 +151,7 @@ func docPins() []docPin {
 	pins = append(pins, runSetPins()...)
 	pins = append(pins, pushTagPins()...)
 	pins = append(pins, leasePins()...)
+	pins = append(pins, stepCredentialPins()...)
 
 	return append(pins, readPins()...)
 }

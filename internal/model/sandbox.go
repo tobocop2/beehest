@@ -16,9 +16,11 @@ const SSHAgentVar = "SSH_AUTH_SOCK"
 const DatabaseVar = "BEEHEST_DATABASE_URL"
 
 // Sandbox is the sandbox setting of one agent step as the run records it. A step with no sandbox records no value (nil), and a record
-// without the value replays as a step with no sandbox. Network lists the domains that the shell may reach.
+// without the value replays as a step with no sandbox. Network lists the domains that the shell may reach. Credential names the credential of the project whose token
+// a command or write step gets, or is empty. It holds the name and never the token, because the run records it.
 type Sandbox struct {
-	Network []string `json:"network,omitempty"`
+	Network    []string `json:"network,omitempty"`
+	Credential string   `json:"credential,omitempty"`
 }
 
 // SandboxMode is the sandbox default of a project: whether a step that sets no sandbox runs in the sandbox.
@@ -69,6 +71,19 @@ var skillName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 func CheckSkill(name string) error {
 	if !skillName.MatchString(name) {
 		return fmt.Errorf("%q is not the name of a skill. Write the name of the folder of the skill, such as review, with no path", name)
+	}
+
+	return nil
+}
+
+// CheckStepCredential refuses the name of a credential that no step may get: a text that is no plain name, and the roles that the engine keeps for itself.
+func CheckStepCredential(name string) error {
+	if !skillName.MatchString(name) {
+		return fmt.Errorf("%q is not the name of a credential. Write a name of letters, digits, dots, underscores and hyphens, such as notes", name)
+	}
+
+	if Role(name).Engine() {
+		return fmt.Errorf("the credential %q belongs to the engine, and no step gets it. Add a credential of its own for the step, with a token that can do only what the step needs", name)
 	}
 
 	return nil

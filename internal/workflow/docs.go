@@ -43,7 +43,7 @@ timeout: a duration text that limits the program.
 stop_on_rc: the list of exit codes, from 1 to 255, that end the item.
 max_new_processes: the cap of the tasks that the program starts, from 1 to 100000.
 slots: the name of the slot class that limits the host jobs of one kind. It needs host.
-sandbox: the sandbox of the program, as sandbox(network = [...]) or None.
+sandbox: the sandbox of the program, as sandbox(network = [...], credential = "name") or None.
 at: the head that a gate or a pr_fetch of this run returned. The program runs in a checkout at that commit, and with host in a clone on the build host. Any other commit is refused. After a pr_fetch, a call needs at. An empty text runs the program in the item folder.
 name: the suffix of the name of the step in the record.
 retries = 0: the number of new tries after a failed try, from 0 to 10.
@@ -57,6 +57,7 @@ undo: a program that reverts the write if main fails.
 stdin: the text that the program reads on its standard input.
 env: a dict of text that the program gets as environment variables.
 timeout: a duration text that limits the program.
+sandbox: the sandbox of the program, the read-back and the undo, as sandbox(network = [...], credential = "name") or None.
 name: the suffix of the name of the step in the record.
 retries = 0: the number of new tries after a failed try, from 0 to 10.
 backoff: the wait before the first retry, as a duration text. It needs retries.
@@ -101,6 +102,7 @@ forbidden_patterns.text: the text to test, line by line.
 forbidden_patterns.forbid_text: the list of RE2 patterns to test the text with.
 patched.name: the name of the patch, such as "plan-first".
 sandbox.network: the list of hosts that the program may reach.
+sandbox.credential: the name of a credential of the project. A command or write step gets its token in GH_TOKEN, and an agent step cannot name one.
 `
 	// The keywords of the builtins that need a repository, a tracker or child runs. A line is `builtin.keyword: text`.
 	moduleDocs = `
