@@ -280,11 +280,16 @@ func TestGivenUp_AnEngineWhoseDatabaseAnotherEngineTookRecordsNothing(t *testing
 
 	h := postgresNotices(t)
 	engine := started(t, h)
-	loseEngineLock(t, engine, h.opts.Database)
 
+	require.Error(t, runFlowText(t, engine, testItem, noticeFailFlow))
+	execStore(t, engine, fmt.Sprintf("UPDATE workflow_status SET status = '%s' WHERE workflow_uuid = '%s'", dbos.WorkflowStatusMaxRecoveryAttemptsExceeded, testRun))
+
+	released := len(h.life.released)
+
+	loseEngineLock(t, engine, h.opts.Database)
 	engine.recordGivenUp()
 
-	assert.Empty(t, h.life.released)
+	assert.Len(t, h.life.released, released, "the engine that took the database records the run")
 	require.ErrorContains(t, engine.Shutdown(t.Context()), "another engine took this database")
 }
 
