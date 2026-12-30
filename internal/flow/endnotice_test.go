@@ -316,6 +316,18 @@ func TestEndNotice_AStopLimitsTheTurnThatAlreadyRunsAndKeepsItsRow(t *testing.T)
 	assert.Len(t, notifyRequests(h), 1, "the next engine sends the notice")
 }
 
+// The command has no time limit of its own here, so only the stop can end it.
+func TestEndNotice_AStopOfServeCutsTheTurnThatAlreadyRuns(t *testing.T) {
+	t.Parallel()
+
+	h := noticeHarness(t)
+	h.opts.Mode = ModeServe
+	engine, ended := turnThatHangs(t, h, 24*time.Hour)
+
+	require.NoError(t, stopWithin(t, engine))
+	assert.True(t, isClosed(ended), "the stop leaves no notify command behind")
+}
+
 func TestEndNotice_AStopEndsTheTurnThatRunsWhenTheEngineLostItsDatabase(t *testing.T) {
 	t.Parallel()
 
