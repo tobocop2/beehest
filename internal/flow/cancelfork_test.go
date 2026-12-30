@@ -201,6 +201,56 @@ func TestCancelFork_ACancelLeavesAChildThatAnOpenForkHolds(t *testing.T) {
 	})
 }
 
+// TestCancelFork_AFailedReadOfTheStoreIsAnError fails each read in turn of the walk that a cancel takes over the children of a run that a fork shares, and of the walk of a move of the fork.
+func TestCancelFork_AFailedReadOfTheStoreIsAnError(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newHeldRig(t, base, "21")
+		defer close(rig.free)
+
+		rig.failsInParent(0)
+		fork, err := rig.client.Fork(ForkRequest{Run: testRun, Step: "command#2"})
+		require.NoError(t, err)
+
+		row, err := rig.client.row(fork)
+		require.NoError(t, err)
+
+		walks := map[string]func() error{
+			"cancel": func() error {
+				_, err := rig.client.childrenOf(testRun)
+
+				return err
+			},
+			"move": func() error {
+				_, err := rig.client.nextNote(row, nil, nil, true)
+
+				return err
+			},
+		}
+
+		flow := rig.client.flow
+		defer func() { rig.client.flow = flow }()
+
+		for name, walk := range walks {
+			for at := 1; ; at++ {
+				read := &failingRead{Context: rig.engine.ctx, at: at}
+				rig.client.flow = read
+
+				err := walk()
+				if read.seen < at {
+					require.NoError(t, err, name)
+
+					break
+				}
+
+				require.ErrorContains(t, err, "the store failed", "%s, read %d", name, at)
+			}
+		}
+	})
+}
+
 // TestCancelFork_ACancelOfOneForkLeavesAChildThatAnotherForkHolds cancels a failed fork while a second fork of the same run is open.
 func TestCancelFork_ACancelOfOneForkLeavesAChildThatAnotherForkHolds(t *testing.T) {
 	t.Parallel()
@@ -344,6 +394,10 @@ func moveAForkBeforeTheStart(t *testing.T, byHand bool) {
 		rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
 		require.NoError(t, rig.engine.Shutdown(t.Context()))
 		require.Equal(t, dbos.WorkflowStatusPending, rig.status(t, childOne))
+
+		below, err := rig.client.rowsUnder(testRun)
+		require.NoError(t, err)
+		require.Len(t, below, 1, "an open run holds its own child")
 
 		want := dbos.WorkflowStatusSuccess
 

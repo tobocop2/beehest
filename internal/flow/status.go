@@ -747,7 +747,7 @@ func (c *Client) cancelTree(id string) error {
 	}
 
 	children, err := c.childrenOf(id)
-	if err != nil || len(children) == 0 {
+	if err != nil {
 		return err
 	}
 
