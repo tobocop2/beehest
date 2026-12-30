@@ -227,8 +227,8 @@ func partReport(seconds string, names ...string) string {
 }
 
 // runPart runs one of two parts through the Makefile, over the tests TestA and TestB and the scripts a and b, with a gotestsum that writes
-// the report. It returns the -run pattern of the part, the output and the error.
-func runPart(t *testing.T, part, report string) (string, string, error) {
+// the report and then runs the lines of then. It returns the -run pattern of the part, the output and the error.
+func runPart(t *testing.T, part, report string, then ...string) (string, string, error) {
 	t.Helper()
 
 	dir, tools, pkg := t.TempDir(), t.TempDir(), t.TempDir()
@@ -256,7 +256,7 @@ for a in "$@"; do
 	prev=$a
 done
 cat "`+putText(t, filepath.Join(tools, "report"), report)+`" > "$file"
-`)
+`+strings.Join(then, "\n"))
 
 	// -o keeps make from building the native library, which the fake tools cannot do.
 	out, err := flowMake(t, dir, tools, nil, "-o", "liter-llm-native", "test-run-cmd-"+part, "CMD_SHARD_COUNT=2", "CMD_PKG="+pkg, "GO_TEST_PROCS=1")
@@ -279,6 +279,26 @@ func TestMakefile_ThePartsRunEachTestAndScriptOnceAndShowTheirTime(t *testing.T)
 		assert.Equal(t, row.pattern, pattern, part)
 		assert.Contains(t, out, "flow-shards: cmd part "+part+" ran 540 s, 50% of the 18m limit")
 	}
+}
+
+func TestMakefile_APartWhoseRunIsRedShowsItsTimeAndKeepsTheExitCode(t *testing.T) {
+	t.Parallel()
+
+	_, out, err := runPart(t, "1", partReport("540", "TestA"), "exit 3")
+
+	require.Error(t, err, out)
+	assert.Contains(t, out, "Error 3")
+	assert.Contains(t, out, "flow-shards: cmd part 1 ran 540 s, 50% of the 18m limit")
+	assert.NotContains(t, out, "did not run", "the check of the report is for a run that passes")
+}
+
+func TestMakefile_APartWhoseRunIsRedKeepsItsExitCodeWhenItsReportHoldsNoTime(t *testing.T) {
+	t.Parallel()
+
+	_, out, err := runPart(t, "1", "no report", "exit 3")
+
+	require.Error(t, err, out)
+	assert.Contains(t, out, "Error 3", "the exit code of the run stays")
 }
 
 func TestMakefile_APartFailsWhenItsReportLacksOneOfItsTestsOrScripts(t *testing.T) {
@@ -348,8 +368,10 @@ func TestCI_TheSlicesOfThePartsInstallThePinnedLinter(t *testing.T) {
 	assert.Greater(t, stepNamed(steps, "Race tests"), at, "the install comes before the tests")
 }
 
-func TestMakefile_AFlowShardThatPassesShowsItsTime(t *testing.T) {
-	t.Parallel()
+// runFlowShard runs the flow shard 1 through the Makefile, over the test TestA, with a gotestsum that writes a report of 900 s and then runs
+// the lines of then. It returns the output and the error.
+func runFlowShard(t *testing.T, then ...string) (string, error) {
+	t.Helper()
 
 	dir, tools := t.TempDir(), t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "reports"), e2eFolderMode))
@@ -364,13 +386,29 @@ for a in "$@"; do
 	prev=$a
 done
 cat "`+putText(t, filepath.Join(tools, "report"), partReport("900", "TestA"))+`" > "$file"
-`)
+`+strings.Join(then, "\n"))
 
-	out, err := flowMake(t, dir, tools, nil, "test-run-flow-1", "GO_TEST_PROCS=1")
+	return flowMake(t, dir, tools, nil, "test-run-flow-1", "GO_TEST_PROCS=1")
+}
+
+func TestMakefile_AFlowShardThatPassesShowsItsTime(t *testing.T) {
+	t.Parallel()
+
+	out, err := runFlowShard(t)
 
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "flow-shards: flow shard 1 ran 900 s, 83% of the 18m limit")
 	assert.Contains(t, out, "::warning::flow-shards: flow shard 1 is above two thirds")
+}
+
+func TestMakefile_AFlowShardThatIsRedShowsItsTimeAndKeepsTheExitCode(t *testing.T) {
+	t.Parallel()
+
+	out, err := runFlowShard(t, "exit 3")
+
+	require.Error(t, err, out)
+	assert.Contains(t, out, "Error 3")
+	assert.Contains(t, out, "flow-shards: flow shard 1 ran 900 s, 83% of the 18m limit")
 }
 
 // The environment of ci.yaml gives each flow shard two procs and leaves the parts of the command tests their four on a runner with four cores.
