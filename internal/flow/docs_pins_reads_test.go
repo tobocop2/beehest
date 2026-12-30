@@ -65,6 +65,9 @@ func readPins() []docPin {
 			"TestPRChecks_ARunOfAnotherEventIsListedAndNotCounted", "TestTallyChecks_ARunOfAnotherEventCountsOnlyWhenItIsACheckOfThePullRequest",
 			"TestPRChecks_ACanceledRunOfAnotherEventReadsWhichChecksTheForgeRequires",
 		}},
+		{"builtin pr_checks", "A canceled run whose job reached its time limit counts as failed, and so does a canceled run whose annotations cannot be read.", []string{
+			"TestPRChecks_ACanceledRunAtItsTimeLimitIsAFailedCheck",
+		}},
 		{"builtin pr_checks", "A row is the engine's own only when it is a bare commit status with an engine name that the account of the writer role posted.", []string{
 			engineRow, "TestPRChecks_AnEngineNamedRowWithALinkAndNoWorkflowIsNeverTheEnginesOwn", "TestPRChecks_AnEngineNamedRowWithAWorkflowAndNoLinkIsNeverTheEnginesOwn",
 			"TestPRChecks_ARowWithAnEngineNameFromAnotherPosterCountsLikeAnyCheck",
