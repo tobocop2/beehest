@@ -55,7 +55,7 @@ func e2eReal() {
 	// The umask is open, so a file is private only when the code asks for it. main sets privateUmask, and this proves the explicit mode under it.
 	syscall.Umask(0)
 
-	ctx, stop := stopContext()
+	ctx, stop, interruptIgnored := stopContext()
 	env := config.ProcessEnv()
 	idle := func(context.Context, model.Runner) model.Reading { return model.Known(model.Usage{}) }
 	factory := flowFactoryFrom(func(ctx context.Context, cfg config.Config, opts flow.Options) (*flow.Engine, error) {
@@ -65,7 +65,9 @@ func e2eReal() {
 
 	e2eRecordRun(os.Args[1:])
 
-	code := cli.Execute(ctx, os.Args[1:], buildInfo(env, e2eVersion, factory), env, os.Stdout, os.Stderr)
+	info := buildInfo(env, e2eVersion, factory)
+	info.InterruptIgnored = interruptIgnored
+	code := cli.Execute(ctx, os.Args[1:], info, env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }

@@ -333,7 +333,7 @@ func leasesOver(t *testing.T, owner string) (leases, *beads.Store) {
 	return leases{
 		projects: map[string]config.Project{"p": {}},
 		rows:     func(context.Context, model.Project) (claimStore, error) { return claimStore{Rows: rows}, nil },
-		owner:    func() string { return owner },
+		owner:    func(string) string { return owner },
 	}, rows
 }
 
@@ -342,13 +342,13 @@ func TestLeases_OthersNamesEachOtherOwnerWithItsItems(t *testing.T) {
 
 	table := newAdapters(nil, stateAt(t.TempDir()), nil)
 	project := localProjectNamed("p")
-	first := leases{projects: map[string]config.Project{"p": {Project: project}}, rows: table.leases, owner: func() string { return "ownerone" }}
-	second := leases{projects: first.projects, rows: table.leases, owner: func() string { return "ownertwo" }}
+	first := leases{projects: map[string]config.Project{"p": {Project: project}}, rows: table.leases, owner: func(string) string { return "ownerone" }}
+	second := leases{projects: first.projects, rows: table.leases, owner: func(string) string { return "ownertwo" }}
 
-	one, err := first.Claim(t.Context(), "p", "fix-login")
+	one, err := first.Claim(t.Context(), "p", "fix-login", "key")
 	require.NoError(t, err)
 
-	two, err := second.Claim(t.Context(), "p", "fix-logout")
+	two, err := second.Claim(t.Context(), "p", "fix-logout", "key")
 	require.NoError(t, err)
 
 	lines, err := first.Others(t.Context(), "p", one)
@@ -365,9 +365,9 @@ func TestLeases_TheLocalClaimStoreTakesRenewsAndReleasesAnItemAndEveryCallCloses
 
 	table := newAdapters(nil, stateAt(t.TempDir()), nil)
 	project := localProjectNamed("p")
-	l := leases{projects: map[string]config.Project{"p": {Project: project}}, rows: table.leases, owner: func() string { return "ownerone" }}
+	l := leases{projects: map[string]config.Project{"p": {Project: project}}, rows: table.leases, owner: func(string) string { return "ownerone" }}
 
-	owner, err := l.Claim(t.Context(), "p", "fix-login")
+	owner, err := l.Claim(t.Context(), "p", "fix-login", "key")
 	require.NoError(t, err)
 
 	text, err := l.Beat(t.Context(), "p", owner)
@@ -384,8 +384,8 @@ func TestLeases_TheLocalClaimStoreTakesRenewsAndReleasesAnItemAndEveryCallCloses
 	require.NoError(t, err)
 	assert.True(t, renewed.IsZero(), "a released item has no renewal")
 
-	l.owner = func() string { return "ownertwo" }
-	_, err = l.Claim(t.Context(), "p", "fix-login")
+	l.owner = func(string) string { return "ownertwo" }
+	_, err = l.Claim(t.Context(), "p", "fix-login", "key")
 	require.NoError(t, err, "the released item is free to take again")
 }
 
@@ -411,7 +411,7 @@ func TestLeases_ACallClosesTheStoreAndReportsAFailedClose(t *testing.T) {
 		return claimStore{Rows: closing, closer: closing}, nil
 	}
 
-	_, err := l.Claim(t.Context(), "p", "12")
+	_, err := l.Claim(t.Context(), "p", "12", "key")
 
 	require.ErrorIs(t, err, errFake)
 	assert.Equal(t, 1, closing.closed)
@@ -444,7 +444,7 @@ func TestLeases_ClaimTakesTheItemAndReleaseGivesItBack(t *testing.T) {
 
 	l, rows := leasesOver(t, "ownerone")
 
-	owner, err := l.Claim(t.Context(), "p", "12")
+	owner, err := l.Claim(t.Context(), "p", "12", "key")
 	require.NoError(t, err)
 	assert.Equal(t, "ownerone", owner)
 	assert.Equal(t, holderOf(t, "ownerone"), heldBy(t, rows, "12"))
@@ -461,12 +461,12 @@ func TestLeases_AClaimThatAnotherOwnerHoldsIsRefusedWithNoToken(t *testing.T) {
 	t.Parallel()
 
 	l, rows := leasesOver(t, "ownerone")
-	_, err := l.Claim(t.Context(), "p", "12")
+	_, err := l.Claim(t.Context(), "p", "12", "key")
 	require.NoError(t, err)
 
-	l.owner = func() string { return "ownertwo" }
+	l.owner = func(string) string { return "ownertwo" }
 
-	owner, err := l.Claim(t.Context(), "p", "12")
+	owner, err := l.Claim(t.Context(), "p", "12", "key")
 
 	require.Error(t, err)
 	assert.Empty(t, owner)
@@ -486,7 +486,7 @@ func TestLeases_AProjectTheConfigLacksIsAnErrorForEveryCall(t *testing.T) {
 	t.Parallel()
 
 	l, _ := leasesOver(t, "ownerone")
-	_, claimErr := l.Claim(t.Context(), "zzz", "12")
+	_, claimErr := l.Claim(t.Context(), "zzz", "12", "key")
 	_, beatErr := l.Beat(t.Context(), "zzz", "ownerone")
 
 	for _, err := range []error{claimErr, beatErr, l.Release(t.Context(), "zzz", "12", "ownerone")} {
@@ -499,19 +499,42 @@ func TestLeases_AClaimStoreThatCannotBeBuiltIsAnError(t *testing.T) {
 
 	l := leases{projects: map[string]config.Project{"p": {}}, rows: func(context.Context, model.Project) (claimStore, error) { return claimStore{}, errFake }, owner: ownerToken}
 
-	_, err := l.Claim(t.Context(), "p", "12")
+	_, err := l.Claim(t.Context(), "p", "12", "key")
 
 	require.ErrorIs(t, err, errFake)
 }
 
-func TestOwnerToken_IsAValidOwnerAndDiffersEachTime(t *testing.T) {
+func TestOwnerToken_IsAValidOwnerThatIsTheSameForTheSameKeyOnly(t *testing.T) {
 	t.Parallel()
 
-	first, second := ownerToken(), ownerToken()
+	first := ownerToken("one/item-12-r1")
 
 	_, err := claim.OwnerOf(first)
 	require.NoError(t, err)
-	assert.NotEqual(t, first, second)
+	assert.Equal(t, first, ownerToken("one/item-12-r1"))
+	assert.NotEqual(t, first, ownerToken("two/item-12-r1"))
+	assert.NotEqual(t, first, ownerToken("one/item-12-r2"))
+}
+
+func TestLeases_ASecondTakeWithTheSameKeyKeepsTheClaimAndAnotherKeyIsRefused(t *testing.T) {
+	t.Parallel()
+
+	l, rows := leasesOver(t, "unused")
+	l.owner = ownerToken
+
+	owner, err := l.Claim(t.Context(), "p", "12", "one")
+	require.NoError(t, err)
+
+	again, err := l.Claim(t.Context(), "p", "12", "one")
+	require.NoError(t, err, "the take of a run that stopped before it recorded its token")
+	assert.Equal(t, owner, again)
+
+	_, err = l.Claim(t.Context(), "p", "12", "two")
+
+	var refusal *claim.Error
+	require.ErrorAs(t, err, &refusal)
+	assert.Equal(t, claim.CodeHeld, refusal.Code)
+	assert.Equal(t, holderOf(t, owner), heldBy(t, rows, "12"), "the claim stays with its owner")
 }
 
 func TestNewLife_BuildsTheLifecycleOverTheTableOfTheConfig(t *testing.T) {
@@ -522,6 +545,6 @@ func TestNewLife_BuildsTheLifecycleOverTheTableOfTheConfig(t *testing.T) {
 	_, err := life.Pull(t.Context(), "zzz", "bb-1")
 	require.ErrorIs(t, err, errUnknownProject)
 
-	_, err = life.Claim(t.Context(), "zzz", "12")
+	_, err = life.Claim(t.Context(), "zzz", "12", "key")
 	require.ErrorIs(t, err, errUnknownProject)
 }

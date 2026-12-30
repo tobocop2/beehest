@@ -279,7 +279,7 @@ type busyLife struct {
 	once  sync.Once
 }
 
-func (l *busyLife) Claim(ctx context.Context, project, item string) (string, error) {
+func (l *busyLife) Claim(ctx context.Context, project, item, key string) (string, error) {
 	select {
 	case <-l.free:
 	default:
@@ -290,7 +290,7 @@ func (l *busyLife) Claim(ctx context.Context, project, item string) (string, err
 		}
 	}
 
-	return l.fakeLifecycle.Claim(ctx, project, item)
+	return l.fakeLifecycle.Claim(ctx, project, item, key)
 }
 
 // busyRig resumes a run whose child 21 failed and is held by another run, on an engine that waits for the claim up to the limit.
