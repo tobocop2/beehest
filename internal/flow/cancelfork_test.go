@@ -191,6 +191,10 @@ func TestCancelFork_ACancelLeavesAChildThatAnOpenForkHolds(t *testing.T) {
 		fork, err := rig.client.Fork(ForkRequest{Run: testRun, Step: "command#2"})
 		require.NoError(t, err)
 
+		below, err := rig.client.rowsUnder(fork)
+		require.NoError(t, err)
+		require.Len(t, below, 1, "an open run lists the child that it holds, as a move of it needs")
+
 		require.NoError(t, rig.client.CancelRun(testRun))
 		require.Equal(t, dbos.WorkflowStatusPending, rig.status(t, childOne), "the open fork holds the child")
 		require.ErrorIs(t, rig.client.CancelRun(testRun), ErrWrongState, "the cancel has nothing left to stop")
@@ -201,7 +205,7 @@ func TestCancelFork_ACancelLeavesAChildThatAnOpenForkHolds(t *testing.T) {
 	})
 }
 
-// TestCancelFork_AFailedReadOfTheStoreIsAnError fails each read in turn of the walk that a cancel takes over the children of a run that a fork shares, and of the walk of a move of the fork.
+// TestCancelFork_AFailedReadOfTheStoreIsAnError fails each read in turn of a cancel of a run that a fork shares, of the walk under the fork, and of the note of a move of the fork.
 func TestCancelFork_AFailedReadOfTheStoreIsAnError(t *testing.T) {
 	t.Parallel()
 	eachStore(t, func(t *testing.T, base *agentRig) {
@@ -218,8 +222,9 @@ func TestCancelFork_AFailedReadOfTheStoreIsAnError(t *testing.T) {
 		require.NoError(t, err)
 
 		walks := map[string]func() error{
-			"cancel": func() error {
-				_, err := rig.client.childrenOf(testRun)
+			"cancel": func() error { return rig.client.cancelTree(testRun) },
+			"walk": func() error {
+				_, err := rig.client.rowsUnder(fork)
 
 				return err
 			},
@@ -394,10 +399,6 @@ func moveAForkBeforeTheStart(t *testing.T, byHand bool) {
 		rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
 		require.NoError(t, rig.engine.Shutdown(t.Context()))
 		require.Equal(t, dbos.WorkflowStatusPending, rig.status(t, childOne))
-
-		below, err := rig.client.rowsUnder(testRun)
-		require.NoError(t, err)
-		require.Len(t, below, 1, "an open run holds its own child")
 
 		want := dbos.WorkflowStatusSuccess
 
