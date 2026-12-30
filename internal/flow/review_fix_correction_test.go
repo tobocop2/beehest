@@ -228,6 +228,11 @@ func TestReviewFix_AWrongLedgerOutputOfAFixIsCorrectedInTheFix(t *testing.T) {
 	}{
 		"resolved is no list":    {lists{"not json", "[]"}, "the output resolved is"},
 		"an unknown resolved":    {lists{`["zz-8"]`, "[]"}, "the output resolved names the id zz-8"},
+		"a resolved object":      {lists{`[{"id":"f-1"}]`, "[]"}, "the output resolved holds an entry that is no text"},
+		"a resolved number":      {lists{`[1]`, "[]"}, "the output resolved holds an entry that is no text"},
+		"a resolved list":        {lists{`[["f-1"]]`, "[]"}, "the output resolved holds an entry that is no text"},
+		"a resolved null":        {lists{`[null]`, "[]"}, "the output resolved holds an entry that is no text"},
+		"a resolved true":        {lists{`[true]`, "[]"}, "the output resolved holds an entry that is no text"},
 		"wontfix is no list":     {lists{"[]", "not json"}, "the output wontfix is"},
 		"a wontfix of no object": {lists{"[]", `["f-1"]`}, "an entry is an object with the text keys id and reason"},
 		"an unknown wontfix":     {lists{"[]", `[{"id":"zz-7","reason":"r"}]`}, "the output wontfix names the id zz-7"},
