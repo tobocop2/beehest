@@ -17,6 +17,7 @@ import (
 
 // e2eWaiting is a fact that a script waits for. runs is the folder where the run and serve processes of the script record their pids.
 // ended, when set, closes when the run that the wait is inside of ends. bound is the guard against a real hang. state, when set, says where the run stands.
+// end, when set, is the time at which the wait gives up: no window reaches past it.
 // steps, when set, counts the steps that the run made. The guard then fails only when a window of bound adds no step, or at the end of window e2eWindows.
 type e2eWaiting struct {
 	what  string
@@ -24,6 +25,7 @@ type e2eWaiting struct {
 	runs  string
 	ended <-chan struct{}
 	bound time.Duration
+	end   time.Time
 	state func() string
 	steps func() int
 }
@@ -39,7 +41,9 @@ func waitOn(fail func(format string, args ...any), w e2eWaiting) {
 	ticker := time.NewTicker(e2ePoll)
 	defer ticker.Stop()
 
-	guard := time.NewTimer(w.bound)
+	waited := w.window()
+
+	guard := time.NewTimer(waited)
 	defer guard.Stop()
 
 	made, windows := w.stepCount(), 1
@@ -63,15 +67,15 @@ func waitOn(fail func(format string, args ...any), w e2eWaiting) {
 
 			return
 		case <-guard.C:
-			now := w.stepCount()
-			if now > made && windows < e2eWindows {
-				made, windows = now, windows+1
-				guard.Reset(w.bound)
+			now, next := w.stepCount(), w.window()
+			if now > made && windows < e2eWindows && next > 0 {
+				made, windows, waited = now, windows+1, waited+next
+				guard.Reset(next)
 
 				continue
 			}
 
-			fail("waited %s for %s%s", time.Duration(windows)*w.bound, w.what, w.stepText(now)+w.stateText())
+			fail("waited %s for %s%s", waited, w.what, w.stepText(now)+w.stateText())
 
 			return
 		}
@@ -98,6 +102,15 @@ func e2eRunWait(ts *testscript.TestScript, neg bool, w e2eWaiting) {
 	}
 
 	ts.Logf("%s", text)
+}
+
+// window is the length of the next window of the guard: the bound, or less when the end of the wait is nearer.
+func (w e2eWaiting) window() time.Duration {
+	if w.end.IsZero() {
+		return w.bound
+	}
+
+	return min(w.bound, time.Until(w.end))
 }
 
 // failAbsent fails the wait with the text and the state of the run, unless the fact is recorded by now.

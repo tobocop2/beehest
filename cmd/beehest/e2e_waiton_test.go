@@ -34,6 +34,23 @@ func TestWithFileEnd_GivesTheStateAndTheLastLinesOfTheFile(t *testing.T) {
 	assert.Equal(t, "the status; the end of the file:\n"+strings.Join(lines[1:], "\n"), got)
 }
 
+func TestWithFileEnd_GivesTheStartOfADumpThatIsBeforeTheEnd(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "serve.err")
+	lines := []string{"step one done", "SIGQUIT: quit", "PC=0x1"}
+
+	for i := range e2eEndLines {
+		lines = append(lines, fmt.Sprintf("r%d 0x0", i))
+	}
+
+	require.NoError(t, os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), e2eFileMode))
+
+	got := withFileEnd(func() string { return "the status" }, path)()
+
+	assert.Equal(t, "the status; the start of a dump in the file:\nSIGQUIT: quit\nPC=0x1; the end of the file:\n"+strings.Join(lines[3:], "\n"), got)
+}
+
 func TestWithFileEnd_SaysThatTheFileCannotBeRead(t *testing.T) {
 	t.Parallel()
 
@@ -444,4 +461,22 @@ func TestWaitOn_ARunThatMakesStepsWithoutEndFailsAtTheLastWindow(t *testing.T) {
 	}})
 
 	assert.Equal(t, []string{"waited 100ms for the file; the run made 6 steps"}, got.texts)
+}
+
+func TestWaitOn_ARunThatMakesStepsFailsAtTheEndOfTheWait(t *testing.T) {
+	t.Parallel()
+
+	var got failures
+
+	made := 0
+
+	waitOn(got.fail, e2eWaiting{what: "the file", runs: runsOf(t, os.Getpid()), bound: 100 * time.Millisecond, end: time.Now().Add(250 * time.Millisecond), found: func() bool { return false }, steps: func() int {
+		made++
+
+		return made
+	}})
+
+	require.Len(t, got.texts, 1)
+	assert.Contains(t, got.texts[0], "for the file; the run made ")
+	assert.Less(t, made, e2eWindows+1, "the end of the wait comes before the last window")
 }

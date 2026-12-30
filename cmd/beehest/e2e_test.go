@@ -1073,11 +1073,13 @@ func cmdWaitStep(ts *testscript.TestScript, neg bool, args []string) {
 	e2eRunWait(ts, neg, e2eStepWait(ts, ts.MkAbs(args[0]), args[1]))
 }
 
-// e2eStepWait is the wait of waitstep: its guard is a window of e2eWait with no new step.
+// e2eStepWait is the wait of waitstep: its guard is a window of e2eWait with no new step, and it gives up near the end of the test as each other wait does.
+// testscript stops the processes of a script shortly before the test ends, so a later guard would report their end in place of the wait that is too long.
 func e2eStepWait(ts *testscript.TestScript, path, text string) e2eWaiting {
 	w := e2eLineWait(ts, path, text)
 	w.bound = e2eWait
 	w.steps = func() int { return len(linesWith(path, " step ")) }
+	w.end, _ = ts.Value(e2eEndKey{}).(time.Time)
 
 	return w
 }
@@ -1090,10 +1092,11 @@ func e2eLineWait(ts *testscript.TestScript, path, text string) e2eWaiting {
 	return w
 }
 
-// e2eEndLines is the most lines of a watched file that the failure of a wait gives.
+// e2eEndLines is the most lines of the end of a watched file that the failure of a wait gives.
 const e2eEndLines = 20
 
 // withFileEnd adds the last lines of the file to a state text, so a failed wait shows what the process wrote there.
+// A dump of a process is longer than that end, so the line that says why the dump was written comes before it.
 func withFileEnd(state func() string, path string) func() string {
 	return func() string {
 		content, err := os.ReadFile(filepath.Clean(path))
@@ -1103,8 +1106,23 @@ func withFileEnd(state func() string, path string) func() string {
 
 		lines := strings.Split(strings.TrimRight(string(content), "\n"), "\n")
 
-		return state() + "; the end of the file:\n" + strings.Join(lines[max(0, len(lines)-e2eEndLines):], "\n")
+		from := max(0, len(lines)-e2eEndLines)
+		text := state()
+
+		if at := slices.IndexFunc(lines[:from], startsDump); at >= 0 {
+			text += "; the start of a dump in the file:\n" + strings.Join(lines[at:min(from, at+e2eDumpLines)], "\n")
+		}
+
+		return text + "; the end of the file:\n" + strings.Join(lines[from:], "\n")
 	}
+}
+
+// e2eDumpLines is the most lines of the start of a dump that the failure of a wait gives.
+const e2eDumpLines = 5
+
+// startsDump says that the line is the first line of a dump of a Go process.
+func startsDump(line string) bool {
+	return strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ") || strings.HasPrefix(line, "SIG")
 }
 
 // linesWith lists the lines of the file that hold the text. A file that cannot be read has none.
