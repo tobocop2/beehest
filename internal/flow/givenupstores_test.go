@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -236,6 +237,10 @@ func TestGivenUp_ALookAtTheMomentOfAResumeLeavesTheClaimOfTheResume(t *testing.T
 	soon(t, func() bool { return len(h.agents.seen()) >= 2 }, "the resumed run works")
 
 	assert.Empty(t, h.life.releasedBy(), "the claim of the resumed run stays")
+
+	resumed, err := engine.workflowRow(testRun)
+	require.NoError(t, err)
+	assert.NotContains(t, resumed.Attributes, givenUpAttribute, "the look writes nothing on the resumed run")
 	assert.Empty(t, pendingRuns(t, engine.ledger))
 	require.NoError(t, engine.Shutdown(t.Context()))
 }
@@ -271,6 +276,27 @@ func TestGivenUp_OneTimeLimitHoldsAllReleasesOfALook(t *testing.T) {
 	require.NoError(t, engine.Shutdown(t.Context()))
 }
 
+func TestGivenUp_AllReleasesOfALookShareOneDeadline(t *testing.T) {
+	t.Parallel()
+
+	h := noticeHarness(t)
+	h.flowIs(t, fmt.Sprintf(givenUpChildFlow, ""))
+	leftOpen(t, h, testItem, 1)
+	killed(t, h)
+
+	for _, id := range []string{testRun, "item-21-r1"} {
+		storeExec(t, h, fmt.Sprintf("UPDATE workflow_status SET status = '%s', completed_at = %d WHERE workflow_uuid = '%s'", dbos.WorkflowStatusMaxRecoveryAttemptsExceeded, time.Now().UnixMilli(), id))
+	}
+
+	engine := h.engineWith(t, func(*Engine) {})
+
+	engine.recordGivenUp()
+
+	require.Len(t, h.life.deadlines, 2)
+	assert.Equal(t, h.life.deadlines[0], h.life.deadlines[1])
+	require.NoError(t, engine.Shutdown(t.Context()))
+}
+
 func TestGivenUp_AStopDoesNotCutTheReleaseOfAGivenUpRun(t *testing.T) {
 	t.Parallel()
 
@@ -281,26 +307,33 @@ func TestGivenUp_AStopDoesNotCutTheReleaseOfAGivenUpRun(t *testing.T) {
 	killed(t, h)
 	storeExec(t, h, fmt.Sprintf("UPDATE workflow_status SET status = '%s', completed_at = %d WHERE workflow_uuid = '%s'", dbos.WorkflowStatusMaxRecoveryAttemptsExceeded, time.Now().UnixMilli(), testRun))
 
-	root, stop := context.WithCancel(t.Context())
-	defer stop()
+	engine := h.engineWith(t, func(e *Engine) {
+		e.logger = newLogger(&logged, runRedactor(nil))
+		e.deps.Clock.Release = 200 * time.Millisecond
+	})
 
-	deps := h.deps()
-	deps.Clock.Release = 200 * time.Millisecond
-	engine, err := NewEngine(root, h.opts, deps)
-	require.NoError(t, err)
+	var once sync.Once
 
-	engine.logger = newLogger(&logged, runRedactor(nil))
-	require.NoError(t, engine.Launch())
-
+	stopped := make(chan struct{})
 	h.life.hang = true
-	h.life.onRelease = stop
+	// The stop of the engine cancels its context while the release runs.
+	h.life.onRelease = func() {
+		once.Do(func() {
+			go func() {
+				defer close(stopped)
+
+				assert.NoError(t, engine.Shutdown(context.WithoutCancel(t.Context())))
+			}()
+		})
+		<-engine.ctx.Done()
+	}
 
 	engine.recordGivenUp()
+	<-stopped
 
 	_, warning, found := strings.Cut(logged.String(), "cannot release the item of a run that was given up")
 	require.True(t, found, logged.String())
 
 	line, _, _ := strings.Cut(warning, "\n")
 	assert.Contains(t, line, context.DeadlineExceeded.Error(), "the release ends by its own limit")
-	require.NoError(t, engine.Shutdown(t.Context()))
 }
