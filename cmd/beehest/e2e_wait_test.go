@@ -150,6 +150,25 @@ type e2eEndKey struct{}
 // e2eEndShare is the share of the remaining time of the test that a script leaves. testscript stops a script when a tenth is left, so this leaves more.
 const e2eEndShare = 5
 
+// e2eStart is a time before each testscript.Run of the package.
+var e2eStart = time.Now()
+
+// e2eStopShare is the share of the time of the test that each wait leaves. testscript stops all scripts when a tenth of the time from its own start is left.
+const e2eStopShare = 8
+
+// e2eScriptEnd is the time at which a script that starts at now gives up its waits, in a test that started no sooner than start and ends at deadline.
+// The share of the script alone ends after the stop of testscript for a script that starts late.
+func e2eScriptEnd(start, now, deadline time.Time) time.Time {
+	own := deadline.Add(-deadline.Sub(now) / e2eEndShare)
+	latest := deadline.Add(-deadline.Sub(start) / e2eStopShare)
+
+	if latest.Before(own) {
+		return latest
+	}
+
+	return own
+}
+
 // e2eSetEnd keeps, for the waits of a script, a time before the end of the test, so a wait that hangs fails with its state.
 func e2eSetEnd(env *testscript.Env) {
 	// The T of a script of testscript.Run is its *testing.T in a wrapper, which has the deadline of the test.
@@ -159,7 +178,7 @@ func e2eSetEnd(env *testscript.Env) {
 	}
 
 	if end, limited := test.Deadline(); limited {
-		env.Values[e2eEndKey{}] = end.Add(-time.Until(end) / e2eEndShare)
+		env.Values[e2eEndKey{}] = e2eScriptEnd(e2eStart, time.Now(), end)
 	}
 }
 
