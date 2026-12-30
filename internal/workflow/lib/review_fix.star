@@ -414,6 +414,8 @@ def _fix_problem(loop, fix):
     if problem:
         return problem
     for id in json.decode(fix.resolved):
+        if type(id) != "string":
+            return "REFUSE: the output resolved holds an entry that is no text, and an entry is the id of a finding. The entry is %s" % _shown(id)
         if _entry_of(loop, id) == None:
             return _unknown_id(loop, "the output resolved", id, "List only known ids.", "write [] in the output resolved")
 

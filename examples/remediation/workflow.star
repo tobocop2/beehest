@@ -1145,7 +1145,7 @@ def severity_problem(severity, operator):
     """Returns why a filed issue may not have this severity, or an empty text. An issue carries one of P0 to P3. Severity is operator-first:
     an issue that an operator hits in normal use is never below P2, and any other issue is never above P2."""
     if severity not in SEVERITIES[:4]:
-        return "severity %r is not one label of P0, P1, P2 or P3" % severity
+        return "severity %s is not one label of P0, P1, P2 or P3" % _shown(severity)
 
     rank = SEVERITIES.index(severity)
     if operator and rank > 2:
@@ -1180,18 +1180,20 @@ def changelog_missing(changelog, base, head, id, fetch = False):
     return ""
 
 def _shown(value):
-    """The value as a refusal shows it, cut after 200 characters. The engine cuts a long refusal at its end, so the reason stands in front of the value."""
-    points = list(repr(value).codepoints())
-    return "".join(points) if len(points) <= 200 else "".join(points[:200]) + "..."
+    """The value as a refusal shows it, behind or inside a short reason."""
+    return _cut(repr(value))
+
+def _cut(text):
+    """The text of an agent in a refusal, cut after 200 characters. The engine cuts a long refusal at its end, so a long text must not push the reason out."""
+    points = list(text.codepoints())
+    return text if len(points) <= 200 else "".join(points[:200]) + "..."
 
 def _decode_problem(text, what, empty):
     """Why the JSON text of an agent output cannot be read, or an empty text."""
     if type(json.decode(text, default = ("invalid",))) != "tuple":
         return ""
 
-    points = list(text.codepoints())
-    shown = text if len(points) <= 200 else "".join(points[:200]) + "..."
-    return "REFUSE: %s is not valid JSON: %r. Write %s when there is nothing to report" % (what, shown, empty)
+    return "REFUSE: %s is not valid JSON: %r. Write %s when there is nothing to report" % (what, _cut(text), empty)
 
 def decode_output(text, what, empty):
     """Decodes the JSON text of an agent output. `what` names the output in a refusal, and `empty` is the value to write when there is nothing to report. A text that is not JSON is refused with `what` and the first 200 characters of the text."""
@@ -1223,16 +1225,16 @@ def _findings_form(findings, output, headings):
 
         for field in ["title", "body", "found"]:
             if type(entry[field]) != "string" or entry[field].strip() == "":
-                return "REFUSE: the finding %s has an empty %s" % (id, field)
+                return "REFUSE: the finding %s has an empty %s" % (_cut(id), field)
 
         lines = [line.strip() for line in entry["body"].split("\n")]
         for heading in headings:
             if heading.strip() not in lines:
-                return "REFUSE: the body of the finding %s has no line %r. The template of the repository needs it: add the heading to the body" % (id, heading.strip())
+                return "REFUSE: the body of the finding %s has no line %r. The template of the repository needs it: add the heading to the body" % (_cut(id), heading.strip())
 
         problem = severity_problem(entry["severity"], entry["operator"] == True)
         if problem != "":
-            return "REFUSE: the finding %s: %s" % (id, problem)
+            return "REFUSE: the finding %s: %s" % (_cut(id), problem)
 
     return ""
 
