@@ -693,8 +693,8 @@ func TestRateLimit_TheSleepLastsUntilTheRecordedReset(t *testing.T) {
 		}
 	}
 
-	// The library records the end of the sleep as the end of its step.
-	assert.InDelta(t, time.Hour.Seconds(), sleep.CompletedAt.Sub(sleep.StartedAt).Seconds(), time.Minute.Seconds(), "the sleep ends at the reset, one hour after the wall clock")
+	// The value of the sleep record is the end of the sleep.
+	assert.InDelta(t, time.Hour.Seconds(), recordedTime(sleep.Output).Sub(sleep.StartedAt).Seconds(), time.Minute.Seconds(), "the sleep ends at the reset, one hour after the wall clock")
 
 	require.NoError(t, engine.Shutdown(t.Context()))
 	receive(t, done)

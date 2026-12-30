@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/exectest"
 )
 
 // lockStub puts a stand-in for the lock command of this system on the PATH of the rig. It writes a line when it starts and one when its input closes.
@@ -27,7 +29,7 @@ func lockStub(t *testing.T, rig *flowRig) func() []string {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "lines")
 	script := "#!/bin/sh\necho held >> '" + log + "'\n/bin/cat\necho gone >> '" + log + "'\n"
-	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700)) //nolint:gosec // a program of the test
+	require.NoError(t, exectest.Write(filepath.Join(dir, name), script))
 	rig.env["PATH"] = dir
 
 	return func() []string {

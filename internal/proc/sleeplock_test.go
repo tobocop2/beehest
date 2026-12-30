@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/exectest"
 )
 
 // lockProgram writes a program of the test under name and returns its folder and the file that it may write.
@@ -18,7 +20,7 @@ func lockProgram(t *testing.T, name, body string) (dir, log string) {
 	dir = t.TempDir()
 	log = filepath.Join(dir, "log")
 	script := "#!/bin/sh\nLOG='" + log + "'\n" + body + "\n"
-	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700)) //nolint:gosec // a program of the test
+	require.NoError(t, exectest.Write(filepath.Join(dir, name), script))
 
 	return dir, log
 }
@@ -109,7 +111,7 @@ func TestSleepLock_ACommandThatCannotStartIsSaidOnce(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "caffeinate"), []byte("not a program"), 0o700)) //nolint:gosec // a file of the test
+	require.NoError(t, exectest.Write(filepath.Join(dir, "caffeinate"), "not a program"))
 
 	var said []string
 
