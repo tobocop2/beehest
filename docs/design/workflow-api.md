@@ -70,7 +70,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `agent` | `at` | #1805: new, the head that `pr_fetch` returned. The step reads the pull request in a read-only checkout at that commit | 3: `examples/remediation/workflow.star`, `internal/workflow/lib/handoff.star` and 1 more |
 | `agent` | `data` | #693: new, a dict that the engine writes to the data file that the prompt names as `data_file` | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `agent` | `edits` | #497: also picks the review queue | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
-| `agent` | `fallback` | #1718: new, a dict `{"model", "runner", "free": True}` that the step runs on while its usage window is spent | 1: `internal/workflow/lib/review_fix.star` |
+| `agent` | `fallback` | #1718: new, a dict `{"model", "runner", "free": True}` that the step runs on while its usage window is spent | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `agent` | `idle_timeout` | unchanged | 4: `examples/remediation/workflow.star`, `examples/swarm/workflow.star` and 2 more |
 | `agent` | `inputs` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
 | `agent` | `label` | #497: new, a free text for the ledger and the status line | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
@@ -79,6 +79,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `agent` | `model` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
 | `agent` | `name` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
 | `agent` | `output_tries` | unchanged | 4: `examples/local-model-cli/workflow.star`, `examples/remediation/workflow.star` and 2 more |
+| `agent` | `output_check` | #2230: new, a function that checks the outputs of the step, so a wrong form is corrected within the tries | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `agent` | `outputs` | #439: a dict of JSON Schemas is new | 14: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 12 more |
 | `agent` | `pin` | unchanged | 5: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 3 more |
 | `agent` | `prompt` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
@@ -107,13 +108,13 @@ The Change column says how the pair differs from the contract that the five piec
 | `closing_references` | `text` | #586: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `command` | `-` | unchanged | 24: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 22 more |
 | `command` | `at` | #1814: new, the head that `pr_fetch` returned. The program runs in a checkout of the pull request at that commit | 4: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` and 2 more |
-| `command` | `backoff` | #594: new, the wait before the first retry, which doubles before each later retry | 1: `examples/research-desk/workflow.star` |
+| `command` | `backoff` | #594: new, the wait before the first retry, which doubles before each later retry | 2: `examples/research-desk/workflow.star`, `examples/swarm/workflow.star` |
 | `command` | `env` | unchanged | 4: `examples/research-desk/workflow.star`, `examples/research/workflow.star` and 2 more |
 | `command` | `failure` | #753: new, `"return"` gives an error of the step as the field `error` of the result, with `rc` -1 | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/survival.star` |
 | `command` | `host` | unchanged | 1: `examples/remediation/workflow.star` |
 | `command` | `max_new_processes` | unchanged | 1: `examples/maintenance/bump.star` |
 | `command` | `name` | unchanged | 24: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 22 more |
-| `command` | `retries` | #594: new, a try that fails starts again, up to 10 times; the result has `attempts` | 1: `examples/research-desk/workflow.star` |
+| `command` | `retries` | #594: new, a try that fails starts again, up to 10 times; the result has `attempts` | 2: `examples/research-desk/workflow.star`, `examples/swarm/workflow.star` |
 | `command` | `run` | unchanged | 24: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 22 more |
 | `command` | `sandbox` | #381: new, runs the program under the enforcer of the gate | 1: `examples/planner/workflow.star` |
 | `command` | `slots` | unchanged | 1: `examples/remediation/workflow.star` |
@@ -479,7 +480,8 @@ The second table lists the public functions. Parameters is the signature as the 
 | `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `pr_read`, `remote_branch`, `struct` |
 | `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, the call waits for an answer, and `left["held"]` holds the result of `hold_item`. The key `people` of `left` is optional: it is the `people` of that hold. | `agent`, `json`, `patched` |
 | `hold.star` | `asked_people` | `people, id` | A dict with the keywords `to` and `via` of a `wait` that only `people` can answer on the issue `id`. An empty list gives an empty dict. | `-` |
-| `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = "", people = []` | A struct with `note` (the text of the note that the call put on the item), `answer` (the option that a person chose) and `by` (the names that the forge proved, or an empty text). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
+| `hold.star` | `hold_check` | `result` | An empty text for a result with no hold note or with a good one, else the reason why `hold_item` refuses the note. It is the `output_check` of the agent step that writes the note. | `json` |
+| `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = "", people = [], key = "hold-note"` | A struct with `note` (the text of the note that the call put on the item), `answer` (the option that a person chose) and `by` (the names that the forge proved, or an empty text). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
 | `hold.star` | `hold_unmoved` | `name, id, fix, check, again` | A struct with `stop` (True when a person stopped the run, and the item stays on hold) and `text` (the answer for the fix agent, or an empty text). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
 | `pull.star` | `edit_pull` | `name, title = "", body = "", expect_title = "", expect_body = "", forbid_text = []` | The result of `pr_edit`. An edit that a forge refuses is its field `error`. | `pr_edit` |
 | `pull.star` | `tag_pull` | `name, number = 0, add = [], remove = [], milestone = "", copy_from = 0, forbid_text = []` | The result of `issue_edit`. A label or a milestone that the repository lacks is its field `error`. | `issue_edit` |

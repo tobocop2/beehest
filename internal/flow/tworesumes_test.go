@@ -26,7 +26,7 @@ type rowLife struct {
 	before func()
 }
 
-func (l *rowLife) Claim(ctx context.Context, project, item string) (string, error) {
+func (l *rowLife) Claim(ctx context.Context, project, item, _ string) (string, error) {
 	if before := l.before; before != nil {
 		l.before = nil
 		before()
@@ -61,7 +61,12 @@ func resumerOf(t *testing.T, rig *agentRig) *resumer {
 
 	client := rig.h.client(t, testVersion)
 
-	rows, err := local.Open(t.Context(), sameDatabase(t, rig.h.opts.Database), rig.h.opts.StateDir, testProject, time.Now)
+	database := rig.h.opts.Database
+	if database.Postgres() {
+		database = sameDatabase(t, database)
+	}
+
+	rows, err := local.Open(t.Context(), database, rig.h.opts.StateDir, testProject, time.Now)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, rows.Close()) })
 

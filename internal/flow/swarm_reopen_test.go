@@ -211,12 +211,12 @@ type claimSometimes struct {
 	off  *atomic.Bool
 }
 
-func (c claimSometimes) Claim(ctx context.Context, project, item string) (string, error) {
+func (c claimSometimes) Claim(ctx context.Context, project, item, key string) (string, error) {
 	if item == c.item && c.off.Load() {
 		return "", errFake
 	}
 
-	return c.fakeLifecycle.Claim(ctx, project, item)
+	return c.fakeLifecycle.Claim(ctx, project, item, key)
 }
 
 func TestSpawnGather_AResumeThatFailsOnTheSecondChildLeavesTheParentAndLetsTheFirstRun(t *testing.T) {
@@ -251,26 +251,25 @@ func TestSpawnGather_AResumeThatFailsOnTheSecondChildLeavesTheParentAndLetsTheFi
 		return nil
 	}
 
-	engine := h.engine(t)
+	var off atomic.Bool
+
+	engine := h.engineWith(t, func(e *Engine) { e.deps.Lifecycle = claimSometimes{h.life, "22", &off} })
+	client := h.client(t, testVersion)
+
 	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`fail = "raise", `)), modeOff())
 	require.ErrorContains(t, err, "item 21 did not finish")
 	require.Equal(t, dbos.WorkflowStatusError, childStatus(t, engine, "21"))
 	require.Equal(t, dbos.WorkflowStatusCancelled, childStatus(t, engine, "22"))
 
-	var off atomic.Bool
-
 	off.Store(true)
-
-	deps := ReleaseDeps{Lifecycle: claimSometimes{h.life, "22", &off}, Trees: h.trees, Clock: clock{Release: time.Second}}
-	client, err := OpenClient(t.Context(), h.opts, deps)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, client.Close()) })
-
 	failing.Store(false)
 
-	// The claim of the second child fails after the first child was reopened with its fresh claim.
-	require.ErrorIs(t, client.Resume(testItem), errFake)
-	assert.Equal(t, dbos.WorkflowStatusError, childStatus(t, engine, testItem), "the parent is not rewound")
+	// The claim of the second child fails after the run opened the first child again with its fresh claim.
+	require.NoError(t, client.Resume(testItem))
+
+	last := acc933Last(t, engine, run.terminal)
+	require.ErrorContains(t, last.Status.Error, "open the run of item 22 again")
+	assert.Equal(t, dbos.WorkflowStatusError, childStatus(t, engine, testItem), "the parent fails")
 	assert.Equal(t, dbos.WorkflowStatusCancelled, childStatus(t, engine, "22"), "the child that did not reopen stays canceled")
 
 	waitOn(t, condition(func() bool { return childStatus(t, engine, "21") == dbos.WorkflowStatusSuccess }))

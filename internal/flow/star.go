@@ -31,7 +31,7 @@ const stepsVersion = "star30"
 func (e *Engine) runStar(ctx dbos.Context, in ItemInput, opened opening, treeStart string) (ItemResult, error) {
 	started := in.Files
 
-	sources, ended, err := e.openPinned(ctx, &in)
+	sources, from, err := e.openPinned(ctx, &in)
 	if err != nil {
 		return ItemResult{}, err
 	}
@@ -45,26 +45,31 @@ func (e *Engine) runStar(ctx dbos.Context, in ItemInput, opened opening, treeSta
 		return ItemResult{}, fmt.Errorf("read the fields of item %s: %w", in.Item, err)
 	}
 
-	return e.playScript(&script{e: e, ctx: ctx, in: in, keptAgents: ended, login: opened.login, foreignHost: opened.foreignHost, treeStart: treeStart, severity: severityOfItem(fields), counts: map[string]int{}, places: map[callPlace]int{}, fileChanged: !slices.Equal(started, in.Files)}, sources, fields)
+	return e.playScript(&script{e: e, ctx: ctx, in: in, keptAgents: from.ended, children: e.childOpener(from), login: opened.login, foreignHost: opened.foreignHost, treeStart: treeStart, severity: severityOfItem(fields), counts: map[string]int{}, places: map[callPlace]int{}, fileChanged: !slices.Equal(started, in.Files)}, sources, fields)
 }
 
 // openPinned opens the files that the run replays against and sets them as the pin of in. The run plays the pin in force from here on, so a child that spawn starts copies that pin, not the one of the input.
-// It also returns what the resumes of the run kept of its agent runs, which the same row holds.
+// It also returns the rest of what the row of the run holds from its resumes.
 // A file that changed since the pin refuses the run, and the error names the command that adopts the file.
-func (e *Engine) openPinned(ctx dbos.Context, in *ItemInput) (*workflow.Sources, endedAgents, error) {
-	pin, ended, err := e.pinInForce(ctx, *in)
+func (e *Engine) openPinned(ctx dbos.Context, in *ItemInput) (*workflow.Sources, resumed, error) {
+	from, err := e.pinInForce(ctx, *in)
 	if err != nil {
-		return nil, nil, err
+		return nil, resumed{}, err
 	}
 
-	in.Files = pin
+	in.Files = from.files
 
 	sources, err := workflow.Open(in.File, in.Files)
 	if err != nil {
-		return nil, nil, fileRefusal{fmt.Errorf("%w. %s", err, newFileStep(workflowID(ctx), in.Item))}
+		return nil, resumed{}, fileRefusal{fmt.Errorf("%w. %s", err, newFileStep(workflowID(ctx), in.Item))}
 	}
 
-	return sources, ended, nil
+	return sources, from, nil
+}
+
+// childOpener returns the opener of the children of a run, from what the row of the run holds.
+func (e *Engine) childOpener(from resumed) *childOpener {
+	return &childOpener{client: e.asClient(), clock: e.deps.Clock, note: from.note, files: from.files, started: map[string]bool{}}
 }
 
 // itemFields reads the fields of an item from the tracker. A round item has no tracker issue, so it gets its id and its stream, empty for a round with no streams, and no read.
@@ -250,7 +255,7 @@ func (s *script) predeclared() starlark.StringDict {
 	for _, name := range s.e.registry.Names() {
 		def, _ := s.e.registry.Builtin(name)
 
-		out[name] = starlark.NewBuiltin(name, func(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		out[name] = starlark.NewBuiltin(name, noStepInCheck(func(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 			return s.traced(thread, b, kwargs, func() (starlark.Value, error) {
 				if def.NeedsRepository {
 					if err := s.refuseWithoutRepository(b, kwargs, def.ExemptKeyword); err != nil {
@@ -260,7 +265,7 @@ func (s *script) predeclared() starlark.StringDict {
 
 				return def.Call(s, b, args, kwargs)
 			})
-		})
+		}))
 	}
 
 	return out

@@ -80,7 +80,7 @@ func TestMain(m *testing.M) {
 		fakeHold()
 	}
 
-	testscript.Main(m, map[string]func(){"beehest": e2eBeehest, "beehestreal": e2eReal, "beehestswarm": e2eSwarm, "beehestround": e2eRound, "beehestprompt": e2ePrompt})
+	testscript.Main(m, map[string]func(){"beehest": e2eBeehest, "beehestmain": main, "beehestreal": e2eReal, "beehestswarm": e2eSwarm, "beehestround": e2eRound, "beehestprompt": e2ePrompt})
 }
 
 // e2eBeehest is the beehest command of the scripts. It matches main, with the fake collaborators.
@@ -278,7 +278,7 @@ func (f e2eFiles) event(name, item string) error {
 	return errJoin(err, log.Close())
 }
 
-func (f e2eFiles) Claim(_ context.Context, _, item string) (string, error) {
+func (f e2eFiles) Claim(_ context.Context, _, item, _ string) (string, error) {
 	return "owner", f.event("claim", item)
 }
 
@@ -744,9 +744,9 @@ if [ "$step" = domain ]; then
 fi
 if [ "$step" = plan ]; then
   if [ -e new-behavior ]; then
-    printf '{"regressions":"0","new_behavior":"%s"}\n' "$(sed -n 1p new-behavior)" > "$(field write)"
+    printf '{"regressions":"0","new_behavior":"%s","hold":"","acceptance_script":""}\n' "$(sed -n 1p new-behavior)" > "$(field write)"
   else
-    printf '{"regressions":"0"}\n' > "$(field write)"
+    printf '{"regressions":"0","hold":"","acceptance_script":""}\n' > "$(field write)"
   fi
 fi
 if [ "$step" = design ]; then
@@ -933,8 +933,20 @@ func writeE2EFile(path string, file e2eFile) error {
 	return os.WriteFile(path, []byte(file.text), e2eFileMode)
 }
 
+// takeStopSignals gives the beehest of a script the default SIGINT and SIGHUP, also when the test process was started with one of them ignored.
+func takeStopSignals() {
+	exectest.TakeInterrupt()
+
+	if signal.Ignored(syscall.SIGHUP) {
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
+	}
+}
+
 // e2eSetup writes the config folder and the fake claude into the work folder of a script.
 func e2eSetup(env *testscript.Env) error {
+	takeStopSignals()
+	e2eSetEnd(env)
+
 	work := env.WorkDir
 
 	example, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
@@ -1055,10 +1067,16 @@ func cmdWaitStep(ts *testscript.TestScript, neg bool, args []string) {
 		ts.Fatalf("usage: waitstep <path> <text>")
 	}
 
-	path := ts.MkAbs(args[0])
-	w := e2eLineWait(ts, path, args[1])
+	e2eRunWait(ts, neg, e2eStepWait(ts, ts.MkAbs(args[0]), args[1]))
+}
+
+// e2eStepWait is the wait of waitstep: its guard is a window of e2eWait with no new step.
+func e2eStepWait(ts *testscript.TestScript, path, text string) e2eWaiting {
+	w := e2eLineWait(ts, path, text)
+	w.bound = e2eWait
 	w.steps = func() int { return len(linesWith(path, " step ")) }
-	e2eRunWait(ts, neg, w)
+
+	return w
 }
 
 // e2eLineWait is the wait for a line of the file that holds the text.

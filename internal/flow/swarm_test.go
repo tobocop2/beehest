@@ -702,12 +702,12 @@ type claimFails struct {
 	item string
 }
 
-func (c claimFails) Claim(ctx context.Context, project, item string) (string, error) {
+func (c claimFails) Claim(ctx context.Context, project, item, key string) (string, error) {
 	if item == c.item {
 		return "", errFake
 	}
 
-	return c.fakeLifecycle.Claim(ctx, project, item)
+	return c.fakeLifecycle.Claim(ctx, project, item, key)
 }
 
 // failedAgentSwarm runs agentSwarm to its failure and returns the engine.
@@ -728,13 +728,13 @@ func TestSpawnGather_AResumeThatCannotClaimTheFailedChildReportsItAndReopensNoth
 	t.Parallel()
 
 	h := newHarness(t)
-	engine := failedAgentSwarm(t, h)
+	require.NoError(t, failedAgentSwarm(t, h).Shutdown(t.Context()))
 
-	client, err := OpenClient(t.Context(), h.opts, ReleaseDeps{Lifecycle: claimFails{h.life, "21"}, Trees: h.trees, Clock: clock{Release: time.Second}})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	engine := h.engineWith(t, func(e *Engine) { e.deps.Lifecycle = claimFails{h.life, "21"} })
+	require.NoError(t, h.client(t, testVersion).Resume(testItem))
 
-	require.ErrorIs(t, client.Resume(testItem), errFake)
+	last := acc933Last(t, engine, run.terminal)
+	require.ErrorContains(t, last.Status.Error, "open the run of item 21 again")
 	assert.Equal(t, dbos.WorkflowStatusError, childStatus(t, engine, "21"), "the child stays failed")
 }
 
@@ -759,7 +759,13 @@ func TestSpawnGather_AResumeThatCannotReopenTheFailedChildGivesItsFreshClaimBack
 	require.NotEmpty(t, phases, "steps: %+v", steps)
 	require.NoError(t, dbos.DeleteWorkflows(engine.ctx, phases))
 
-	require.ErrorIs(t, client.Resume(testItem), errNoRow)
+	require.NoError(t, client.Resume(testItem))
+
+	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
+	require.NoError(t, err)
+	_, err = resultOfHandle(t, engine.ctx, handle)
+	require.ErrorContains(t, err, "open the run of item 21 again")
+	require.ErrorContains(t, err, errNoRow.Error())
 	assert.Contains(t, h.life.releasedBy(), "owner-21#2", "the fresh claim of the child is given back")
 }
 
@@ -768,7 +774,7 @@ func TestSpawnGather_AChildWhoseInputCannotBeReadTakesNoClaim(t *testing.T) {
 
 	client := newHarness(t).client(t, testVersion)
 
-	_, _, err := client.childClaim(dbos.WorkflowStatus{ID: "item-21-r1", Name: itemName, Input: "not json"})
+	err := client.reopenClaimed(t.Context(), dbos.WorkflowStatus{ID: "item-21-r1", Name: itemName, Input: "not json"})
 
 	require.ErrorContains(t, err, "read the input of run item-21-r1")
 }

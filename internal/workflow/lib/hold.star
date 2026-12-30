@@ -5,53 +5,73 @@
 # The most times that one lane may hold an item and be answered, before the run refuses. VOID_ASKS in review_fix.star is a different bound: it counts the owner questions about a void gate.
 HOLD_ASKS = 3
 
-def _text(value, what):
-    """The trimmed text of a field of the note. A field that is not text, or that is blank, is refused with the name of the field."""
-    if type(value) != "string" or value.strip() == "":
-        fail("REFUSE: the hold note has no %s. Write the question, at least two options and a recommendation, each as non-blank text." % what)
-    return value.strip()
+def _blank(value):
+    return type(value) != "string" or value.strip() == ""
 
-def _decode(raw):
-    """The note as a dict. Text that is not JSON, and JSON that is not an object, are refused with the start of the text."""
-    decoded = json.decode(raw, default = ("invalid",))
-    if type(decoded) != "dict":
-        points = list(raw.codepoints())
-        shown = raw if len(points) <= 200 else "".join(points[:200]) + "..."
-        fail("REFUSE: the hold note is not a JSON object: %r. Write an object with the keys question, options and recommendation." % shown)
-    return decoded
+def _no_field(what):
+    return "the hold note has no %s. Write the question, at least two options and a recommendation, each as non-blank text." % what
 
-def _options(note):
-    """The list of options of the note: at least two, each non-blank text, no text twice."""
-    options = note.get("options")
+def _options_problem(options):
+    """Why the list of options is wrong: it needs at least two, each non-blank text, no text twice. An empty text for a good list."""
     if type(options) != "list" or len(options) < 2:
-        fail("REFUSE: the hold note has fewer than two options. A hold with one option asks the owner nothing.")
-    texts = [_text(option, "option %d" % (n + 1)) for n, option in enumerate(options)]
+        return "the hold note has fewer than two options. A hold with one option asks the owner nothing."
+    for n, option in enumerate(options):
+        if _blank(option):
+            return _no_field("option %d" % (n + 1))
+    texts = [option.strip() for option in options]
     for n, text in enumerate(texts):
         if text in texts[:n]:
-            fail("REFUSE: the hold note repeats option %d as option %d. Write options that differ." % (texts.index(text) + 1, n + 1))
-    return texts
+            return "the hold note repeats option %d as option %d. Write options that differ." % (texts.index(text) + 1, n + 1)
+    return ""
+
+def _note_problem(raw):
+    """Why the text is no note: it must be one JSON object with a question, options and a recommendation. An empty text for a good note."""
+    note = json.decode(raw, default = ("invalid",))
+    if type(note) != "dict":
+        points = list(raw.codepoints())
+        shown = raw if len(points) <= 200 else "".join(points[:200]) + "..."
+        return "the hold note is not a JSON object: %r. Write an object with the keys question, options and recommendation." % shown
+    if _blank(note.get("question")):
+        return _no_field("question")
+    problem = _options_problem(note.get("options"))
+    if problem:
+        return problem
+    return _no_field("recommendation") if _blank(note.get("recommendation")) else ""
+
+def hold_check(result):
+    """The output_check of an agent step that may write a hold note in its output hold. Returns why hold_item would refuse the note, or an empty text for a good note and for no note.
+    With this check the step corrects a wrong note in its own session."""
+    if result.hold == "":
+        return ""
+
+    problem = _note_problem(result.hold)
+    return "REFUSE: " + problem if problem else ""
 
 def asked_people(people, id):
     """The keywords of a wait that only `people` can answer, each with a comment on the issue `id`. One answer is enough. An empty list gives no keyword, so the wait takes an answer with no name."""
     return {"to": people, "via": int(id)} if people else {}
 
-def hold_item(name, id, raw, forbid_text = [], shown = "", people = []):
+def hold_item(name, id, raw, forbid_text = [], shown = "", people = [], key = "hold-note"):
     """Puts the item on hold with the note that an agent wrote, waits for an answer, and returns a struct with note (the text of the note), answer (the option that a person chose) and by (who chose it).
 
     by holds the names whose answer the forge proved, joined with commas. It is empty when the record names nobody, and then a caller must not say who answered.
     people lists the logins that may answer, each with a comment on the issue id. It is empty for a wait that takes an answer from `beehest answer`, which records no name.
 
     raw is the JSON text of one object with the keys question, options (a list of at least two different texts) and recommendation. A note that lacks one of them is refused
-    with an error that names the field, and then the call writes no comment and no status. A good note is written with item_comment under the key hold-note.
+    with an error that names the field, and then the call writes no comment and no status. A good note is written with item_comment under key. A run writes one comment for each key, so a caller that asks more than once gives each question its own key.
     The call then waits with the options as choices, and an answer that is no option is refused. The wait sets the status hold when it is open and takes an answer, so status shows the question and the choices as soon as the item reads hold. After the answer it sets the status open, so the next guard read does not stop the run.
     name makes the step names of the call unique. forbid_text is passed to item_comment.
     shown is the text of the comment when it is not empty: the note is still checked, but the comment holds `shown` and not the note. The call still returns the text of the note.
     With no people, the comment ends with the command that answers with the number of an option.
     """
-    note = _decode(raw)
-    question = _text(note.get("question"), "question")
-    options = _options(note)
-    recommendation = _text(note.get("recommendation"), "recommendation")
+    problem = _note_problem(raw)
+    if problem:
+        fail("REFUSE: " + problem)
+
+    note = json.decode(raw)
+    question = note["question"].strip()
+    options = [option.strip() for option in note["options"]]
+    recommendation = note["recommendation"].strip()
 
     lines = ["Needs the owner: " + question, "", "Options:"]
     lines += ["%d. %s" % (n + 1, option) for n, option in enumerate(options)]
@@ -60,7 +80,7 @@ def hold_item(name, id, raw, forbid_text = [], shown = "", people = []):
 
     # A wait that asks people takes its answer from their comment, so only a wait with no people names the command.
     how = "" if people else "\n\nTo answer, run: beehest answer %s <number of the option>" % id
-    item_comment(name = name + "-note", id = id, key = "hold-note", text = (shown if shown != "" else text) + how, forbid_text = forbid_text)
+    item_comment(name = name + "-note", id = id, key = key, text = (shown if shown != "" else text) + how, forbid_text = forbid_text)
     ruling = wait(text, name = name + "-answer", choices = options, holds = id, **asked_people(people, id))
     item_status(name = name + "-open", id = id, status = "open")
     return struct(note = text, answer = ruling.answer, by = ", ".join(sorted(ruling.verified or {})))

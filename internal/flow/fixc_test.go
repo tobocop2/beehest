@@ -85,7 +85,7 @@ func TestClient_DropClaimGivesNothingBackWhenResumeTookNoClaim(t *testing.T) {
 	harness := newHarness(t)
 	client := harness.client(t, testVersion)
 
-	require.NoError(t, client.dropClaim(testProject, testItem, "run-12", ""))
+	require.NoError(t, client.dropClaim(t.Context(), testProject, testItem, "run-12", ""))
 	assert.Empty(t, harness.life.releasedBy())
 }
 
@@ -96,7 +96,7 @@ func TestClient_DropClaimRemovesTheTokenResumeSavedSoNoPhaseWaitsForAReopenThatF
 	client := harness.client(t, testVersion)
 
 	require.NoError(t, saveOwner(client.dir, "run-12", "owner-12"))
-	require.NoError(t, client.dropClaim(testProject, testItem, "run-12", "owner-12"))
+	require.NoError(t, client.dropClaim(t.Context(), testProject, testItem, "run-12", "owner-12"))
 
 	saved, err := savedOwner(client.dir, "run-12")
 	require.NoError(t, err)
@@ -128,7 +128,7 @@ func TestClient_DropClaimStopsWaitingForATrackerThatHangs(t *testing.T) {
 
 	done := make(chan error, 1)
 
-	go func() { done <- client.dropClaim(testProject, testItem, "run-12", "owner-12") }()
+	go func() { done <- client.dropClaim(t.Context(), testProject, testItem, "run-12", "owner-12") }()
 
 	require.ErrorContains(t, receive(t, done), "deadline exceeded")
 }

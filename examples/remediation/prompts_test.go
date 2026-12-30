@@ -111,7 +111,7 @@ func designRules() []rule {
 		{"design_rules", "every context that must NOT change", []string{plan}},
 		{"design_rules", "the CI's own checks with the CI's base", []string{plan}},
 		{"design_rules", "Use a generator for the inputs, and an oracle that is not the code under test", []string{plan}},
-		{"design_rules", "Report the script path", []string{plan}},
+		{"design_rules", "Report the result at the base", []string{plan}},
 		{"design_rules", "write the expected-behavior table first", []string{plan}},
 		{"design_rules", "Report each cell where the issue leaves the answer open", []string{plan}},
 		{"design_rules", "Write the paths of the harness and of the build of the base into the same file", []string{plan}},

@@ -75,13 +75,21 @@ func (r *staleRig) ends(t *testing.T, id string) error {
 	return err
 }
 
-// refused resumes the run with no flag and waits until the store holds the refusal of the run and of each child named.
+// refused resumes the run with no flag, waits until the store holds its refusal, and requires that each child named keeps its earlier failure.
 func (r *staleRig) refused(t *testing.T, children ...string) {
 	t.Helper()
 	require.NoError(t, r.client.Resume(testItem))
 
-	for _, id := range append([]string{testRun}, children...) {
-		require.ErrorContains(t, r.ends(t, id), "changed since the run started", "the run %s", id)
+	require.ErrorContains(t, r.ends(t, testRun), "changed since the run started")
+
+	for _, id := range children {
+		if id == testRun {
+			continue
+		}
+
+		err := r.ends(t, id)
+		require.Error(t, err, "the run %s", id)
+		require.NotContains(t, err.Error(), "changed since the run started", "the refused run reaches no start, so it opens no child: %s", id)
 	}
 }
 
@@ -155,7 +163,7 @@ func TestResumeStale_AFailedChildRunsOnTheNewFile(t *testing.T) {
 	}
 }
 
-// staleCases are the flows with more than one start of a child. refused are the runs that store the refusal of a plain resume.
+// staleCases are the flows with more than one start of a child. refused are the children that a refused plain resume leaves as they ended.
 var staleCases = map[string]struct {
 	body    string
 	fails   map[string]int
@@ -671,7 +679,7 @@ func TestResumeStale_AStoreThatFailsStopsTheResume(t *testing.T) {
 			do    func() error
 		}{
 			"read the children of " + testRun:                       {&forkFault{failList: 1}, func() error { return client.reopen(testRun) }},
-			"reopen the child " + runs[0] + " of " + testRun:        {&forkFault{failList: 2}, func() error { return client.reopen(testRun) }},
+			"read workflow " + testRun:                              {&forkFault{failList: 2}, func() error { return client.reopen(testRun) }},
 			"list the children of run " + testRun:                   {&forkFault{failList: 1}, func() error { return client.pinEnded(testItem, last, pin) }},
 			"pin the workflow file for run " + testRun + ": no pin": {&forkFault{set: errors.New("no pin")}, func() error { return client.pinEnded(testItem, last, pin) }},
 		} {

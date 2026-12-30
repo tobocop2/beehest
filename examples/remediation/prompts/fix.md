@@ -182,6 +182,7 @@ silently discards other uncommitted edits.
 **Run the skills in order.** `{{ skill "plan-vs-conventions" }}` for a change past one file, `{{ skill "cross-cutting-api-change" }}` for a new variant, field or entry point, then `{{ skill .facts.vars.review_skill }}` iterated to zero before the gate, with the round count in the report.
 **`{{ skill .facts.vars.review_skill }}` is the floor of every lane, never the whole answer.** Choose the other skills from what the item is, not from habit: a change of output, of a dependency floor or of a harness each asks for more.
 **A ruling of the owner binds the item.** Read the rulings file that the run names. Never reverse a ruling: if you think that it is wrong, write the output `hold` with your evidence and stop.
+**An answer of a person binds the item too.** The key `answers` of the data file {{ .data_file }}, when it is there, holds each question of this run with its answer. Read it and follow it.
 
 ## Project rules
 
@@ -227,7 +228,7 @@ Write it to {{ .output_file }} as JSON, as a text, for example `{"report":"# Rep
 
 **The open findings are a ledger.** The data file {{ .data_file }} holds the key `ledger`: the findings that are open, each with `id`, `path`, `severity`, `text`, `state` and `reason`. Read it with `jq .ledger`.
 **Write the output `resolved` as a text that holds a JSON list of ids**: the ids of the findings that you fixed. Write `[]` when you fixed none. The next review decides: a finding that it still lists is open.
-**Write the output `wontfix` as a text that holds a JSON list of objects** with the text keys `id` and `reason`: each finding that you will not fix, with the reason. The reason is not empty. The owner reads it at the end of the loop, in a public comment, so it holds no private text of a comment. Write `[]` when there is none. For example: `{"report":"# Report\n...","uncaused":"[]","hold":"","resolved":"[\"f-1\"]","wontfix":"[{\"id\":\"f-2\",\"reason\":\"the cost is higher than the gain\"}]","pr_title":"","pr_text":""}`. An id that the ledger does not hold stops the item.
+**Write the output `wontfix` as a text that holds a JSON list of objects** with the text keys `id` and `reason`: each finding that you will not fix, with the reason. The reason is not empty. The owner reads it at the end of the loop, in a public comment, so it holds no private text of a comment. Write `[]` when there is none. For example: `{"report":"# Report\n...","uncaused":"[]","hold":"","resolved":"[\"f-1\"]","wontfix":"[{\"id\":\"f-2\",\"reason\":\"the cost is higher than the gain\"}]","pr_title":"","pr_text":""}`. The step refuses an id that the ledger does not hold, and asks you to correct it.
 
 **Write the output `uncaused` as a text that holds a JSON list.** Each gate red that your change did not cause is one entry: a red that the base has too and that no hunk of yours touches. Write `[]` when there is none.
 The run files one item for each id before the merge. An entry has the fields `id` (words in lower case joined by hyphens, the same for the same red), `title`, `body`, `found` (the commit and the exact command), `severity` (`P0` to `P3`) and `operator` (`true` when an operator hits it in normal use).

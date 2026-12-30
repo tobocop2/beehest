@@ -154,7 +154,7 @@ func (c *Claims) free(ctx context.Context, me, item string) error {
 	return nil
 }
 
-// Take claims the item for the owner. Another live holder is a refusal with code 3.
+// Take claims the item for the owner. Another live holder is a refusal with code 3. A take by the holder renews its lease.
 func (c *Claims) Take(ctx context.Context, owner, item string) error {
 	me, err := checked(owner, item)
 	if err != nil {
@@ -167,12 +167,29 @@ func (c *Claims) Take(ctx context.Context, owner, item string) error {
 	}
 
 	if len(holders) == 1 && holders[0] == me {
-		say(c.out, "#"+item+" already held by you")
-
-		return nil
+		renewed, err := c.renew(ctx, me, item)
+		if err != nil || renewed {
+			return err
+		}
 	}
 
 	return c.claimRow(ctx, me, item)
+}
+
+// renew renews the lease of an item that the owner already holds, so that a take gives a whole lease each time. It reports false when the claim went since the read.
+func (c *Claims) renew(ctx context.Context, me, item string) (bool, error) {
+	err := c.rows.Beat(ctx, me)
+	if errors.Is(err, model.ErrNoClaim) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, fail(err)
+	}
+
+	say(c.out, "#"+item+" already held by you")
+
+	return true, nil
 }
 
 // claimRow takes the row. When another holder wins, it asks the claim store to reclaim the row once, which frees it only if the lease of that holder ended, and takes again.

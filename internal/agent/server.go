@@ -114,16 +114,17 @@ type serving struct {
 	onServed   func(open func(context.Context) ([]string, error))
 }
 
-// started is a process of a run that a goroutine waits for: done closes when it ended, and stop is the stop of its starter.
+// started is a process of a run that a goroutine waits for: done closes when it ended, stop is the stop of its starter, and kill kills what is left of it.
 type started struct {
 	cmd  *exec.Cmd
 	done chan struct{}
 	stop func() string
+	kill func()
 }
 
 // waited returns the process that cmd started, with a goroutine that waits for it.
-func waited(cmd *exec.Cmd, stop func() string) started {
-	s := started{cmd: cmd, done: make(chan struct{}), stop: stop}
+func waited(ctx context.Context, cmd *exec.Cmd, stop func() string) started {
+	s := started{cmd: cmd, done: make(chan struct{}), stop: stop, kill: func() { killLeftovers(ctx, cmd) }}
 
 	go func() { _ = cmd.Wait(); close(s.done) }() //nolint:errcheck // the exit code is read from the process state
 
@@ -132,7 +133,7 @@ func waited(cmd *exec.Cmd, stop func() string) started {
 
 // end kills what is left of the process, waits for it, stops what its start made and returns the note of that stop.
 func (s started) end() string {
-	killLeftovers(s.cmd)
+	s.kill()
 	<-s.done
 
 	return s.stop()
@@ -280,7 +281,7 @@ func (s serving) serve(ctx context.Context, c confinement, cmd *exec.Cmd, port i
 
 	report(s.onStart, child, c.scope)
 
-	return waited(child, stop), nil
+	return waited(ctx, child, stop), nil
 }
 
 // listen starts the server on port and waits until it listens. It returns the server that runs, or the server that exited before it listened, or an error. It

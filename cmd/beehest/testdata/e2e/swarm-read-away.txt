@@ -1,0 +1,39 @@
+# The remote does not answer the read of the branch of a task. The swarm reads five times, and then the run fails and names the remote and the branch.
+# When the remote is back, a fork from the step of the read reads again and lands the task.
+isolate
+swarmfakes
+subst away-git
+exec cp away-git fake/git
+chmod 755 fake/git
+
+exec beehestswarm item add swarm swarm-1 --title 'The swarm' --body-file backlog.txt
+! exec beehestswarm run swarm-1 swarm --workflow swarm/workflow.star
+stderr 'fail: cannot read the branch swarm-2 of .*remote\.git$'
+
+grep -count=5 '^read$' reads.log
+! exists forge/calls.log
+
+exec beehestswarm status item-swarm-1-r1
+stdout 'command:head-0-swarm-2#2'
+cp backlog.txt remote-is-back
+exec beehestswarm fork item-swarm-1-r1 --from 'command:head-0-swarm-2#2'
+exec beehestswarm run swarm-1 swarm --workflow swarm/workflow.star
+grep -count=1 '^MergePR ' forge/calls.log
+exec git --git-dir=remote.git show main:a.txt
+
+-- away-git --
+#!/bin/sh
+# The git of this script. A command step runs in a folder of its own, so only the branch read of the workflow is counted and fails.
+case "$PWD $1 $3" in
+*/beehest-command-*' ls-remote refs/heads/swarm-2')
+	echo read >> '@WORK@/reads.log'
+	if [ ! -e '@WORK@/remote-is-back' ]; then
+		echo 'fatal: unable to access the remote' >&2
+		exit 128
+	fi
+	;;
+esac
+PATH=${PATH#*:}
+exec git "$@"
+-- backlog.txt --
+P0	one	a.txt

@@ -269,37 +269,23 @@ func eachUnknownHasRow(lines []StepLine, unpriced []ledger.Unpriced) bool {
 // unpricedOfChain lists the executions with no cost of the run and of each run that it was forked from, up to the first run. A fork copies the records of its origin, and no row of the ledger.
 // The walk ends at a run that the store does not hold. Its executions have no records to prove a model, and the calls copied from it have no execution here, so the unknown cost stays.
 func (e *Engine) unpricedOfChain(id string) ([]ledger.Unpriced, error) {
+	line, err := forkLine(e.store(), id)
+	if err != nil {
+		return nil, err
+	}
+
 	var all []ledger.Unpriced
 
-	for run := id; run != ""; {
-		origin, err := e.originOf(run)
-		if err != nil {
-			return nil, err
-		}
-
+	for _, run := range line {
 		unpriced, err := e.ledger.UnpricedOfRun(e.ctx, run)
 		if err != nil {
 			return nil, err
 		}
 
-		all, run = append(all, unpriced...), origin
+		all = append(all, unpriced...)
 	}
 
 	return all, nil
-}
-
-// originOf returns the run that the run was forked from, or "" when it is no fork or the store does not hold it.
-func (e *Engine) originOf(run string) (string, error) {
-	rows, err := e.store().List(dbos.WithFilterWorkflowIDs(run))
-	if err != nil {
-		return "", fmt.Errorf("read the run %s: %w", run, err)
-	}
-
-	if len(rows) == 0 {
-		return "", nil
-	}
-
-	return rows[0].ForkedFrom, nil
 }
 
 // overCap is the stop of an agent step that may not start under a cap, or nil when it may. A sum that holds a cost that cannot be read fails the step instead:

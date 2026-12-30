@@ -3,6 +3,7 @@ package flow
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -296,7 +297,7 @@ func (c *Client) addProgress(row dbos.WorkflowStatus, info *RunInfo) error {
 		info.Now, info.Try = "", 0
 	}
 
-	return readErr
+	return errors.Join(readErr, c.addClaimWait(row, &info.RunProgress))
 }
 
 // details adds what the run shows besides its state. An open run shows its question and its merge state; a finished run shows its result.
@@ -521,13 +522,13 @@ func (c *Client) resumeRun(item string) (string, error) {
 
 // claimAndReopen puts the run back to work under a fresh claim, while probe.lock is held. The run replays its recorded claim step, whose claim was released, so the claim comes first.
 func (c *Client) claimAndReopen(item string, last run) error {
-	project, owner, err := c.takeClaim(item, last)
+	project, owner, err := c.takeClaim(context.Background(), item, last)
 	if err != nil {
 		return err
 	}
 
 	if err := c.reopenRun(last); err != nil {
-		return errors.Join(err, c.dropClaim(project, item, last.Status.ID, owner))
+		return errors.Join(err, c.dropClaim(context.Background(), project, item, last.Status.ID, owner))
 	}
 
 	return nil
@@ -535,15 +536,15 @@ func (c *Client) claimAndReopen(item string, last run) error {
 
 // dropClaim gives back a claim that Resume took for run id, when the run did not reopen, and removes the token it saved: a gate waits for the reopen of a run that has one.
 // An empty owner means Resume took none.
-func (c *Client) dropClaim(project, item, id, owner string) error {
+func (c *Client) dropClaim(ctx context.Context, project, item, id, owner string) error {
 	if owner == "" {
 		return nil
 	}
 
-	ctx, cancel := c.give.limit(context.Background())
+	bound, cancel := c.give.limit(context.WithoutCancel(ctx))
 	defer cancel()
 
-	return errors.Join(c.give.Lifecycle.Release(ctx, project, item, owner), dropOwner(c.dir, id, owner))
+	return errors.Join(c.give.Lifecycle.Release(bound, project, item, owner), dropOwner(c.dir, id, owner))
 }
 
 // requireResumable refuses a run that is not canceled or failed, and a run that another version of beehest started.
@@ -581,7 +582,7 @@ func (c *Client) reopenRun(last run) error {
 // takeClaim takes a fresh claim on the item of a run and saves its token for the run. The run reads that token in place of the recorded one.
 // A run whose claim step has no result takes no claim here: the step runs again and claims, so the owner is empty.
 // Another resume can have run the run to its end since last was read, and that end frees the claim. So the run is read again once the claim is held, and a run that changed gives the claim back.
-func (c *Client) takeClaim(item string, last run) (project, owner string, err error) {
+func (c *Client) takeClaim(ctx context.Context, item string, last run) (project, owner string, err error) {
 	project, err = last.project()
 	if err != nil {
 		return "", "", err
@@ -589,7 +590,7 @@ func (c *Client) takeClaim(item string, last run) (project, owner string, err er
 
 	recorded, err := recordedClaim(c.flow, last.Status.ID)
 	if err == nil && recorded != "" {
-		owner, err = c.claimFresh(project, item, last.Status.ID, "beehest resume "+item)
+		owner, err = c.claimFresh(ctx, project, item, last.Status.ID, "beehest resume "+item)
 	}
 
 	if err != nil {
@@ -597,7 +598,7 @@ func (c *Client) takeClaim(item string, last run) (project, owner string, err er
 	}
 
 	if err := c.requireSameEnd(last.Status); err != nil {
-		return project, "", errors.Join(err, c.dropClaim(project, item, last.Status.ID, owner))
+		return project, "", errors.Join(err, c.dropClaim(ctx, project, item, last.Status.ID, owner))
 	}
 
 	return project, owner, nil
@@ -605,17 +606,17 @@ func (c *Client) takeClaim(item string, last run) (project, owner string, err er
 
 // claimFresh takes the claim under a timeout and saves its token for the run. A token that cannot be saved is given back.
 // again is the command that the error tells the owner to run once the claim is free.
-func (c *Client) claimFresh(project, item, id, again string) (string, error) {
-	ctx, cancel := c.give.limit(context.Background())
+func (c *Client) claimFresh(ctx context.Context, project, item, id, again string) (string, error) {
+	bound, cancel := c.give.limit(context.WithoutCancel(ctx))
 	defer cancel()
 
-	owner, err := c.give.Lifecycle.Claim(ctx, project, item)
+	owner, err := c.give.Lifecycle.Claim(bound, project, item, rand.Text())
 	if err != nil {
 		return "", fmt.Errorf("%s of item %s: %w. If a canceled run holds the claim, the next beehest run frees it. Then run %s again", model.StepClaim, item, err, again)
 	}
 
 	if err := saveOwner(c.dir, id, owner); err != nil {
-		return "", errors.Join(err, c.dropClaim(project, item, id, owner))
+		return "", errors.Join(err, c.dropClaim(ctx, project, item, id, owner))
 	}
 
 	return owner, nil

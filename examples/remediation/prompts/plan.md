@@ -1,28 +1,42 @@
 ## This is a DESIGN lane: the rule and the acceptance script, no product code
 
-Write the rule of the item as an acceptance script, run it at the base, and commit the script with its
-recorded result. Change no product code. The script covers:
+Write the rule of the item as an acceptance script and run it at the base. Make no commit and change no file of the
+repository: you return the script as an output, and the implement lane commits it with the change. The script covers:
 
 - **every code path the item has** (each converter, each backend, the fast path and the slow path);
 - **every option mode**: each mode equals the base unless the item lists it as changed;
 - **every context that must NOT change**: each row again inside each such context, head equals base;
 - **the CI's own checks with the CI's base**.
 
-Use a generator for the inputs, and an oracle that is not the code under test. Report the script path,
-the result path, the number of inputs and the rows that are red at the base.
+Use a generator for the inputs, and an oracle that is not the code under test. Report the result at the base,
+the number of inputs and the rows that are red at the base.
 
 **When several outputs, formats, routes or settings render the changed value by different rules, write
 the expected-behavior table first.** One row for each input, output and setting: the value at the
 base, and beside it the value expected at the head. Take the expected column from the issue and from
 what the base does. A cell that the issue does not name keeps its base value. Put the table under
 `## Expected behavior` in the rulings file of the item, and make the script print one row for each cell.
-Report each cell where the issue leaves the answer open, and do not choose: that is an owner question.
+Report each cell where the issue leaves the answer open, and do not choose: that is an owner question, so write the output `hold`.
 Write the paths of the harness and of the build of the base into the same file: every later lane of
 the item uses them.
 
 **The design lane names each new test and shows it red at the base before fix round 1.** For an item that adds behavior, write the name of each new test in the plan, run it at the base, and report the red line.
 **A diagnosis is a hypothesis until its probe runs.** When the plan names a cause, write a probe for it and run the probe before you finish the plan.
 A probe that refutes the cause sends the item back to diagnosis: drop that cause and diagnose again. If the diagnosis stays open, name the refuted probe and your evidence at the top of the plan, so that the implement lane writes the output `hold`.
+
+## The script is an output
+
+**Write the whole text of the acceptance script as the output `acceptance_script`**, or an empty text when the item needs none.
+The implement lane saves it in the repository and commits it, so it is public: it holds no private name, no word of a comment and no path of your temporary folder.
+The plan itself does not repeat the script.
+
+## When the plan needs the owner
+
+**Write the output `hold` when the item leaves an answer open that changes the work.** Ask one question at a time. A run takes three answers to the plan, and a fourth question ends the run, so ask first what changes the work the most. Write one JSON object with the keys `question`, `options` and `recommendation`.
+`options` is a list of at least two different texts, and `recommendation` names the option that you choose and why.
+A note with no recommendation, or with fewer than two options, fails the run. Every run writes the output `hold`: an empty text when you need no decision.
+After you write `hold`, stop: no code is written, the item goes on hold with your note, and the run waits for an answer. A person answers with one of your options, and the run resumes this session with the answer.
+When you ask a question, the output file needs only `hold`. The note is public: it holds no private name and no word of a comment.
 
 ## A proof-and-papers lane writes no source path
 
@@ -145,7 +159,7 @@ and anything OWED **by name**.
 Send no separate message with the report: the end-of-turn text goes to the orchestrator already.
 
 **Write the output `regressions` as a whole number.** Count only the regressions that are open at the head you plan from. It is the base of the regression count: the run compares the count of the last review with this one, and a rise holds the item. A count that is not a whole number holds the item too.
-Write it to {{ .output_file }} as JSON, as a text, for example `{"regressions":"0"}`.
+Write it to {{ .output_file }} as JSON, as a text, for example `{"regressions":"0","hold":"","acceptance_script":"..."}`.
 {{ if .ledger_dir }}
 **Write the output `new_behavior` as `yes` or `no`.** Write `yes` when the item adds a behavior that the product does not have now: a new option, route, output or rule. Write `no` for a fix of a behavior that exists. The run holds an item that writes `yes` back until a design lane for it is on record. Write it in the same file, for example `{"regressions":"0","new_behavior":"no"}`.
 {{ end }}

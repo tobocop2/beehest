@@ -131,9 +131,37 @@ func (w e2eWaiting) stateText() string {
 	return "; " + w.state()
 }
 
-// e2eWaitingFor is the wait of a script for a fact, with the guard of e2eWait.
+// e2eEndKey is the key of the script value that holds the time at which the script gives up its waits.
+type e2eEndKey struct{}
+
+// e2eEndShare is the share of the remaining time of the test that a script leaves. testscript stops a script when a tenth is left, so this leaves more.
+const e2eEndShare = 5
+
+// e2eSetEnd keeps, for the waits of a script, a time before the end of the test, so a wait that hangs fails with its state.
+func e2eSetEnd(env *testscript.Env) {
+	// The T of a script of testscript.Run is its *testing.T in a wrapper, which has the deadline of the test.
+	test, ok := env.T().(interface{ Deadline() (time.Time, bool) })
+	if !ok {
+		return
+	}
+
+	if end, limited := test.Deadline(); limited {
+		env.Values[e2eEndKey{}] = end.Add(-time.Until(end) / e2eEndShare)
+	}
+}
+
+// e2eEnd is the time at which the script gives up: near the end of the test, or after e2eWait when the test has no limit.
+func e2eEnd(ts *testscript.TestScript) time.Time {
+	if end, ok := ts.Value(e2eEndKey{}).(time.Time); ok {
+		return end
+	}
+
+	return time.Now().Add(e2eWait)
+}
+
+// e2eWaitingFor is the wait of a script for a fact, which lasts until the script gives up: a slow host does not end it.
 func e2eWaitingFor(ts *testscript.TestScript, what string, found func() bool) e2eWaiting {
-	return e2eWaiting{what: what, found: found, runs: e2eRunsFolder(ts.Getenv("TMPDIR")), bound: e2eWait, state: func() string { return e2eStatusText(ts) }}
+	return e2eWaiting{what: what, found: found, runs: e2eRunsFolder(ts.Getenv("TMPDIR")), bound: time.Until(e2eEnd(ts)), state: func() string { return e2eStatusText(ts) }}
 }
 
 // e2eRunsFolder is the folder, below the temporary folder of a script, where a run or serve process records its pid.

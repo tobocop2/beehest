@@ -302,23 +302,6 @@ func TestEngine_ARunStartedOutsideTheStoreIsRefusedBeforeItOpensAFile(t *testing
 	require.ErrorIs(t, err, errNoRow)
 }
 
-func TestClient_ResumeOnThisFileThatCannotReadTheRunsBelowDoesNotCancelTheRun(t *testing.T) {
-	t.Parallel()
-
-	h := newHarness(t)
-	file := onThisFileRun(t, h, acc933Frontier)
-	acc933Write(t, file, acc933Frontier+"    now()\n")
-	client := h.client(t, testVersion)
-	last, err := client.newest(testItem)
-	require.NoError(t, err)
-
-	spyOn(t, client).listFailAt = 1
-
-	err = client.setPin(last, []workflow.PinnedFile{{Path: "workflow.star", SHA256: "x"}})
-
-	require.ErrorIs(t, err, errSpy)
-}
-
 func TestClient_ResumeOnThisFileRefusesARunWhoseStoredPinIsNoPinAndMovesNothing(t *testing.T) {
 	t.Parallel()
 
@@ -350,7 +333,7 @@ func TestEngine_PinInForceNamesTheRunWhoseRowIsGoneAndTheReadThatFailed(t *testi
 	h := newHarness(t)
 	engine := h.engine(t)
 
-	_, _, err := engine.pinInForce(engine.ctx, ItemInput{})
+	_, err := engine.pinInForce(engine.ctx, ItemInput{})
 	require.ErrorIs(t, err, errNoRow, "a context that runs no workflow has no row")
 
 	_, _, err = engine.openPinned(engine.ctx, &ItemInput{})
@@ -358,12 +341,12 @@ func TestEngine_PinInForceNamesTheRunWhoseRowIsGoneAndTheReadThatFailed(t *testi
 
 	require.NoError(t, engine.Shutdown(t.Context()))
 
-	_, _, err = engine.pinInForce(engine.ctx, ItemInput{})
+	_, err = engine.pinInForce(engine.ctx, ItemInput{})
 	require.Error(t, err)
 	require.ErrorContains(t, err, "read the pin of run")
 }
 
-func TestClient_SetPinReachesTheItemRunsBelowAndNoPhase(t *testing.T) {
+func TestClient_SetPinReachesTheRunAndNoRunBelow(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
@@ -389,7 +372,7 @@ func TestClient_SetPinReachesTheItemRunsBelowAndNoPhase(t *testing.T) {
 	for _, row := range rows {
 		names[row.Name] = true
 		_, has := row.Attributes[pinAttribute]
-		assert.Equal(t, row.Name == itemName, has, "%s (%s): only an item run carries the pin", row.ID, row.Name)
+		assert.False(t, has, "%s (%s): the run writes the pin where it opens a child", row.ID, row.Name)
 	}
 
 	assert.True(t, names[itemName] && names[phaseName], "the tree holds an item run and a phase: %v", names)

@@ -128,8 +128,8 @@ def _only_older(loop, review):
     if not loop.gate_when_ready or (loop.follow_ups == "forbid" and review.open != ""):
         return False
 
-    findings = _ledger_list(review.findings, LEDGER_REVIEW_OUTPUT)
-    return len(findings) > 0 and all([_ledger_finding(finding)["severity"] == OLDER_SEVERITY for finding in findings])
+    findings = json.decode(review.findings)
+    return len(findings) > 0 and all([finding["severity"] == OLDER_SEVERITY for finding in findings])
 
 def _verdict_of(loop, review):
     """The verdict of a review. With follow_ups = "forbid", a review that leaves any finding open in its output `open` has the verdict changes, unless the agent wrote reject.
@@ -325,6 +325,7 @@ def _review_args(loop, head, violations, scope, outputs, since):
         pin = head,
         outputs = (["verdict", "mechanism", "dependency"] if loop.design_prompt != "" else ["verdict"]) + (["open"] if loop.follow_ups == "forbid" else []) + outputs + [LEDGER_REVIEW_OUTPUT],
         output_tries = 2,
+        output_check = lambda review: _findings_problem(loop, review.findings),
         edits = False,
         at = "",
         inputs = {"item": loop.item, "violations": violations, "facts": loop.facts, "scope": scope, "since": since, "head": head, "older_apart": loop.gate_when_ready},
@@ -337,28 +338,102 @@ LEDGER_REVIEW_OUTPUT = "findings"
 LEDGER_FIX_OUTPUTS = ["resolved", "wontfix"]
 FINDING_KEYS = ["id", "severity", "path", "text"]
 
-def _ledger_list(text, name):
-    """Decodes the JSON list that an output of the ledger holds. Anything else stops the item."""
-    decoded = json.decode(text, default = None)
-    if type(decoded) != "list":
-        fail("REFUSE: the output %s is %r, and it is not a JSON list. Write the list as JSON text, and [] for none." % (name, text))
-    return decoded
+def _cut(text):
+    """The text of an agent in a refusal, cut after 200 characters. The engine cuts a long refusal at its end, so a long text must not push the reason out."""
+    points = list(text.codepoints())
+    return text if len(points) <= 200 else "".join(points[:200]) + "..."
 
-def _ledger_entry(loop, id, source):
-    """The entry of the ledger with the id. An id that the ledger does not hold stops the item."""
+def _shown(value):
+    """The value of a wrong output as a refusal shows it, behind the reason."""
+    return _cut(repr(value))
+
+def _list_problem(text, name):
+    """What is wrong with an output of the ledger that must hold a JSON list, or an empty text."""
+    if type(json.decode(text, default = None)) != "list":
+        return "REFUSE: the output %s is wrong: it is not a JSON list. Write the list as JSON text, and [] for none. The text is %s" % (name, _shown(text))
+    return ""
+
+def _entry_of(loop, id):
+    """The entry of the ledger with the id, or None."""
     for entry in loop.book["entries"]:
         if entry["id"] == id:
             return entry
-    fail("REFUSE: %s names the id %s, which the ledger does not hold. Use an id from the data file, and leave id empty for a new finding." % (source, id))
+    return None
 
-def _ledger_finding(finding):
-    """Stops the item when a finding of the output findings is not an object with the text keys id, severity, path and text."""
+def _unknown_id(loop, source, id, new, none):
+    """The refusal of an id that the ledger does not hold. new says what to write for no known id, and none says it for a ledger with no finding."""
+    known = [entry["id"] for entry in loop.book["entries"]]
+    how = "%s The known ids are %s." % (new, ", ".join(known)) if known else "The ledger holds no finding yet, so %s." % none
+    return "REFUSE: %s names the id %s, which the ledger does not hold. %s" % (source, _cut(id), how)
+
+def _finding_problem(finding):
+    """What is wrong with the form of one finding of the output findings, or an empty text."""
+    keys = ", ".join(FINDING_KEYS)
     if type(finding) != "dict":
-        fail("REFUSE: the output findings holds %r, and a finding is an object with the keys %s." % (finding, ", ".join(FINDING_KEYS)))
-    for key in FINDING_KEYS:
-        if type(finding.get(key)) != "string":
-            fail("REFUSE: a finding in the output findings has no text for the key %s: %r." % (key, finding))
-    return finding
+        return "REFUSE: the output findings holds an entry that is no object, and a finding is an object with the keys %s. The entry is %s" % (keys, _shown(finding))
+    missing = [key for key in FINDING_KEYS if type(finding.get(key)) != "string"]
+    if missing:
+        return "REFUSE: a finding in the output findings has no text for the key %s. A finding is an object with the text keys %s. The finding is %s" % (" and ".join(missing), keys, _shown(finding))
+    return ""
+
+def _findings_problem(loop, text):
+    """What is wrong with the output findings of a review, or an empty text."""
+    problem = _list_problem(text, LEDGER_REVIEW_OUTPUT)
+    if problem:
+        return problem
+
+    seen = []
+    for finding in json.decode(text):
+        problem = _finding_problem(finding)
+        if problem:
+            return problem
+
+        id = finding["id"]
+        if id in seen:
+            return "REFUSE: the review raised the id %s twice. Raise each finding once." % _cut(id)
+        if id != "":
+            if _entry_of(loop, id) == None:
+                return _unknown_id(loop, "the review", id, "Leave id empty for a new finding.", "leave every id empty")
+            seen.append(id)
+
+    return ""
+
+def _wontfix_problem(loop, item):
+    """What is wrong with one entry of the output wontfix, or an empty text."""
+    if type(item) != "dict" or type(item.get("id")) != "string" or type(item.get("reason")) != "string":
+        return "REFUSE: the output wontfix holds a wrong entry, and an entry is an object with the text keys id and reason. The entry is %s" % _shown(item)
+    if _entry_of(loop, item["id"]) == None:
+        return _unknown_id(loop, "the output wontfix", item["id"], "List only known ids.", "write [] in the output wontfix")
+    if item["reason"].strip() == "":
+        return "REFUSE: the output wontfix gives no reason for the id %s. Write why the finding stays." % item["id"]
+    return ""
+
+def _fix_problem(loop, fix):
+    """What is wrong with the outputs resolved and wontfix of a fix, or an empty text."""
+    problem = _list_problem(fix.resolved, "resolved")
+    if problem:
+        return problem
+    for id in json.decode(fix.resolved):
+        if type(id) != "string":
+            return "REFUSE: the output resolved holds an entry that is no text, and an entry is the id of a finding. The entry is %s" % _shown(id)
+        if _entry_of(loop, id) == None:
+            return _unknown_id(loop, "the output resolved", id, "List only known ids.", "write [] in the output resolved")
+
+    problem = _list_problem(fix.wontfix, "wontfix")
+    if problem:
+        return problem
+    for item in json.decode(fix.wontfix):
+        problem = _wontfix_problem(loop, item)
+        if problem:
+            return problem
+
+    return ""
+
+def _fix_check(loop, fix):
+    """The output_check of a fix. A fix with a note for the owner is replaced by the answered fix before the ledger reads it, so its lists are not checked."""
+    if loop.lane_asks != None and loop.lane_asks(fix) != "":
+        return ""
+    return _fix_problem(loop, fix)
 
 def _absorb_review(loop, review):
     """Records a review in the ledger. A listed id goes to open with its new path and text, an empty id gets the next id, and an open entry that the review omits goes to fixed.
@@ -367,16 +442,14 @@ def _absorb_review(loop, review):
     book = loop.book
     call = loop.calls["review"]
     seen = []
-    for finding in [_ledger_finding(f) for f in _ledger_list(review.findings, LEDGER_REVIEW_OUTPUT)]:
+    for finding in json.decode(review.findings):
         id = finding["id"]
         if id == "":
             book["count"] += 1
             id = "f-%d" % book["count"]
             book["entries"].append({"id": id, "path": "", "severity": "", "text": "", "state": "open", "reason": "", "raised_in": call, "last_raised": call})
-        elif id in seen:
-            fail("REFUSE: the review raised the id %s twice. Raise each finding once." % id)
 
-        entry = _ledger_entry(loop, id, "the review")
+        entry = _entry_of(loop, id)
         state = OLDER_STATE if loop.gate_when_ready and finding["severity"] == OLDER_SEVERITY else "open"
         entry.update(path = finding["path"], severity = finding["severity"], text = finding["text"], state = state, last_raised = call)
         seen.append(id)
@@ -386,17 +459,15 @@ def _absorb_review(loop, review):
             entry["state"] = "fixed"
 
 def _absorb_fix(loop, fix):
-    """Checks the outputs resolved and wontfix of a fix against the ledger. A wontfix gives the entry its state and reason. A resolved id is a claim, and the next review decides.
+    """Records the outputs resolved and wontfix of a fix in the ledger. A wontfix gives the entry its state and reason. A resolved id is a claim, and the next review decides.
     An older fault stays older: a fix does not decide about it, and the caller files it after the loop."""
-    for id in _ledger_list(fix.resolved, "resolved"):
-        _ledger_entry(loop, id, "the output resolved")
+    # fix_agent and lane_answers are functions of the caller, so a fix can reach this place with no output_check.
+    problem = _fix_problem(loop, fix)
+    if problem:
+        fail(problem)
 
-    for item in _ledger_list(fix.wontfix, "wontfix"):
-        if type(item) != "dict" or type(item.get("id")) != "string" or type(item.get("reason")) != "string":
-            fail("REFUSE: the output wontfix holds %r, and an entry is an object with the text keys id and reason." % (item,))
-        entry = _ledger_entry(loop, item["id"], "the output wontfix")
-        if item["reason"].strip() == "":
-            fail("REFUSE: the output wontfix gives no reason for the id %s. Write why the finding stays." % item["id"])
+    for item in json.decode(fix.wontfix):
+        entry = _entry_of(loop, item["id"])
         if entry["state"] != OLDER_STATE:
             entry.update(state = "wontfix", reason = item["reason"])
 
@@ -503,6 +574,12 @@ def _check_candidate(loop, inner, outer):
 
     return _check_review(loop, check, inner, outer)
 
+def _decision_problem(decision):
+    """What is wrong with the output decision of the design step, or an empty text."""
+    if decision not in DECISIONS:
+        return "REFUSE: the design step wrote the decision %s. Use one of: %s." % (_shown(decision), ", ".join(DECISIONS))
+    return ""
+
 def _design_round(loop, pending, fixes, decided, outer, lane):
     """Runs the design step when the mechanism of the findings had design_after fixes, or when the review blames a dependency. Returns the end of the loop for a replace or a delete, or the findings for the fix."""
     mechanism = pending.mechanism
@@ -521,6 +598,7 @@ def _design_round(loop, pending, fixes, decided, outer, lane):
         fallback = loop.steps["design"]["fallback"],
         outputs = ["decision", "reason"],
         output_tries = 2,
+        output_check = lambda design: _decision_problem(design.decision),
         edits = False,
         at = "",
         inputs = {"item": loop.item, "mechanism": mechanism, "fixes": fixes.get(mechanism, 0), "dependency": pending.blamed, "findings": pending.findings, "facts": loop.facts},
@@ -530,9 +608,6 @@ def _design_round(loop, pending, fixes, decided, outer, lane):
 
     if design.violations != "":
         fail("REFUSE: the design step changed the item folder, and it is read-only. %s Check the folder. %s" % (design.violations, restart_steps(loop.item)))
-
-    if design.decision not in DECISIONS:
-        fail("REFUSE: the design step wrote the decision %r. Use one of: %s. %s" % (design.decision, ", ".join(DECISIONS), restart_steps(loop.item)))
 
     if design.decision != "keep":
         return struct(end = _ended(loop, lane.head_sha, gate = pending.gate, review = pending.review, design =struct(mechanism = mechanism, decision = design.decision, reason = design.reason)))
@@ -564,7 +639,7 @@ def _unanswered(loop, pending, fix, reviewed):
     if fix.head_sha != reviewed or fix.violations != "" or (pending.review == None and pending.open == ""):
         return False
 
-    claims = _ledger_list(fix.resolved, "resolved") + _ledger_list(fix.wontfix, "wontfix")
+    claims = json.decode(fix.resolved) + json.decode(fix.wontfix)
     return claims == [] and any([entry["state"] == "open" for entry in loop.book["entries"]])
 
 def _ask_about(loop, pending, fix, reviewed):
@@ -652,6 +727,8 @@ def _one_fix(loop, pending, outer, inner, lane):
         fallback = chosen["fallback"],
         resume = lane.session if goes_on else "",
         outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS,
+        output_tries = 2,
+        output_check = lambda fix: _fix_check(loop, fix),
         inputs = {"item": loop.item, "round": round, "findings": pending.findings, "facts": loop.facts},
         data = _data_of(loop, True),
         idle_timeout = loop.idle_timeout,
@@ -680,7 +757,7 @@ def _one_fix(loop, pending, outer, inner, lane):
         asks += 1
         held_violations.append(fix.violations)
         loop.calls["answer"] += 1
-        resume = dict(loop.scope, idle_timeout = loop.idle_timeout, model = chosen["model"], runner = chosen["runner"], outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS, label = "fix %d/%d" % (loop.calls["fix"], loop.fix_cap))
+        resume = dict(loop.scope, idle_timeout = loop.idle_timeout, model = chosen["model"], runner = chosen["runner"], outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS, output_tries = 2, output_check = lambda fix: _fix_check(loop, fix), label = "fix %d/%d" % (loop.calls["fix"], loop.fix_cap))
         fix = loop.lane_answers(fix, asked, loop.calls["answer"], resume)
         capped(fix, "fix", loop.item)
         kept_history(fix, "fix", loop.item)
@@ -773,8 +850,8 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
     A candidate whose last scoped review left a finding with the severity blocking open gets no check and no gate: it goes back to a fix, and it uses up one of the rounds.
     A finding with the severity pre-existing gets the state older in the ledger. It does not count for the verdict, no fix gets it, and the caller reads it from ledger in the result and files it. The review prompt reads the input older_apart, which is true then.
     A head that a scoped review approved and that only lane_check sent back gets no second scoped review when the fix made no commit. It still gets its gate and its full review.
-    lane_asks is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with asked set, before the ledger and the push of that fix, unless lane_answers is set.
-    lane_answers is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run (from 1, for unique step names) and a dict of the keywords that resume the fix agent (model, runner, outputs, label, idle_timeout and the allow_paths scope).
+    lane_asks is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. It calls no builtin but struct, as the output_check of a fix calls it too. A note ends the loop with asked set, before the ledger and the push of that fix, unless lane_answers is set.
+    lane_answers is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run (from 1, for unique step names) and a dict of the keywords that resume the fix agent (model, runner, outputs, output_tries, output_check, label, idle_timeout and the allow_paths scope).
     It holds the item, waits for an answer and returns the fix agent that it resumed with it. That result replaces the fix, and lane_asks reads it again: a note asks again, up to HOLD_ASKS times in one fix, and then the loop refuses. The violations of each fix that asked go in front of the violations of the resumed fix.
     fix_agent is a function that starts each fix agent in place of the agent builtin, and takes the same keywords. None starts each fix with agent. A project hands a fix off at its context cap with it.
     push_branch is the branch that the caller pushed the head of impl to. Each fix then pushes its head there, with the head before the fix as the lease. Empty pushes nothing.
@@ -785,6 +862,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
     and a review with an open finding has the verdict changes unless its verdict is reject. The result field verdict holds the verdict of the last full review with that rule applied.
     Each review writes the output findings, a JSON list of objects with the text keys id, severity, path and text, and an empty id for a new finding.
     Each fix writes the outputs resolved, a JSON list of ids, and wontfix, a JSON list of objects with the keys id and reason. The loop keeps the findings in a ledger of this run and mints the id f-<n> of a new finding.
+    Each review, fix and design step has two tries, and an output with a wrong form is corrected in the second one.
     The data file of a review holds every entry under the key ledger, and the data file of a fix holds the open entries. The result field ledger lists the entries.
     """
     if follow_ups not in ["allow", "forbid"]:

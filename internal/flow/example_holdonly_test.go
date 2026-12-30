@@ -187,7 +187,7 @@ func oldHoldFile(t *testing.T, file string) []byte {
 	require.NoError(t, err)
 
 	old := strings.NewReplacer("        sole_output = HOLD_OUTPUT,\n", "", "sole_output = HOLD_OUTPUT, ", "").Replace(string(now))
-	require.Equal(t, 4, strings.Count(string(now), "sole_output = HOLD_OUTPUT"), "the implement step, the fix step and the two steps that an answer resumes")
+	require.Equal(t, 6, strings.Count(string(now), "sole_output = HOLD_OUTPUT"), "the plan step, the implement step, the fix step and the three steps that an answer resumes")
 	require.NotContains(t, old, "sole_output")
 	require.NoError(t, os.WriteFile(file, []byte(old), 0o600)) //nolint:gosec // the file lies in the temp folder of this test
 

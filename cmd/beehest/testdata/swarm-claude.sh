@@ -27,6 +27,9 @@ done <<EOF
 $(beehestprompt)
 EOF
 work=@WORK@
+# A wait for an event ends when the event comes. The time end, in seconds of Unix, is when the script gives up its waits: a hang guard only.
+end=@END@
+over() { [ "$(date +%s)" -ge "$end" ]; }
 cost=0.50
 [ -f "$work/cost" ] && cost=$(cat "$work/cost")
 who='-c user.name=dev -c user.email=agent@example.com'
@@ -63,23 +66,20 @@ case $first in
     [ -f "$work/fail-$id" ] && exit 1
     mkdir -p "$work/running"
     : > "$work/running/$id"
-    # Rendezvous, only if the file rendezvous exists. The first two tasks to arrive wait (at most 20 seconds) for the marker of each other,
+    # Rendezvous, only if the file rendezvous exists. The first two tasks to arrive wait for the marker of each other,
     # and then hold their markers (at most 5 seconds) until a third task arrives. So two runs overlap by construction, and a third slot shows as the count 3.
     if [ -f "$work/rendezvous" ] && { mkdir "$work/ticket-1" 2> /dev/null || mkdir "$work/ticket-2" 2> /dev/null; }; then
       peer=
-      n=0
-      while [ -z "$peer" ] && [ $n -lt 100 ]; do
+      while [ -z "$peer" ] && ! over; do
         for m in "$work"/running/*; do
           [ "${m##*/}" != "$id" ] && peer=${m##*/}
         done
         [ -z "$peer" ] && sleep 0.2
-        n=$((n + 1))
       done
       set -- "$work"/running/*
       echo $# >> "$work/concurrency.log"
       : > "$work/saw-$id"
-      n=0
-      while [ -n "$peer" ] && [ ! -e "$work/saw-$peer" ] && [ $n -lt 100 ]; do sleep 0.2; n=$((n + 1)); done
+      while [ -n "$peer" ] && [ ! -e "$work/saw-$peer" ] && ! over; do sleep 0.2; done
       n=0
       while [ ! -e "$work/arrived-3" ] && [ $n -lt 25 ]; do sleep 0.2; n=$((n + 1)); done
     else
@@ -103,18 +103,26 @@ case $first in
         file=${body#* }
         ;;
     esac
-    n=0
+    # came succeeds when the event that the mode waits for is there.
+    came() {
+      case $mode in
+        late) grep -q '^resolve ' "$work/calls.log" ;;
+        after-four) [ "$(grep -c '^task ' "$work/calls.log")" -ge 4 ] ;;
+        after-start) [ "$(grep -c '^task ' "$work/calls.log")" -ge 3 ] ;;
+        in-landing) grep -q '^MergePR ' "$work/forge/calls.log" 2> /dev/null ;;
+      esac
+    }
     case $mode in
       low) echo "low-start $id merges=$(cat "$work/forge/calls.log" 2> /dev/null | grep -c '^MergePR ')" >> "$work/calls.log" ;;
-      late) echo "late-start $id" >> "$work/calls.log"
-        until grep -q '^resolve ' "$work/calls.log" || [ $n -ge 600 ]; do sleep 0.2; n=$((n + 1)); done ;;
-      after-four) until [ "$(grep -c '^task ' "$work/calls.log")" -ge 4 ] || [ $n -ge 300 ]; do sleep 0.2; n=$((n + 1)); done ;;
-      after-start) until [ "$(grep -c '^task ' "$work/calls.log")" -ge 3 ] || [ $n -ge 300 ]; do sleep 0.2; n=$((n + 1)); done ;;
-      in-landing) until grep -q '^MergePR ' "$work/forge/calls.log" 2> /dev/null || [ $n -ge 300 ]; do sleep 0.2; n=$((n + 1)); done ;;
+      late) echo "late-start $id" >> "$work/calls.log" ;;
     esac
-    if [ -n "$mode" ] && [ $n -ge 300 ] && { [ "$mode" != late ] || [ $n -ge 600 ]; }; then
-      echo "$mode $id" >> "$work/harness-fault"
-    fi
+    until came; do
+      if over; then
+        echo "$mode $id" >> "$work/harness-fault"
+        break
+      fi
+      sleep 0.2
+    done
     [ "$mode" = late ] && echo "late-end $id" >> "$work/calls.log"
     echo "$id" > "$file"
     echo "$id" > "$id.txt"

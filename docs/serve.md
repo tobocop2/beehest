@@ -12,13 +12,13 @@ The command opens the engine and resumes the open runs of this build. It applies
 
 ## Stop and restart
 
-SIGINT and SIGTERM stop the engine once and exit with code 0. The open runs stay open, and the next engine resumes them. A second signal during the stop exits at once with code 130. If the Postgres database does not answer, the stop takes up to about 20 seconds and says that the open runs stay open.
+SIGINT and SIGTERM stop the engine once and exit with code 0. The open runs stay open, and the next engine resumes them. A second signal during the stop exits at once with code 130. If the Postgres database does not answer, the stop takes up to about 20 seconds and says that the open runs stay open. A SIGINT or SIGHUP that was ignored when `beehest` started, as under `nohup`, stops nothing.
 
 If another engine holds the state folder, `beehest serve` exits with code 1 and says: "another beehest engine owns this state folder". On Postgres, one engine also owns the database. If another engine holds the database, even from another state folder, `beehest serve` exits with code 1 and says: "another engine holds this database". If the launch fails, it also exits with code 1.
 
 A build that differs from the build of the engine cannot join it. After an upgrade, restart `beehest serve`.
 
-The first start of the new build migrates the store, and going back to an older build after that is not supported. Copy the store before the upgrade. If the new build refuses the ledger, do what the message says: on SQLite, move `ledger.db`, `dbos.db` and `inbox.db` away together, with their `-wal` and `-shm` files. On Postgres, set `BEEHEST_DATABASE_URL` to a new database. The new store has no record of the earlier runs and rounds.
+The first start of the new build migrates the store, and going back to an older build after that is not supported. Copy the store before the upgrade. If the new build refuses the ledger, do what the message says: on SQLite, move `ledger.db`, `dbos.db` and `inbox.db` away together, with their `-wal` and `-shm` files. On Postgres, set `BEEHEST_DATABASE_URL` to a new database. The new store has no record of the earlier runs and rounds. A new Postgres database also holds none of the items of the local tracker. Add them again with `beehest item add`.
 
 `beehest serve` reads the config folder and the `BEEHEST_` environment variables that set config values (for example `BEEHEST_AGENTS_*`, `BEEHEST_REVIEW_POLL_MINUTES` and `BEEHEST_POOL_<window>_MAX`) once, at its start. If you change a value in the folder, or run a command with another value in one of these variables, `beehest run` and `beehest round continue` refuse to start a new run, and the message names both causes and says to restart `beehest serve`. A refused start changes nothing: with `--on-open replace`, the open run of the item stays open. A change that only edits a comment does not count. An open run keeps the config that it started with and still joins. `beehest status` shows a `config:` line while the config of the command differs from the config of the engine.
 

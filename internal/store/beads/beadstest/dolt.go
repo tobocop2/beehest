@@ -226,7 +226,7 @@ func serverFolders(tb testing.TB, root string) (home, data string) {
 func stopServer(tb testing.TB, cmd *exec.Cmd, done <-chan struct{}) {
 	tb.Helper()
 
-	killed := proc.KillGroup(cmd)
+	killed := proc.KillGroupNoted(context.Background(), cmd)
 
 	<-done
 

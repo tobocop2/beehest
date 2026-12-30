@@ -542,7 +542,8 @@ func (e *Engine) openWorkflows(ctx context.Context, opts Options, state store, h
 		return fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error()))
 	}
 
-	if err := refuseUnrecordedPass(context.WithoutCancel(ctx), viewOf(flowCtx, state.dir), held, opts.Database); err != nil {
+	// The check reads on the context of the start, so a stop of the start ends it.
+	if err := refuseUnrecordedPass(ctx, viewOf(dbos.From(flowCtx, ctx), state.dir), held, opts.Database); err != nil {
 		return errors.Join(err, dbos.Shutdown(flowCtx, shutdownTimeout))
 	}
 
@@ -755,6 +756,13 @@ func (e *Engine) launchAndSchedule() error {
 	return nil
 }
 
+// warnRunning logs the processes that a kill left running, when there are any.
+func (e *Engine) warnRunning(ctx context.Context, message string, running error) {
+	if running != nil {
+		e.logger.WarnContext(ctx, message, "error", running)
+	}
+}
+
 // reapLeft stops the agent processes that a crashed worker left.
 func (e *Engine) reapLeft() error {
 	done, err := e.procs.reap(e.ctx)
@@ -765,6 +773,8 @@ func (e *Engine) reapLeft() error {
 	if done.failed != nil {
 		e.logger.Warn("cannot stop the systemd scope of an agent that a crashed worker left", "error", done.failed)
 	}
+
+	e.warnRunning(e.ctx, "processes of an agent that a crashed worker left may still run", done.running)
 
 	if done.killed > 0 {
 		e.logger.Warn("stopped agent processes that a crashed worker left", "groups", done.killed)
@@ -788,15 +798,15 @@ func (e *Engine) tidy() {
 // retain applies the retention. A store that cannot delete does not stop the engine: the next Launch tries again.
 func (e *Engine) retain() {
 	if err := e.deleteOldRuns(); err != nil {
-		e.logger.Warn("cannot delete the finished runs", "error", err)
+		e.logger.Warn("cannot delete the finished runs and the messages of runs that are gone", "error", err)
 	}
 }
 
-// deleteOldRuns deletes the runs that finished more than the retention ago, with the phases they started.
-// A failed or canceled run stays: beehest resume can reopen it.
+// deleteOldRuns deletes the runs that finished more than the retention ago, with the phases they started, and the messages of the runs that are gone.
+// A failed or canceled run stays: beehest resume can reopen it. With keepRuns every run stays.
 func (e *Engine) deleteOldRuns() error {
 	if e.keepRuns {
-		return nil
+		return e.sweepInbox()
 	}
 
 	ids, err := e.oldRuns()
@@ -1098,11 +1108,9 @@ func (e *Engine) start(in ItemInput, attempt int) (dbos.WorkflowHandle[ItemResul
 	return e.launch(e.ctx, in.withGitFolder(e.deps.GitFolders, e.deps.Repository), dbos.WithWorkflowID(runID(in.Item, attempt)))
 }
 
-// launch starts an item run of this engine, which records the id of the state folder of the engine.
+// launch starts an item run of this engine, see startedIn.
 func (e *Engine) launch(ctx dbos.Context, in ItemInput, options ...dbos.WorkflowOption) (dbos.WorkflowHandle[ItemResult], error) {
-	in.StateID = stateIDOf(e.dir)
-
-	return dbos.RunWorkflow(ctx, e.item, in, options...)
+	return dbos.RunWorkflow(ctx, e.item, in.startedIn(e.dir), options...)
 }
 
 // pickLogin reads the pool once. It refuses an empty pick.
@@ -1230,6 +1238,8 @@ func (e *Engine) killAgents(ctx context.Context) error {
 	if done.failed != nil {
 		e.logger.WarnContext(ctx, "cannot stop the systemd scope of an agent at shutdown", "error", done.failed)
 	}
+
+	e.warnRunning(ctx, "processes of an agent may still run after the shutdown", done.running)
 
 	return err
 }

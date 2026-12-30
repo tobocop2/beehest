@@ -420,7 +420,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleIsComplete(t *testing.T) {
 	assert.Equal(t, []string{
 		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "DBOS.patch-remote-branch", "remote_branch:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "DBOS.patch-commit-address", "command:commit-address#1", "DBOS.patch-domain-audit", "login#1",
 		"agent:domain-audit#1/render", "agent:domain-audit#1/clear1", "phase", "DBOS.getResult", "agent:domain-audit#1/read1",
-		"agent:plan#2/render", "agent:plan#2/clear1", "phase", "DBOS.getResult", "agent:plan#2/read1",
+		"DBOS.patch-plan-question", "agent:plan#2/render", "agent:plan#2/clear1", "phase", "DBOS.getResult", "agent:plan#2/read1",
 		"DBOS.patch-draft-text", "agent:implement#3/start", "agent:implement#3/render", "agent:implement#3/clear1", "phase", "DBOS.getResult", "agent:implement#3/read1", "agent:implement#3/commit",
 		"agent:implement-sweep#4/start", "agent:implement-sweep#4/render", "agent:implement-sweep#4/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#4/read1", "agent:implement-sweep#4/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1", "DBOS.patch-report-before-gate", "DBOS.patch-gate-when-ready",
 		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#3",
@@ -441,7 +441,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithACIWaitHoldsTheReadBefor
 	assert.Equal(t, []string{
 		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "DBOS.patch-remote-branch", "remote_branch:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "DBOS.patch-commit-address", "command:commit-address#1", "DBOS.patch-domain-audit", "login#1",
 		"agent:domain-audit#1/render", "agent:domain-audit#1/clear1", "phase", "DBOS.getResult", "agent:domain-audit#1/read1",
-		"agent:plan#2/render", "agent:plan#2/clear1", "phase", "DBOS.getResult", "agent:plan#2/read1",
+		"DBOS.patch-plan-question", "agent:plan#2/render", "agent:plan#2/clear1", "phase", "DBOS.getResult", "agent:plan#2/read1",
 		"DBOS.patch-draft-text", "agent:implement#3/start", "agent:implement#3/render", "agent:implement#3/clear1", "phase", "DBOS.getResult", "agent:implement#3/read1", "agent:implement#3/commit",
 		"agent:implement-sweep#4/start", "agent:implement-sweep#4/render", "agent:implement-sweep#4/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#4/read1", "agent:implement-sweep#4/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1", "DBOS.patch-report-before-gate", "DBOS.patch-gate-when-ready",
 		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#3",
@@ -467,7 +467,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithALedgerFolderHoldsTheAdm
 	assert.Equal(t, []string{
 		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "DBOS.patch-remote-branch", "remote_branch:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "DBOS.patch-commit-address", "command:commit-address#1", "DBOS.patch-domain-audit", "login#1",
 		"agent:domain-audit#1/render", "agent:domain-audit#1/clear1", "phase", "DBOS.getResult", "agent:domain-audit#1/read1",
-		"agent:plan#2/render", "agent:plan#2/clear1", "phase", "DBOS.getResult", "agent:plan#2/read1",
+		"DBOS.patch-plan-question", "agent:plan#2/render", "agent:plan#2/clear1", "phase", "DBOS.getResult", "agent:plan#2/read1",
 		"command:admit-implement#2",
 		"DBOS.patch-draft-text", "agent:implement#3/start", "agent:implement#3/render", "agent:implement#3/clear1", "phase", "DBOS.getResult", "agent:implement#3/read1", "agent:implement#3/commit",
 		"agent:implement-sweep#4/start", "agent:implement-sweep#4/render", "agent:implement-sweep#4/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#4/read1", "agent:implement-sweep#4/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1", "DBOS.patch-report-before-gate", "DBOS.patch-gate-when-ready",
@@ -486,7 +486,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithARedGateHoldsTheFixRound
 	assert.Equal(t, []string{
 		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "DBOS.patch-remote-branch", "remote_branch:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "DBOS.patch-commit-address", "command:commit-address#1", "DBOS.patch-domain-audit", "login#1",
 		"agent:domain-audit#1/render", "agent:domain-audit#1/clear1", "phase", "DBOS.getResult", "agent:domain-audit#1/read1",
-		"agent:plan#2/render", "agent:plan#2/clear1", "phase", "DBOS.getResult", "agent:plan#2/read1",
+		"DBOS.patch-plan-question", "agent:plan#2/render", "agent:plan#2/clear1", "phase", "DBOS.getResult", "agent:plan#2/read1",
 		"DBOS.patch-draft-text", "agent:implement#3/start", "agent:implement#3/render", "agent:implement#3/clear1", "phase", "DBOS.getResult", "agent:implement#3/read1", "agent:implement#3/commit",
 		"agent:implement-sweep#4/start", "agent:implement-sweep#4/render", "agent:implement-sweep#4/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#4/read1", "agent:implement-sweep#4/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1", "DBOS.patch-report-before-gate", "DBOS.patch-gate-when-ready",
 		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#3",
