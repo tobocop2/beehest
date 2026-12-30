@@ -38,7 +38,7 @@ const (
 	// migrationNotice is the wait after which a command says what it waits for.
 	migrationNotice = 3 * time.Second
 	// migrationBlocker is what a command that waits for its turn waits for.
-	migrationBlocker = "another beehest command, or an index build in the database, before the workflow tables are made"
+	migrationBlocker = "another command, or an index build in the database, before the workflow tables are made"
 )
 
 // unreached is the refusal for a server that did not answer. It names the host and the cause of the driver with the password taken out.

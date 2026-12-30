@@ -142,7 +142,7 @@ func TestOpenClient_ACommandThatIsStoppedStopsWaitingForItsTurn(t *testing.T) {
 
 	err = <-stopped
 
-	require.ErrorContains(t, err, "cannot make the workflow tables in the database at "+h.opts.Database.Host()+": stopped while it waited for another beehest command")
+	require.ErrorContains(t, err, "cannot make the workflow tables in the database at "+h.opts.Database.Host()+": stopped while it waited for another command")
 	require.ErrorContains(t, err, context.Canceled.Error())
 	soon(t, func() bool { return counted(t, watch, askedTurns) == 1 }, "the stopped command closes the connection of its wait")
 }
