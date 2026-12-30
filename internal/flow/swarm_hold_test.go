@@ -267,7 +267,8 @@ func stepRecordedByRetry(engine *Engine, step string, readErrors *atomic.Int64) 
 
 // onInboxFollower says whether the caller runs on the follower of the inbox. The shutdown waits for the follower before it cancels a run, so a test must not hold it.
 func onInboxFollower() bool {
-	stack := make([]byte, 8192)
+	// The frame of the follower is the outermost one, so the buffer must hold the whole stack.
+	stack := make([]byte, 1<<16)
 
 	return bytes.Contains(stack[:runtime.Stack(stack, false)], []byte(".followInbox."))
 }
