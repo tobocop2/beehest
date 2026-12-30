@@ -76,7 +76,7 @@ func TestReviewFix_AWrongFindingsOutputIsCorrectedInTheReview(t *testing.T) {
 		bad    func(seen []ledgerEntry) string
 		reason string
 	}{
-		"not a list": {func([]ledgerEntry) string { return "not json" }, "it is not a JSON list"},
+		"not a list":    {func([]ledgerEntry) string { return "not json" }, "it is not a JSON list"},
 		"not an object": {func([]ledgerEntry) string { return `["a finding"]` }, "a finding is an object with the keys id, severity, path, text."},
 		"an unknown id": {func([]ledgerEntry) string { return ledgerList(ledgerFinding("zz-9", "a.go", "a")) }, "the review names the id zz-9"},
 		"an id twice": {func(seen []ledgerEntry) string {
@@ -105,12 +105,12 @@ func TestReviewFix_AWrongLedgerOutputOfAFixIsCorrectedInTheFix(t *testing.T) {
 		bad    lists
 		reason string
 	}{
-		"resolved is no list":   {lists{"not json", "[]"}, "the output resolved is"},
-		"an unknown resolved":   {lists{`["zz-8"]`, "[]"}, "the output resolved names the id zz-8"},
-		"wontfix is no list":    {lists{"[]", "not json"}, "the output wontfix is"},
+		"resolved is no list":    {lists{"not json", "[]"}, "the output resolved is"},
+		"an unknown resolved":    {lists{`["zz-8"]`, "[]"}, "the output resolved names the id zz-8"},
+		"wontfix is no list":     {lists{"[]", "not json"}, "the output wontfix is"},
 		"a wontfix of no object": {lists{"[]", `["f-1"]`}, "an entry is an object with the text keys id and reason"},
-		"an unknown wontfix":    {lists{"[]", `[{"id":"zz-7","reason":"r"}]`}, "the output wontfix names the id zz-7"},
-		"a wontfix, no reason":  {lists{"[]", `[{"id":"f-1","reason":" "}]`}, "gives no reason for the id f-1"},
+		"an unknown wontfix":     {lists{"[]", `[{"id":"zz-7","reason":"r"}]`}, "the output wontfix names the id zz-7"},
+		"a wontfix, no reason":   {lists{"[]", `[{"id":"f-1","reason":" "}]`}, "gives no reason for the id f-1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
