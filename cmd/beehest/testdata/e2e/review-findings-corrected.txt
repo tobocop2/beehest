@@ -20,6 +20,7 @@ subst fake/opencode
 subst fake/gemini
 # The setup of the scripts writes its own runners.star over the one of a script, so the script copies its file in.
 cp runners.star config/runners.star
+mkdir home/.claude home/.codex home/.local/share
 chmod 755 fake/claude
 chmod 755 fake/codex
 chmod 755 fake/opencode
