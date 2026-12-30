@@ -320,6 +320,10 @@ func TestPhase_TheAdaptiveLimitRisesForAStepThatWaitsBehindAnAgentThatDoesNotSto
 				h.opts.MaxConcurrent, h.opts.Concurrency = 3, config.ConcurrencyAdaptive
 				h.logins = fakeLogins{byItem: map[string]string{"21": "one", "22": "two", "23": "three"}, room: true}
 				h.adapt = make(chan time.Time, 1)
+				// The floor is the limit of one login. It holds both agents with no tick, so no spare tick can raise the limit past them.
+				if working {
+					h.opts.PerLogin = 2
+				}
 			}, "21", "23")
 			first := rig.start("21")
 			rig.agents(t, 1)
@@ -327,7 +331,7 @@ func TestPhase_TheAdaptiveLimitRisesForAStepThatWaitsBehindAnAgentThatDoesNotSto
 			running := 1
 			if working {
 				rig.start("23")
-				rig.tickUntil(t, func() bool { return len(rig.h.agents.seen()) == 2 })
+				rig.agents(t, 2)
 
 				running = 2
 			}
