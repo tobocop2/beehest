@@ -430,15 +430,9 @@ func (e *Engine) giveBackWhenEnded(a *attempt, stop <-chan struct{}) {
 	}
 }
 
-// giveBack forgets the agent groups of a canceled attempt, removes its worktree and releases its claim with the token of the attempt.
-func (e *Engine) giveBack(ctx context.Context, a *attempt) {
-	e.endGroups(a)
-	e.giveBackClaim(ctx, a)
-}
-
-// giveBackClaim removes the worktree of a canceled item and releases the claim of the attempt. A run that never claimed has nothing to give back.
+// giveBack removes the worktree of a canceled item and releases the claim of the attempt. A run that never claimed has nothing to give back.
 // The files of the run go only while they name the token of the attempt: a resume can take the item once the release frees it.
-func (e *Engine) giveBackClaim(ctx context.Context, a *attempt) {
+func (e *Engine) giveBack(ctx context.Context, a *attempt) {
 	owner, err := releaseOwner(e.ctx, a)
 	if err == nil {
 		err = e.asClient().giveOwned(ctx, a, owner)
