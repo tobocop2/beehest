@@ -3,7 +3,6 @@ package flow
 import (
 	"context"
 	"database/sql"
-	"slices"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -51,15 +50,15 @@ func (e *Engine) countLost(ctx dbos.Context, counter LostCounter, in PhaseInput)
 	return e.ledger.EndCall(context.WithoutCancel(ctx), row.ID, "", sql.NullFloat64{Float64: dollars, Valid: true})
 }
 
-// newestLost is the newest execution of the call that has no session.
+// newestLost is the newest lost execution of the call, when it has no session. The count of the answers takes each answer from the start of the
+// execution on, so an older execution is not priced: its count would hold the answers of the newer one, which has its own cost.
 func (e *Engine) newestLost(in PhaseInput) (ledger.Execution, bool, error) {
 	lost, err := e.lostOfCall(in, "")
-
-	for _, row := range slices.Backward(lost) {
-		if row.Session == "" {
-			return row, true, err
-		}
+	if len(lost) == 0 {
+		return ledger.Execution{}, false, err
 	}
 
-	return ledger.Execution{}, false, err
+	row := lost[len(lost)-1]
+
+	return row, row.Session == "", err
 }

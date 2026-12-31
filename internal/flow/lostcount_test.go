@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/ledger"
 )
 
 // lostTwice stops the engine twice while the agent of one step runs with the session "s1", under caps of 5 dollars for one agent run and max for the item run,
@@ -45,8 +46,9 @@ func TestPriceLost_ALostStartCountsByItsTokensBeforeTheNextLookAtTheCap(t *testi
 
 	harness, engine := lostTwice(t, 8, func(session string, since time.Time) (float64, bool) {
 		sessions = append(sessions, session)
+		assert.False(t, since.IsZero(), "a count is only for a lost start")
 
-		return 0.5, !since.IsZero()
+		return 0.5, true
 	})
 
 	_, err := engine.Run(testItem, testProject)
@@ -78,4 +80,28 @@ func TestPriceLost_ALostStartThatCannotBeCountedKeepsItsCap(t *testing.T) {
 	for _, lost := range spendRows(t, engine)[:2] {
 		assert.Equal(t, sql.NullFloat64{Float64: 5, Valid: true}, lost.Cost)
 	}
+}
+
+func TestPriceLost_NoStartBeforeAReportedOneIsPriced(t *testing.T) {
+	t.Parallel()
+
+	var priced bool
+
+	_, engine := lostTwice(t, 50, func(string, time.Time) (float64, bool) { return 0.5, priced })
+	rows := spendRows(t, engine)
+	require.Len(t, rows, 2)
+
+	// A run that reported its cost, and that a crash ended before the record of its step.
+	call := ledger.Call{ID: "reported", Tree: rows[1].Tree, Run: rows[1].Run, Item: rows[1].Item, Name: rows[1].Name, At: time.Now()}
+	require.NoError(t, engine.ledger.StartCall(t.Context(), call))
+	require.NoError(t, engine.ledger.EndCall(t.Context(), call.ID, "s1", sql.NullFloat64{Float64: 1, Valid: true}))
+
+	priced = true
+	_, err := engine.Run(testItem, testProject)
+	require.NoError(t, err)
+
+	got := spendRows(t, engine)
+	assert.Equal(t, sql.NullFloat64{Float64: 5, Valid: true}, got[1].Cost)
+	assert.Equal(t, "s1", got[2].Session)
+	assert.Equal(t, sql.NullFloat64{Float64: 1, Valid: true}, got[2].Cost)
 }
