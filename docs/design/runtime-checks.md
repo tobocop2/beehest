@@ -105,7 +105,7 @@ The start of a round prints one warning for each login that is at or over a limi
 
 ### The caps and `beehest run`
 
-`beehest run` never refuses a run because of the caps, and it exits with no code for them. The run starts. A run with no agent step never reads the usage.
+`beehest run` never refuses a run because of the caps, and it exits with no code for them. The run starts. A run with no agent step never reads the usage. The command itself reads it once at the start of a round, for the warning.
 
 The first `agent` step that names no `runner` picks the login, as a recorded step named `login#<n>`.
 
