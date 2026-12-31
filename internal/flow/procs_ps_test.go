@@ -35,4 +35,6 @@ func TestGroups_AKillEndsWhenPsDoesNotAnswer(t *testing.T) {
 	}
 
 	requireStayAlive(t, "nothing proves the group while ps gives no start time", pid)
+	require.Len(t, g.rows, 1, "the record of a process that nothing proves stays")
+	assert.Nil(t, g.rows[0].attempt)
 }
