@@ -216,9 +216,12 @@ func TestActive_AWatchedChildUnderAMoveDidNotEnd(t *testing.T) {
 
 	require.NoError(t, held.Unlock())
 
-	open, err = engine.allOpen([]string{testRun})
-	require.NoError(t, err)
-	assert.False(t, open, "no mover lives, so the run is canceled")
+	// A read of the engine holds the lock for a moment, and the run reads as moving then.
+	waitOn(t, condition(func() bool {
+		open, err := engine.allOpen([]string{testRun})
+
+		return err == nil && !open
+	}))
 
 	open, err = engine.allOpen([]string{"run-gone"})
 	require.NoError(t, err)
