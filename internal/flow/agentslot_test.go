@@ -108,14 +108,14 @@ func TestPhase_AnEngineThatStopsWaitsForTheAgentPastTheStopLimit(t *testing.T) {
 func TestPhase_AStepThatWaitsForAWorkingAgentEndsWhenItsRunIsCanceled(t *testing.T) {
 	t.Parallel()
 
-	engine := &Engine{perLogin: 1, maxConcurrent: 1}
-	engine.slots.list(&agentSlot{queue: agentQueueName(false), login: testLogin})
+	engine := &Engine{perLogin: 1, maxConcurrent: 1, procs: newGroups(t)}
+	engine.slots.list(&agentSlot{queue: agentQueueName(false), login: testLogin, item: "21"})
 
 	ctx, cancel := context.WithCancel(t.Context())
 	ended := make(chan error, 1)
 
 	go func() {
-		_, err := engine.takeAgentSlot(ctx, PhaseInput{Login: testLogin})
+		_, err := engine.takeAgentSlot(ctx, PhaseInput{Login: testLogin, Item: "22"})
 		ended <- err
 	}()
 

@@ -11,12 +11,13 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
-// agentSlot is the queue and the login of an agent of this engine. item and run name it, and pid is its process, 0 while the engine knows none.
+// agentSlot is the queue and the login of an agent. project, item and run name it, and pid is its process, 0 while the engine knows none. An agent that an
+// earlier engine left has no run.
 // started is true once the agent step runs its body, and stuck for an agent that was told to stop and did not stop within the stop limit.
 type agentSlot struct {
-	queue, login, item, run string
-	pid                     int
-	started, stuck          bool
+	queue, login, project, item, run string
+	pid                              int
+	started, stuck                   bool
 }
 
 // agentSlots holds the agents that this engine runs, also the ones whose step ended at the stop limit and gave its slot back to the queue of the library.
@@ -40,13 +41,18 @@ func (c *agentSlotCount) add(a *agentSlot) {
 	}
 }
 
-// take lists a when its login runs fewer than perLogin agents and its queue fewer than inAll. It also returns an agent that did not stop,
-// when such agents fill the limit of the login, or ceiling, the highest value that inAll can reach, so that no wait helps. Otherwise a waits.
-func (p *agentSlots) take(a *agentSlot, perLogin, inAll, ceiling int) (taken bool, stuck *agentSlot) {
+// take lists a when no other agent of its item runs, its login runs fewer than perLogin agents and its queue fewer than inAll. Otherwise it returns the agent
+// that a is behind: the other agent of its item, or one that did not stop when such agents fill the limit of the login, or ceiling, the highest value that
+// inAll can reach, so that no wait helps. With no such agent a waits for a place.
+func (p *agentSlots) take(a *agentSlot, perLogin, inAll, ceiling int) (taken bool, before *agentSlot) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	delete(p.waiting, a)
+
+	if other := p.ofItem(a); other != nil {
+		return false, other
+	}
 
 	login, queue := p.countBeside(a)
 	if stuck := filledByStuck(login, queue, perLogin, ceiling); stuck != nil {
@@ -62,6 +68,19 @@ func (p *agentSlots) take(a *agentSlot, perLogin, inAll, ceiling int) (taken boo
 	p.list(a)
 
 	return true, nil
+}
+
+// ofItem returns the agent that runs for the item of a, whatever its run, queue and login, or nil. The caller holds the lock.
+func (p *agentSlots) ofItem(a *agentSlot) *agentSlot {
+	for other := range p.running {
+		if other.project == a.project && other.item == a.item {
+			found := *other
+
+			return &found
+		}
+	}
+
+	return nil
 }
 
 // filledByStuck returns an agent that did not stop when such agents fill the limit of the login or the ceiling over all logins, and otherwise nil.
@@ -203,27 +222,90 @@ func (a agentSlot) named() string {
 	return fmt.Sprintf("Stop the process of that agent (process %d)", a.pid)
 }
 
-// takeAgentSlot returns when the agent of the phase has a slot. A working agent is waited for, and so is the rise of the adaptive limit. An agent that
+// who names the agent for a person.
+func (a agentSlot) who() string {
+	if a.run == "" {
+		return fmt.Sprintf("an agent of item %s that an earlier start of beehest left", a.item)
+	}
+
+	return fmt.Sprintf("the agent of item %s in run %s", a.item, a.run)
+}
+
+// itemWait is the wait of an agent step for the end of another agent of its item: when it began, zero for no wait, and whether the terminal named it.
+type itemWait struct {
+	since time.Time
+	told  bool
+}
+
+// takeAgentSlot returns when the agent of the phase has a slot. Another agent of its item is waited for, at most the stop limit, because two agents never work
+// in one worktree. A working agent of another item is waited for, and so is the rise of the adaptive limit. An agent that
 // did not stop is not: when such agents fill the limit of the login or the ceiling over all logins, the step ends with an error that names one of them.
 func (e *Engine) takeAgentSlot(ctx context.Context, in PhaseInput) (*agentSlot, error) {
-	slot := &agentSlot{queue: agentQueueName(in.NoEdits), login: in.Login, item: in.Item, run: in.Run}
+	slot := &agentSlot{queue: agentQueueName(in.NoEdits), login: in.Login, project: in.Project, item: in.Item, run: in.Run}
 
 	defer e.slots.stopWait(slot)
 
-	for {
-		taken, stuck := e.slots.take(slot, e.perLogin, e.limitInAll(slot.queue), e.ceilingInAll(slot.queue))
+	var wait itemWait
 
-		switch {
-		case taken:
+	for {
+		taken, before := e.tryAgentSlot(ctx, slot)
+		if taken {
 			return slot, nil
-		case stuck != nil:
-			return nil, e.programRuns(in.Run, "the agent of item %s in run %s was told to stop, did not stop within %s and still runs, so this agent step does not start beside it. %s", stuck.item, stuck.run, e.stopLimit(), stuck.named())
+		}
+
+		if err := e.waitBehind(slot, before, &wait); err != nil {
+			return nil, err
 		}
 
 		if err := proc.Sleep(ctx, cmp.Or(e.deps.Clock.Poll, trustPoll)); err != nil {
 			return nil, err
 		}
 	}
+}
+
+// tryAgentSlot is take with the limits of now. An agent of the item that an earlier engine left counts as an agent of the item.
+func (e *Engine) tryAgentSlot(ctx context.Context, slot *agentSlot) (taken bool, before *agentSlot) {
+	if pid := e.procs.leftOf(ctx, slot.project, slot.item); pid != 0 {
+		return false, &agentSlot{project: slot.project, item: slot.item, pid: pid}
+	}
+
+	return e.slots.take(slot, e.perLogin, e.limitInAll(slot.queue), e.ceilingInAll(slot.queue))
+}
+
+// waitBehind returns nil while the step of slot waits on, and the error that ends its wait. before is the agent that take returned, nil for a wait for a place.
+func (e *Engine) waitBehind(slot, before *agentSlot, wait *itemWait) error {
+	switch {
+	case before == nil:
+		*wait = itemWait{}
+
+		return nil
+	case before.stuck:
+		return e.programRuns(slot.run, "%s was told to stop, did not stop within %s and still runs, so this agent step does not start beside it. %s", before.who(), e.stopLimit(), before.named())
+	default:
+		return e.waitForItem(slot, before, wait)
+	}
+}
+
+// waitForItem says on the terminal what the step of slot waits for, a part of the stop limit after the start of the wait (stopNoticePart), and returns the
+// error of the wait at the stop limit.
+func (e *Engine) waitForItem(slot, before *agentSlot, wait *itemWait) error {
+	if wait.since.IsZero() {
+		wait.since = time.Now()
+	}
+
+	limit, waited := e.stopLimit(), time.Since(wait.since)
+
+	if !wait.told && waited >= limit/stopNoticePart {
+		wait.told = true
+
+		e.progress.say("%s still runs. The next agent step of the item, in run %s, waits for its end, for at most %s. %s to go on", before.who(), slot.run, limit, before.named())
+	}
+
+	if waited < limit {
+		return nil
+	}
+
+	return e.programRuns(slot.run, "%s still runs after a wait of %s, so this agent step does not start beside it. %s", before.who(), limit, before.named())
 }
 
 // agentReturn is how the body of an agent step ended.
