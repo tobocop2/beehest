@@ -444,6 +444,30 @@ func (a agents) countAnswers(spec agent.Spec, tap *sessionTap, modelName string,
 	return out
 }
 
+// CountLost prices a lost start of the session from the answers that its CLI wrote on disk since the start. ok is false unless the count holds every
+// token and the model has a price.
+func (a agents) CountLost(_ context.Context, login, modelName, session string, since time.Time) (float64, bool) {
+	runner, found := a.runnerOf(login)
+	if !found {
+		return 0, false
+	}
+
+	adapter := a.adapter(runner.Agent)
+	if adapter == nil || adapter.Profile().Answers == nil {
+		return 0, false
+	}
+
+	folder, unknown := a.configFolder(runner, adapter)
+	if unknown != "" {
+		return 0, false
+	}
+
+	answers := adapter.Profile().Answers(folder, session, since)
+	dollars, priced := a.prices.Estimate(modelName, answers.Tokens)
+
+	return dollars, priced && answers.Whole
+}
+
 // stopMarks marks the spend of a run that beehest stopped. The CLI estimates the answer that the stop cut, so a cost that it wrote after the stop is an estimate. A cost of the CLI from before the stop (reported) is only a part of the cost.
 func stopMarks(spend agent.Spend, closing agent.Closing, reported bool) agent.Spend {
 	switch closing {

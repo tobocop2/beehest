@@ -92,8 +92,23 @@ type fakeAgents struct {
 	audits []AgentRequest
 	// audit answers the domain audit: the output hold, and how the agent ended. A nil audit holds nothing.
 	audit func(AgentRequest) (string, agent.Outcome)
+	// countLost answers the price of a lost start, when it is set.
+	countLost func(session string, since time.Time) (float64, bool)
 	// fill stands for the module fill of the real runner: it runs before the agent starts, and before the engine reads the start of the tracked files.
 	fill func()
+}
+
+// CountLost prices a lost start with countLost. With none set it cannot count.
+func (a *fakeAgents) CountLost(_ context.Context, _, _, session string, since time.Time) (float64, bool) {
+	a.mu.Lock()
+	count := a.countLost
+	a.mu.Unlock()
+
+	if count == nil {
+		return 0, false
+	}
+
+	return count(session, since)
 }
 
 // sayAll gives each entry of said to the request, as the agent says it.

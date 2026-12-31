@@ -233,6 +233,8 @@ func (e *Engine) slottedPhase(ctx dbos.Context, slot *agentSlot, in PhaseInput) 
 		return PhaseOutput{}, err
 	}
 
+	e.priceLost(ctx, in)
+
 	if check, err := e.lookAtCaps(ctx, in); err != nil || check.Stop != nil {
 		return PhaseOutput{CapStop: check.Stop}, err
 	}

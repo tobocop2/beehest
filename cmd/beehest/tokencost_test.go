@@ -120,3 +120,30 @@ func TestAgents_ARunWithNoAnswerCountsNothing(t *testing.T) {
 
 	assert.Zero(t, result.Spend)
 }
+
+func TestAgents_CountLost(t *testing.T) {
+	t.Parallel()
+
+	config := t.TempDir()
+	require.NoError(t, exectest.Write(filepath.Join(config, "projects", "folder", "s.jsonl"), answerLine("a", `"tool_use"`, later)+"\n"))
+
+	a := agents{
+		runners: []model.Runner{{Name: "main", Agent: "claude", ConfigDir: config}},
+		adapter: func(model.Agent) agent.Adapter { return claude.New(nil) },
+		prices:  mPrices(),
+	}
+
+	dollars, ok := a.CountLost(t.Context(), "main", "m", "s", time.Now())
+	assert.True(t, ok)
+	assert.InDelta(t, 2.6, dollars, 1e-9)
+
+	for name, c := range map[string][3]string{
+		"an_unknown_login":    {"other", "m", "s"},
+		"a_model_of_no_price": {"main", "n", "s"},
+		"a_missing_session":   {"main", "m", "t"},
+		"a_path_as_session":   {"main", "m", "../folder/s"},
+	} {
+		_, ok := a.CountLost(t.Context(), c[0], c[1], c[2], time.Now())
+		assert.False(t, ok, name)
+	}
+}
