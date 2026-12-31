@@ -213,8 +213,21 @@ func (e *Engine) phase(ctx dbos.Context, in PhaseInput) (PhaseOutput, error) {
 	return e.withLost(in, out), err
 }
 
-// phaseSteps waits for a trusted claim of its run, looks at the caps, then runs the agent as a step; a cap stop ends it with the stop and no agent run.
+// phaseSteps waits for a slot of the agent, then runs the phase in it. The wait comes before the claim, the look at the caps and the start mark,
+// so each of them is read when the agent can start, and a step that only waited leaves no start mark.
 func (e *Engine) phaseSteps(ctx dbos.Context, in PhaseInput) (PhaseOutput, error) {
+	slot, err := e.takeAgentSlot(ctx, in)
+	if err != nil {
+		return PhaseOutput{}, err
+	}
+
+	defer e.slots.leaveUnstarted(slot)
+
+	return e.slottedPhase(ctx, slot, in)
+}
+
+// slottedPhase waits for a trusted claim of its run, looks at the caps, then runs the agent as a step; a cap stop ends it with the stop and no agent run.
+func (e *Engine) slottedPhase(ctx dbos.Context, slot *agentSlot, in PhaseInput) (PhaseOutput, error) {
 	claim, holder, err := e.awaitClaim(ctx, in)
 	if err != nil {
 		return PhaseOutput{}, err
@@ -231,7 +244,7 @@ func (e *Engine) phaseSteps(ctx dbos.Context, in PhaseInput) (PhaseOutput, error
 
 	in, earlier := in.correcting(cmp.Or(lost, in.Limited))
 
-	return e.agentStep(ctx, claim, holder, in, earlier)
+	return e.agentStep(ctx, claim, holder, slot, in, earlier)
 }
 
 // correcting returns the input and the earlier run of a start, with later the lost or limited run that the start follows.
@@ -248,22 +261,31 @@ func (in PhaseInput) correcting(later *LostRun) (PhaseInput, *LostRun) {
 
 // agentStep runs the agent of the phase as a step, under the claim of the attempt holder. The record of a failed step holds its output and its error, so the cost of the failed run is in the record.
 // lost is the lost or limited run that the start follows, or nil.
-func (e *Engine) agentStep(ctx dbos.Context, claim context.Context, holder *attempt, in PhaseInput, lost *LostRun) (PhaseOutput, error) { //nolint:revive // ctx of the workflow first, then the context of the claim
+func (e *Engine) agentStep(ctx dbos.Context, claim context.Context, holder *attempt, slot *agentSlot, in PhaseInput, lost *LostRun) (PhaseOutput, error) { //nolint:revive // ctx of the workflow first, then the context of the claim
 	return runStep(e, ctx, agentStepName, func(c context.Context) (PhaseOutput, error) {
-		return e.runAgent(c, claim, holder, in, lost)
+		return e.runAgent(c, claim, holder, slot, in, lost)
 	})
 }
 
-// runAgent starts the agent of one phase under the context of the claim of its run, and waits for it. The agent dies with its process group when
-// the claim ends, or when the phase is canceled, times out or ends. A loss of the claim either comes first, and the start finds its context done,
-// or comes after, and the end of the context kills the group: no lock and no list of groups to kill on a loss.
+// runAgent starts the agent of one phase under the context of the claim of its run, and waits for it, at most the stop limit after the agent was told to stop.
+// The agent dies with its process group when the claim ends, or when the phase is canceled, times out or ends. A loss of the claim either comes first, and the
+// start finds its context done, or comes after, and the end of the context kills the group: no lock and no list of groups to kill on a loss.
 // ctx is the context of the step, which saves each session id that the agent names. holder is the attempt whose claim the agent runs under: its process rows are its own.
-func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, in PhaseInput, lost *LostRun) (PhaseOutput, error) {
+func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, slot *agentSlot, in PhaseInput, lost *LostRun) (PhaseOutput, error) {
 	agentCtx, cancel := context.WithCancelCause(claim)
 	defer cancel(nil)
 
 	defer context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })()
+
 	defer e.noticeAgentStop(agentCtx, in)()
+
+	return e.endOrStopLimit(agentCtx, slot, func() (PhaseOutput, error) {
+		return e.runPlaced(ctx, agentCtx, holder, slot, in, lost)
+	})
+}
+
+// runPlaced runs the agent of a phase that has its slot, and judges its end.
+func (e *Engine) runPlaced(ctx, agentCtx context.Context, holder *attempt, slot *agentSlot, in PhaseInput, lost *LostRun) (PhaseOutput, error) {
 	defer e.endGroups(holder)
 
 	data, execution, err := e.prepareAgent(ctx, in)
@@ -275,13 +297,22 @@ func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, in PhaseI
 	defer e.ledger.Release(execution)
 
 	request := e.agentRequest(ctx, holder, in, data, lost)
+	request.Started = e.slotProcess(slot, request.Started)
 	defer e.watch(ctx, in, &request)()
 
 	return e.runRequest(ctx, agentCtx, in, execution, lost, request)
 }
 
+// slotProcess returns a Started that notes the process in the slot, so that an error can name it, and then records it.
+func (e *Engine) slotProcess(slot *agentSlot, record func(pid int, unit string)) func(pid int, unit string) {
+	return func(pid int, unit string) {
+		e.slots.ran(slot, pid)
+		record(pid, unit)
+	}
+}
+
 // noticeAgentStop says on the terminal that the agent of the phase still runs, a part of the stop limit after the end of ctx (stopNoticePart).
-// The phase keeps its slot until the agent has stopped, so the phases behind it wait. An engine that stops says nothing. The returned function ends the notice.
+// The phase keeps its slot until the agent has stopped or the stop limit is over. An engine that stops says nothing. The returned function ends the notice.
 func (e *Engine) noticeAgentStop(ctx context.Context, in PhaseInput) func() {
 	ended := make(chan struct{})
 
@@ -290,7 +321,7 @@ func (e *Engine) noticeAgentStop(ctx context.Context, in PhaseInput) func() {
 		case <-ended:
 		case <-e.ctx.Done():
 		case <-time.After(e.stopLimit() / stopNoticePart):
-			e.progress.say("the agent of item %s in run %s was told to stop and still runs. The agent steps behind it wait for its end, and this wait has no limit. Stop the process of that agent to go on", in.Item, in.Run)
+			e.progress.say("the agent of item %s in run %s was told to stop and still runs. The agent steps behind it wait for its end. %s after the order to stop, a step with no other place ends with an error. Stop the process of that agent to go on", in.Item, in.Run, e.stopLimit())
 		}
 	})
 
@@ -405,7 +436,7 @@ func (e *Engine) callFiles(in PhaseInput) (string, error) {
 func (e *Engine) checkOutputFile(in PhaseInput) error {
 	if derived := outputFile(e.dir, in.Item, in.Call); len(in.Outputs) > 0 && in.OutputFile != derived {
 		return fmt.Errorf("the agent phase of item %s names the output file %s, and the output file of this item and step is %s. The agent did not start. %s",
-			in.Item, in.OutputFile, derived, startOverStep(in.Run, in.Item))
+			in.Item, in.OutputFile, derived, startOverStep(in.Run, in.Item, in.Project))
 	}
 
 	return nil
@@ -624,7 +655,7 @@ func (e *Engine) agentQueue(noEdits bool) dbos.Queue { //nolint:ireturn // the q
 func (e *Engine) queuePhase(ctx dbos.Context, in PhaseInput) (PhaseOutput, error) {
 	in.Run, in.StateID = workflowID(ctx), stateID(ctx)
 
-	if _, err := e.claimed(in.Run, in.Item); err != nil {
+	if _, err := e.claimed(in.Run, in.Item, in.Project); err != nil {
 		return PhaseOutput{}, err
 	}
 
@@ -747,7 +778,7 @@ func phaseEnd(in PhaseInput, out PhaseOutput, now time.Time) error {
 
 // noteAndNext is the note of a failed phase with the command that works after it. A note that ends with the advice of a refused step cap names that command itself.
 func noteAndNext(in PhaseInput, note string) string {
-	next, isPass := failedPassStep(in.Run, in.Item)
+	next, isPass := failedPassStep(in.Run, in.Item, in.Project)
 
 	switch {
 	case strings.Contains(note, agent.StepCapResume) && isPass:
@@ -756,7 +787,7 @@ func noteAndNext(in PhaseInput, note string) string {
 		return strings.ReplaceAll(note, "<item>", in.Item)
 	}
 
-	return strings.TrimSuffix(note, ".") + ". " + causeStep(in.Run, in.Item)
+	return strings.TrimSuffix(note, ".") + ". " + causeStep(in.Run, in.Item, in.Project)
 }
 
 // failedStep names the step in the error of a phase. A run that a limit ended has the name of its call too, because the limit of one step is what the owner changes.

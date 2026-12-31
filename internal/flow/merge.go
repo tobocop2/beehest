@@ -49,7 +49,7 @@ type queuedRead struct {
 // it reached and does not queue the merge again. The last read disarms a merge that is still open. A result that is not merge.Queued ends the wait.
 func (e *Engine) awaitQueued(ctx dbos.Context, name string, q queuedRead, result merge.Result) (merge.Result, error) {
 	for round := 1; result.Reason == merge.Queued && round <= queuedReads; round++ {
-		if _, err := dbos.Sleep(ctx, cmp.Or(e.deps.Clock.Queued, queuedEvery)); err != nil {
+		if _, err := e.sleep(ctx, cmp.Or(e.deps.Clock.Queued, queuedEvery)); err != nil {
 			return merge.Result{}, e.abandoned(ctx, q, err)
 		}
 

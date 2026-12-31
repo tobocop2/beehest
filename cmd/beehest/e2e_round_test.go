@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"maps"
+	"os"
+	"path/filepath"
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/merge"
 )
 
 // The round scripts run examples/remediation in the real engine, over the stand-in forge of the swarm scripts.
@@ -44,11 +47,23 @@ func builtLocally(cfg config.Config) config.Config {
 	return local
 }
 
-// e2eRound is the beehestround command of the scripts.
+// unruledRounds is the round writer of a script whose base lacks a merge rule. It refuses as the writer of a project with credentials does.
+type unruledRounds struct{ roundWrites }
+
+func (unruledRounds) BaseRules(ctx context.Context, _, base, again string) error {
+	return merge.RefuseBase(ctx, nil, base, "github", again)
+}
+
+// e2eRound is the beehestround command of the scripts. With the file rules-missing in the folder of the script, the base of a round has no merge rule.
 func e2eRound() {
 	e2eStandIn(builtLocally, func(cfg config.Config, deps flow.Deps) flow.Deps {
-		deps.Commands = roundCommands{programs: deps.Commands, answers: e2eCommands{dir: config.ProcessEnv()[e2eDirVariable]}}
+		dir := config.ProcessEnv()[e2eDirVariable]
+		deps.Commands = roundCommands{programs: deps.Commands, answers: e2eCommands{dir: dir}}
 		deps.Slots = slotsOf(cfg.Projects)
+
+		if _, err := os.Stat(filepath.Join(dir, "rules-missing")); err == nil {
+			deps.Rounds = unruledRounds{}
+		}
 
 		return deps
 	})

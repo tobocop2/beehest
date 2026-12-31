@@ -161,7 +161,9 @@ func TestNoteResume_AStoreThatFailsNamesTheRun(t *testing.T) {
 
 		for want, fault := range map[string]*forkFault{
 			"read workflow " + testRun:                        {failList: 1},
-			"read workflow " + childOne:                       {failList: 2},
+			"read the run " + testRun:                         {failList: 2},
+			"read the children of " + testRun:                 {failList: 3},
+			"read workflow " + childOne:                       {failList: 4},
 			"note the resume of run " + testRun + ": no note": {set: errors.New("no note")},
 		} {
 			rig.client.flow = fault.over(rig.store)

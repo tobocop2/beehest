@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -57,9 +56,7 @@ func awaitSign(t *testing.T, signs, name string) {
 func TestSubmit_TwoJobsAtOneHeadRunAtTheSameTimeAndEachDeletesItsOwnClone(t *testing.T) {
 	t.Parallel()
 
-	if runtime.GOOS != "linux" {
-		t.Skip("a host job needs flock, which this system does not have")
-	}
+	gate.RequireFlock(t)
 
 	for name, keys := range map[string][2]string{"two_calls": {"run-1:4", "run-2:4"}, "no_key": {"", ""}} {
 		t.Run(name, func(t *testing.T) {

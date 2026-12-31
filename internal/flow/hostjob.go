@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"errors"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
@@ -33,7 +34,7 @@ func (e *Engine) commandCall(ctx dbos.Context, in ExclusiveInput) (CommandOutput
 		return CommandOutput{}, err
 	}
 
-	return runStep(e, ctx, kindCommand, func(c context.Context) (CommandOutput, error) { return e.claimedAwait(c, jobs, in, job) })
+	return runStep(e, ctx, kindCommand, func(c context.Context) (CommandOutput, error) { return e.awaitHostJob(c, jobs, in, job) })
 }
 
 // splitsHostJob says whether a command call runs as a submit and a wait: the commands have a host job runner and the call runs on another machine.
@@ -42,28 +43,30 @@ func splitsHostJob(jobs HostJobRunner, in ExclusiveInput) bool {
 	return jobs != nil && in.Request.Host != "" && in.HostKey != localKey
 }
 
-// claimedSubmit submits the host job of a command call under the claim of the run that queued it.
+// claimedSubmit submits the host job of a command call under the claim of the run that queued it. A claim that ends in the middle of the call cuts it.
+// The error then reads as a refusal of the claim check, so a resume submits again, and the key of the call gives back a job that the host already started.
 func (e *Engine) claimedSubmit(ctx context.Context, jobs HostJobRunner, in ExclusiveInput) (job model.JobID, err error) {
 	request := in.Request
 	request.SlotCount, request.WholeHost = in.SlotCount, in.WholeHost
 
 	err = claimedCall(ctx, e.queuedClaim(in), func(c context.Context) error {
 		job, err = jobs.Submit(c, request)
+		if err == nil {
+			return nil
+		}
 
-		return err
+		_, lost := e.claimed(in.Run, in.RunItem, in.Project)
+
+		return errors.Join(lost, err)
 	})
 
 	return job, err
 }
 
-// claimedAwait waits for the host job of a command call under the claim of the run that queued it, and removes the secrets of the run from what it printed.
-func (e *Engine) claimedAwait(ctx context.Context, jobs HostJobRunner, in ExclusiveInput, job model.JobID) (out CommandOutput, err error) {
-	err = claimedCall(ctx, e.queuedClaim(in), func(c context.Context) error {
-		out, err = jobs.Await(c, in.placed(), job)
-
-		return err
-	})
-
+// awaitHostJob waits for the host job of a command call and removes the secrets of the run from what it printed. It asks no claim: the job goes on when its run
+// loses the claim, so the wait goes on too and the call stores the real end of the job.
+func (e *Engine) awaitHostJob(ctx context.Context, jobs HostJobRunner, in ExclusiveInput, job model.JobID) (CommandOutput, error) {
+	out, err := jobs.Await(ctx, in.placed(), job)
 	out.Stdout, out.Stderr = e.redact(out.Stdout), e.redact(out.Stderr)
 
 	return out, err

@@ -108,6 +108,8 @@ linters:
           msg: write to an io.Writer you receive; os.Stdout and os.Stderr are for cmd/beehest and internal/cli only
         - pattern: ^dbos\.(ListWorkflows|RetrieveWorkflow)$
           msg: read runs through the storeView of internal/flow, so a run under a move never reads as ended
+        - pattern: ^dbos\.Sleep$
+          msg: wait with Engine.sleep, so a wait ends soon after the machine wakes from a sleep
         - pattern: \.GetStatus$
           msg: read the status of a run through settledStatus in internal/flow/storeview.go, so a run under a move never reads as ended
     depguard:
@@ -596,7 +598,7 @@ linters:
       - path: (internal/flow/storeview\.go|_test\.go)
         linters:
           - forbidigo
-        text: dbos\.(ListWorkflows|RetrieveWorkflow)|\.GetStatus
+        text: dbos\.(ListWorkflows|RetrieveWorkflow|Sleep)|\.GetStatus
       - path: (internal/cli/|cmd/beehest/|examples/remediation/tools/cmd/remedy/)
         linters:
           - forbidigo

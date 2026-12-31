@@ -77,6 +77,8 @@ type RunInfo struct {
 	LostJob *LostJobShown `json:"lost_job,omitempty"`
 	// Stopped is the command step that ended a finished run on a code of its `stop_on_rc`. It is nil when no step did. A run with a Stopped has the state stopped.
 	Stopped *Stopped `json:"stopped,omitempty"`
+	// GivenUp says why the engine gave the run up and what goes on with it. It is empty for every other run.
+	GivenUp string `json:"given_up,omitempty"`
 	// RunProgress holds the cost against the run cap, the step that runs now, the deadline of a wait, the last gate result and the rounds.
 	RunProgress
 }
@@ -116,7 +118,7 @@ type Client struct {
 	places        *placeStore
 	// inbox holds the messages to the runs. It opens at its first use, so a command that uses no message opens nothing.
 	inbox *inbox.Store
-	// progress is Options.Progress: a cancel of a canceled run writes there the runs it stopped.
+	// progress is Options.Progress: a long wait for the workflow tables is said there, and so are the runs that a cancel of a canceled run stopped.
 	progress io.Writer
 	// redact is the one redactor of the client: the log and the messages that send puts on an inbox pass it.
 	redact func(string) string
@@ -147,7 +149,7 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 func (c *Client) connect(ctx context.Context, state store) error {
 	c.logger, _ = newStoreLogger(state.log, c.redact, c.database)
 
-	setup, err := clientConfig(ctx, c.database, state, c.logger)
+	setup, err := clientConfig(ctx, c.database, state, c.logger, c.progress)
 	if err != nil {
 		return err
 	}
@@ -308,10 +310,9 @@ func (c *Client) details(row dbos.WorkflowStatus, info *RunInfo) error {
 	case !run{Status: row}.terminal():
 		err = c.openDetails(row.ID, info)
 	case info.State == runDone:
-		var result ItemResult
-
-		info.State, result, err = settledOf(row)
-		info.SentBack, info.Closed, info.Merge, info.Stopped = result.SentBack, result.Closed, result.Merge, result.Stopped
+		err = takeResult(row, info)
+	case info.State == runFailed:
+		info.GivenUp, err = c.givenUpNote(row)
 	}
 
 	if err != nil {
@@ -319,6 +320,15 @@ func (c *Client) details(row dbos.WorkflowStatus, info *RunInfo) error {
 	}
 
 	info.Kept, err = c.keptOf(row.ID)
+
+	return err
+}
+
+// takeResult reads the state and the result of a run that the store records as success into the info.
+func takeResult(row dbos.WorkflowStatus, info *RunInfo) error {
+	state, result, err := settledOf(row)
+	info.State = state
+	info.SentBack, info.Closed, info.Merge, info.Stopped = result.SentBack, result.Closed, result.Merge, result.Stopped
 
 	return err
 }
@@ -566,8 +576,9 @@ func (c *Client) requireResumable(item string, last run) error {
 }
 
 // reopenRun puts a canceled or failed run back to work. DBOS resumes a canceled run but ignores one that ended with an error: that one needs a rewind.
+// A given-up run needs a rewind too: a job of the run can fail after the give-up, and only a rewind reopens a failed job.
 func (c *Client) reopenRun(last run) error {
-	if last.Status.Status == dbos.WorkflowStatusError {
+	if last.Status.Status == dbos.WorkflowStatusError || last.givenUp() {
 		return c.reopen(last.Status.ID)
 	}
 
@@ -590,7 +601,7 @@ func (c *Client) takeClaim(ctx context.Context, item string, last run) (project,
 
 	recorded, err := recordedClaim(c.flow, last.Status.ID)
 	if err == nil && recorded != "" {
-		owner, err = c.claimFresh(ctx, project, item, last.Status.ID, "beehest resume "+item)
+		owner, err = c.claimFresh(ctx, project, item, last.Status.ID, "the same command")
 	}
 
 	if err != nil {
@@ -655,7 +666,7 @@ func nothingToCancel(r run) error {
 
 	if state == runDone {
 		if settled, result, err := settledOf(r.Status); err == nil && settled == runStopped {
-			return fmt.Errorf("%w: %s is %s and has nothing to cancel. Fix the cause, then run beehest run %s to start a new attempt", ErrWrongState, r.Status.ID, settled, result.Item)
+			return fmt.Errorf("%w: %s is %s and has nothing to cancel. Fix the cause, then run %s to start a new attempt", ErrWrongState, r.Status.ID, settled, runCommand(result.Item, projectOf(r)))
 		}
 	}
 
@@ -740,9 +751,86 @@ func (c *Client) cancelHeld(ctx context.Context, item string, last run) error {
 	return errors.Join(c.releaseUnowned(ctx, mark.attempt(last.Status.ID)), c.sayStopped(last, stopped))
 }
 
-// cancelTree cancels a run and its children. A failed run stays failed in the store: its closed mark ends it. The store walks the tree, a canceled run included, so a second call reaches the children that a first one left open.
+// cancelTree cancels a run and the trees of childrenOf. A failed run stays failed in the store: its closed mark ends it.
+// The run is canceled before its children are read, so it starts none after the read. A second call reaches the children that a first one left open.
 func (c *Client) cancelTree(id string) error {
-	return dbos.CancelWorkflow(c.flow, id, dbos.WithCancelChildren())
+	if err := dbos.CancelWorkflow(c.flow, id); err != nil {
+		return err //nolint:wrapcheck // the caller names the run
+	}
+
+	children, err := c.childrenOf(id)
+	if err != nil {
+		return err
+	}
+
+	ids := make([]string, len(children))
+	for i, child := range children {
+		ids[i] = child.ID
+	}
+
+	return dbos.CancelWorkflows(c.flow, ids, dbos.WithCancelChildren()) //nolint:wrapcheck // the caller names the run
+}
+
+// childrenOf returns the runs that the run started, and the item runs that a run it was forked from started, as the store holds them.
+// It leaves out a child that another open run of the item holds.
+func (c *Client) childrenOf(id string) ([]dbos.WorkflowStatus, error) {
+	children, err := c.store().Exact(dbos.WithFilterParentWorkflowID(id))
+	if err != nil {
+		return nil, fmt.Errorf("list the children of run %s: %w", id, err)
+	}
+
+	ofLine, err := c.childrenOfLine(id, c.store().Exact)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, child := range ofLine {
+		if child.ParentWorkflowID != id {
+			children = append(children, child)
+		}
+	}
+
+	held, err := c.heldByOthers(id)
+
+	return slices.DeleteFunc(children, func(child dbos.WorkflowStatus) bool { return held[child.ID] }), err
+}
+
+// heldByOthers returns the children that an open run of the item of id, other than id, started or copied the start of.
+func (c *Client) heldByOthers(id string) (map[string]bool, error) {
+	item, _ := itemOfRun(id)
+
+	attempts, err := attemptsOf(c.store(), item)
+	if err != nil {
+		return nil, fmt.Errorf("list the runs of item %s: %w", item, err)
+	}
+
+	held := map[string]bool{}
+
+	for _, one := range attempts {
+		if one.Status.ID == id || one.terminal() {
+			continue
+		}
+
+		if err := c.addStartedBy(held, one.Status.ID); err != nil {
+			return nil, err
+		}
+	}
+
+	return held, nil
+}
+
+// addStartedBy adds to held each child that a step of the run id records.
+func (c *Client) addStartedBy(held map[string]bool, id string) error {
+	steps, err := dbos.GetWorkflowSteps(c.flow, id)
+	if err != nil {
+		return fmt.Errorf("read the steps of %s: %w", id, err)
+	}
+
+	for _, step := range steps {
+		held[step.ChildWorkflowID] = true
+	}
+
+	return nil
 }
 
 // tellParent sends the end notice of a canceled run to the run that spawned it, so a first_of of the parent wakes at once: a canceled run sends no notice of its own.
@@ -792,12 +880,28 @@ func (c *Client) openRowsUnder(id string) ([]dbos.WorkflowStatus, error) {
 	return slices.DeleteFunc(rows, func(row dbos.WorkflowStatus) bool { return (run{Status: row}).terminal() }), err
 }
 
-// rowsUnder returns the runs in the tree under the run with this id, at any depth, as the store holds them.
+// rowsUnder returns the runs of childrenOf and every run below them, at any depth, as the store holds them.
 func (c *Client) rowsUnder(id string) ([]dbos.WorkflowStatus, error) {
-	return c.store().under(id)
+	children, err := c.childrenOf(id)
+	if err != nil {
+		return nil, err
+	}
+
+	rows := slices.Clone(children)
+
+	for _, child := range children {
+		below, err := c.store().under(child.ID)
+		if err != nil {
+			return nil, err
+		}
+
+		rows = append(rows, below...)
+	}
+
+	return rows, nil
 }
 
-// under is rowsUnder for every reader of the store.
+// under returns the runs that the run with this id started, at any depth, as the store holds them.
 func (v storeView) under(id string) ([]dbos.WorkflowStatus, error) {
 	var below []dbos.WorkflowStatus
 
@@ -971,7 +1075,7 @@ func (e *runAsItemError) Unwrap() error { return errNoRun }
 
 // noRunError is the error of an id that has no run as an item. An id of a run in the store gets the state of that run and its item.
 func noRunError(client storeView, id string) error {
-	none := fmt.Errorf("%w: start item %s with beehest run %s", errNoRun, id, id)
+	none := fmt.Errorf("%w: start item %s with beehest run %s <project>", errNoRun, id, id)
 	if !runIDForm.MatchString(id) {
 		return none
 	}

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -27,6 +28,7 @@ func developerFolderWithin(environ []string, limit time.Duration) string {
 
 	cmd := exec.Command(program, "-p") //nolint:gosec,noctx // the program is resolved from the PATH before the call, and the timer ends it
 	cmd.Env = environ
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = limit
 
 	out, err := outputWithinLimit(cmd, limit)

@@ -40,7 +40,7 @@ func (e *Engine) failureOf(err error) *Failure {
 // packages a gate or a merge calls that is not here. The engine cannot import a backend, so the sentinels of a backend come in through Deps.Kept.
 func productionKnown() []error {
 	return []error{
-		context.Canceled, context.DeadlineExceeded, fs.ErrNotExist, errProgramRuns,
+		context.Canceled, context.DeadlineExceeded, fs.ErrNotExist, errProgramRuns, errClaimLost,
 		forgepkg.ErrNoForge, forgepkg.ErrNoPull, forgepkg.ErrWorkflowPermission, forgepkg.ErrMergeConflict, ErrMemberNotOpen, forgepkg.ErrNoCapability, forgepkg.ErrNoPermission, forgepkg.ErrHeadMoved,
 		gatepkg.ErrNoTests, gatepkg.ErrTreeChanged, gatepkg.ErrChangedAfterPass, gatepkg.ErrNoVerdict, gatepkg.ErrJobCanceled, gatepkg.ErrNoHead, gatepkg.ErrNoCloneURL, gatepkg.ErrNoBase, gatepkg.ErrCloneOutsideRoot, gatepkg.ErrCanceled,
 		host.ErrUnbanked, host.ErrNoRepos, host.ErrDiskLow, host.ErrDiskRead, host.ErrInUse, host.ErrInUseRead, host.ErrJobState, host.ErrLost, host.ErrNotDeleted, host.ErrLeftBehind, host.ErrNotCreated, host.ErrDiskText,

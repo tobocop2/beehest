@@ -48,6 +48,8 @@ type Runner interface {
 	RunFile(item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
 	Shutdown(ctx context.Context) error
 	Lost() <-chan struct{}
+	// Active reports whether a run works or waits on the clock, so the machine must stay awake.
+	Active() (bool, error)
 }
 
 // Reading reads runs, their steps and their lanes without changing any.
@@ -106,6 +108,8 @@ type Starting interface {
 	OpenRun(item string) (flow.OpenRun, error)
 	// CheckStart returns the refusal that a start of the item on an engine of the command would give, and changes nothing.
 	CheckStart(ctx context.Context, item, project, file string, options ...flow.RunOption) error
+	// RunCommand is the beehest run that goes on with the item or the run.
+	RunCommand(id string) string
 	// JoinRun gives the item to the engine that holds the state folder and waits for its result.
 	JoinRun(ctx context.Context, item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
 }
@@ -181,6 +185,8 @@ type flowCommands struct {
 	console Console
 	// interruptIgnored says that SIGINT does not stop run or serve.
 	interruptIgnored bool
+	// hangupStops says that SIGHUP stops serve.
+	hangupStops bool
 }
 
 func (f flowCommands) add(root *cobra.Command) {
@@ -246,14 +252,22 @@ func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flo
 		return cfg, flow.Options{}, &ExitError{Code: exitProblems}
 	}
 
+	opts, err := f.stateOptions(cfg, stderr)
+
+	return cfg, opts, err
+}
+
+// stateOptions builds the options of the state folder. A command says on stderr that it waits for another one before its database opens.
+func (f flowCommands) stateOptions(cfg config.Config, stderr io.Writer) (flow.Options, error) {
 	state, err := f.stateFolder(cfg)
 	if err != nil {
-		return cfg, flow.Options{}, err
+		return flow.Options{}, err
 	}
 
 	opts, err := f.digestedOptions(cfg, state)
+	opts.Progress = stderr
 
-	return cfg, opts, err
+	return opts, err
 }
 
 // stateFolder returns the state folder. It refuses a state folder, or else a temporary folder, that lies inside the source folder of a project.
@@ -359,6 +373,7 @@ const runLong = "Take one item through its workflow.\nName the project when the 
 	"The steps of the workflow file run in file order. Name the file with --workflow, or keep " + defaultWorkflowFile + " in the current folder. " +
 	"beehest checks the file first and refuses on any problem. If no file is named and the folder has none, beehest run refuses, unless the item has an open run.\n\n" +
 	"If an earlier run of the item is open, beehest run continues it with the file that the run pinned. For an item with rounds, the command waits for the pass that is open when it starts. A later pass of the round runs on, and a new beehest run <item> joins it. Press Ctrl-C to stop the command: the run stays open, and beehest run continues it. A second Ctrl-C during the stop exits at once with code 130. " +
+	"A SIGINT or SIGHUP that was ignored when beehest started, as under nohup or with & in a script, stays ignored: send SIGTERM to stop the command. " +
 	"If the run has already ended when the stop begins, the next Ctrl-C exits at once with the exit code of the run: 0 for a finished run, 1 for a failed or stopped run.\n" +
 	"If the last run failed, beehest run refuses and names the step that failed. Run beehest resume, then beehest run. If the resume refuses the run, run beehest cancel, then beehest run: the cancel ends the failed run, and the next run starts a new attempt.\n" +
 	"After a finished or a canceled run, beehest run starts a new run. A round needs max_week_budget_usd or allow_uncapped_rounds in runners.star, else it does not start.\n" +
@@ -446,7 +461,18 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 	// A folder without a workflow file may still hold an open run, which continues with the file that it pinned. runItem decides.
 	opts.OverCap = overCap
 
-	return f.runItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file)
+	return sayProject(cmd.ErrOrStderr(), cfg, args[0], project, f.runItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file))
+}
+
+// sayProject says the project that the command named, after an error. A stop text of a workflow file cannot name it, and beehest run needs it.
+// It returns err as it is.
+func sayProject(stderr io.Writer, cfg config.Config, item, project string, err error) error {
+	if err != nil && len(cfg.Projects) > 1 {
+		// A failed write to stderr has no recovery.
+		_, _ = fmt.Fprintf(stderr, "item %s: this command named project %s. The config holds %d projects, so name the project after the item when you run it again\n", item, project, len(cfg.Projects))
+	}
+
+	return err
 }
 
 // sayOffLine prints the line for a run that uses the sandbox mode off. An open run continues with the mode that it stored.
@@ -939,7 +965,7 @@ const statusHelp = "List the runs, the questions that wait for you and the runs 
 	"The hosts section lists each build host that a project declares, once, with its verdict, its load, its slot use for each class, the jobs that wait and the free disk. " +
 	"It reads each ssh host once, all hosts at the same time, and a host that gives no answer in 10 seconds shows as unreadable. A host of another provider shows n/a.\n\n" +
 	"Add --" + jsonFlag + " to the list for one JSON object with the same data: runs, schedules, days, poll, poll_not_scheduled, agents_concurrency and hosts. " +
-	"Each run has the fields id, state, item, project, question, asked, deadline, receiving, streaming, time_left_seconds, merge, sent_back, closed and stopped. " +
+	"Each run has the fields id, state, item, project, question, asked, deadline, receiving, streaming, time_left_seconds, merge, sent_back, closed, stopped and given_up. " +
 	"A field with no value is left out. Apart from the hosts section, the list reads recorded state only.\n\n" +
 	"The list also shows the figures of each local day from the last --" + daysFlag + " days (default 7, the current day included): the runs that started, the runs that ended as done, failed or canceled, and the spend of those runs with the estimate and unknown marks of the run total. " +
 	"The day is the local day of the clock of this command. A run that spans midnight counts as started on its start day and as ended on its end day. " +
@@ -956,7 +982,7 @@ const statusHelp = "List the runs, the questions that wait for you and the runs 
 	"A variable is a secret when its name ends in _KEY, _PAT, _DSN or _AUTH, is PAT, AUTH or DSN, holds _PAT_, or holds TOKEN, SECRET, PASSWORD or CREDENTIAL, or when its value holds scheme://user:password@ with a password. " +
 	"A value shorter than 8 bytes stays in the output, and beehest logs a warning at start that names its variable. A secret in any other variable stays, and so do the tokens of the forge and agent logins, which beehest does not pass to this check yet. " +
 	"A run that waits for an answer keeps the command open. It prints one line with the question.\n\n" +
-	"On a terminal, type a line and press Enter to send it to the agent of an open run, as beehest say does. The view shows when the agent has it. Ctrl-C leaves the view, and the run goes on. " +
+	"On a terminal, type a line and press Enter to send it to the agent of an open run, as beehest say does. The view shows when the agent has it. Ctrl-C leaves the view, and the run goes on. If SIGINT was ignored when beehest started, send SIGTERM to leave the view. " +
 	"A typed line never answers a question: run beehest answer for that."
 
 // errFollowAlone is returned when --follow comes with --json, --item, or no run: it reads the output of one run.
@@ -1270,7 +1296,7 @@ func notesTail(info flow.RunInfo, now time.Time) string {
 	return "\t" + strings.Join(notes, "\t")
 }
 
-// finishedNote is the tab and text that a run adds to its status line when it ended: a send back, a close, a stop or a merge state. It is empty for none.
+// finishedNote is the tab and text that a run adds to its status line when it ended: a send back, a close, a stop, a give-up or a merge state. It is empty for none.
 func finishedNote(info flow.RunInfo) string {
 	switch {
 	case info.SentBack != "":
@@ -1279,6 +1305,8 @@ func finishedNote(info flow.RunInfo) string {
 		return "\tended: " + model.OneLine(info.Closed)
 	case info.Stopped != nil:
 		return stoppedNote(info.Stopped)
+	case info.GivenUp != "":
+		return "\t" + info.GivenUp
 	case info.Merge != "":
 		return "\tmerge: " + info.Merge
 	}
@@ -1568,7 +1596,7 @@ func (f flowCommands) resume(cmd *cobra.Command, flag string, many *manyResume, 
 				return err
 			}
 
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "The run of item %s is queued. Run beehest run %s to continue it.\n", args[0], args[0])
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "The run of item %s is queued. Run %s to continue it.\n", args[0], client.RunCommand(args[0]))
 
 			return err
 		})
@@ -1598,7 +1626,7 @@ func forkRun(out io.Writer, client Steering, run, step, varsFile string) error {
 		return err
 	}
 
-	_, err = fmt.Fprintf(out, "Forked %s from %s as %s. Run beehest run for the item to continue it.\n", run, step, id)
+	_, err = fmt.Fprintf(out, "Forked %s from %s as %s. Run %s to continue it.\n", run, step, id, client.RunCommand(id))
 
 	return err
 }

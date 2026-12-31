@@ -25,7 +25,7 @@ func TestClaim_ARenewalThatWorksRightAfterAWakeKeepsTheClaim(t *testing.T) {
 
 	run.clock.advance(10 * time.Second)
 
-	_, err := run.engine.claimed(testRun, testItem)
+	_, err := run.engine.claimed(testRun, testItem, testProject)
 	require.NoError(t, err, "a read of the claim after the renewal trusts it")
 
 	run.engine.beatClaims()

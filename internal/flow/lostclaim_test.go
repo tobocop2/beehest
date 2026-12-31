@@ -388,7 +388,7 @@ func TestLostClaim_AStopOfTheEngineEndsTheTries(t *testing.T) {
 	go func() {
 		defer close(ended)
 
-		engine.stopLostGates(engine.ctx, testRun, testItem)
+		engine.stopLostGates(engine.ctx, testRun, testItem, testProject)
 	}()
 
 	receive(t, ended)
@@ -564,7 +564,7 @@ func TestLostClaim_ARunThatHoldsItsClaimKeepsItsGate(t *testing.T) {
 	run := runInBackground2(engine, writeFlow(t, bodyFlow(`gate(name = "check")`)))
 
 	receive(t, gate.started)
-	engine.stopLostGates(engine.ctx, testRun, testItem)
+	engine.stopLostGates(engine.ctx, testRun, testItem, testProject)
 	assert.Equal(t, dbos.WorkflowStatusPending, lostGateRows(t, engine)[0].Status)
 	require.Error(t, engine.cancelGates(engine.ctx, testRun), "a call outside a run cannot record the cancel")
 	assert.Equal(t, dbos.WorkflowStatusPending, lostGateRows(t, engine)[0].Status, "a cancel with no record cancels no gate")

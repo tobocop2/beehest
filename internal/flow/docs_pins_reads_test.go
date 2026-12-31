@@ -65,6 +65,9 @@ func readPins() []docPin {
 			"TestPRChecks_ARunOfAnotherEventIsListedAndNotCounted", "TestTallyChecks_ARunOfAnotherEventCountsOnlyWhenItIsACheckOfThePullRequest",
 			"TestPRChecks_ACanceledRunOfAnotherEventReadsWhichChecksTheForgeRequires",
 		}},
+		{"builtin pr_checks", "A canceled run whose job reached its time limit counts as failed, and so does a canceled run whose annotations cannot be read.", []string{
+			"TestPRChecks_ACanceledRunAtItsTimeLimitIsAFailedCheck",
+		}},
 		{"builtin pr_checks", "A row is the engine's own only when it is a bare commit status with an engine name that the account of the writer role posted.", []string{
 			engineRow, "TestPRChecks_AnEngineNamedRowWithALinkAndNoWorkflowIsNeverTheEnginesOwn", "TestPRChecks_AnEngineNamedRowWithAWorkflowAndNoLinkIsNeverTheEnginesOwn",
 			"TestPRChecks_ARowWithAnEngineNameFromAnotherPosterCountsLikeAnyCheck",
@@ -137,6 +140,9 @@ func readPins() []docPin {
 			"TestLand_MergesThePinnedHeadWhenTheBaseTipIsTheRecordedOne", "TestLand_AMovedHeadIsHeadMovedAndWritesNothing", "TestMergePR_MergesOnlyTheGatedHead",
 		}},
 		{"builtin round_pass", "It runs only in a round item.", []string{"TestRoundPass_TheBuiltinsRefuseAnItemThatIsNoRoundAndASecondNextPass"}},
+		{"builtin round_pass", "For a project with a writer entry in credentials, the first pass fails on a base branch that does not require a pull request and the statuses beehest/gate and beehest/review.", []string{
+			"TestRoundPass_TheFirstPassRefusesABaseThatLacksARuleAndTheAdviceStartsTheRound", "TestRoundWrites_BaseRulesAreThoseOfAProjectWithCredentialsOnly",
+		}},
 		{"builtin stream", "The call waits up to the timeout for a new entry.", []string{"TestAcceptance853_WithNoNewEntryTheStepWaitsTheTimeoutAndReturnsNothingWhileTheChildWorks"}},
 		{"keyword item_create.operator", "true marks the item as one that only the operator resolves.", []string{
 			"TestExampleFiling_AParkedFindingIsFiledOnceWithTheKeyOfItsIdTheTemplateHowItWasFoundAndNoAssignee", "TestCreate_FilesTheOperatorFlagAsTheOperatorLabelBesideTheSeverity",
