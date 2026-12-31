@@ -1218,8 +1218,6 @@ A person says something to the agent of an open run in two ways:
 
 **The delivery.** The agent step reads the topic about once a second with one read-only query, and consumes nothing. Claude Code takes the message during its run: the step starts it with `--input-format stream-json --replay-user-messages`, the prompt is the first line of its input, and each message is one more line. A first line names the sender, so a message that starts with `/` is text and no command. The CLI repeats the id of a message when the message enters the session, and that line is the proof that the agent got it.
 
-**Several agents at once.** A message belongs to the run and not to one step. When several agent steps of the run work at the same time, at least one of them gets the message, and another one can get it too. The heading line in the view names the phase of each agent that has it.
-
 **The end of the step.** Claude Code waits for more input after its result. So the engine looks once more for messages at the first result line, and then closes the input. A message that it writes there gets one more turn. After a result that reports an error or a cap the engine closes the input at once, and the messages wait.
 
 **A late turn that fails.** A step whose work ended well stays a success. When the turn for a later message ends with an error, a cap or a time limit, the step keeps its first result and its first text, and the view says that the message has no complete answer. The cost of the turn counts. A cap or a time limit can stop the turn in the middle of an edit, so the work folder and the output file can hold a part of its work. The gate after the step checks the files. A `beehest cancel` during that turn still cancels the step.

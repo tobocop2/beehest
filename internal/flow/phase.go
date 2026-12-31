@@ -323,7 +323,7 @@ func (e *Engine) noticeAgentStop(ctx context.Context, in PhaseInput) func() {
 		case <-ended:
 		case <-e.ctx.Done():
 		case <-time.After(e.stopLimit() / stopNoticePart):
-			e.progress.say("the agent of item %s in run %s was told to stop and still runs. The agent steps behind it wait for its end. %s after the order to stop, a step with no other place ends with an error. Stop the process of that agent to go on", in.Item, in.Run, e.stopLimit())
+			e.progress.say("the agent of item %s in run %s was told to stop and still runs. The agent steps behind it wait for its end. %s after the order to stop, a step of the same item, or a step with no other place, ends with an error. Stop the process of that agent to go on", in.Item, in.Run, e.stopLimit())
 		}
 	})
 
