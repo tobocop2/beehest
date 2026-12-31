@@ -659,7 +659,7 @@ func TestHandOff_AWatchSleepsForTheTimeOfTheClockBetweenTwoReads(t *testing.T) {
 
 	i := slices.IndexFunc(steps, func(s dbos.StepInfo) bool { return s.StepName == "DBOS.sleep" })
 	require.GreaterOrEqual(t, i, 0)
-	assert.InDelta(t, (3 * time.Hour).Seconds(), steps[i].CompletedAt.Sub(steps[i].StartedAt).Seconds(), 30, "the recorded wake time is the time of the clock after the start of the sleep")
+	assert.InDelta(t, (3 * time.Hour).Seconds(), recordedTime(steps[i].Output).Sub(steps[i].StartedAt).Seconds(), 30, "the recorded wake time is the time of the clock after the start of the sleep")
 
 	require.NoError(t, rig.h.client(t, testVersion).Cancel(testItem))
 	rig.h.tick(t)

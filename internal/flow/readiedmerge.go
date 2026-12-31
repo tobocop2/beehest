@@ -52,7 +52,7 @@ func (b *batchBase) mergeIntended(ctx context.Context, m workflow.PullRequest, e
 
 // mergeReadied waits for the checks of the draft that the merge marked ready, and then merges it with a new intent.
 func (b *batchBase) mergeReadied(ctx context.Context, m workflow.PullRequest, expect string, settings MergeSettings) (memberOutcome, error) {
-	next, out, err := b.afterChecks(m, expect, settings)
+	next, out, err := b.afterChecks(m, expect, settings) //nolint:contextcheck // the batch session holds the context of the run in a field
 	if err != nil {
 		return out, b.givenUp(m, err) //nolint:contextcheck // the batch session holds the context of the run in a field, and the call must outlive a cancel of it
 	}
@@ -108,7 +108,7 @@ func (b *batchBase) awaitChecks(m workflow.PullRequest, settings MergeSettings) 
 	settled := false
 
 	for round := 1; round <= readiedReads+1; round++ {
-		if _, err := dbos.Sleep(b.s.ctx, cmp.Or(b.s.e.deps.Clock.Queued, readiedEvery)); err != nil {
+		if _, err := b.s.e.sleep(b.s.ctx, cmp.Or(b.s.e.deps.Clock.Queued, readiedEvery)); err != nil {
 			return merge.Result{}, err
 		}
 

@@ -118,7 +118,7 @@ func TestClient_ResumeOnThisFileRefusesARunThatIsDone(t *testing.T) {
 
 	require.ErrorIs(t, err, ErrWrongState)
 	require.ErrorContains(t, err, "only a cancelled, failed or open run moves") //nolint:misspell // user-facing state word
-	require.ErrorContains(t, err, "beehest run "+testItem+" to start again")
+	require.ErrorContains(t, err, "beehest run "+testItem+" "+testProject+" to start again")
 }
 
 func TestClient_ResumeOnThisFileRefusesAnItemWithNoRun(t *testing.T) {
@@ -127,7 +127,7 @@ func TestClient_ResumeOnThisFileRefusesAnItemWithNoRun(t *testing.T) {
 	err := newHarness(t).client(t, testVersion).ResumeOnThisFile(testItem)
 
 	require.ErrorIs(t, err, errNoRun)
-	require.ErrorContains(t, err, "start item "+testItem+" with beehest run "+testItem)
+	require.ErrorContains(t, err, "start item "+testItem+" with beehest run "+testItem+" <project>")
 }
 
 func TestClient_ResumeOnThisFileRefusesAnItemThatIsNoItemId(t *testing.T) {
@@ -167,8 +167,9 @@ func TestClient_ResumeOnThisFileRefusesARunWhoseHolderStillRuns(t *testing.T) {
 
 	err := client.ResumeOnThisFile(testItem)
 
-	require.ErrorIs(t, err, errStranded)
+	require.ErrorIs(t, err, errHeld)
 	require.ErrorContains(t, err, "claim lease")
+	require.NotContains(t, err.Error(), "another version", "the run is of this version")
 	require.ErrorContains(t, err, "then run beehest resume "+testItem+" --on-this-file")
 	require.NotContains(t, err.Error(), "--on-this-build", "the run is of this build")
 	assert.Empty(t, h.life.releasedBy(), "the run that still works keeps its claim")
@@ -524,11 +525,11 @@ func TestAsMisfit_NamesTheRecordedStepOnceAndKeepsEveryOtherError(t *testing.T) 
 	}{
 		"a named step":      {wrapped(named), "the run recorded the step gate:tip at this point"},
 		"a step twice":      {&dbos.Error{Code: dbos.ErrorCodeStepNondeterminism, Message: "internal"}, "the run recorded another step at this point"},
-		"a text made twice": {wrapped(asMisfit(testRun, "12", named)), "the run recorded the step gate:tip at this point"},
+		"a text made twice": {wrapped(asMisfit(testRun, "12", testProject, named)), "the run recorded the step gate:tip at this point"},
 	}
 
 	for name, tt := range tests {
-		got := asMisfit(testRun, "12", tt.err)
+		got := asMisfit(testRun, "12", testProject, tt.err)
 
 		require.ErrorContains(t, got, tt.want, name)
 		assert.NotContains(t, got.Error(), "internal", name)
@@ -536,11 +537,11 @@ func TestAsMisfit_NamesTheRecordedStepOnceAndKeepsEveryOtherError(t *testing.T) 
 		assert.True(t, replayMismatch(got), "the engine still knows the mismatch: %s", name)
 	}
 
-	placed := wrapped(asMisfit(testRun, "12", named))
-	assert.Equal(t, placed, asMisfit(testRun, "12", placed), "an error with the text keeps what was put around it, as the line of the file")
-	assert.Equal(t, errFake, asMisfit(testRun, "12", errFake))
-	require.NoError(t, asMisfit(testRun, "12", nil))
-	require.ErrorContains(t, asMisfit(testPass, testRound, named), "No new step ran. "+endThePass+" with the changed file")
+	placed := wrapped(asMisfit(testRun, "12", testProject, named))
+	assert.Equal(t, placed, asMisfit(testRun, "12", testProject, placed), "an error with the text keeps what was put around it, as the line of the file")
+	assert.Equal(t, errFake, asMisfit(testRun, "12", testProject, errFake))
+	require.NoError(t, asMisfit(testRun, "12", testProject, nil))
+	require.ErrorContains(t, asMisfit(testPass, testRound, testProject, named), "No new step ran. "+endThePass+" with the changed file")
 }
 
 // wrapped wraps err the way the builtins wrap the error of a step.

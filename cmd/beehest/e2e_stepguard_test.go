@@ -16,3 +16,18 @@ func TestE2EWaits_TheGuardOfAWaitForStepsStaysAWindowWithNoStep(t *testing.T) {
 		}
 	}))
 }
+
+func TestE2EWaits_AWaitForStepsEndsWithTheOtherWaitsOfTheScript(t *testing.T) {
+	t.Parallel()
+
+	testscript.Run(t, waitProbe(t, func(ts *testscript.TestScript) {
+		if _, limited := t.Deadline(); !limited {
+			return
+		}
+
+		w := e2eStepWait(ts, ts.MkAbs("log"), "done")
+		if w.end.IsZero() || !w.end.Equal(e2eEnd(ts)) {
+			ts.Fatalf("the wait for steps ends at %s, and the script gives up at %s", w.end, e2eEnd(ts))
+		}
+	}))
+}

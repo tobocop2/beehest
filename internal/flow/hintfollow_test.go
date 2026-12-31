@@ -197,7 +197,7 @@ func TestHints_AMoveOfAFailedRunThatEndedNamesCommandsThatWork(t *testing.T) {
 		err := client.moveNamed(t.Context(), attemptPlan{Join: testRun, Move: true}, testItem, "")
 
 		require.ErrorIs(t, err, ErrWrongState)
-		require.EqualError(t, err, ErrWrongState.Error()+": "+testRun+" ended before it could move to this build. Run beehest run "+testItem+" to start again")
+		require.EqualError(t, err, ErrWrongState.Error()+": "+testRun+" ended before it could move to this build. Run beehest run "+testItem+" "+testProject+" to start again")
 		require.Equal(t, []string{"run " + testItem}, namedCommands(err), "%v", err)
 
 		require.NoError(t, s.engine.Shutdown(t.Context()))
@@ -223,7 +223,7 @@ func TestHints_AMoveOfAFailedRunThatEndedNamesCommandsThatWork(t *testing.T) {
 
 		require.ErrorIs(t, err, ErrWrongState)
 		require.EqualError(t, err, ErrWrongState.Error()+": "+pass+" ended before it could move to this build. Run beehest cancel --run "+pass+
-			" to end it, then run beehest run "+testRound+" to start again from the first step")
+			" to end it, then run beehest run "+testRound+" "+testProject+" to start again from the first step")
 		require.Equal(t, []string{"cancel --run " + pass, "run " + testRound}, namedCommands(err), "%v", err)
 
 		require.NoError(t, client.CancelRun(pass), "the first command of the hint works")

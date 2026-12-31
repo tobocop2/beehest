@@ -39,13 +39,29 @@ func TestE2EWaits_AWaitOfAScriptLastsUntilNearTheEndOfTheTest(t *testing.T) {
 			return
 		}
 
-		left := time.Until(deadline)
+		want := time.Until(e2eScriptEnd(e2eStart, time.Now(), deadline))
 		bound := e2eWaitingFor(ts, "a fact", nil).bound
 
-		if bound <= left*7/10 || bound >= left*9/10 {
-			ts.Fatalf("a wait lasts %s, and the test ends in %s", bound, left)
+		if (bound-want).Abs() > e2eWait/10 || bound >= time.Until(deadline) {
+			ts.Fatalf("a wait lasts %s, and it must last %s", bound, want)
 		}
 	}))
+}
+
+func TestE2EWaits_AScriptThatStartsLateGivesUpBeforeTestscriptStopsIt(t *testing.T) {
+	t.Parallel()
+
+	start := time.Unix(0, 0)
+	deadline := start.Add(100 * time.Second)
+	// testscript stops its scripts when a tenth of the time from its own start is left.
+	stop := start.Add(90 * time.Second)
+
+	for _, after := range []time.Duration{0, 30 * time.Second, 50 * time.Second, 60 * time.Second, 85 * time.Second} {
+		end := e2eScriptEnd(start, start.Add(after), deadline)
+		assert.Truef(t, end.Before(stop), "a script that starts after %s gives up at %s", after, end.Sub(start))
+	}
+
+	assert.Equal(t, start.Add(80*time.Second), e2eScriptEnd(start, start, deadline))
 }
 
 func TestE2EWaits_AScriptWithoutTheDeadlineOfATestWaitsForTheGuardTime(t *testing.T) {

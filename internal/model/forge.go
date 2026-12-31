@@ -660,7 +660,18 @@ type Check struct {
 	Event string `json:"event"`
 	// Required is true for a check that the forge requires for the merge.
 	Required bool `json:"-"`
+	// Cause is why a canceled run of the check counts as failed. It is empty for every other check.
+	Cause CancelCause `json:"-"`
 }
+
+// CancelCause is why a canceled run counts as failed.
+type CancelCause string
+
+// The causes: the job reached its time limit, or nothing says why the run was canceled.
+const (
+	CancelTimeLimit CancelCause = "time limit"
+	CancelUnread    CancelCause = "unread"
+)
 
 // HasEngineName reports whether the check is a bare status with a name that the engine posts. A check run names a workflow or a link, and the engine posts statuses with neither.
 func (c Check) HasEngineName() bool {

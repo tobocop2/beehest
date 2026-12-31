@@ -114,6 +114,7 @@ type repoHost struct {
 	tipCalls  int
 	intents   []string
 	intentErr error
+	times     []time.Time     // the time that each intent got
 	notOpen   map[string]bool // items whose pull request is not OPEN
 	drafts    map[string]bool // items whose pull request is a draft at each intent
 	// trees is set by a test that needs the folder of the item at the first git call: folderAtGit holds it.
@@ -208,6 +209,7 @@ func (h *repoHost) Tip(ctx context.Context, _, _, _ string) (landing.Tip, error)
 func (h *repoHost) Intent(_ context.Context, _, item, _, base, tipTree string, now time.Time) (merge.Intent, error) {
 	h.mu.Lock()
 	h.intents = append(h.intents, item)
+	h.times = append(h.times, now)
 	shut, draft := h.notOpen[item], h.drafts[item]
 	h.mu.Unlock()
 
