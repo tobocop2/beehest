@@ -432,6 +432,67 @@ func TestResumeClaim_ACancelMarkOfAStoppedResumeNeverFreesTheNextResume(t *testi
 	})
 }
 
+// TestResumeClaim_ALateSecondGiveBackLeavesTheClaimOfTheNextResume runs the give-back of one cancel twice, as a client and the engine of another machine can do.
+// The next resume stops after its claim, so the same command must still find that claim after the late give-back.
+func TestResumeClaim_ALateSecondGiveBackLeavesTheClaimOfTheNextResume(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newRowRig(t, base)
+		rig.failed(t)
+
+		stopped, late := rig.folder(t, false), rig.folder(t, true)
+		resumeStops["after the claim"](t, stopped)
+
+		first, err := savedOwner(stopped.client.dir, testRun)
+		require.NoError(t, err)
+		require.Equal(t, []string{"session-" + first}, holdersOf(t, rig.rows))
+
+		require.NoError(t, stopped.client.Cancel(testItem))
+		require.Empty(t, holdersOf(t, rig.rows))
+		resumeStops["after the claim"](t, stopped)
+
+		held := holdersOf(t, rig.rows)
+		require.Len(t, held, 1)
+
+		mark := cancelMark{ItemInput: ItemInput{Item: testItem, Project: testProject}, Owner: first}
+		require.ErrorContains(t, late.client.giveBack(t.Context(), mark.attempt(testRun)), "is held by "+held[0])
+		require.Equal(t, held, holdersOf(t, rig.rows), "the claim of the next resume stays")
+
+		require.NoError(t, stopped.client.Resume(testItem))
+		require.Equal(t, held, holdersOf(t, rig.rows), "the same resume finds its own claim")
+
+		// A canceled run can replay its recorded failure, so only its claim is of interest here.
+		t.Logf("the resumed run ended with: %v", rig.frees(t, ""))
+	})
+}
+
+// TestResumeClaim_ARunThatWasCanceledWithNoCancelIDStillResumes takes the id of the cancel off the run, as a run that an earlier build canceled has none.
+func TestResumeClaim_ARunThatWasCanceledWithNoCancelIDStillResumes(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newRowRig(t, base)
+		rig.failed(t)
+
+		stopped := rig.folder(t, false)
+		require.NoError(t, stopped.client.Cancel(testItem))
+		require.NoError(t, dbos.SetWorkflowAttributes(stopped.client.flow, testRun, map[string]any{cancelIDAttribute: nil}, dbos.WithMergeAttributes()))
+
+		resumeStops["after the claim"](t, stopped)
+		held := holdersOf(t, rig.rows)
+		require.Len(t, held, 1)
+
+		require.NoError(t, stopped.client.Resume(testItem))
+		require.Equal(t, held, holdersOf(t, rig.rows), "the same resume finds its own claim")
+
+		// A canceled run can replay its recorded failure, so only its claim is of interest here.
+		t.Logf("the resumed run ended with: %v", rig.frees(t, ""))
+	})
+}
+
 // TestResumeClaim_ALongReopenKeepsTheClaim holds the reopen until the claim and the age of its token were renewed, as the reopen of a large tree does.
 func TestResumeClaim_ALongReopenKeepsTheClaim(t *testing.T) {
 	t.Parallel()

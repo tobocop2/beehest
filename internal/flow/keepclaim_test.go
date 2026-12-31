@@ -53,12 +53,12 @@ func TestResumeClaim_AResumeOfAnOldReadTakesNoClaimAndLeavesTheSavedToken(t *tes
 	assert.Equal(t, "later", saved)
 }
 
-func TestResumeKey_ACancelMarkThatCannotBeReadIsAnError(t *testing.T) {
+func TestResumeKey_ACancelIDThatCannotBeReadIsAnError(t *testing.T) {
 	t.Parallel()
 
-	row := dbos.WorkflowStatus{ID: testRun, Attributes: map[string]any{cancelAttribute: "not a mark"}}
+	row := dbos.WorkflowStatus{ID: testRun, Attributes: map[string]any{cancelIDAttribute: 1}}
 	_, err := ItemInput{ClaimKey: "key"}.resumeKey(row, t.TempDir())
-	require.ErrorContains(t, err, "read the cancel mark of run "+testRun)
+	require.ErrorContains(t, err, "read the id of the last cancel of run "+testRun)
 }
 
 // TestResumeKey_EachPartOfTheRunMakesAnotherKey changes one part at a time. Two resumes with one key get one token, and the late give-back of the first one then frees the claim of the second.
@@ -81,6 +81,7 @@ func TestResumeKey_EachPartOfTheRunMakesAnotherKey(t *testing.T) {
 	assert.NotEqual(t, same, keyOf(in, dbos.WorkflowStatus{ID: testRun, CompletedAt: end.Add(time.Millisecond)}, dir), "a run that ended again")
 	assert.NotEqual(t, same, keyOf(in, dbos.WorkflowStatus{ID: "item-12-r2", CompletedAt: end}, dir), "another run")
 	assert.NotEqual(t, same, keyOf(in, row, t.TempDir()), "another state folder")
+	assert.NotEqual(t, same, keyOf(in, dbos.WorkflowStatus{ID: testRun, CompletedAt: end, Attributes: map[string]any{cancelIDAttribute: "one"}}, dir), "a run that was canceled since")
 }
 
 func TestKeepClaim_ARenewalThatFailsIsSaidInTheLogAndTriedAgain(t *testing.T) {
