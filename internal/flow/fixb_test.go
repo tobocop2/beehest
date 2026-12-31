@@ -113,7 +113,7 @@ func TestResume_RefusesWhenTheFreshClaimCannotBeTaken(t *testing.T) {
 	assert.Equal(t, runFailed, rows[0].State, "a refused resume leaves the run as it was")
 }
 
-func TestResume_GivesTheFreshClaimBackWhenItCannotSaveTheToken(t *testing.T) {
+func TestResume_TakesNoClaimWhenItCannotSaveTheToken(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
