@@ -512,6 +512,8 @@ type flowRig struct {
 	interruptIgnored bool
 	// hangupStops is what the command line gets when SIGHUP was not ignored at the start.
 	hangupStops bool
+	// logins is the usage read of each agent for the warning at the start of a round. It is nil, and so the build reads none, unless a test sets it.
+	logins map[model.Agent]func(context.Context, model.Runner) model.Reading
 }
 
 func newRig(t *testing.T) *flowRig {
@@ -532,7 +534,15 @@ func newRig(t *testing.T) *flowRig {
 }
 
 func (rig *flowRig) factory() cli.Flow {
+	var logins func(flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading
+	if rig.logins != nil {
+		logins = func(flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading {
+			return rig.logins
+		}
+	}
+
 	return cli.Flow{
+		Logins: logins,
 		Now:    func() time.Time { return statusNow },
 		Engine: rig.engine,
 		Client: func(_ context.Context, _ config.Config, opts flow.Options) (cli.Steering, error) {

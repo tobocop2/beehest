@@ -160,6 +160,8 @@ type Canceling interface {
 type Flow struct {
 	Engine func(context.Context, config.Config, flow.Options) (Runner, error)
 	Client func(context.Context, config.Config, flow.Options) (Steering, error)
+	// Logins gives the usage read of each agent that reports one, for the warning at the start of a round. A nil value reads none.
+	Logins func(flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading
 	// Now is the clock that status counts the time left to a deadline against. A nil value reads the system clock.
 	Now func() time.Time
 	// SendLimit is how long a command waits for the database to take one message. Zero means sendLimit.
@@ -452,6 +454,10 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 	file, err := f.checkedWorkflow(cmd, workflowFile, cfg.Projects[project], cfg.Runners)
 	if err != nil && !errors.Is(err, errNoWorkflow) {
 		return err
+	}
+
+	if model.IsRoundItem(args[0]) && f.factory.Logins != nil {
+		sayLimits(f.ctx, cmd.ErrOrStderr(), cfg, f.factory.Logins(opts))
 	}
 
 	// A folder without a workflow file may still hold an open run, which continues with the file that it pinned. runItem decides.

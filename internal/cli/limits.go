@@ -1,0 +1,67 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"slices"
+
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/pool"
+)
+
+// warned is the warning of a check with the text, and nil for no text.
+func warned(text string) error {
+	if text == "" {
+		return nil
+	}
+
+	return warning(text)
+}
+
+// countsUsage reports whether the config counts the usage of an agent against a cap, from the ledger of the engine.
+func countsUsage(cfg config.Config, agent model.Agent) bool {
+	return slices.ContainsFunc(cfg.Counted, func(window config.CountedWindow) bool {
+		_, capped := cfg.Pools[agent][window.Name]
+
+		return window.Agent == agent && capped
+	})
+}
+
+// countedWarning is what a command with no engine says about a login whose usage the engine counts.
+func countedWarning(login string) string {
+	return "cannot read the usage of login " + login + " here, so beehest cannot say whether it is under its limits: the engine counts it from its ledger"
+}
+
+// sayLimits writes one warning for each login of the config that is at or over a limit now, or whose usage cannot be read. It stops nothing.
+// reads holds the usage read of each agent that reports one.
+func sayLimits(ctx context.Context, stderr io.Writer, cfg config.Config, reads map[model.Agent]func(context.Context, model.Runner) model.Reading) {
+	var limited []model.Runner
+
+	for _, runner := range cfg.Runners {
+		if reads[runner.Agent] != nil && len(cfg.Pools[runner.Agent]) > 0 || countsUsage(cfg, runner.Agent) {
+			limited = append(limited, runner)
+		}
+	}
+
+	readings := pool.ReadAll(ctx, limited, func(ctx context.Context, runner model.Runner) model.Reading {
+		if read := reads[runner.Agent]; read != nil {
+			return read(ctx, runner)
+		}
+
+		return model.Reading{}
+	})
+
+	for _, runner := range limited {
+		text := countedWarning(runner.Name)
+		if reads[runner.Agent] != nil {
+			text = pool.Warning(runner.Name, readings[runner.Name], cfg.Pools[runner.Agent])
+		}
+
+		if text != "" {
+			// A failed write to stderr has no recovery.
+			_, _ = fmt.Fprintf(stderr, "warning: %s\n", text)
+		}
+	}
+}

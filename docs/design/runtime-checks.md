@@ -93,6 +93,16 @@ The refusal ends with "Wait for it." only when a reset time is known or no runne
 
 A reset time prints with its offset and, when it has a fraction, six digits of it (`05:00:00.500000+00:00`).
 
+### The wait for a usage limit
+
+A wait depends on one login: the one that gets room first, and of its windows over the cap the one that resets last. With several logins at one time, it is the first of the config. A call with a fallback waits for the runner of the two that gets room first. The wait names that login by its name in the config, its window, the use, the limit and the time of the reset.
+
+The engine log has one line at the start of a wait. A further look that finds the same login, window, limit and reset time writes none, and neither does a restart of the engine: the line comes from the body of a recorded step. A change of the use alone is no new wait.
+
+`beehest status` shows the wait in place of the name of the step: a note in the text, `usage_wait` in the JSON output of the run. `beehest status <run id>` shows `usage_wait` on the line of the step. A call with a fallback records the wait as `<call>/usage-wait` before its sleep.
+
+The start of a round prints one warning for each login that is at or over a limit, or whose usage cannot be read. A warning stops nothing. The command has no ledger, so for a runner with a counted window it says that it cannot read the usage.
+
 ### The caps and `beehest run`
 
 `beehest run` never refuses a run because of the caps, and it exits with no code for them. The run starts. A run with no agent step never reads the usage.
@@ -162,6 +172,8 @@ The checks run in this order:
    - the usage read shows plan limits (a runner with no login fails with the login command),
    - its token is readable, when it has a Keychain entry.
 7. The [readiness checks](#readiness) of each project. A program check runs for each host that the project declares.
+
+A login that is at or over a limit now gets a `WARN` line that names the window, the use, the limit and the time of the reset. The exit code does not change. A runner with no `config_dir` gets the line `usage limits of <name>`, which also warns when its usage cannot be read. A runner with a counted window gets the same line, which says that the doctor cannot read its usage.
 
 ### Wiring
 

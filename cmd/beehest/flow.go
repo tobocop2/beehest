@@ -183,6 +183,9 @@ func flowFactoryFrom(build func(context.Context, config.Config, flow.Options) (*
 
 			return hostsClient{Client: client, read: clientAdapters(opts).hostsReader(cfg)}, nil
 		},
+		Logins: func(opts flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading {
+			return adapters{agents: agentEntries(opts.Env)}.logins()
+		},
 	}
 }
 
