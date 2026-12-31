@@ -65,7 +65,7 @@ func TestClient_CommandsRefuseWhatDoesNotFit(t *testing.T) {
 	require.ErrorIs(t, client.Resume("not an id"), ErrBadItem)
 	require.ErrorIs(t, client.Reply(testItem, Reply{Text: ""}), errEmptyAnswer)
 	require.ErrorIs(t, client.Reply(testItem, Reply{Text: "x"}), errNoRun)
-	require.ErrorContains(t, client.Cancel(testItem), "start item 12 with beehest run 12")
+	require.ErrorContains(t, client.Cancel(testItem), "start item 12 with beehest run 12 <project>")
 
 	_, err := engine.Run(testItem, testProject)
 	require.NoError(t, err)

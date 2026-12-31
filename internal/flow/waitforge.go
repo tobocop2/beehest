@@ -91,7 +91,7 @@ func (s *script) hearPeople(plan waitPlan) (heard, error) {
 		return heard{}, err
 	}
 
-	forged, err := routeOf(plan, patched, startOverStep(workflowID(s.ctx), s.in.Item))
+	forged, err := routeOf(plan, patched, startOverStep(workflowID(s.ctx), s.in.Item, s.in.Project))
 
 	switch {
 	case err != nil:

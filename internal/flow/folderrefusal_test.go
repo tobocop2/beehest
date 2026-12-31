@@ -59,14 +59,14 @@ func TestFolderAdvice_NamesTheCommandThatWorksForTheRefusal(t *testing.T) {
 	old := fmt.Errorf("%w: /w changed while the gate ran. Run the gate again", gatepkg.ErrTreeChanged)
 
 	for _, err := range []error{refused, green} {
-		assert.Contains(t, folderAdvice(err, testRun, testItem), "run beehest resume "+testItem+", then beehest run "+testItem)
-		assert.NotContains(t, folderAdvice(err, testRun, testItem), "beehest fork")
-		assert.Equal(t, ". If you commit by hand, push the commit too. "+endThePass, folderAdvice(err, testPass, testRound))
+		assert.Contains(t, folderAdvice(err, testRun, testItem, testProject), "run beehest resume "+testItem+", then beehest run "+testItem)
+		assert.NotContains(t, folderAdvice(err, testRun, testItem, testProject), "beehest fork")
+		assert.Equal(t, ". If you commit by hand, push the commit too. "+endThePass, folderAdvice(err, testPass, testRound, testProject))
 	}
 
-	assert.Contains(t, folderAdvice(old, testRun, testItem), "beehest resume "+testItem+" gives the same refusal. To run the gate again, fork the run from this gate with beehest fork, then run beehest run "+testItem)
-	assert.Equal(t, ". An older build recorded this refusal, and the gate can have been red. "+endThePass, folderAdvice(old, testPass, testRound))
-	assert.Empty(t, folderAdvice(errFake, testRun, testItem))
+	assert.Contains(t, folderAdvice(old, testRun, testItem, testProject), "beehest resume "+testItem+" gives the same refusal. To run the gate again, fork the run from this gate with beehest fork, then run beehest run "+testItem)
+	assert.Equal(t, ". An older build recorded this refusal, and the gate can have been red. "+endThePass, folderAdvice(old, testPass, testRound, testProject))
+	assert.Empty(t, folderAdvice(errFake, testRun, testItem, testProject))
 }
 
 func TestRefusedRun_ReportsAResultItCannotReadAndReadsOnlyAFinishedGate(t *testing.T) {

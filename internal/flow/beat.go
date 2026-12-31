@@ -407,21 +407,21 @@ func (e *Engine) beatOne(parent context.Context, row claimHold, left time.Durati
 // claimed is the trust read: the context of the claim when the run holds a trusted claim now, or errClaimLost with the reason. It asks by the id of the run,
 // never by item: another run may hold the item, and its claim is not the claim of this one. item is the item that the error names.
 // DBOS stores the error of the run, so the reason passes through the redactor.
-func (e *Engine) claimed(run, item string) (context.Context, error) {
+func (e *Engine) claimed(run, item, project string) (context.Context, error) {
 	e.verifyWake(run)
 
 	_, claim, reason, _ := e.holds.distrust(run, e.deps.Clock)
 
-	return claim, e.lostError(run, item, reason)
+	return claim, e.lostError(run, item, project, reason)
 }
 
 // lostError returns errClaimLost with the reason and the command that works after it, or nil for an empty reason. run is the id of the run that lost the claim.
-func (e *Engine) lostError(run, item, reason string) error {
+func (e *Engine) lostError(run, item, project, reason string) error {
 	if reason == "" {
 		return nil
 	}
 
-	return fmt.Errorf("%w: item %s: %s. %s", errClaimLost, item, e.redact(reason), claimStep(run, item))
+	return fmt.Errorf("%w: item %s: %s. %s", errClaimLost, item, e.redact(reason), claimStep(run, item, project))
 }
 
 // awaitClaim returns the context of the claim once the run that queued the phase holds a trusted claim. A run that has no first trust yet is waited for while it is open,
@@ -467,7 +467,7 @@ func (e *Engine) waitOrStop(in PhaseInput, reason string, early bool, graceEnd t
 		}
 	}
 
-	return e.lostError(in.Run, in.Item, reason)
+	return e.lostError(in.Run, in.Item, in.Project, reason)
 }
 
 // runOpen reports whether the run with this id is in the store and has not ended.

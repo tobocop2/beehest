@@ -58,7 +58,7 @@ func (s *script) traced(thread *starlark.Thread, b *starlark.Builtin, kwargs []s
 
 	s.e.progress.say("%s step %s started", run, step)
 	value, err := call()
-	err = asMisfit(run, s.in.Item, err)
+	err = asMisfit(run, s.in.Item, s.in.Project, err)
 	s.e.endStep(run, step, time.Since(started).Round(stepClock), err)
 
 	return value, err
