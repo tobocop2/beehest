@@ -7,7 +7,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 )
 
-// Active reports whether an open run of this build works or waits on the clock and not for a person. A run that is in gather counts through its child runs.
+// Active reports whether an open run of this build works or waits on the clock and not for a person. A run that only waits for its child runs, in gather or in first_of, counts through them.
 func (e *Engine) Active() (bool, error) {
 	rows, err := e.store().List(dbos.WithFilterName(itemName), dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusDelayed))
 	if err != nil {
@@ -17,8 +17,8 @@ func (e *Engine) Active() (bool, error) {
 	client := e.asClient()
 
 	for _, row := range rows {
-		// A run of another build never runs on this engine. A run in gather only waits for its child runs.
-		if _, gathers := e.gathering.Load(row.ID); gathers || row.ApplicationVersion != e.version {
+		// A run of another build never runs on this engine.
+		if _, waits := e.childWaits.Load(row.ID); waits || row.ApplicationVersion != e.version {
 			continue
 		}
 
@@ -30,10 +30,16 @@ func (e *Engine) Active() (bool, error) {
 	return false, nil
 }
 
-// gatherAs is gather with the run marked, so Active counts it through its child runs.
+// onlyWaitsForChildren marks the run until the returned func is called.
+func (e *Engine) onlyWaitsForChildren(run string) (done func()) {
+	e.childWaits.Store(run, true)
+
+	return func() { e.childWaits.Delete(run) }
+}
+
+// gatherAs is gather with the run marked as one that only waits for its child runs.
 func (e *Engine) gatherAs(ctx context.Context, run string, in ItemInput, refs []spawnedRun, rule gatherRule) (gathered, error) {
-	e.gathering.Store(run, true)
-	defer e.gathering.Delete(run)
+	defer e.onlyWaitsForChildren(run)()
 
 	return e.gather(ctx, in, refs, rule)
 }

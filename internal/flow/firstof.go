@@ -187,7 +187,7 @@ func (s *script) awaitFirst(call firstOfCall, spawned []spawnedRun, step string,
 			continue
 		}
 
-		chosen, noticed, found, err := s.afterLook(call.topics, seen, restarts)
+		chosen, noticed, found, err := s.afterLook(call, spawned, seen, restarts)
 		if found || err != nil {
 			return chosen, err
 		}
@@ -207,7 +207,7 @@ func nextSettling(settling int, noticed bool) int {
 
 // afterLook returns what a turn found: the run that ended, else a message of a topic, else the timer at the deadline.
 // found is false when the turn is over and the call goes on.
-func (s *script) afterLook(topics []string, seen firstLook, restarts map[string]int) (chosen firstChoice, noticed, found bool, err error) {
+func (s *script) afterLook(call firstOfCall, spawned []spawnedRun, seen firstLook, restarts map[string]int) (chosen firstChoice, noticed, found bool, err error) {
 	if len(seen.Ended) > 0 {
 		for i := range seen.Ended {
 			seen.Ended[i].Outcome.Attempts = 1 + restarts[seen.Ended[i].Outcome.Item]
@@ -216,7 +216,8 @@ func (s *script) afterLook(topics []string, seen firstLook, restarts map[string]
 		return firstChoice{Kind: workflow.FirstRun, Ended: seen.Ended}, false, true, nil
 	}
 
-	return s.turnOf(topics, seen)
+	// A call with no timeout and with an open run needs only its child runs. A timeout needs the clock, and a call with no open run waits for a message.
+	return s.turnOf(call.topics, seen, call.wait == 0 && len(s.open(spawned)) > 0)
 }
 
 // lookTurn names one turn of a first_of call.
@@ -332,7 +333,12 @@ func (s *script) turnEnd(deadline time.Time, settling bool) firstLook {
 
 // turnOf waits out one turn that read no run that ended. It returns the message of a topic from the inbox, or the timer when the turn ended at the
 // deadline. found is false when the turn is over and the call goes on. noticed is true when an end notice ended the turn.
-func (s *script) turnOf(topics []string, seen firstLook) (chosen firstChoice, noticed, found bool, err error) {
+func (s *script) turnOf(topics []string, seen firstLook, childrenOnly bool) (chosen firstChoice, noticed, found bool, err error) {
+	// The mark covers the wait only. The turns that read the runs, start a retry and open a queued run are work of this run.
+	if childrenOnly {
+		defer s.e.onlyWaitsForChildren(workflowID(s.ctx))()
+	}
+
 	until := time.UnixMilli(seen.Until)
 	got, timedOut, err := s.take(slices.Concat(topics, []string{childTopic}), s.due(until))
 

@@ -1,9 +1,12 @@
 package flow
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -16,6 +19,60 @@ const workingParent = "def worker(item):\n    wait(name = \"held\", question = \
 
 const sleepingWorker = "def worker(item):\n    sleep(\"1h\", name = \"nap\")\n\n" +
 	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    gather(runs, name = \"fan\")\n"
+
+const firstOfWorkers = "def worker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, name = \"next\")\n"
+
+const firstOfSleeper = "def worker(item):\n    sleep(\"1h\", name = \"nap\")\n\n" +
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, name = \"next\")\n"
+
+const firstOfWithTimeout = "def worker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, timeout = \"1h\", name = \"next\")\n"
+
+const firstOfWithTopics = "def worker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, topics = [\"go\"], name = \"next\")\n"
+
+// The second first_of has no open run left, so it waits for a message only.
+const firstOfWithNoOpenRun = "def worker(item):\n    return None\n\n" +
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, name = \"one\")\n" +
+	"    first_of(runs = runs, topics = [\"go\"], name = \"next\")\n"
+
+// The run of item 22 ends, so first_of returns and the parent goes on while the run of item 21 asks.
+const firstOfThenWork = "def worker(item):\n    if item == \"21\":\n        wait(name = \"held\", question = \"Child?\")\n\n" +
+	"def main(item):\n    runs = spawn(items = [\"21\", \"22\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, name = \"next\")\n" +
+	"    sleep(\"1h\", name = \"own\")\n"
+
+const nestedAsk = "def leaf(item):\n    wait(name = \"held\", question = \"Grandchild?\")\n\n" +
+	"def worker(item):\n    runs = spawn(items = [\"31\"], entry = \"leaf\", name = \"deep\")\n    first_of(runs = runs, name = \"deeper\")\n\n" +
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, name = \"next\")\n"
+
+const nestedSleep = "def leaf(item):\n    sleep(\"1h\", name = \"nap\")\n\n" +
+	"def worker(item):\n    runs = spawn(items = [\"31\"], entry = \"leaf\", name = \"deep\")\n    first_of(runs = runs, name = \"deeper\")\n\n" +
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, name = \"next\")\n"
+
+// looks waits until the run of testItem has recorded a turn of the first_of call of name, so the call is in its wait.
+func looks(t *testing.T, engine *Engine, name string) {
+	t.Helper()
+
+	waitOn(t, condition(func() bool {
+		steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+
+		return err == nil && slices.ContainsFunc(steps, func(step dbos.StepInfo) bool {
+			return strings.Contains(step.StepName, name) && strings.Contains(step.StepName, lookSuffix)
+		})
+	}))
+}
+
+// staysActive fails when the engine reads its runs as not active in the next second, which is long enough for a turn to mark its run.
+func staysActive(t *testing.T, engine *Engine) {
+	t.Helper()
+
+	require.Never(t, func() bool {
+		active, err := engine.Active()
+
+		return err != nil || !active
+	}, time.Second, 10*time.Millisecond)
+}
 
 // activeIs waits until the engine reads its runs as active or not, and fails on a read that fails.
 func activeIs(t *testing.T, engine *Engine, want bool) {
@@ -71,13 +128,24 @@ func TestActive_ARunThatWaitsOnTheClockIsActiveAndOneThatWaitsForAPersonIsNot(t 
 		flow   string
 		shown  func(RunInfo) bool
 		active bool
+		// waits is the name of the first_of call that the run of testItem must be in before an active run is read.
+		waits string
 	}{
-		"a_sleep":                    {hourNap, asleep(testItem), true},
-		"a_question":                 {"def main(item):\n    wait(name = \"ask\", question = \"Go?\")\n", asking(testItem), false},
-		"a_round_whose_child_asks":   {askingWorker, asking("21"), false},
-		"a_round_whose_child_sleeps": {sleepingWorker, asleep("21"), true},
+		"a_sleep":                    {flow: hourNap, shown: asleep(testItem), active: true},
+		"a_question":                 {flow: "def main(item):\n    wait(name = \"ask\", question = \"Go?\")\n", shown: asking(testItem)},
+		"a_round_whose_child_asks":   {flow: askingWorker, shown: asking("21")},
+		"a_round_whose_child_sleeps": {flow: sleepingWorker, shown: asleep("21"), active: true},
 		// The parent goes on after spawn, so its own work counts while its child asks.
-		"a_round_whose_parent_works_and_whose_child_asks": {workingParent, asleep(testItem), true},
+		"a_round_whose_parent_works_and_whose_child_asks": {flow: workingParent, shown: asleep(testItem), active: true},
+
+		"a_first_of_whose_child_asks":                             {flow: firstOfWorkers, shown: asking("21")},
+		"a_first_of_whose_child_sleeps":                           {flow: firstOfSleeper, shown: asleep("21"), active: true, waits: "next"},
+		"a_first_of_whose_childs_child_asks":                      {flow: nestedAsk, shown: asking("31")},
+		"a_first_of_whose_childs_child_sleeps":                    {flow: nestedSleep, shown: asleep("31"), active: true, waits: "next"},
+		"a_first_of_with_a_timeout_whose_child_asks":              {flow: firstOfWithTimeout, shown: asking("21"), active: true, waits: "next"},
+		"a_first_of_with_topics_whose_child_asks":                 {flow: firstOfWithTopics, shown: asking("21")},
+		"a_first_of_with_no_open_run_left":                        {flow: firstOfWithNoOpenRun, shown: func(RunInfo) bool { return true }, active: true, waits: "next"},
+		"a_parent_that_works_after_first_of_and_whose_child_asks": {flow: firstOfThenWork, shown: asleep(testItem), active: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -89,8 +157,13 @@ func TestActive_ARunThatWaitsOnTheClockIsActiveAndOneThatWaitsForAPersonIsNot(t 
 			runInBackground(engine, testItem)
 			shows(t, h.client(t, testVersion), row.shown)
 
-			if row.flow == workingParent {
+			if row.flow == workingParent || row.flow == firstOfThenWork {
 				shows(t, h.client(t, testVersion), asking("21"))
+			}
+
+			if row.waits != "" {
+				looks(t, engine, row.waits)
+				staysActive(t, engine)
 			}
 
 			activeIs(t, engine, row.active)
