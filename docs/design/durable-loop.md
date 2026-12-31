@@ -749,6 +749,7 @@ The owner token of a resume is a hash of the key of the run, the time of the end
 
 - The same command again has the same token, unless a cancel came between. So a resume that stopped, or that got no answer from the tracker, goes on with its own claim when you run it again.
 - A resume from another state folder or another machine has another token, and it is refused.
+- If you resume a run on one machine and its engine runs on another, that engine does not find the token of the resume, so the run ends, and you can resume it again after the lease ends, 5 minutes later at most.
 - The run ends at another time after each resume, so each end gives a new token.
 - Each cancel writes a new random id on the run, and the id stays when the give-back clears the cancel mark. So a resume after a cancel has another token than each resume before it. A give-back that comes late or twice never releases the claim of the later resume.
 
