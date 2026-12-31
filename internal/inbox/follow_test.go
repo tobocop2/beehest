@@ -476,8 +476,9 @@ func TestFollow_AnAddressWithABadSettingOfThePoolIsLoggedWithoutThePassword(t *t
 	s := At(database, t.TempDir())
 	out, stop := follow(t, s, Beat{Every: fastBeat, Safety: time.Hour, Now: time.Now})
 
-	require.Eventually(t, func() bool { return out.lines("pool_max_conns") == 1 }, patience, time.Millisecond)
+	require.Eventually(t, func() bool { return out.lines("lost the connection") == 1 }, patience, time.Millisecond)
 	stop()
 
+	assert.Regexp(t, "lost the connection[^\n]*pool_max_conns", out.text.String())
 	assert.Zero(t, out.lines(password))
 }
