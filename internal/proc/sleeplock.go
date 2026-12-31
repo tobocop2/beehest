@@ -127,7 +127,7 @@ func lockInput(goos string, cmd *exec.Cmd) (io.Closer, error) {
 // tellToEnd closes the input of a command that reads one, and signals a command that reads none. A failure leaves the command to the kill of Release.
 func (l *SleepLock) tellToEnd() {
 	if l.input == nil {
-		_ = l.cmd.Process.Signal(syscall.SIGTERM)
+		_ = l.cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // a command that is gone already needs no signal
 
 		return
 	}
