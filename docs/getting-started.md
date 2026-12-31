@@ -1,6 +1,6 @@
 # Getting started
 
-The [README quickstart](../README.md#quickstart) gets one run going. This page explains what `beehest init` writes and the settings to check next.
+This page takes you from the install to a first run. Then it explains what `beehest init` writes and the settings to check next.
 
 ## Install
 
@@ -26,6 +26,28 @@ On Linux amd64 with snap, each release after 0.1.0-alpha.12 also holds `beehest_
 
 The image tag `latest` exists only from the first stable release. Run `beehest version` to see the version of your build.
 
+## Your first run
+
+You need [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex), the [Gemini CLI](https://github.com/google-gemini/gemini-cli) or [OpenCode](https://opencode.ai), logged in, and a git repository.
+
+```bash
+cd ~/work/myrepo                  # the top folder of your git repository
+beehest init --agent claude       # writes runners.star, the project file, workflow.star and prompts/
+beehest doctor                    # checks the tools and the login
+
+beehest check workflow --dry-run  # walk the workflow, no agent calls
+beehest item add myrepo fix-login --title "Fix the login" --body-file task.md
+beehest run fix-login             # no --workflow: run reads workflow.star in this folder
+```
+
+The result is a branch named `fix-login` in your repository. `beehest status` lists the runs and the questions that wait for you.
+
+- If the run is interrupted, run the same command again.
+- If it fails, run `beehest resume fix-login` and then `beehest run fix-login`. The run goes on from its last finished step.
+- To start a new run instead, run `beehest cancel fix-login` and then `beehest run fix-login`.
+
+After the setup, you can also do this from the chat of your agent: see the commands for [Claude Code](claude-code-plugin.md), [Codex](codex-commands.md) and [OpenCode](opencode-commands.md).
+
 ## One program
 
 beehest is one executable under 100 MB. The Starlark interpreter, SQLite and the durable engine are built in, so there is no server to run.
@@ -46,9 +68,9 @@ The workflow runs the gate before the first agent step. If the gate cannot run, 
 
 If your repository already has a branch with the id of the item, and the run does not start with its commits, the run stops before the first agent step. The message says how to keep those commits and start again.
 
-`beehest init` sets no dollar cap. Set `max_run_budget_usd` in `runners.star` to limit the cost of a run. A [round](design/durable-loop.md#a-round-needs-a-cap) does not start until you set `max_week_budget_usd` there. With a local model or a subscription, you can set `allow_uncapped_rounds = True` instead.
+`beehest init` sets no dollar cap. To limit what a run spends, set `agents(max_run_budget_usd = 5)` in `runners.star`: a run that has spent that much starts no new step. A [round](design/durable-loop.md#a-round-needs-a-cap) does not start until you set `max_week_budget_usd` there. With a local model or a subscription, you can set `allow_uncapped_rounds = True` instead.
 
-With Claude Code or OpenCode, set `max_budget_usd` too, to limit the cost of a step. Do not set it with Codex or Gemini: these programs have no option to cap the cost, so the step does not start. With these two, the run cap also needs a [`price(...)`](design/configuration.md#price) line for your model.
+With Claude Code or OpenCode, set `max_budget_usd` too: it caps one step, and it lets the run cap count a step that a crash ended. Do not set it with Codex or Gemini: these programs have no option to cap the cost, so the step does not start. With these two, the run cap also needs a [`price(...)`](design/configuration.md#price) line for your model.
 
 `beehest init` also writes the editor stubs of the builtins into `stubs/` of the config folder. The stubs are generated. `beehest run`, `beehest round continue`, `beehest round restart` and `beehest serve` replace them when the binary changes.
 
@@ -68,15 +90,13 @@ runner(name = "opencode", agent = "opencode", config_dir = "~/.local/share")
 - Gemini: `~` holds `.gemini`, which holds the Gemini login.
 - OpenCode: `~/.local/share` is the data folder that holds the OpenCode login.
 
+With Codex, Gemini or OpenCode, name a model: `beehest init --agent codex --model <name>`. To see the names, type `/model` in Codex or Gemini, or run `opencode models`.
+
 Codex and Gemini are new. The adapters are built and tested, but no run with a hosted model has proved them yet. See [agent runs](design/agent-runs.md).
 
 ## Set the repository
 
 If the project file sets a `github` tracker, or a `github`, `forgejo` or `gitea` forge, also set `repo = "owner/name"`. `beehest check config` exits 2 without it.
-
-## After the run
-
-The result is a branch named `fix-login` in your repository. If the run stops, run the same command again. `beehest status` lists the runs and the questions that wait for you.
 
 ## Next
 

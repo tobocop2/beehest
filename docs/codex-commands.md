@@ -7,7 +7,7 @@ The files come from the same list as the Claude Code and OpenCode files: `intern
 ## Before you start
 
 - Install `beehest` and put it on the `PATH`. Run `make build` and use `bin/beehest`, or install a release.
-- Set up the config folder as in `README.md`.
+- Set up the config folder as in [getting started](getting-started.md#your-first-run).
 - `beehest run` needs a workflow file: `workflow.star` in the current folder of the chat, or the file that `--workflow` names.
 - Use Codex 0.173.0.
 
