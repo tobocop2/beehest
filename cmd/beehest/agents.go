@@ -423,13 +423,12 @@ func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec,
 // not whole, or a model with no price, leaves a partial spend with no dollars, so the run counts at its cost cap.
 func (a agents) countAnswers(spec agent.Spec, tap *sessionTap, modelName string, spend agent.Spend, started time.Time) agent.Spend {
 	session, ended := tap.ending()
-	count := spec.Adapter.Profile().Answers
-
-	if ended || count == nil {
+	// A runner with an agent that beehest does not know has no adapter, and its run starts no CLI.
+	if ended || spec.Adapter == nil || spec.Adapter.Profile().Answers == nil {
 		return spend
 	}
 
-	answers := count(spec.ConfigFolder, session, started)
+	answers := spec.Adapter.Profile().Answers(spec.ConfigFolder, session, started)
 	if !answers.Found {
 		return spend
 	}
