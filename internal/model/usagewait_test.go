@@ -32,6 +32,10 @@ func TestUsageWait_TextAndSame(t *testing.T) {
 	}{
 		"more_use":                   {change(func(w *model.UsageWait) { w.Use = 99 }), true},
 		"the_same_minute":            {change(func(w *model.UsageWait) { w.ResetsAt = reset.Add(40 * time.Second) }), true},
+		"over_a_minute_border":       {change(func(w *model.UsageWait) { w.ResetsAt = reset.Add(-10200 * time.Millisecond) }), true},
+		"a_minute_later":             {change(func(w *model.UsageWait) { w.ResetsAt = reset.Add(time.Minute) }), false},
+		"a_minute_earlier":           {change(func(w *model.UsageWait) { w.ResetsAt = reset.Add(-time.Minute) }), false},
+		"no_reset_time":              {change(func(w *model.UsageWait) { w.ResetsAt = time.Time{} }), false},
 		"another_login":              {change(func(w *model.UsageWait) { w.Login = "b" }), false},
 		"another_window":             {change(func(w *model.UsageWait) { w.Window = "five_hour" }), false},
 		"another_limit":              {change(func(w *model.UsageWait) { w.Limit = 80 }), false},
@@ -42,6 +46,7 @@ func TestUsageWait_TextAndSame(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tc.same, wait.Same(tc.other))
+			assert.Equal(t, tc.same, tc.other.Same(wait), "the order of the two does not count")
 		})
 	}
 }

@@ -30,5 +30,5 @@ func (w UsageWait) Text() string {
 // Same reports whether both are one wait. The use moves between two reads of one wait, and a reset time can move by less than a minute.
 func (w UsageWait) Same(other UsageWait) bool {
 	return w.Login == other.Login && w.Window == other.Window && w.Limit == other.Limit &&
-		w.ResetsAt.Truncate(time.Minute).Equal(other.ResetsAt.Truncate(time.Minute))
+		w.ResetsAt.Sub(other.ResetsAt).Abs() < time.Minute
 }
