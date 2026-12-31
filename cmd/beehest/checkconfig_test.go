@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/credential"
 	"github.com/tobocop2/beehest/internal/exectest"
 )
 
@@ -21,6 +23,7 @@ const secretToken = "tok-secret-2262"
 const (
 	checkedWriter  = `credentials = {"writer": credential(file = "~/.config/beehest/credentials/w.token")}`
 	checkedTracker = `credentials = {"tracker": credential(file = "~/.config/beehest/credentials/w.token")}`
+	checkedLocked  = `credentials = {"writer": credential(file = "~/.config/beehest/credentials/w.token", ci_locked = True)}`
 	checkedKeys    = `base_branch = "main", gate = "true", test_report = "reports/*.xml", sandbox = "off"`
 	checkedGitHub  = `project(repo = "o/r", forge = "github", ` + checkedKeys + `, `
 	checkedForgejo = `project(repo = "o/r", forge = "forgejo", forgejo = forgejo(url = "https://git.example"), ` + checkedKeys + `, `
@@ -81,8 +84,8 @@ func TestCheckConfig_AcceptsAProjectWhoseCredentialFilesTheEngineAccepts(t *test
 	for name, project := range map[string]string{
 		"the github forge":                  checkedGitHub + checkedWriter + `)`,
 		"the forgejo forge":                 checkedForgejo + checkedWriter + `)`,
-		"the github tracker":                `project(repo = "o/r", tracker = "github", ` + checkedKeys + `, ` + checkedWriter + `)`,
-		"no forge":                          `project(source = "https://git.example/o/r", ` + checkedKeys + `, ` + checkedWriter + `)`,
+		"the github tracker":                `project(repo = "o/r", tracker = "github", ` + checkedKeys + `, ` + checkedLocked + `)`,
+		"no forge":                          `project(source = "https://git.example/o/r", ` + checkedKeys + `, ` + checkedLocked + `)`,
 		"the jira tracker":                  checkedJira + checkedTracker + `)`,
 		"an https source":                   checkedGitHub + `source = "https://github.com/o/r", ` + checkedWriter + `)`,
 		"an ssh source with no credentials": checkedGitHub + `source = "git@github.com:o/r.git")`,
@@ -118,8 +121,19 @@ func TestCheckConfig_RefusesACredentialFileUntilItsAdviceIsFollowed(t *testing.T
 					t.Helper()
 					require.NoError(t, os.Remove(folder.token))
 				},
-				want:   []string{"w.token: file does not exist. Write the token to it, then run chmod 700 on its folder and chmod 600 on the file"},
+				want:   []string{"w.token: file does not exist. Write the token to a file in ", " that the credential names, then run chmod 700 on its folder and chmod 600 on the file"},
 				follow: func(t *testing.T, folder checkFolder) { t.Helper(); folder.writeToken(t, secretToken) },
+			},
+			"a missing file outside the credential folder": {
+				spoil: func(t *testing.T, folder checkFolder) {
+					t.Helper()
+					putFile(t, folder.config, "projects/hello.star", strings.Replace(project, ".config/beehest/credentials/", "", 1)+"\n")
+				},
+				want: []string{"w.token: file does not exist. Write the token to a file in ", " that the credential names"},
+				follow: func(t *testing.T, folder checkFolder) {
+					t.Helper()
+					putFile(t, folder.config, "projects/hello.star", project+"\n")
+				},
 			},
 			"a file that others can read": {
 				spoil: func(t *testing.T, folder checkFolder) {
@@ -201,6 +215,40 @@ func TestCheckConfig_RefusesASourceThatAWriterTokenCannotServe(t *testing.T) {
 	assert.Equal(t, 2, code, printed)
 	assert.Contains(t, printed, "project hello: ")
 	assert.Contains(t, printed, "https")
+}
+
+func TestCheckConfig_RefusesAWriterWithNoForgeUntilCILockedIsStated(t *testing.T) {
+	t.Parallel()
+
+	for name, start := range map[string]string{
+		"the beads tracker":  `project(source = "https://git.example/o/r", ` + checkedKeys + `, `,
+		"the github tracker": `project(repo = "o/r", tracker = "github", ` + checkedKeys + `, `,
+		"a writer command":   `project(source = "https://git.example/o/r", ` + checkedKeys + `, `,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			unlocked, locked := checkedWriter, checkedLocked
+			if name == "a writer command" {
+				unlocked = `credentials = {"writer": credential(command = ["false"])}`
+				locked = `credentials = {"writer": credential(command = ["false"], ci_locked = True)}`
+			}
+
+			folder := newCheckFolder(t, start+unlocked+`)`)
+
+			code, printed := folder.check(t)
+
+			assert.Equal(t, 2, code, printed)
+			assert.Contains(t, printed, "project hello: "+credential.ErrCIUnstated.Error())
+			assert.Contains(t, printed, "set ci_locked = True in its credential(...) block")
+
+			putFile(t, folder.config, "projects/hello.star", start+locked+")\n")
+
+			code, printed = folder.check(t)
+
+			assert.Zero(t, code, printed)
+		})
+	}
 }
 
 func TestCheckConfig_RefusesAForgejoProjectWithNoWriter(t *testing.T) {

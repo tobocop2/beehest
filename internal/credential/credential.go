@@ -95,7 +95,7 @@ func fromFile(path, home string) (string, error) {
 		path = filepath.Join(home, rest)
 	}
 
-	resolved, err := resolveFile(path)
+	resolved, err := resolveFile(path, filepath.Join(home, storeFolder))
 	if err != nil {
 		return "", err
 	}
@@ -109,11 +109,12 @@ func fromFile(path, home string) (string, error) {
 	return string(text), err //nolint:wrapcheck // the error of the read names the path
 }
 
-// resolveFile returns the file that path names, with each link followed.
-func resolveFile(path string) (string, error) {
+// resolveFile returns the file that path names, with each link followed. The advice for a missing file names root, the folder that must hold it.
+func resolveFile(path, root string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("the credential file %s: %w. Write the token to it, then run chmod 700 on its folder and chmod 600 on the file", path, fs.ErrNotExist)
+		return "", fmt.Errorf("the credential file %s: %w. Write the token to a file in %s that the credential names, then run chmod 700 on its folder and "+
+			"chmod 600 on the file", path, fs.ErrNotExist, root)
 	}
 
 	if err != nil {

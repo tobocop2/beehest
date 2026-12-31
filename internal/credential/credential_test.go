@@ -78,7 +78,8 @@ func TestLoad_AFileIsRefusedForItsModeItsPlaceItsOwnerItsKindOrItsText(t *testin
 	require.ErrorContains(t, load(outside, env), "is outside")
 
 	err := load(filepath.Join(dir, "missing.token"), env)
-	require.ErrorContains(t, err, "missing.token: file does not exist. Write the token to it, then run chmod 700 on its folder and chmod 600 on the file")
+	require.ErrorContains(t, err, "missing.token: file does not exist. Write the token to a file in "+filepath.Dir(path)+
+		" that the credential names, then run chmod 700 on its folder and chmod 600 on the file")
 	require.ErrorIs(t, err, fs.ErrNotExist)
 	require.ErrorContains(t, load(filepath.Join(path, "under-a-file"), env), "the credential file: ")
 	require.ErrorContains(t, load(path, map[string]string{}), "needs the HOME variable")
@@ -110,4 +111,5 @@ func TestLoad_ACommandGivesItsOutputAndSeesOnlyPathHomeAndUser(t *testing.T) {
 
 	_, err = credential.Load(t.Context(), model.Credential{Command: []string{"sh", "-c", "true"}}, env)
 	require.ErrorContains(t, err, "empty token")
+	require.NotContains(t, err.Error(), "the credential file")
 }
