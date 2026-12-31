@@ -10,19 +10,20 @@ import (
 
 // runWrites is the write handle of one item run: every write of the run to the forge, the tracker or a program goes through it.
 type runWrites struct {
-	e    *Engine
-	run  string
-	item string
+	e       *Engine
+	run     string
+	item    string
+	project string
 }
 
 // writes returns the write handle of the run of the script.
 func (s *script) writes() runWrites {
-	return runWrites{e: s.e, run: workflowID(s.ctx), item: s.in.Item}
+	return runWrites{e: s.e, run: workflowID(s.ctx), item: s.in.Item, project: s.in.Project}
 }
 
 // trusted is the claim read of an item run: the context of its claim when the run holds a trusted claim now.
 func (w runWrites) trusted(context.Context) (context.Context, error) {
-	return w.e.claimed(w.run, w.item)
+	return w.e.claimed(w.run, w.item, w.project)
 }
 
 // claimedCall reads the claim with read, then runs call under ctx, which the end of the claim also ends.

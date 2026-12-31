@@ -76,8 +76,8 @@ func (r fileRefusal) Unwrap() error { return r.error }
 
 // misfit is the error of a replay that met a step the file no longer makes. Its text is for the user, and it wraps the error of the store.
 type misfit struct {
-	run, item string
-	cause     error
+	run, item, project string
+	cause              error
 }
 
 // Error names the recorded step, when the store does, and the commands that go on.
@@ -88,20 +88,20 @@ func (m misfit) Error() string {
 	}
 
 	return fmt.Sprintf("the workflow file does not fit the finished steps of item %s: the run recorded %s at this point, and the file now makes a different one. No new step ran. %s",
-		m.item, recorded, oldFileStep(m.run, m.item))
+		m.item, recorded, oldFileStep(m.run, m.item, m.project))
 }
 
 // Unwrap returns the error of the store.
 func (m misfit) Unwrap() error { return m.cause }
 
 // asMisfit gives the error of a replay mismatch its user text. It returns any other error as it is.
-func asMisfit(run, item string, err error) error {
+func asMisfit(run, item, project string, err error) error {
 	var named misfit
 	if !replayMismatch(err) || errors.As(err, &named) {
 		return err
 	}
 
-	return misfit{run: run, item: item, cause: err}
+	return misfit{run: run, item: item, project: project, cause: err}
 }
 
 // storedStepName returns the name of the step that the store recorded where the replay made another one, or "" when no error in the chain names it.
