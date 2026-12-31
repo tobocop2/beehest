@@ -109,7 +109,10 @@ func (s *script) sayWait(ctx context.Context, choice loginChoice) {
 }
 
 // noteWait keeps the wait of a recorded choice, so the next choice of the run knows whether it waits for the same one.
+// A choice that names no wait ends the last one.
 func (s *script) noteWait(choice loginChoice) {
+	s.waited = model.UsageWait{}
+
 	if choice.Wait != nil {
 		s.waited = *choice.Wait
 	}

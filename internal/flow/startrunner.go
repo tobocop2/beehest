@@ -159,6 +159,10 @@ func isLoginStep(step dbos.StepInfo) bool {
 func (s *script) chooseRunner(name string, a agentArgs, in PhaseInput) (PhaseInput, error) {
 	for {
 		start, chosen, err := s.nextStart(name, a, in)
+		if chosen {
+			s.noteWait(loginChoice{}) // the call starts, so its wait ended
+		}
+
 		if chosen || err != nil {
 			return start, err
 		}

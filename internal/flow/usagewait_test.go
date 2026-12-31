@@ -41,6 +41,8 @@ type waitingPool struct {
 	waits    []model.UsageWait // the refusals in order. The last one repeats.
 	refusals int               // the number of picks that are refused. A negative number refuses until open.
 	opened   bool
+	// each refuses every other pick, so each call of a run waits once before it starts.
+	each     bool
 	calls    int
 	standing Standing
 }
@@ -51,7 +53,7 @@ func (p *waitingPool) Pick(context.Context, string, string, []string, bool) (str
 
 	p.calls++
 
-	if p.opened || p.refusals >= 0 && p.calls > p.refusals {
+	if p.opened || p.each && p.calls%2 == 0 || !p.each && p.refusals >= 0 && p.calls > p.refusals {
 		return "alice", nil
 	}
 
@@ -170,4 +172,21 @@ func TestUsageWait_ARestartOfTheEngineWritesNoSecondLine(t *testing.T) {
 			assert.Empty(t, waitLines(after), "nothing changed, so the new engine says nothing")
 		})
 	}
+}
+
+func TestUsageWait_AWaitAfterTheRunWentOnIsANewLine(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.flowIs(t, fallbackCall+"    agent(name = \"c1\", prompt = \"prompts/work.md\", model = \"paid\", "+fallbackArg+")\n")
+	h.wall = func() time.Time { return waitReset.Add(time.Hour) }
+	pool := &waitingPool{each: true, waits: []model.UsageWait{sevenDayWait("one", 93)}, standing: Standing{State: StandingSpent}}
+	h.picker = pool
+	out := &safeBuffer{}
+
+	_, err := loggedEngine(t, h, out).Run(testItem, testProject)
+
+	require.NoError(t, err)
+	require.Equal(t, 4, pool.picks())
+	assert.Len(t, waitLines(out), 2, "each call waited, and the first call ran between the two waits")
 }
