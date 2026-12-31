@@ -110,7 +110,7 @@ func addressOf(scheme string, user *url.Userinfo, host, path, query string) stri
 func TestDatabase_AnAddressWithOneMoreSettingKeepsTheOthersAndTheLastValueWins(t *testing.T) {
 	t.Parallel()
 
-	for name, query := range map[string]string{"no query": "", "a query": "application_name=mine", "the setting already": "transaction_timeout=5s"} {
+	for name, query := range map[string]string{"no query": "", "a query": "application_name=mine", "the setting already": "transaction_timeout=5s", "an ampersand at the end": "application_name=mine&"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 

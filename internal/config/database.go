@@ -72,7 +72,8 @@ func (d Database) URLWith(setting string) string {
 	}
 
 	longer := *d.address
-	longer.RawQuery = strings.TrimPrefix(longer.RawQuery+"&"+setting, "&")
+	// The driver refuses an empty pair, and an address can end in the separator.
+	longer.RawQuery = strings.TrimPrefix(strings.TrimSuffix(longer.RawQuery, "&")+"&"+setting, "&")
 
 	return longer.String()
 }
