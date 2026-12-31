@@ -2,14 +2,15 @@ package swarm_test
 
 import (
 	"log"
-	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/tobocop2/beehest/exampletest/workdir"
 )
 
 // TestMain runs the tests in the example folder that they check.
 func TestMain(m *testing.M) {
-	if err := os.Chdir(filepath.Join("..", "..", "examples", "swarm")); err != nil {
+	if err := workdir.Enter(filepath.Join("..", "..", "examples", "swarm")); err != nil {
 		log.Fatal(err)
 	}
 
