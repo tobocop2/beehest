@@ -437,6 +437,13 @@ func (f flowCommands) runOptions(stderr io.Writer, flag string, start startOptio
 	return cfg, opts, err
 }
 
+// warnLimits says at the start of a round which login is at or over a limit now.
+func (f flowCommands) warnLimits(stderr io.Writer, item string, cfg config.Config, opts flow.Options) {
+	if model.IsRoundItem(item) && f.factory.Logins != nil {
+		sayLimits(f.ctx, stderr, cfg, f.factory.Logins(opts))
+	}
+}
+
 // run validates the config, the project and the workflow file, then takes the item to the end of its run.
 func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile string, start startOptions, overCap bool) error {
 	cfg, opts, err := f.runOptions(cmd.ErrOrStderr(), flag, start)
@@ -456,9 +463,7 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 		return err
 	}
 
-	if model.IsRoundItem(args[0]) && f.factory.Logins != nil {
-		sayLimits(f.ctx, cmd.ErrOrStderr(), cfg, f.factory.Logins(opts))
-	}
+	f.warnLimits(cmd.ErrOrStderr(), args[0], cfg, opts)
 
 	// A folder without a workflow file may still hold an open run, which continues with the file that it pinned. runItem decides.
 	opts.OverCap = overCap

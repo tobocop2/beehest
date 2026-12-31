@@ -102,9 +102,7 @@ func (s *script) sayWait(ctx context.Context, choice loginChoice) {
 		return
 	}
 
-	// The id is empty only outside a run, and the body of a step is in one.
-	run, _ := dbos.GetWorkflowID(s.ctx)
-	s.e.logger.WarnContext(ctx, "the run waits for a usage limit", "item", s.in.Item, "run", run,
+	s.e.logger.WarnContext(ctx, "the run waits for a usage limit", "item", s.in.Item, "run", workflowID(s.ctx),
 		"login", wait.Login, "window", wait.Window, "use_percent", wait.Use, "limit_percent", wait.Limit, "resets_at", wait.ResetsAt.Format(time.RFC3339))
 }
 
@@ -184,12 +182,16 @@ func (s *script) fallbackChoice(ctx context.Context, a agentArgs, own loginChoic
 		return loginChoice{}, fmt.Errorf("the runner %s and its fallback %s are spent, and neither reports when it gets room again. Resume the run when one has room, or name another fallback", a.runner, a.fallback.Runner)
 	}
 
-	wait := own.Wait
-	if !reset.Equal(own.Reset) {
-		wait = waitOfStanding(standing)
+	return loginChoice{Reset: reset, Wait: waitNamedAt(reset, own, standing)}, nil
+}
+
+// waitNamedAt is what a call with two spent runners waits for until reset: its own runner when that one gets room at reset, and else the fallback.
+func waitNamedAt(reset time.Time, own loginChoice, fallback Standing) *model.UsageWait {
+	if reset.Equal(own.Reset) {
+		return own.Wait
 	}
 
-	return loginChoice{Reset: reset, Wait: wait}, nil
+	return waitOfStanding(fallback)
 }
 
 // waitOfStanding is what the wait for a spent login depends on, or nil when the standing names nothing.

@@ -162,6 +162,21 @@ func (p RunProgress) gateNotes() []string {
 
 // stopNotes are the notes of the cap and of the provider limit that hold a step back. A run that nothing holds has none.
 func (p RunProgress) stopNotes() []string {
+	notes := p.limitNotes()
+
+	if p.StartWait != nil {
+		notes = append(notes, p.StartWait.text())
+	}
+
+	if p.ClaimWait != "" {
+		notes = append(notes, "waits for the claim of item "+p.ClaimWait)
+	}
+
+	return notes
+}
+
+// limitNotes are the notes of what a limit holds: a cost cap, a limit of the provider and a usage cap.
+func (p RunProgress) limitNotes() []string {
 	var notes []string
 
 	if p.CapStop != nil {
@@ -174,14 +189,6 @@ func (p RunProgress) stopNotes() []string {
 
 	if p.UsageWait != nil {
 		notes = append(notes, "waits for a usage limit: "+p.UsageWait.Text())
-	}
-
-	if p.StartWait != nil {
-		notes = append(notes, p.StartWait.text())
-	}
-
-	if p.ClaimWait != "" {
-		notes = append(notes, "waits for the claim of item "+p.ClaimWait)
 	}
 
 	return notes

@@ -700,15 +700,17 @@ func unfinishedLine(records, pending []dbos.StepInfo, state RunState, open bool,
 		line.State, line.Seconds = string(state), spanSeconds(line.Started, now)
 	}
 
-	if open {
-		line.takeUsageWait(records)
-	}
+	line.takeUsageWait(records, open)
 
 	return []StepLine{line}
 }
 
 // takeUsageWait marks the line of an open run that sleeps until a login has room. A line named for the sleep takes a name that says what it waits for.
-func (l *StepLine) takeUsageWait(records []dbos.StepInfo) {
+func (l *StepLine) takeUsageWait(records []dbos.StepInfo, open bool) {
+	if !open {
+		return
+	}
+
 	if l.UsageWait = usageWaitOf(records); l.UsageWait != nil && l.Name == sleepStep {
 		l.Name = usageWaitLine
 	}

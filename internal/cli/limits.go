@@ -37,14 +37,7 @@ func countedWarning(login string) string {
 // sayLimits writes one warning for each login of the config that is at or over a limit now, or whose usage cannot be read. It stops nothing.
 // reads holds the usage read of each agent that reports one.
 func sayLimits(ctx context.Context, stderr io.Writer, cfg config.Config, reads map[model.Agent]func(context.Context, model.Runner) model.Reading) {
-	var limited []model.Runner
-
-	for _, runner := range cfg.Runners {
-		if reads[runner.Agent] != nil && len(cfg.Pools[runner.Agent]) > 0 || countsUsage(cfg, runner.Agent) {
-			limited = append(limited, runner)
-		}
-	}
-
+	limited := limitedRunners(cfg, reads)
 	readings := pool.ReadAll(ctx, limited, func(ctx context.Context, runner model.Runner) model.Reading {
 		if read := reads[runner.Agent]; read != nil {
 			return read(ctx, runner)
@@ -64,4 +57,17 @@ func sayLimits(ctx context.Context, stderr io.Writer, cfg config.Config, reads m
 			_, _ = fmt.Fprintf(stderr, "warning: %s\n", text)
 		}
 	}
+}
+
+// limitedRunners are the runners of the config that have a limit: a cap on a usage that the agent reports, or on one that the engine counts.
+func limitedRunners(cfg config.Config, reads map[model.Agent]func(context.Context, model.Runner) model.Reading) []model.Runner {
+	var limited []model.Runner
+
+	for _, runner := range cfg.Runners {
+		if reads[runner.Agent] != nil && len(cfg.Pools[runner.Agent]) > 0 || countsUsage(cfg, runner.Agent) {
+			limited = append(limited, runner)
+		}
+	}
+
+	return limited
 }

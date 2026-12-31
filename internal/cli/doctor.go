@@ -202,18 +202,7 @@ func runnerChecks(ctx context.Context, doctor Doctor, cfg config.Config, runner 
 		checks = append(checks, configDirCheck(runner, doctor.ConfigDirFixes[runner.Agent]))
 	}
 
-	read, caps := doctor.Logins[runner.Agent], cfg.Pools[runner.Agent]
-
-	switch {
-	case read != nil && runner.ConfigDir != "":
-		checks = append(checks, loginCheck(ctx, read, runner, caps))
-	case read != nil && len(caps) > 0:
-		checks = append(checks, check{"usage limits of " + runner.Name, func() error {
-			return warned(pool.Warning(runner.Name, read(ctx, runner), caps))
-		}})
-	case read == nil && countsUsage(cfg, runner.Agent):
-		checks = append(checks, check{"usage limits of " + runner.Name, func() error { return warned(countedWarning(runner.Name)) }})
-	}
+	checks = append(checks, usageChecks(ctx, doctor.Logins[runner.Agent], cfg, runner)...)
 
 	if runner.Keychain != "" {
 		checks = append(checks, tokenCheck(ctx, doctor.TokenReadable, runner, doctor.TokenFixes[runner.Agent]))
@@ -234,6 +223,22 @@ func configDirCheck(runner model.Runner, fixText func(string) string) check {
 
 		return fix(fixText(runner.ConfigDir))
 	}}
+}
+
+// usageChecks returns the check of the usage of one runner, or none. read is nil for an agent that reports no usage.
+func usageChecks(ctx context.Context, read func(context.Context, model.Runner) model.Reading, cfg config.Config, runner model.Runner) []check {
+	caps, name := cfg.Pools[runner.Agent], "usage limits of "+runner.Name
+
+	switch {
+	case read != nil && runner.ConfigDir != "":
+		return []check{loginCheck(ctx, read, runner, caps)}
+	case read != nil && len(caps) > 0:
+		return []check{{name, func() error { return warned(pool.Warning(runner.Name, read(ctx, runner), caps)) }}}
+	case read == nil && countsUsage(cfg, runner.Agent):
+		return []check{{name, func() error { return warned(countedWarning(runner.Name)) }}}
+	}
+
+	return nil
 }
 
 // loginCheck fails when the usage of the runner cannot be read, and the reason of the reading is the fix. It warns when the login is at or over a limit.
