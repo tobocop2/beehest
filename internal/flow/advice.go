@@ -38,6 +38,11 @@ func runCommand(item, project string) string {
 	return strings.TrimSpace("beehest run " + item + " " + project)
 }
 
+// resumeThenRun is the pair of commands that goes on with a round whose first pass was refused.
+func resumeThenRun(item, project string) string {
+	return fmt.Sprintf("run `beehest resume %s` and then `%s`", item, runCommand(item, project))
+}
+
 // projectOf is the project of r, or empty when the input of r is not read.
 func projectOf(r run) string {
 	in, err := r.input()
