@@ -792,7 +792,7 @@ func (s *script) runPastLimits(name string, a agentArgs, base PhaseInput, try in
 
 // startOnce chooses the runner of the next start of the call and runs the agent there. It returns the input that the agent started with.
 func (s *script) startOnce(name string, a agentArgs, in PhaseInput) (PhaseInput, PhaseOutput, error) {
-	start, err := s.chooseRunner(a, in)
+	start, err := s.chooseRunner(name, a, in)
 	if err != nil {
 		return in, PhaseOutput{}, err
 	}

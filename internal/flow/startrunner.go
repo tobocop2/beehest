@@ -3,6 +3,7 @@ package flow
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -155,9 +156,9 @@ func isLoginStep(step dbos.StepInfo) bool {
 // chooseRunner returns the input of the next start of the call with its runner. The input of a started agent run is the only record of the runner of a call.
 // A start that has a record, and a run that a resume kept, stay on the runner that they started on, whatever the file says now. A new start chooses from the file that the run has now.
 // A call that finds no room on either runner sleeps until the earlier reset and chooses again.
-func (s *script) chooseRunner(a agentArgs, in PhaseInput) (PhaseInput, error) {
+func (s *script) chooseRunner(name string, a agentArgs, in PhaseInput) (PhaseInput, error) {
 	for {
-		start, chosen, err := s.nextStart(a, in)
+		start, chosen, err := s.nextStart(name, a, in)
 		if chosen || err != nil {
 			return start, err
 		}
@@ -165,7 +166,7 @@ func (s *script) chooseRunner(a agentArgs, in PhaseInput) (PhaseInput, error) {
 }
 
 // nextStart returns the input of the next start of the call. It returns false after a step that comes before the start: a sleep, or the pick of the login of the run.
-func (s *script) nextStart(a agentArgs, in PhaseInput) (PhaseInput, bool, error) {
+func (s *script) nextStart(name string, a agentArgs, in PhaseInput) (PhaseInput, bool, error) {
 	next, recorded, err := s.nextRecord()
 
 	switch {
@@ -180,13 +181,15 @@ func (s *script) nextStart(a agentArgs, in PhaseInput) (PhaseInput, bool, error)
 		return in, true, err
 	case recorded && next.StepName == sleepStep:
 		return in, false, s.waitForReset(time.Time{}) // the record holds the end of the sleep
+	case recorded && strings.HasSuffix(next.StepName, usageWaitSub):
+		return in, false, s.waitForRoom(next.StepName, loginChoice{}) // the record holds the choice
 	case recorded && isLoginStep(next) && s.login == "":
 		_, err = s.poolLogin()
 
 		return in, false, err
 	}
 
-	return s.newStart(a, in)
+	return s.newStart(name, a, in)
 }
 
 // startOf returns the agent run with the id, and false when the store holds it no more. A fork replays the agent runs of its source, which the past of the fork does not hold, so the store is read for each of those.
@@ -213,7 +216,7 @@ func (in PhaseInput) startedAs(was startedPhase) PhaseInput {
 }
 
 // newStart returns the input of a start that has no record. It returns false after a sleep, when no runner of the call had room.
-func (s *script) newStart(a agentArgs, in PhaseInput) (PhaseInput, bool, error) {
+func (s *script) newStart(name string, a agentArgs, in PhaseInput) (PhaseInput, bool, error) {
 	kept, found, err := s.keptStart(a, in)
 	if found || err != nil {
 		return in.startedAs(kept), found, err
@@ -225,7 +228,7 @@ func (s *script) newStart(a agentArgs, in PhaseInput) (PhaseInput, bool, error) 
 	}
 
 	if choice.Login == "" {
-		return in, false, s.waitForReset(choice.Reset)
+		return in, false, s.waitForRoom(name+usageWaitSub, choice)
 	}
 
 	start, err := s.startOn(a, in, choice)
