@@ -235,14 +235,43 @@ func TestGiveBack_ARunThatNeverClaimedHasNothingToRelease(t *testing.T) {
 func TestRun_AClaimTokenThatCannotBeReadEndsTheRunBeforeAnyAgentStarts(t *testing.T) {
 	t.Parallel()
 
-	harness := newHarness(t)
-	engine := harness.engine(t)
-	require.NoError(t, os.MkdirAll(ownerPath(harness.opts.StateDir, "item-12-r1"), ownersMode))
+	for name, test := range map[string]struct {
+		// onTake breaks the token file while the claim step takes the item. The other case breaks it before the run.
+		onTake bool
+		takes  int
+	}{
+		"before the claim step": {},
+		"after the claim step":  {onTake: true, takes: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := engine.Run(testItem, testProject)
+			harness := newHarness(t)
+			spoil := sync.OnceFunc(func() {
+				assert.NoError(t, os.MkdirAll(ownerPath(harness.opts.StateDir, testRun), ownersMode))
+			})
 
-	require.ErrorContains(t, err, "read the claim of run item-12-r1")
-	assert.Empty(t, harness.agents.seen())
+			if test.onTake {
+				harness.life.onClaim = spoil
+			} else {
+				spoil()
+			}
+
+			engine := harness.engine(t)
+
+			_, err := engine.Run(testItem, testProject)
+
+			require.ErrorContains(t, err, "read the claim of run "+testRun)
+			assert.Empty(t, harness.agents.seen())
+			assert.Equal(t, test.takes, countOf(harness.life.seen(), "claim"))
+			assert.Empty(t, harness.life.releasedBy(), "a run that cannot read its token gives no claim back: the claim ends with its lease")
+
+			rows, err := harness.client(t, testVersion).Status()
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			assert.Equal(t, runFailed, rows[0].State)
+		})
+	}
 }
 
 func TestAnswer_RefusesARunThatAsksNoQuestion(t *testing.T) {
