@@ -227,7 +227,9 @@ type resetter interface {
 // lifecycle holds the claim of one item. Claim runs first and Release last, on every exit.
 // Claim returns the owner token of the claim. The same key gives the same token, and a claim that this token holds already is renewed and is no refusal. Two keys never give one token. The engine renews that claim through Beats until Release runs, and Release gets the same token.
 // A resumed run takes a fresh claim, so its token differs from the one of the claim step it replays.
+// Owner returns the token that Claim gives for the key. It takes nothing and asks no store, so a caller knows the token before the take and after a take whose answer it did not get.
 type lifecycle interface {
+	Owner(key string) string
 	Claim(ctx context.Context, project, item, key string) (string, error)
 	Release(ctx context.Context, project, item, owner string) error
 }

@@ -350,7 +350,7 @@ func TestGivenUp_ARunThatNeverClaimedLogsNoFailedRelease(t *testing.T) {
 	execStore(t, engine, "DELETE FROM operation_outputs WHERE workflow_uuid = '"+testRun+"'")
 
 	assert.Equal(t, []string{testRun}, recordedRows(t, engine))
-	assert.Empty(t, h.life.released)
+	assert.Equal(t, []string{testOwner + testItem}, h.life.releasedBy(), "the run can have taken a claim that it did not record")
 	assert.NotContains(t, logged.String(), "cannot release")
 	require.NoError(t, engine.Shutdown(t.Context()))
 }

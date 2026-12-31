@@ -53,7 +53,7 @@ func underOwners(dir string, f func() error) error {
 	return errors.Join(f(), held.Unlock())
 }
 
-// saveOwner records the token of a fresh claim for a run. The run replays its recorded claim step, whose token was released, so the fresh token wins.
+// saveOwner records the token of a fresh claim for a run. The run reads it in place of the token of its claim step, which was released.
 func saveOwner(dir, id, owner string) error {
 	err := underOwners(dir, func() error {
 		if err := os.MkdirAll(filepath.Join(dir, ownersDir), ownersMode); err != nil {
@@ -67,6 +67,27 @@ func saveOwner(dir, id, owner string) error {
 	}
 
 	return nil
+}
+
+// restoreOwner puts back the token that a run had before a resume saved owner, or removes the token file when the run had none.
+func restoreOwner(dir, id, owner, earlier string) error {
+	if earlier == "" || earlier == owner {
+		return dropOwner(dir, id, owner)
+	}
+
+	return saveOwner(dir, id, earlier)
+}
+
+// touchOwner writes the token file of a run again when it still holds owner, so its age counts from now.
+func touchOwner(dir, id, owner string) error {
+	return underOwners(dir, func() error {
+		saved, err := savedOwner(dir, id)
+		if err != nil || saved != owner {
+			return err
+		}
+
+		return atomicfile.Write(ownerPath(dir, id), []byte(owner), ownerMode)
+	})
 }
 
 // removeOwnedToken removes the token file of a run when it holds owner. A token that a later resume saved stays. The caller holds the owners lock.

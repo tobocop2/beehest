@@ -737,6 +737,23 @@ The claim and the record of the claim step are two writes to two stores. A proce
 
 So the owner of the claim is known before the take. The start of a run records a random key in its input, and the owner token is a hash of that key and the run id. The repeated step makes the same token, finds its own claim and renews the lease. A claim of any other owner is refused as before.
 
+A run that fails before its work starts gives the claim back, and never the worktree: it made none. A cancel in the claim step finds the claim in the same way, because it can make the token from the input of the run. An engine that lost the run, or its database, gives nothing back: the engine that continues the run has the same claim.
+
+#### The claim of a resume
+
+A resume takes the claim before it changes the run, also when the run never had one. So one resume at a time holds the item. The claim step of a run that has the claim of its resume makes no take. It records that claim, and the first renewal proves it.
+
+The owner token of a resume is a hash of the key of the run, the time of the end that the resume takes back, the state folder, the run id and the token of a cancel mark that is still on the run.
+
+- The same command again has the same token. So a resume that stopped, or that got no answer from the tracker, goes on with its own claim when you run it again.
+- A resume from another state folder or another machine has another token, and it is refused.
+- The run ends at another time after each resume, so each end gives a new token.
+- The give-back of a cancel mark releases the token that the mark names. The mark is part of the hash, so the next resume never has that token.
+
+The resume saves the token in the state folder before the take, so `beehest cancel` can give back the claim of a resume that stopped. If the tracker refuses the take, the resume puts the earlier token back. Until the run is open again, the resume renews the claim every 2 seconds.
+
+A stopped resume that nobody runs again holds the item until its lease ends, for 5 minutes at most.
+
 #### The tick
 
 A tick runs every 2 seconds in each running `beehest run` process. Each tick reads only the runs that the process executes, then renews each claim that the process holds.
@@ -1291,7 +1308,7 @@ When the store refuses the record of a step, the step records its failure at onc
 - A cancelled run that left its claim gives it back at the next `beehest run`. So run that first, then run `resume` again.
 - The run uses the fresh claim for its beat and its release.
 - The token of the fresh claim is in `owners/<run id>` in the state folder. The file ends with the run: a release that works, or the deletion of the run by the retention, removes it.
-- A run whose claim step never finished takes no claim at `resume`. The step claims when the run continues, with the key of the run.
+- A run whose claim step never finished takes the claim at `resume` too. The step then records that claim and makes no take.
 
 No engine renews the fresh claim between `beehest resume` and the next `beehest run`. So run the item within 5 minutes after the resume. When the lease of the fresh claim ends, any other `beehest run` can take the item.
 

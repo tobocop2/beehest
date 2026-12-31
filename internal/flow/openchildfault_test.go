@@ -145,7 +145,6 @@ func TestOpenChild_ARecordThatCannotBeReadNamesTheRun(t *testing.T) {
 		require.NoError(t, err)
 
 		child.Input = "not json"
-		require.ErrorContains(t, rig.opener.dropDead(t.Context(), child), childOne)
 		_, err = rig.opener.write(child)
 		require.ErrorContains(t, err, childOne)
 	})

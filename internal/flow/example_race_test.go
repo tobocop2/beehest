@@ -29,6 +29,8 @@ type claimingLife struct {
 	start  func(context.Context) error
 }
 
+func (l *claimingLife) Owner(string) string { return l.owner }
+
 func (l *claimingLife) Claim(ctx context.Context, project, item, _ string) (string, error) {
 	if l.start != nil {
 		if err := l.start(ctx); err != nil {

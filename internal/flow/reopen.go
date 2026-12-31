@@ -481,17 +481,8 @@ func (c *Client) reopenClaimed(ctx context.Context, row dbos.WorkflowStatus, opt
 		return err
 	}
 
-	project, owner, err := c.takeClaim(ctx, in.Item, child)
-	if err != nil {
-		return err
-	}
-
 	// Every run that a step started is a child, at depth 1 or more. A child that an older build started records no depth and ran at depth 1.
-	if err := c.reopenAgain(row, itemsQueueOf(max(in.Depth, 1)), opts...); err != nil {
-		return errors.Join(err, c.dropClaim(ctx, project, in.Item, row.ID, owner))
-	}
-
-	return nil
+	return c.underClaim(ctx, in.Item, child, func() error { return c.reopenAgain(row, itemsQueueOf(max(in.Depth, 1)), opts...) })
 }
 
 // reopenAgain puts one item run back to work. DBOS resumes a canceled run, on queue, the items queue of its depth, so that the parent can start it again by the same id, and rewinds a failed one.
@@ -682,21 +673,28 @@ func (c *Client) endsRewind(was dbos.WorkflowStatus, err error) error {
 
 // requireSameEnd refuses a run that is open, and one that another process resumed, finished, closed or ended again since was was read. DBOS writes the completion time only at the end of a run and clears it when the run goes on.
 func (c *Client) requireSameEnd(was dbos.WorkflowStatus) error {
+	_, err := c.sameEnd(was)
+
+	return err
+}
+
+// sameEnd is requireSameEnd, and returns the run as the store holds it now.
+func (c *Client) sameEnd(was dbos.WorkflowStatus) (dbos.WorkflowStatus, error) {
 	if err := c.flow.Err(); err != nil {
-		return fmt.Errorf("resume the run %s: %w", was.ID, err)
+		return was, fmt.Errorf("resume the run %s: %w", was.ID, err)
 	}
 
 	now, err := c.row(was.ID)
 	if err != nil {
-		return err
+		return was, err
 	}
 
 	state := stateOf(now.Status)
 	if state == runQueued || state == runRunning || now.Status != was.Status || !now.CompletedAt.Equal(was.CompletedAt) {
-		return c.changedRun(now)
+		return now, c.changedRun(now)
 	}
 
-	return nil
+	return now, nil
 }
 
 // changedRun is the refusal of a resume whose run another process changed. It names the state now and the command that works on it.

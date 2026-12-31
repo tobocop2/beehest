@@ -548,21 +548,13 @@ func (c *Client) reopenCanceled(item string, last run) error {
 
 // reopenHeld takes a fresh claim and rewinds the gates that the cancel reached and the run onto this build. A rewind that fails gives the claim back. The caller holds probe.lock.
 func (c *Client) reopenHeld(item string, last run) error {
-	project, owner, err := c.takeClaim(context.Background(), item, last)
-	if err != nil {
-		return err
-	}
-
 	restamp := dbos.WithRewindApplicationVersion(c.version)
 
-	err = c.reopenCanceledPhases(last.Status.ID, restamp)
-	if err == nil {
-		err = c.reopen(last.Status.ID, restamp)
-	}
+	return c.underClaim(context.Background(), item, last, func() error {
+		if err := c.reopenCanceledPhases(last.Status.ID, restamp); err != nil {
+			return err
+		}
 
-	if err != nil {
-		return errors.Join(err, c.dropClaim(context.Background(), project, item, last.Status.ID, owner))
-	}
-
-	return nil
+		return c.reopen(last.Status.ID, restamp)
+	})
 }

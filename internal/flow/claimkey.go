@@ -3,6 +3,10 @@ package flow
 import (
 	"cmp"
 	"crypto/rand"
+	"strconv"
+	"strings"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 )
 
 // startedIn returns the input with what every start of a run records: the id of the state folder dir that starts it, and a new claim key.
@@ -17,4 +21,17 @@ func (in ItemInput) startedIn(dir string) ItemInput {
 // Two stores can hold the same run id, so a run with no recorded key never gets a key from its id alone: each take gets a new one.
 func (in ItemInput) claimKey(run string) string {
 	return cmp.Or(in.ClaimKey, rand.Text()) + "/" + run
+}
+
+// resumeKey names the take of the claim by a resume of the run in row from the state folder dir. The same resume gets the same key again until the run goes on, because the key holds the end of the run.
+// The token of a cancel mark is a part of the key, so the give-back of that cancel never releases the claim of the resume.
+func (in ItemInput) resumeKey(row dbos.WorkflowStatus, dir string) (string, error) {
+	mark, _, err := cancelMarkOf(row)
+	if err != nil {
+		return "", err
+	}
+
+	end := strconv.FormatInt(row.CompletedAt.UnixMilli(), 10)
+
+	return strings.Join([]string{cmp.Or(in.ClaimKey, rand.Text()), end, mark.Owner, stateIDOf(dir), row.ID}, "/"), nil
 }
