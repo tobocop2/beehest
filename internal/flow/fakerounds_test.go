@@ -17,6 +17,8 @@ import (
 // forge answers. So a test scripts one answer for the round and reads one list of calls. A reply with exit code 2 is a refusal.
 type fakeRounds struct{ commands *fakeCommands }
 
+func (fakeRounds) BaseRules(context.Context, string, string, string) error { return nil }
+
 // The programs of the lines that the fake writes for the engine steps of the round.
 const (
 	syncProgram        = "round_sync"

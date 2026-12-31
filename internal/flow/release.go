@@ -45,6 +45,8 @@ type trees interface {
 type treeMaker interface {
 	trees
 	Ensure(ctx context.Context, project, item, start, base string) (string, error)
+	// RemoteHeads is Heads for a caller that does not hold the lock of the clone.
+	RemoteHeads(ctx context.Context, project string) (string, error)
 	// Holds reports whether the next run of the item starts with the commit tip.
 	Holds(ctx context.Context, project, item, base, tip string) (bool, error)
 	// Identity returns the user.name and the user.email that the git of the engine reads in the folder.
