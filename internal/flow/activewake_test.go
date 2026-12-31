@@ -129,6 +129,27 @@ func TestActive_AFirstOfAfterARunThatAnEarlierCallReturnedIsNotActive(t *testing
 	activeIs(t, engine, false)
 }
 
+// A message ends the call while the child still asks, so the mark of the call must end with it.
+func TestActive_AFirstOfThatReturnsAMessageLeavesNoMark(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.flowIs(t, "def worker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n"+
+		"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, topics = [\"go\"], name = \"next\")\n    sleep(\"1h\", name = \"own\")\n")
+	engine := h.engine(t)
+	client := h.client(t, testVersion)
+
+	runInBackground(engine, testItem)
+	shows(t, client, func(info RunInfo) bool { return info.Item == "21" && info.Question != "" })
+	activeIs(t, engine, false)
+
+	_, err := client.Send(testItem, Outgoing{Topic: "go", Value: text(t, "x")})
+	require.NoError(t, err)
+	shows(t, client, func(info RunInfo) bool { return info.Item == testItem && !info.Deadline.IsZero() })
+
+	staysActive(t, engine)
+}
+
 // sleepingEngine leaves one open run that waits on the clock, and starts an engine whose next list of runs runs hook.run after the read.
 func sleepingEngine(t *testing.T) (*harness, *Engine, *listHook) {
 	t.Helper()
