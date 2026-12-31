@@ -24,6 +24,7 @@ const (
 	readsClaim    = "it measures the age of a claim, and no step of an item run records it"
 	readsEngine   = "it belongs to the engine or to a client, and no step of an item run records it"
 	readsNotInDry = "a dry run does not reach it"
+	readsWaitEnd  = "it is the end of a wait, which no dry run prints"
 )
 
 // reviewedClockReads lists every read of the machine clock in the program files of the package, with its count and the reason that no dry run prints it.
@@ -38,6 +39,11 @@ func reviewedClockReads() map[string]string {
 		"take.go Engine.inboxBeat Clock.reading x1":    readsRealWait,
 		"take.go Engine.lookInbox Clock.reading x1":    readsRealWait,
 		"take.go Engine.untilWake Clock.reading x1":    readsRealWait,
+
+		"durablewait.go Engine.sleep Clock.reading x2":     readsWaitEnd,
+		"durablewait.go Engine.waitUntil Clock.reading x1": readsRealWait,
+		"durablewait.go Engine.waitUntil time.Now x1":      readsRealWait,
+		"durablewait.go Engine.waitUntil time.Since x1":    readsRealWait,
 
 		"beat.go Engine.awaitClaim Clock.now x1":    readsClaim,
 		"beat.go Engine.trust Clock.ageWall x1":     readsClaim,

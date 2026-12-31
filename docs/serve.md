@@ -10,6 +10,16 @@ The command opens the engine and resumes the open runs of this build. It applies
 
 `beehest serve` takes the same `--config` flag as `beehest run`. It takes no item.
 
+## Keep the machine awake
+
+While a run is active, `beehest serve` holds the sleep lock of the system, so an idle machine does not sleep in the middle of a round. It uses `caffeinate -i` on macOS and `systemd-inhibit --what=idle` on Linux. It needs no setting.
+
+A run is active while it works or waits on the clock, such as for a `sleep` or for a login limit to reset. A run that waits for a person is not active: one that asks a question, or waits for you to merge. A machine that sleeps then reads a new comment on a pull request only after it wakes. A run that stopped at a cost cap is active, because it looks at the cap again on the clock.
+
+The lock holds on battery too. It does not stop a sleep that you ask for, and a closed laptop lid can still put the machine to sleep. A wait that ends while the machine sleeps ends soon after it wakes.
+
+The lock ends when no run is active and when `beehest serve` ends, however it ends. If the lock program is missing or fails, `beehest serve` writes one line and goes on. Only `beehest serve` holds the lock: a `beehest run` with no `beehest serve` does not.
+
 ## Stop and restart
 
 SIGINT, SIGHUP and SIGTERM stop the engine once and exit with code 0. The open runs stay open, and the next engine resumes them. A second SIGINT or SIGTERM during the stop exits at once with code 130. If the Postgres database does not answer, the stop takes up to about 20 seconds and says that the open runs stay open. A SIGINT or SIGHUP that was ignored when `beehest` started, as under `nohup`, stops nothing.

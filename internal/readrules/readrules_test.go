@@ -145,6 +145,7 @@ var rules = map[string]rule{
 	// Methods that start, create or record something. The error is the result of the action, not a read that a guard depends on.
 	"internal/agent.Caller.Call":          {Exempt: doesWork},
 	"internal/cli.Runner.RunFile":         {Exempt: doesWork},
+	"internal/cli.Runner.Active":          {Proof: "TestServe_HoldsTheSleepLockOnlyWhileARunIsActive", Needle: "the store does not answer"},
 	"internal/cli.HostDrains.Drain":       {Exempt: doesWork},
 	"internal/cli.HostDrains.Resume":      {Exempt: doesWork},
 	"internal/cli.Starting.JoinRun":       {Exempt: doesWork},

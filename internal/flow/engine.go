@@ -240,6 +240,8 @@ type Engine struct {
 	ledger *ledger.Ledger
 	// inbox holds the messages to the runs. The retention deletes the messages of a run before the run.
 	inbox *inbox.Store
+	// gathering holds the id of each run that is in gather.
+	gathering sync.Map
 	// database is where the state lives, and holder is the lock that this engine holds on a Postgres database. It is nil on SQLite.
 	database config.Database
 	holder   *engineLock
