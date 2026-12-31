@@ -60,7 +60,8 @@ func TestPhase_AResumeOfAnItemWhoseAgentStillRunsStartsNoSecondAgent(t *testing.
 
 				pid := startSleeper(t)
 				rig := newStuckRig(t, newOn, func(h *harness) {
-					h.opts.MaxConcurrent, h.opts.PerLogin, h.agents.pid = 5, perLogin, pid
+					h.opts.MaxConcurrent, h.opts.MaxReviewConcurrent, h.opts.PerLogin = 5, 5, perLogin
+					h.agents.pid = pid
 				}, "21")
 				first := rig.start("21")
 				rig.agents(t, 1)
@@ -94,7 +95,7 @@ func TestPhase_AResumeWaitsForTheAgentOfItsItemThatStopsInTime(t *testing.T) {
 	t.Parallel()
 
 	rig := newStuckRig(t, newHarness, func(h *harness) {
-		h.opts.MaxConcurrent, h.opts.PerLogin = 5, 2
+		h.opts.MaxConcurrent, h.opts.MaxReviewConcurrent, h.opts.PerLogin = 5, 5, 2
 		h.jobStop = 10 * time.Minute
 	}, "21")
 	first := rig.start("21")

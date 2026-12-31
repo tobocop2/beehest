@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/atomicfile"
@@ -147,20 +146,21 @@ func (g *groups) endAll(ctx context.Context) []rowEnd {
 }
 
 // kill kills the group of the row when its leader runs with the start time of the row, and returns what it did. The id alone proves nothing, because the
-// system uses it again: a group whose leader is gone or has another start time stays.
+// system uses it again: a group whose leader is gone or has another start time stays. A failed kill proves no end.
 func (r groupRow) kill(ctx context.Context) rowEnd {
 	if state := r.leader(ctx); state != leaderRuns {
 		return rowEnd{lives: state == leaderUnknown}
 	}
 
 	err := proc.KillGroupID(r.pgid)
+	end := rowEnd{killed: err == nil, lives: err != nil}
 
 	var left *proc.LeftError
 	if errors.As(err, &left) {
-		return rowEnd{killed: true, running: left, lives: true}
+		end.killed, end.running = true, left
 	}
 
-	return rowEnd{killed: err == nil, lives: err != nil && !errors.Is(err, syscall.ESRCH)}
+	return end
 }
 
 // leader reads the start time of the process that has the id of the row. The read outlives the end of ctx, so a shutdown still kills.
