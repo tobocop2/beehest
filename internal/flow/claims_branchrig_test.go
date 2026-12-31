@@ -27,8 +27,8 @@ type realBranches struct {
 	failed *[]error
 }
 
-func (r realBranches) Heads(ctx context.Context, project string) (string, error) {
-	heads, err := r.lanes.Clones.Heads(ctx, project)
+func (r realBranches) RemoteHeads(ctx context.Context, project string) (string, error) {
+	heads, err := r.lanes.Clones.RemoteHeads(ctx, project)
 	if err != nil {
 		*r.failed = append(*r.failed, err)
 	}

@@ -2564,6 +2564,11 @@ func (f fakeTrees) Heads(ctx context.Context, _ string) (string, error) {
 	return string(out), f.headsErr
 }
 
+// RemoteHeads is Heads: the fake takes no lock.
+func (f fakeTrees) RemoteHeads(ctx context.Context, project string) (string, error) {
+	return f.Heads(ctx, project)
+}
+
 func (f fakeTrees) Holds(context.Context, string, string, string, string) (bool, error) {
 	return f.held, f.holdsErr
 }
