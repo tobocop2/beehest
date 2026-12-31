@@ -64,6 +64,7 @@ func e2eReal() {
 		return newEngineQuickPoll(ctx, cfg, opts, idle)
 	})
 	factory.SendLimit = e2eSendLimit()
+	factory.Logins = e2eLogins(idle)
 
 	e2eRecordRun(os.Args[1:])
 
@@ -72,6 +73,18 @@ func e2eReal() {
 	code := cli.Execute(ctx, os.Args[1:], info, env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
+}
+
+// e2eLogins is the usage read of the commands with read in place of each agent, as the engine of the scripts has it: a fake claude answers no usage request.
+func e2eLogins(read pool.Reader) func(flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading {
+	return func(opts flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading {
+		logins := clientLogins(opts)
+		for agent := range logins {
+			logins[agent] = read
+		}
+
+		return logins
+	}
 }
 
 // newEngineQuickPoll is newEngineReading with a short gap between two reads of the comments of a wait, so a script that answers by comment needs no minute of waiting.
