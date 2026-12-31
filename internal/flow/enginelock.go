@@ -133,7 +133,7 @@ func (l *engineLock) takeFirst(ctx context.Context) error {
 
 // connect opens the connection that asks. A limit of 0 keeps the one of the address of the database.
 func (l *engineLock) connect(ctx context.Context, limit time.Duration) error {
-	setup, err := pgx.ParseConfig(l.database.URL())
+	setup, err := l.database.Connection()
 	if err != nil {
 		return err
 	}

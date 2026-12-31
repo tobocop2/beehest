@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"io"
 	"strings"
@@ -18,23 +17,35 @@ import (
 	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
-// rowLife takes each claim for a new owner in the claim rows of the database, as each beehest command does. before runs once, at the start of the first take.
+// rowLife takes each claim for the owner of its key in the claim rows of the database, as each beehest command does. before runs once, at the start of the first take.
 type rowLife struct {
 	*fakeLifecycle
 
 	claims *claim.Claims
 	before func()
+	// after runs once, after the first take that the rows took. Its error replaces the answer of that take.
+	after func(ctx context.Context) error
 }
 
-func (l *rowLife) Claim(ctx context.Context, project, item, _ string) (string, error) {
+func (l *rowLife) Owner(key string) string { return keyOwner(key) }
+
+func (l *rowLife) Claim(ctx context.Context, project, item, key string) (string, error) {
 	if before := l.before; before != nil {
 		l.before = nil
 		before()
 	}
 
-	owner := rand.Text()
+	owner := l.Owner(key)
 	if err := l.claims.Take(context.WithoutCancel(ctx), owner, item); err != nil {
 		return "", err
+	}
+
+	if after := l.after; after != nil {
+		l.after = nil
+
+		if err := after(ctx); err != nil {
+			return "", err
+		}
 	}
 
 	return owner, l.step("claim", project, item)
@@ -54,6 +65,7 @@ type resumer struct {
 	client *Client
 	life   *rowLife
 	spy    *moveSpy
+	rows   *local.Store
 }
 
 func resumerOf(t *testing.T, rig *agentRig) *resumer {
@@ -76,7 +88,7 @@ func resumerOf(t *testing.T, rig *agentRig) *resumer {
 	life := &rowLife{fakeLifecycle: rig.h.life, claims: claims}
 	client.give.Lifecycle = life
 
-	return &resumer{client: client, life: life, spy: spyOn(t, client)}
+	return &resumer{client: client, life: life, spy: spyOn(t, client), rows: rows}
 }
 
 func TestNewPhase_OneOfTwoResumesOfARunOnPostgresIsRefusedByTheClaim(t *testing.T) {

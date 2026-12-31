@@ -34,6 +34,9 @@ func reviewedClockReads() map[string]string {
 		"runclock.go script.reading Clock.reading x1": readsRunClock,
 		"runclock.go script.due Clock.reading x1":     readsRunClock,
 
+		"agentslot.go Engine.waitForItem time.Now x1":   readsRealWait,
+		"agentslot.go Engine.waitForItem time.Since x1": readsRealWait,
+
 		"stream.go Engine.streamWait Clock.reading x1": readsRealWait,
 		"swarm.go Engine.gatherOnce Clock.reading x1":  readsRealWait,
 		"take.go Engine.inboxBeat Clock.reading x1":    readsRealWait,
@@ -55,7 +58,7 @@ func reviewedClockReads() map[string]string {
 		"beat.go Engine.verify Clock.now x1":        readsClaim,
 		"beat.go Engine.verify Clock.wall x1":       readsClaim,
 		"beat.go Engine.waitOrStop Clock.now x2":    readsClaim,
-		"item.go Engine.claim Clock.now x1":         readsClaim,
+		"item.go Engine.take Clock.now x1":          readsClaim,
 		"item.go Engine.firstRenewal Clock.now x2":  readsClaim,
 		"item.go Engine.firstRenewal Clock.wall x1": readsClaim,
 		"item.go Engine.trustClaim Clock.now x1":    readsClaim,

@@ -3,7 +3,9 @@ package proc
 import (
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -11,10 +13,10 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// sleepLockEnd is how long Release waits for the lock command to end after its input closed.
+// sleepLockEnd is how long Release waits for the lock command to end after it told the command to.
 const sleepLockEnd = 5 * time.Second
 
-// SleepLock keeps an idle machine awake through a system command that reads a pipe of this process, so the lock ends with this process. It is not safe for concurrent use.
+// SleepLock keeps an idle machine awake through a system command that ends with this process. It is not safe for concurrent use.
 type SleepLock struct {
 	goos, path string
 	// say gets one line when the machine can sleep although the caller asked for the lock. The lock then stays off.
@@ -31,11 +33,12 @@ func NewSleepLock(goos, path string, say func(string)) *SleepLock {
 	return &SleepLock{goos: goos, path: path, say: say}
 }
 
-// sleepLockCommand is the command that holds the idle sleep lock of the system while cat runs, or nil for a system with none.
-func sleepLockCommand(goos string) []string {
+// sleepLockCommand is the command that holds the idle sleep lock of the system for the process pid, or nil for a system with none. caffeinate watches that
+// process itself. systemd-inhibit holds the lock while cat runs, and cat reads a pipe of the process.
+func sleepLockCommand(goos string, pid int) []string {
 	switch goos {
 	case "darwin":
-		return []string{"caffeinate", "-i", "cat"}
+		return []string{"caffeinate", "-i", "-w", strconv.Itoa(pid)}
 	case "linux":
 		return []string{"systemd-inhibit", "--what=idle", "--who=beehest", "--why=a run is active", "cat"}
 	default:
@@ -72,7 +75,7 @@ func (l *SleepLock) giveUp(why string) {
 
 // command builds the lock command, not yet started.
 func (l *SleepLock) command() (*exec.Cmd, error) {
-	argv := sleepLockCommand(l.goos)
+	argv := sleepLockCommand(l.goos, os.Getpid())
 	if argv == nil {
 		return nil, fmt.Errorf("beehest has no sleep lock for %s", l.goos)
 	}
@@ -82,8 +85,8 @@ func (l *SleepLock) command() (*exec.Cmd, error) {
 		return nil, fmt.Errorf("%s: %w", argv[0], err)
 	}
 
-	cmd := exec.Command(binary, argv[1:]...) //nolint:gosec,noctx // a fixed command of the system, which ends with its input
-	// A group of its own, so a Ctrl-C of the terminal does not end the lock before the engine stops.
+	cmd := exec.Command(binary, argv[1:]...) //nolint:gosec,noctx // a fixed command of the system, which ends with this process
+	// A group of its own, so a Ctrl-C of the terminal reaches only beehest, which then releases the lock.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	return cmd, nil
@@ -98,7 +101,7 @@ func (l *SleepLock) start() error {
 	said := NewTail(model.ReportLimit)
 	cmd.Stderr, cmd.WaitDelay = said, sleepLockEnd
 
-	input, err := cmd.StdinPipe()
+	input, err := lockInput(l.goos, cmd)
 	if err == nil {
 		err = cmd.Start()
 	}
@@ -110,6 +113,26 @@ func (l *SleepLock) start() error {
 	l.cmd, l.input, l.ended, l.said = cmd, input, endOf(cmd), said
 
 	return nil
+}
+
+// lockInput is the pipe that the lock command reads, and nil for caffeinate, which reads none.
+func lockInput(goos string, cmd *exec.Cmd) (io.Closer, error) {
+	if goos == "darwin" {
+		return nil, nil
+	}
+
+	return cmd.StdinPipe()
+}
+
+// tellToEnd closes the input of a command that reads one, and signals a command that reads none. A failure leaves the command to the kill of Release.
+func (l *SleepLock) tellToEnd() {
+	if l.input == nil {
+		_ = l.cmd.Process.Signal(syscall.SIGTERM) //nolint:errcheck // a command that is gone already needs no signal
+
+		return
+	}
+
+	_ = l.input.Close()
 }
 
 // endOf gives the end of the started command, once.
@@ -127,8 +150,7 @@ func (l *SleepLock) Release() {
 		return
 	}
 
-	// The command ends when its input closes. A failed close leaves it to the kill below.
-	_ = l.input.Close()
+	l.tellToEnd()
 
 	select {
 	case <-l.ended: //nolint:errcheck // the end of the command counts, not its exit status

@@ -147,6 +147,10 @@ func appendProblems(fields []string, step flow.StepLine) []string {
 		fields = append(fields, stepmod.NameOutputUnreadable)
 	}
 
+	if step.UsageWait != nil {
+		fields = append(fields, "usage_wait="+strconv.Quote(step.UsageWait.Text()))
+	}
+
 	if step.LoopNote != "" {
 		fields = append(fields, stepmod.NameLoopNote+"="+strconv.Quote(step.LoopNote))
 	}

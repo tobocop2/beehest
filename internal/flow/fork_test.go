@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -378,15 +380,29 @@ func TestFork_AClaimThatTheItemDoesNotGiveRefusesTheForkAndNamesTheCommandToRepe
 func TestFork_AForkThatFailsGivesTheFreshClaimBack(t *testing.T) {
 	t.Parallel()
 
-	for name, fault := range map[string]*forkFault{
-		"the store refuses the overlay": {set: errors.New("no attributes")},
-		"the store refuses the fork":    {fork: errors.New("no fork")},
+	for name, tc := range map[string]struct {
+		fault *forkFault
+		// sealed is a folder of tokens that no process can write a file in.
+		sealed bool
+		want   string
+	}{
+		"the store refuses the overlay":   {fault: &forkFault{set: errors.New("no attributes")}, want: "no attributes"},
+		"the store refuses the fork":      {fault: &forkFault{fork: errors.New("no fork")}, want: "no fork"},
+		"the fresh token cannot be saved": {fault: &forkFault{}, sealed: true, want: "save the claim of run item-12-r2"},
 	} {
 		w := forkSeed(t)
-		w.client.flow = fault.over(w.client.flow)
+		w.client.flow = tc.fault.over(w.client.flow)
+
+		if tc.sealed {
+			require.NoError(t, os.Mkdir(filepath.Join(w.h.opts.StateDir, ownersDir), 0o500), name)
+		}
 
 		_, err := w.client.Fork(ForkRequest{Run: testRun, Step: "command:two#2"})
-		require.Error(t, err, name)
+		require.ErrorContains(t, err, tc.want, name)
+
+		runs, err := dbos.ListWorkflows(w.client.flow, dbos.WithFilterWorkflowIDs("item-12-r2"))
+		require.NoError(t, err, name)
+		assert.Empty(t, runs, "%s: no new run is in the store", name)
 
 		released := w.h.life.releasedBy()
 		require.Len(t, released, 2, name)

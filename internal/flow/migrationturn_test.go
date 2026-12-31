@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/url"
@@ -97,7 +98,7 @@ func TestOpenClient_ACommandMakesNoTableWhileAnotherHasTheTurnAndGoesOnWhenThatO
 	h := postgresHarness(t)
 	watch := session(t, h.opts.Database)
 
-	first, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
+	first, _, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { endMigrationTurn(t.Context(), first) })
 
@@ -120,7 +121,7 @@ func TestOpenClient_ACommandThatIsStoppedStopsWaitingForItsTurn(t *testing.T) {
 
 	h := postgresHarness(t)
 
-	first, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
+	first, _, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { endMigrationTurn(t.Context(), first) })
 
@@ -159,7 +160,7 @@ func TestOpenClient_ACommandThatWaitsLongSaysWhatItWaitsFor(t *testing.T) {
 
 	h := postgresHarness(t)
 
-	first, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
+	first, _, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
 	require.NoError(t, err)
 
 	said := &safeBuffer{}
@@ -235,7 +236,7 @@ func TestTakeMigrationTurn_ARefusedCommandLeavesNoSession(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
-	_, err = takeMigrationTurn(t.Context(), pool, nil)
+	_, _, err = takeMigrationTurn(t.Context(), pool, nil)
 
 	require.ErrorContains(t, err, "permission denied")
 	require.Len(t, dialed, 1)
@@ -410,7 +411,7 @@ func TestTakeMigrationTurn_TheServerFreesTheTurnOfADeadMachine(t *testing.T) {
 	t.Parallel()
 
 	h := postgresHarness(t)
-	turn, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
+	turn, _, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { endMigrationTurn(t.Context(), turn) })
 
@@ -424,4 +425,105 @@ func TestMigrateInTurn_AServerThatDoesNotAnswerGivesTheError(t *testing.T) {
 	require.NoError(t, err)
 
 	require.ErrorContains(t, migrateInTurn(t.Context(), poolOf(t, database), database, slog.New(slog.DiscardHandler), nil), "connect")
+}
+
+// Only a server with a transaction limit gets one more setting in the address: a pooler can refuse a setting that it does not know.
+func TestMigrationAddress_OnlyALimitedServerGetsTheSetting(t *testing.T) {
+	t.Parallel()
+
+	database, err := config.ParseDatabase("postgres://beehest@db.example.test:5432/beehest?sslmode=disable")
+	require.NoError(t, err)
+
+	assert.Equal(t, database.URL(), migrationAddress(database, false))
+	assert.Equal(t, database.URL()+"&transaction_timeout=0", migrationAddress(database, true))
+}
+
+// limitTransactions gives each new session of the database of the harness a transaction limit. A server before Postgres 17 has no such limit, and the answer is false.
+func limitTransactions(t *testing.T, h *harness, limit time.Duration) bool {
+	t.Helper()
+
+	admin := session(t, h.opts.Database)
+	if counted(t, admin, `SELECT count(*) FROM pg_settings WHERE name = 'transaction_timeout'`) == 0 {
+		return false
+	}
+
+	var name string
+
+	require.NoError(t, admin.QueryRow(t.Context(), `SELECT current_database()`).Scan(&name))
+	execAll(t, admin, fmt.Sprintf(`ALTER DATABASE %s SET transaction_timeout = %d`, name, limit.Milliseconds()))
+
+	return true
+}
+
+// shown reads a setting of the session with a plain query, which keeps no snapshot.
+func shown(t *testing.T, conn *pgx.Conn, setting string) string {
+	t.Helper()
+
+	results, err := conn.PgConn().Exec(t.Context(), `SHOW `+setting).ReadAll()
+	require.NoError(t, err)
+
+	return string(results[0].Rows[0][0])
+}
+
+// The transaction of the turn stays open while the tables are made, which can take longer than the transaction limit of the server.
+func TestTakeMigrationTurn_NoTransactionLimitOfTheServerEndsTheTurn(t *testing.T) {
+	t.Parallel()
+
+	const limit = 2 * time.Second
+
+	h := postgresHarness(t)
+	limits := limitTransactions(t, h, limit)
+
+	turn, limited, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { endMigrationTurn(t.Context(), turn) })
+
+	assert.Equal(t, limits, limited)
+
+	// The server ends a transaction by its own clock.
+	time.Sleep(limit + time.Second)
+
+	assert.Equal(t, 1, counted(t, session(t, h.opts.Database), heldTurns, migrationLockKey))
+
+	if !limits {
+		return
+	}
+
+	assert.Equal(t, "0", shown(t, turn, "transaction_timeout"))
+	execAll(t, turn, `COMMIT`)
+	assert.Equal(t, "2s", shown(t, turn, "transaction_timeout"), "the setting goes back when the step ends")
+}
+
+// A statement of the library that takes longer than the transaction limit of the server still ends well. A trigger of the server makes one such statement.
+func TestOpenClient_ATransactionLimitOfTheServerEndsNoStatementOfTheFirstStart(t *testing.T) {
+	t.Parallel()
+
+	const limit = 3 * time.Second
+
+	h := postgresHarness(t)
+	if !limitTransactions(t, h, limit) {
+		t.Skip("the server is older than Postgres 17 and has no transaction limit")
+	}
+
+	admin := session(t, h.opts.Database)
+	execAll(t, admin,
+		`CREATE FUNCTION public.slow_table() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN `+
+			`IF EXISTS (SELECT FROM pg_event_trigger_ddl_commands() WHERE object_identity = 'dbos.workflow_status') THEN PERFORM pg_sleep(4); END IF; END $$`,
+		`CREATE EVENT TRIGGER slow_table ON ddl_command_end WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION public.slow_table()`)
+
+	require.NoError(t, <-openInBackground(t, h, openLimit))
+	assert.Equal(t, 1, counted(t, admin, librarySpace))
+}
+
+// The address of the migration changes only when the server limits the time of a transaction: a pooler can refuse a setting that it does not know.
+func TestTakeMigrationTurn_ADatabaseWithNoTransactionLimitHasNone(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+
+	turn, limited, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { endMigrationTurn(t.Context(), turn) })
+
+	assert.False(t, limited)
 }

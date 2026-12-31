@@ -164,6 +164,11 @@ func flowFactory() cli.Flow {
 	return flowFactoryFrom(newEngine)
 }
 
+// clientLogins returns the usage read of each agent that reports one, for a command that opens no engine.
+func clientLogins(opts flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading {
+	return adapters{agents: agentEntries(opts.Env)}.logins()
+}
+
 // flowFactoryFrom is flowFactory with the builder of the engine given. A test of the whole command builds the real engine with a reader of the usage that needs no login.
 func flowFactoryFrom(build func(context.Context, config.Config, flow.Options) (*flow.Engine, error)) cli.Flow {
 	return cli.Flow{
@@ -183,6 +188,7 @@ func flowFactoryFrom(build func(context.Context, config.Config, flow.Options) (*
 
 			return hostsClient{Client: client, read: clientAdapters(opts).hostsReader(cfg)}, nil
 		},
+		Logins: clientLogins,
 	}
 }
 

@@ -274,3 +274,28 @@ func TestNewEngine_APostgresEngineRunsTheLibraryOnThePoolOfTheDatabase(t *testin
 	// The library keeps one connection of the pool for its listener while the engine runs. A library on a pool of its own would leave this pool idle.
 	soon(t, func() bool { return pool.Stat().AcquiredConns() >= 1 }, "the library holds a connection of the pool that it was given")
 }
+
+// The engine lock and the follower of the inbox connect outside the pool, with an address that can hold the settings of the pool.
+func TestNewEngine_AnAddressWithTheSettingsOfAPoolStartsAnEngine(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+
+	address, err := url.Parse(h.opts.Database.URL())
+	require.NoError(t, err)
+
+	query := address.Query()
+	for setting, value := range map[string]string{
+		"pool_max_conns": "4", "pool_min_conns": "1", "pool_min_idle_conns": "1", "pool_max_conn_lifetime": "1h",
+		"pool_max_conn_idle_time": "1m", "pool_health_check_period": "1m", "pool_max_conn_lifetime_jitter": "1s",
+	} {
+		query.Set(setting, value)
+	}
+
+	address.RawQuery = query.Encode()
+	h.opts.Database, err = config.ParseDatabase(address.String())
+	require.NoError(t, err)
+	t.Cleanup(h.opts.Database.Close)
+
+	h.engine(t)
+}

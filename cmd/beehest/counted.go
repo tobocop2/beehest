@@ -104,9 +104,11 @@ func standingOf(login string, reading model.Reading, caps config.Pool) flow.Stan
 		return flow.Standing{State: flow.StandingRoom}
 	}
 
-	reset, _ := pool.EarliestReset(map[string]model.Reading{login: reading}, caps)
+	alone := map[string]model.Reading{login: reading}
+	reset, _ := pool.EarliestReset(alone, caps)
+	wait, _ := pool.Holding([]model.Runner{{Name: login}}, alone, caps)
 
-	return flow.Standing{State: flow.StandingSpent, Reset: reset}
+	return flow.Standing{State: flow.StandingSpent, Reset: reset, Wait: wait}
 }
 
 // Standing says how the login stands against the usage caps of its agent. A project that the config lacks is an error: no guess.

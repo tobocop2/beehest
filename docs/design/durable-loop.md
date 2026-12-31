@@ -79,7 +79,7 @@ The workflow runs these steps in order:
 An `agent` step that names no `runner` uses the login of the run.
 
 - A run that a spawn or the queue started has its login in its input.
-- A run that `beehest run` started picks the login at its first such step, from the pool (see [Runner pool](runtime-checks.md#runner-pool)). The step waits when the usage caps leave no room.
+- A run that `beehest run` started picks the login at its first such step, from the pool (see [Runner pool](runtime-checks.md#runner-pool)). The step waits when the usage caps leave no room. The log and `beehest status` say why: see "The wait for a usage limit" in [Runner pool](runtime-checks.md#runner-pool).
 - A run with no such step picks no login.
 
 The pick is a recorded step, so a resume keeps that login. A step that resumes a session runs on the login that owns the session. An empty pick fails the step.
@@ -155,6 +155,7 @@ The queue holds only phases. Phases run on the queue `agent-steps`, or on the qu
 - With `agents.concurrency = "adaptive"`, `agents.max_concurrent` is the ceiling of the queue `agent-steps`, and the limit moves at run time between `agents.per_login` and that ceiling. One controller in the engine writes the limit to the queue row once each minute. It adds one when every login has room under its usage caps and a phase waits. It halves the limit, never below `agents.per_login`, when a phase ends at a provider limit, and it adds nothing until the reset time of that limit. A lower limit stops no running phase and starts no new one. `beehest status` shows the limit.
 - The versions up to v0.1.0-alpha.13 use a queue with the name `agents` in place of `agent-steps`. This version never writes that queue, so such a version can start again on the same store with its own limits.
 - A canceled phase keeps its slot while its agent stops. After 30 seconds the terminal of the engine names the agent that still runs. If the agent still runs after five minutes, the phase ends and gives its slot back to the queue, but the engine still counts the agent for the limit of its login and for the limit over all logins. So, while the engine runs, no login runs more agents than its limit. A step waits for a slot before it looks at the caps. If such agents fill the limit of its login, or the limit over all logins, the step starts no agent: it ends with an error that names the agent to stop and the command that goes on. With `agents.concurrency = "adaptive"`, the limit over all logins of this rule is the ceiling: below it, the step waits, and the controller counts it as a phase that waits. While a working agent holds the rest of a limit, the step waits for that agent. A step that still waits for its agent when the engine stops waits for the end of that agent.
+- One agent runs for each item at any moment, whatever its run, its queue and its login, because two agents never work in one worktree. If another agent of the item still runs, for example after a cancel and a resume, the step waits for its end, for at most five minutes. After 30 seconds the terminal names the item, the run and the process that the step waits for. At the limit, or at once if that agent was told to stop and did not stop in time, the step ends with an error that names the process to stop and the command that goes on. An agent that an earlier engine left counts too (see [After a crash](#after-a-crash)).
 - The queues do not lend slots. The host never runs more than the sum of the two limits.
 - One login can run one review phase and one implement phase at once.
 
@@ -738,6 +739,24 @@ The claim and the record of the claim step are two writes to two stores. A proce
 
 So the owner of the claim is known before the take. The start of a run records a random key in its input, and the owner token is a hash of that key and the run id. The repeated step makes the same token, finds its own claim and renews the lease. A claim of any other owner is refused as before.
 
+A run that fails before its work starts gives the claim back, and never the worktree: it made none. A cancel in the claim step finds the claim in the same way, because it can make the token from the input of the run. An engine that lost the run, or its database, gives nothing back: the engine that continues the run has the same claim.
+
+#### The claim of a resume
+
+A resume takes the claim before it changes the run, also when the run never had one. So one resume at a time holds the item. The claim step of a run that has the claim of its resume makes no take. It records that claim, and the first renewal proves it.
+
+The owner token of a resume is a hash of the key of the run, the time of the end that the resume takes back, the state folder, the run id and the id of the last cancel of the run.
+
+- The same command again has the same token, unless a cancel came between. So a resume that stopped, or that got no answer from the tracker, goes on with its own claim when you run it again.
+- A resume from another state folder or another machine has another token, and it is refused.
+- If you resume a run on one machine and its engine runs on another, that engine does not find the token of the resume, so the run ends, and you can resume it again after the lease ends, 5 minutes later at most.
+- The run ends at another time after each resume, so each end gives a new token.
+- Each cancel writes a new random id on the run, and the id stays when the give-back clears the cancel mark. So a resume after a cancel has another token than each resume before it. A give-back that comes late or twice never releases the claim of the later resume.
+
+The resume saves the token in the state folder before the take, so `beehest cancel` can give back the claim of a resume that stopped. If the tracker refuses the take, the resume puts the earlier token back. Until the run is open again, the resume renews the claim every 2 seconds.
+
+A stopped resume that nobody runs again holds the item until its lease ends, for 5 minutes at most.
+
 #### The tick
 
 A tick runs every 2 seconds in each running `beehest run` process. Each tick reads only the runs that the process executes, then renews each claim that the process holds.
@@ -811,19 +830,19 @@ A `command` call with a `host` reads the claim when it submits its job. The wait
 
 #### The file `agents.pgid`
 
-Each process group of an agent run is a row in the file `agents.pgid` in the state folder (mode 0600). The agent leads one group, and each server that the run starts for its CLI leads one of its own. The runner reports each of them as soon as it runs, before a server listens. A row holds the group ID, the start time of its leader and the name of the systemd user scope that holds the leader. The name is empty when the leader runs in no scope. The engine tests whether a scope starts before it names one, so a row names no scope on a Linux host where none starts.
+Each process group of an agent run is a row in the file `agents.pgid` in the state folder (mode 0600). The agent leads one group, and each server that the run starts for its CLI leads one of its own. The runner reports each of them as soon as it runs, before a server listens. A row holds the group ID, the start time of its leader, the name of the systemd user scope that holds the leader, and the item and the project of the agent. The name is empty when the leader runs in no scope. The row stays until the agent run returns, also when the run of its item was canceled before. The engine tests whether a scope starts before it names one, so a row names no scope on a Linux host where none starts.
 
-The process group of a command and of a gate that run on this machine has a row too. The row names the scope of a command, a program gate or a sandboxed project gate that runs in one. With `agents.reap_leftovers` true on Linux, a command and a gate that run under the sandbox run in a scope, so a child that left the process group dies when the command ends, times out or is canceled, and at the next start after a crash. The name is empty for a project gate with the sandbox off and on macOS. The row leaves the file when the program ends.
+The process group of a command and of a gate that run on this machine has a row too. The row names the scope of a command, a program gate or a sandboxed project gate that runs in one. With `agents.reap_leftovers` true on Linux, a command and a gate that run under the sandbox run in a scope, so a child that left the process group dies when the command ends, times out or is canceled, and at the next start after a crash. The name is empty for a project gate with the sandbox off and on macOS. The row names no item. It leaves the file when the program ends.
 
-A group dies when its phase ends, times out or is canceled, when its run loses the claim, and when `beehest run` shuts down. The file does not carry the kill of a lost claim: the context of the claim does, and the cancel of the gate for a gate. The file serves the end of a phase, the cancel of a run, and the next start after a crash.
+A group dies when its phase ends, times out or is canceled, when its run loses the claim, and when `beehest run` shuts down. The file does not carry the kill of a lost claim: the context of the claim does, and the cancel of the gate for a gate. The file serves the next start after a crash.
 
 The kill of a group also ends each group that a child of a member leads, such as the group of `timeout` in a gate step, and the groups below these. Beehest stops the group first, so that it starts nothing more. Then it kills the groups below it until the process table shows no live process in them, for about 5 seconds at most. Each of these groups is stopped before it is killed, so that it starts no other group. A group that has a running group below it is killed after that one, because its end would hide whose child the lower group is. Then it kills the group. If the process table cannot be read, only the group itself dies, and each group that the kill stopped before. If the looks did not show the end of the job, because a process still moved after about 2 seconds or `ps` gave no answer, the kill looks again after its last signal, inside the same 5 seconds. That last look signals nothing. At the stop of an agent step or a command step, at shutdown and at the next start, the log names each process that still runs in those groups, or says that no look was possible.
 
-At shutdown, `beehest run` kills the group of each recorded row when the start time still matches the live leader, then stops its scope, all rows at the same time, then empties the file. The group goes first and the rows do not wait for each other, because `systemctl` can hang. On Linux, the start time comes from `/proc` and the boot ID, so it needs no `ps`. On macOS it comes from `ps`, and that read ends after 2 seconds. If the start time cannot be read, that kill skips the group, because nothing proves that it is still the group of the agent. A scope that cannot stop is logged, and the shutdown goes on. The row of that scope stays in the file, so the next start tries the stop again.
+At shutdown, `beehest run` kills the group of each recorded row when the start time still matches the live leader, then stops its scope, all rows at the same time, then empties the file. The group goes first and the rows do not wait for each other, because `systemctl` can hang. On Linux, the start time comes from `/proc` and the boot ID, so it needs no `ps`. On macOS it comes from `ps`, and that read ends after 2 seconds. If the start time cannot be read, that kill skips the group, because nothing proves that it is still the group of the agent. A scope that cannot stop is logged, and the shutdown goes on. The row of that scope stays in the file, so the next start tries the stop again. The row of a leader also stays when the kill gives no proof of its end: the kill left a process or could not look, or the start time cannot be read while a process has the ID.
 
 #### After a crash
 
-DBOS does not kill child processes, so a crash leaves them. At the next start, `beehest run` takes each recorded row in turn: it kills the group whose start time still matches the live process, then stops the scope of the row. A scope has a name that no other process has, so the stop needs no start time. A scope that is not loaded is no failure. A scope that cannot stop is logged, and the start goes on. A reused process ID has a different start time, and the check leaves it alone. A group whose leader is gone stays too, because its ID alone does not prove it, and its row leaves the file. So on macOS, and on Linux with `agents.reap_leftovers` false or with no systemd user session, a tool keeps running, with its port, when its CLI or its server ended between the crash and the next start. The log names each group that stays and still has a process, so you can look at it and stop it. A row with no scope name gets the group kill only. The row of a process follows its start by some milliseconds, so a crash between the two leaves a process that no row names.
+DBOS does not kill child processes, so a crash leaves them. At the next start, `beehest run` takes each recorded row in turn: it kills the group whose start time still matches the live process, then stops the scope of the row. A scope has a name that no other process has, so the stop needs no start time. A scope that is not loaded is no failure. A scope that cannot stop is logged, and the start goes on. A reused process ID has a different start time, and the check leaves it alone. A group whose leader is gone stays too, because its ID alone does not prove it, and its row leaves the file. So on macOS, and on Linux with `agents.reap_leftovers` false or with no systemd user session, a tool keeps running, with its port, when its CLI or its server ended between the crash and the next start. The log names each group that stays and still has a process, so you can look at it and stop it. The row of a leader stays when the start gives no proof of its end. Before an agent step of the item of that row starts, the engine reads the start time again. While the leader runs, or its start time cannot be read, the step waits as it does for another agent of the item, and beehest stops nothing without the proof. When the leader ended or another program has its ID, the step starts. A row with no scope name gets the group kill only. The row of a process follows its start by some milliseconds, so a crash between the two leaves a process that no row names.
 
 #### Cancel from another process
 
@@ -833,7 +852,7 @@ The release runs beside the tick, so a slow tracker delays no renewal and no sca
 
 #### Cancel marks
 
-`beehest cancel` sets the attribute `cancel` on the run before it cancels the run. The attribute holds the item, the project and the claim token of the run. The release clears it.
+`beehest cancel` sets the attribute `cancel` on the run before it cancels the run. The attribute holds the item, the project and the claim token of the run. The release clears it. The same write sets the attribute `cancel_id` to a new random text, which stays on the run.
 
 - If an engine stops before it finishes the release, the mark stays on the row, and the next `beehest run` gives the item back when it starts. The mark outlives the executor because the store holds it, not a file.
 - A mark on a run that is no longer cancelled, or whose item has a newer run, is dropped. On a tick, the mark of a run that is still open stays, because the cancel may still come.
@@ -1007,7 +1026,7 @@ The command refuses in these cases:
 |---|---|
 | The claim lease of the run in the store has not ended, because the build that holds the run still renews it. | Names the holder and when the lease ends. |
 | The workflow file or a pinned file changed since the run started. | Names the file, names `--on-this-build --on-this-file` as the way to keep the finished steps, says that an agent call whose line or column moved runs again and costs again, and counts the `command` calls whose script is not known, which are not pinned. A script outside the repository that starts with `#!` is a pinned file. |
-| The run recorded a step of a step module whose version differs from the version in this build. The application version ends in one version for each module, such as `+core23.agent21.tracker6.forge23.land18.gate10.host1.round10.inbox1`. The kind at the start of each step name (`gate:g#1`) names the module of that step. A module that the run recorded no step of may differ. | Names the module and both versions, and says to start the item again. |
+| The run recorded a step of a step module whose version differs from the version in this build. The application version ends in one version for each module, such as `+core23.agent22.tracker6.forge23.land18.gate10.host1.round10.inbox1`. The kind at the start of each step name (`gate:g#1`) names the module of that step. A module that the run recorded no step of may differ. | Names the module and both versions, and says to start the item again. |
 | The run recorded a step that this build does not record. The steps of the engine (the claim, the worktree, a step that DBOS records) are recorded by every build. A kind that only an older build recorded keeps its module in the table: `merge:<label>#<n>` of the single merge (land), `scope-check:<label>#<n>` (round) and the `watch` read of the owner merge wait (core). The replay cannot reach such a step, so the move fails closed, even when the stored list equals the list of this build. | Names the step and the module of the older build, or says that no module records it, and says to start the item again. |
 | The version of the inbox module differs from the version in this build, or the build that started the run has no inbox module. The build that started the run holds its messages, so every run uses the module. The check runs before the cancel, so nothing changes. | Names the run and both versions, and says to finish the run on the build that started it, or to end it there and start the item again on this one. |
 | The version of the forge module differs from the version in this build. The version of the forge module covers the step `origin`, which reads who wrote the item at the start of every run, so every run uses the module, even a run that an older build recorded with no such step. | Names the forge versions and the step `origin`, and says to finish the run on the build that started it or to start the item again. |
@@ -1075,6 +1094,7 @@ Every value is read from the step records, the events and the options of the cli
 - `spent` (`cost_usd`, `cost_estimated`, `cost_unknown`)
 - `cap_usd`
 - `cap_stop` and `limit_wait`, while a cap or a provider limit holds a step
+- `usage_wait` (`login`, `window`, `use_percent`, `limit_percent`, `resets_at`), while the run waits for a login with room under the usage caps. The run has no `now` then.
 - `claim_wait`: the item whose claim the run waits for. It is left out for a run that waits for no claim.
 - `loop_steps`: the agent steps in a loop whose result a resume kept. It is left out when there is none.
 - `now`
@@ -1217,8 +1237,6 @@ A person says something to the agent of an open run in two ways:
 
 **The delivery.** The agent step reads the topic about once a second with one read-only query, and consumes nothing. Claude Code takes the message during its run: the step starts it with `--input-format stream-json --replay-user-messages`, the prompt is the first line of its input, and each message is one more line. A first line names the sender, so a message that starts with `/` is text and no command. The CLI repeats the id of a message when the message enters the session, and that line is the proof that the agent got it.
 
-**Several agents at once.** A message belongs to the run and not to one step. When several agent steps of the run work at the same time, at least one of them gets the message, and another one can get it too. The heading line in the view names the phase of each agent that has it.
-
 **The end of the step.** Claude Code waits for more input after its result. So the engine looks once more for messages at the first result line, and then closes the input. A message that it writes there gets one more turn. After a result that reports an error or a cap the engine closes the input at once, and the messages wait.
 
 **A late turn that fails.** A step whose work ended well stays a success. When the turn for a later message ends with an error, a cap or a time limit, the step keeps its first result and its first text, and the view says that the message has no complete answer. The cost of the turn counts. A cap or a time limit can stop the turn in the middle of an edit, so the work folder and the output file can hold a part of its work. The gate after the step checks the files. A `beehest cancel` during that turn still cancels the step.
@@ -1292,7 +1310,7 @@ When the store refuses the record of a step, the step records its failure at onc
 - A cancelled run that left its claim gives it back at the next `beehest run`. So run that first, then run `resume` again.
 - The run uses the fresh claim for its beat and its release.
 - The token of the fresh claim is in `owners/<run id>` in the state folder. The file ends with the run: a release that works, or the deletion of the run by the retention, removes it.
-- A run whose claim step never finished takes no claim at `resume`. The step claims when the run continues, with the key of the run.
+- A run whose claim step never finished takes the claim at `resume` too. The step then records that claim and makes no take.
 
 No engine renews the fresh claim between `beehest resume` and the next `beehest run`. So run the item within 5 minutes after the resume. When the lease of the fresh claim ends, any other `beehest run` can take the item.
 

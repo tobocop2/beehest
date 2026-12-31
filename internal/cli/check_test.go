@@ -43,7 +43,7 @@ func registry() config.Adapters {
 			ssh.Name:      {Admission: true, WholeHost: true, Block: hostBlock(ssh.Block())},
 			slurm.Name:    {Block: hostBlock(slurm.Block())},
 		},
-		Agents: map[model.Agent]*config.Entry{claude.Name: {}, opencode.Name: {}},
+		Agents: map[model.Agent]*config.Entry{claude.Name: {Windows: []model.WindowSpec{{Name: "five_hour", DefaultMax: 90}, {Name: "seven_day", DefaultMax: 90}}}, opencode.Name: {}},
 	}
 }
 
