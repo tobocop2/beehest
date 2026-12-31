@@ -131,6 +131,8 @@ func (e *Engine) waitingNotices() ([]ledger.Notice, error) {
 
 // sendNotices sends the notices whose oldest run ended wait ago or earlier. A notice goes out before its row is deleted, so a crash between the two sends it again.
 func (e *Engine) sendNotices(wait time.Duration) {
+	e.recordGivenUp()
+
 	rows, err := e.waitingNotices()
 	if err != nil || len(rows) == 0 {
 		e.warnNotices(err)
@@ -267,6 +269,10 @@ func (e *Engine) runEndOf(row ledger.Notice, status dbos.WorkflowStatus) (one ru
 		return one, false
 	}
 
+	if one.run.givenUp() {
+		return givenUpEnd(one)
+	}
+
 	switch state := settledState(one.run); state {
 	case runRunning, runQueued:
 		return one, true
@@ -338,24 +344,31 @@ func (n runEnd) groupKey() string {
 // noticeText is the text of the notice of a group, on one line: who, what happened, the cause and the next command.
 func (e *Engine) noticeText(group []runEnd) string {
 	first := group[0]
-	happened := "failed"
-
-	if first.state == runStopped {
-		happened = "stopped before it was done"
-	}
-
+	happened := happenedText(first)
 	cause := `: "` + model.Clip(first.cause, noticeCauseLimit, "…") + `"`
 
 	switch {
 	case first.state == runDone:
 		return fmt.Sprintf("Round %s ended: %s. Run beehest status to see each item.", first.row.Item, e.roundCounts(first.row))
 	case model.IsRoundItem(first.row.Item):
-		return fmt.Sprintf("Round %s %s%s. Its items: %s. %s.", first.row.Item, happened, cause, e.roundCounts(first.row), e.noticeStep(first))
+		return fmt.Sprintf("Round %s %s%s. Its items: %s. %s.", first.row.Item, happened, cause, e.roundCounts(first.row), noticeStep(first, e.version))
 	case len(group) > 1:
-		return fmt.Sprintf("Item %s and %d more %s with the same cause%s. %s. Run beehest status to see the others.", first.row.Item, len(group)-1, happened, cause, e.noticeStep(first))
+		return fmt.Sprintf("Item %s and %d more %s with the same cause%s. %s. Run beehest status to see the others.", first.row.Item, len(group)-1, happened, cause, noticeStep(first, e.version))
 	}
 
-	return fmt.Sprintf("Item %s %s%s. %s.", first.row.Item, happened, cause, e.noticeStep(first))
+	return fmt.Sprintf("Item %s %s%s. %s.", first.row.Item, happened, cause, noticeStep(first, e.version))
+}
+
+// happenedText says in a notice what happened to a run that did not end as done.
+func happenedText(one runEnd) string {
+	switch {
+	case one.run.givenUp():
+		return "stopped for good"
+	case one.state == runStopped:
+		return "stopped before it was done"
+	}
+
+	return "failed"
 }
 
 // roundCounts counts the items of the round of a notice by the state of their runs. It always names done, failed and waiting, and any other state only when an item is in it.

@@ -110,7 +110,7 @@ type classRead struct {
 }
 
 // RunSteps is the per-run view: the run, its state, the error of the run and its steps in order.
-// Error is the error that the workflow library keeps for the run. It is empty for a run that did not fail.
+// Error is the error that the workflow library keeps for the run, or why the engine gave the run up. It is empty for a run that did not fail.
 // A run that fails outside a step has this error and no failed step.
 type RunSteps struct {
 	Run   string     `json:"run"`
@@ -151,7 +151,9 @@ func (c *Client) runSteps(id string) (RunSteps, error) {
 	progress := progressOf(lines, c.maxRunBudget, !run{Status: row}.terminal())
 	err = errors.Join(c.takeDeadline(row, records, &progress), c.addClaimWait(row, &progress))
 
-	return RunSteps{Run: id, State: state, Error: errorText(row.Error), Steps: lines, RunProgress: progress}, err
+	note, noteErr := c.givenUpNote(row)
+
+	return RunSteps{Run: id, State: state, Error: cmp.Or(note, errorText(row.Error)), Steps: lines, RunProgress: progress}, errors.Join(err, noteErr)
 }
 
 // addHostLosses counts the host losses of the item tree of the run id into the progress, from the root of the tree, with the walk of the engine (walkTree).

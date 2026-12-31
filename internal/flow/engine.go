@@ -112,7 +112,7 @@ type Options struct {
 	// Continues is the id of the run that the start of the command line waits for. The command sets it once it has seen an open run of its item, so the start gives the result of that run and never starts another. Empty means that the newest run of the item decides.
 	Continues string
 	// Progress receives one line when a run starts and one when each top-level step of a run starts and ends.
-	// A client writes there the runs that a cancel of a canceled run stopped. A nil Progress prints nothing.
+	// A client writes there the runs that a cancel of a canceled run stopped. A command that waits for its turn to make the workflow tables writes there what it waits for. A nil Progress prints nothing.
 	Progress io.Writer
 	// ConfigDigest is the digest of the config that the options were built from. The engine writes it into engine.info, and a client that holds another digest refuses to start a run on this engine. Empty means the digest is unknown.
 	ConfigDigest string
@@ -312,6 +312,10 @@ type Engine struct {
 	procs   *groups
 	tickEnd chan struct{}
 	tickRun sync.WaitGroup
+	// slots holds the agents that this engine runs. maxReviewConcurrent is Options.MaxReviewConcurrent, and adaptiveLimit is the limit that the adaptive agents queue holds.
+	slots               agentSlots
+	maxReviewConcurrent int
+	adaptiveLimit       atomic.Int64
 	// noticeCtx is the context of the notices of the runs that ended, and endNotices cancels it. noticing is true while a turn sends them.
 	noticeCtx  context.Context
 	endNotices context.CancelFunc
@@ -422,7 +426,7 @@ func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry
 	redact := runRedactor(opts.Env)
 
 	engine := &Engine{
-		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, maxWaiting: opts.MaxWaiting, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, uncappedRound: opts.UncappedRound, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact,
+		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, maxReviewConcurrent: opts.MaxReviewConcurrent, maxWaiting: opts.MaxWaiting, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, uncappedRound: opts.UncappedRound, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact,
 		procs: &groups{path: groupsFile(state.dir), stop: proc.StopScope}, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
 	engine.logger, engine.outage = newStoreLogger(state.log, redact, opts.Database)
@@ -611,6 +615,8 @@ func (e *Engine) register(opts Options) error {
 	if e.adaptive() {
 		agentsLimit = e.perLogin
 	}
+
+	e.adaptiveLimit.Store(int64(agentsLimit))
 
 	return errors.Join(
 		e.registerQueue(queueName, agentsLimit, &e.queue), e.registerQueue(reviewsQueueName, opts.MaxReviewConcurrent, &e.reviewQueue),
