@@ -27,6 +27,7 @@ const (
 	checkedKeys    = `base_branch = "main", gate = "true", test_report = "reports/*.xml", sandbox = "off"`
 	checkedGitHub  = `project(repo = "o/r", forge = "github", ` + checkedKeys + `, `
 	checkedForgejo = `project(repo = "o/r", forge = "forgejo", forgejo = forgejo(url = "https://git.example"), ` + checkedKeys + `, `
+	checkedOnHost  = `build_host = "box", host = host(provider = "ssh", disk_floor_gb = 20, ssh = ssh(address = "127.0.0.1", user = "jobs", work_root = "/srv/work")), `
 	checkedJira    = `project(source = "~/work/repo", tracker = "jira", jira = jira(site = "https://acme.atlassian.net", project = "PROJ", email = "ci@acme.example", closed_transition = "Done"), ` + checkedKeys + `, `
 )
 
@@ -102,6 +103,27 @@ func TestCheckConfig_AcceptsAProjectWhoseCredentialFilesTheEngineAccepts(t *test
 			assert.NoDirExists(t, folder.state, "the check makes no folder for a writer")
 		})
 	}
+
+	t.Run("a build host that shares its connections", func(t *testing.T) {
+		t.Parallel()
+
+		folder := newCheckFolder(t, checkedGitHub+checkedOnHost+checkedWriter+`)`)
+		folder.state, _ = shortState(t)
+
+		code, printed := folder.check(t)
+
+		assert.Zero(t, code, printed)
+		assert.Empty(t, printed)
+
+		shared := filepath.Join(folder.state, "ssh-control")
+		assert.DirExists(t, shared, "the check reads the state folder that the environment names")
+		require.NoError(t, exectest.ChmodFolder(shared, 0o755))
+
+		code, printed = folder.check(t)
+
+		assert.Equal(t, 2, code, printed)
+		assert.Contains(t, printed, "the folder "+shared+" for the shared ssh connections has mode 0755, and beehest needs 0700 (run: chmod 700 "+shared+")")
+	})
 }
 
 func TestCheckConfig_RefusesACredentialFileUntilItsAdviceIsFollowed(t *testing.T) {

@@ -324,11 +324,30 @@ func TestGivenUp_AProjectWithNoNotifyGetsTheReleaseOnce(t *testing.T) {
 func TestGivenUp_AReleaseThatFailsIsLoggedAndTheNoticeStays(t *testing.T) {
 	t.Parallel()
 
-	for name, fail := range map[string]func(t *testing.T, h *harness){
-		"the claim store": func(_ *testing.T, h *harness) { h.life.failing["release"] = true },
-		"the saved token": func(t *testing.T, h *harness) {
-			t.Helper()
-			require.NoError(t, os.MkdirAll(ownerPath(h.opts.StateDir, testRun), 0o700))
+	for name, test := range map[string]struct {
+		// changes break the store of the engine before it starts, and spoil breaks a file or the claim store after it.
+		changes []func(*Engine)
+		spoil   func(t *testing.T, h *harness)
+		logged  string
+		// tried is the token of each release that reached the claim store.
+		tried []string
+	}{
+		"the claim store": {
+			spoil:  func(_ *testing.T, h *harness) { h.life.failing["release"] = true },
+			logged: errFake.Error(),
+			tried:  []string{testOwner + testItem},
+		},
+		"the saved token": {
+			spoil: func(t *testing.T, h *harness) {
+				t.Helper()
+				require.NoError(t, os.MkdirAll(ownerPath(h.opts.StateDir, testRun), 0o700))
+			},
+			logged: "read the claim of run " + testRun,
+		},
+		"the recorded token": {
+			changes: []func(*Engine){func(e *Engine) { e.ctx = &stepsOfOneFail{Context: e.ctx, id: testRun} }},
+			spoil:   func(*testing.T, *harness) {},
+			logged:  "read the steps of " + testRun,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -337,11 +356,13 @@ func TestGivenUp_AReleaseThatFailsIsLoggedAndTheNoticeStays(t *testing.T) {
 			var logged bytes.Buffer
 
 			h := noticeHarness(t)
-			engine := unrecorded(t, h, &logged)
-			fail(t, h)
+			engine := unrecorded(t, h, &logged, test.changes...)
+			test.spoil(t, h)
 
 			assert.Equal(t, []string{testRun}, recordedRows(t, engine))
 			assert.Contains(t, logged.String(), "cannot release the item of a run that was given up")
+			assert.Contains(t, logged.String(), test.logged)
+			assert.Equal(t, test.tried, h.life.releasedBy(), "a run whose token cannot be read releases no claim")
 			require.NoError(t, engine.Shutdown(t.Context()))
 		})
 	}
