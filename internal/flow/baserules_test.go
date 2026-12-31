@@ -45,7 +45,7 @@ func TestRoundPass_TheFirstPassRefusesABaseThatLacksARuleAndTheAdviceStartsTheRo
 	require.NoError(t, runFlowText(t, engine, testRound, ruledFlow))
 	pollRunState(t, h.client(t, testVersion), passID(testRoundBase, 1, 1), runDone)
 
-	want := testProject + "|integration/s1|run `beehest resume " + testRound + "` and then `beehest run " + testRound + "`"
+	want := testProject + "|integration/s1|run `beehest resume " + testRound + "` and then `beehest run " + testRound + " " + testProject + "`"
 	assert.Equal(t, []string{want, want}, asked, "the refused start and the start after it, and no later pass")
 }
 
