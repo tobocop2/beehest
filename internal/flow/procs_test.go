@@ -449,7 +449,7 @@ func TestGroups_KillAllStopsEachScopeWhileItsRowIsStillInTheFileThenEmptiesTheFi
 		defer mu.Unlock()
 
 		units = append(units, unit)
-		if strings.Contains(string(data), rowSeparator+unit+"\n") {
+		if strings.Contains(string(data), rowSeparator+unit+rowSeparator) {
 			inFile = append(inFile, unit)
 		}
 

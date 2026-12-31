@@ -50,13 +50,9 @@ func (p *agentSlots) take(a *agentSlot, perLogin, inAll, ceiling int) (taken boo
 
 	delete(p.waiting, a)
 
-	if other := p.ofItem(a); other != nil {
-		return false, other
-	}
-
 	login, queue := p.countBeside(a)
-	if stuck := filledByStuck(login, queue, perLogin, ceiling); stuck != nil {
-		return false, stuck
+	if before := cmp.Or(p.ofItem(a), filledByStuck(login, queue, perLogin, ceiling)); before != nil {
+		return false, before
 	}
 
 	if login.all >= perLogin || queue.all >= inAll {

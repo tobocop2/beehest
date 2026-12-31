@@ -96,8 +96,9 @@ func TestPhase_AnAgentThatAnEarlierEngineLeftHoldsItsItemUntilItEnds(t *testing.
 	assert.Contains(t, shown.String(), "waits for its end, for at most 300ms")
 
 	for name, in := range map[string]PhaseInput{"another item": {Project: testProject, Item: "22"}, "another project": {Project: "other", Item: "21"}} {
-		_, err = engine.takeAgentSlot(t.Context(), in)
+		slot, err := engine.takeAgentSlot(t.Context(), in)
 		require.NoError(t, err, name)
+		engine.slots.leave(slot)
 	}
 
 	assert.True(t, alive(pid), "the wait stops nothing")
@@ -177,7 +178,6 @@ func TestGroups_AKillThatCannotProveTheEndOfAnAgentKeepsItsRecord(t *testing.T) 
 	owner := &attempt{in: ItemInput{Item: "21", Project: testProject}}
 	require.NoError(t, g.add(t.Context(), owner, pid, ""))
 
-	path := os.Getenv("PATH")
 	t.Setenv("PATH", psWithNoTable(t))
 
 	_, err := g.killAll(t.Context())
@@ -201,7 +201,6 @@ func TestGroups_AKillThatCannotProveTheEndOfAnAgentKeepsItsRecord(t *testing.T) 
 	assert.Equal(t, []groupRow{row}, next.rows, "the start keeps the record")
 
 	requireDies(t, other)
-	t.Setenv("PATH", path)
 	assert.Zero(t, next.leftOf(t.Context(), testProject, "21"), "the process ended, so the item is free")
 
 	last := &groups{path: g.path}
