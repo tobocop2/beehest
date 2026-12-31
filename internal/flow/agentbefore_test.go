@@ -44,8 +44,8 @@ func TestAgentSlots_OneAgentRunsForEachItem(t *testing.T) {
 	}
 }
 
-// itemWaiter is an engine with a short stop limit, and what it says on the terminal.
-func itemWaiter(t *testing.T) (*Engine, *safeBuffer) {
+// itemWaiter is an engine with a short stop limit that looks often, a context that bounds a wait with no end, and what the engine says on the terminal.
+func itemWaiter(t *testing.T) (context.Context, *Engine, *safeBuffer) {
 	t.Helper()
 
 	shown := &safeBuffer{}
@@ -53,17 +53,23 @@ func itemWaiter(t *testing.T) (*Engine, *safeBuffer) {
 	h.opts.Progress = shown
 	h.jobStop = 300 * time.Millisecond
 
-	return h.opened(t), shown
+	engine := h.opened(t)
+	engine.deps.Clock.Poll = pollEvery
+
+	ctx, cancel := context.WithTimeout(t.Context(), soonBound)
+	t.Cleanup(cancel)
+
+	return ctx, engine, shown
 }
 
 // An agent that nothing told to stop is waited for no longer than the stop limit, and the terminal says what the step waits for.
 func TestPhase_AStepBehindAnAgentOfItsItemWaitsForAtMostTheStopLimitAndSaysSo(t *testing.T) {
 	t.Parallel()
 
-	engine, shown := itemWaiter(t)
+	ctx, engine, shown := itemWaiter(t)
 	engine.slots.list(&agentSlot{queue: queueName, login: "one", project: testProject, item: "21", run: "item-21-r1", pid: 4242})
 
-	_, err := engine.takeAgentSlot(t.Context(), PhaseInput{Login: "two", Project: testProject, Item: "21", Run: "item-21-r2"})
+	_, err := engine.takeAgentSlot(ctx, PhaseInput{Login: "two", Project: testProject, Item: "21", Run: "item-21-r2"})
 
 	require.ErrorIs(t, err, errProgramRuns)
 	require.ErrorContains(t, err, "the agent of item 21 in run item-21-r1 still runs after a wait of 300ms, so this agent step does not start beside it. Stop the process of that agent (process 4242)")
@@ -85,18 +91,18 @@ func leftRow(t *testing.T, pid int) groupRow {
 func TestPhase_AnAgentThatAnEarlierEngineLeftHoldsItsItemUntilItEnds(t *testing.T) {
 	t.Parallel()
 
-	engine, shown := itemWaiter(t)
+	ctx, engine, shown := itemWaiter(t)
 	pid := startSleeper(t)
 	engine.procs.rows = []groupRow{leftRow(t, pid)}
 
-	_, err := engine.takeAgentSlot(t.Context(), PhaseInput{Project: testProject, Item: "21", Run: "item-21-r1"})
+	_, err := engine.takeAgentSlot(ctx, PhaseInput{Project: testProject, Item: "21", Run: "item-21-r1"})
 
 	require.ErrorIs(t, err, errProgramRuns)
 	require.ErrorContains(t, err, "an agent of item 21 that an earlier start of beehest left still runs after a wait of 300ms, so this agent step does not start beside it. Stop the process of that agent (process "+strconv.Itoa(pid)+")")
 	assert.Contains(t, shown.String(), "waits for its end, for at most 300ms")
 
 	for name, in := range map[string]PhaseInput{"another item": {Project: testProject, Item: "22"}, "another project": {Project: "other", Item: "21"}} {
-		slot, err := engine.takeAgentSlot(t.Context(), in)
+		slot, err := engine.takeAgentSlot(ctx, in)
 		require.NoError(t, err, name)
 		engine.slots.leave(slot)
 	}
@@ -105,7 +111,7 @@ func TestPhase_AnAgentThatAnEarlierEngineLeftHoldsItsItemUntilItEnds(t *testing.
 	require.NoError(t, proc.KillGroupID(pid))
 	requireDies(t, pid)
 
-	_, err = engine.takeAgentSlot(t.Context(), PhaseInput{Project: testProject, Item: "21", Run: "item-21-r1"})
+	_, err = engine.takeAgentSlot(ctx, PhaseInput{Project: testProject, Item: "21", Run: "item-21-r1"})
 	require.NoError(t, err, "the item is free when the process ended")
 }
 
