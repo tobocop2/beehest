@@ -83,7 +83,7 @@ func (l *SleepLock) command() (*exec.Cmd, error) {
 	}
 
 	cmd := exec.Command(binary, argv[1:]...) //nolint:gosec,noctx // a fixed command of the system, which ends with its input
-	// A group of its own, so a Ctrl-C of the terminal does not end the lock before the engine stops.
+	// A group of its own, so a Ctrl-C of the terminal reaches only beehest, which then releases the lock.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	return cmd, nil
