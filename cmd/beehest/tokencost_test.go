@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // later is a timestamp of a transcript line that is after the start of any run of a test.
@@ -132,6 +133,9 @@ func TestAgents_CountLost(t *testing.T) {
 		adapter: func(model.Agent) agent.Adapter { return claude.New(nil) },
 		prices:  mPrices(),
 	}
+
+	// The engine prices a lost start only with agents that have this method.
+	var _ flow.LostCounter = checkedAgents(a, adapters{}, gaterun.Sandbox{})
 
 	dollars, ok := a.CountLost(t.Context(), "main", "m", "s", time.Now())
 	assert.True(t, ok)

@@ -11,8 +11,8 @@ import (
 	"github.com/tobocop2/beehest/internal/ledger"
 )
 
-// lostCounter is the agents that can price a lost start from what its CLI left on disk. ok is false when they cannot count every token of the start.
-type lostCounter interface {
+// LostCounter is the agents that can price a lost start from what its CLI left on disk. ok is false when they cannot count every token of the start.
+type LostCounter interface {
 	CountLost(ctx context.Context, login, model, session string, since time.Time) (dollars float64, ok bool)
 }
 
@@ -20,7 +20,7 @@ type lostCounter interface {
 // It runs before the look at the caps, so that a lost start does not hold its own call at a cap that it did not reach. A lost execution keeps its
 // empty session, so the sums still show an estimate. It records no step, and a repeat writes the same cost.
 func (e *Engine) priceLost(ctx dbos.Context, in PhaseInput) {
-	counter, counts := e.deps.Agents.(lostCounter)
+	counter, counts := e.deps.Agents.(LostCounter)
 	if !counts {
 		return
 	}
@@ -31,7 +31,7 @@ func (e *Engine) priceLost(ctx dbos.Context, in PhaseInput) {
 }
 
 // countLost writes the price of the newest lost execution of the call.
-func (e *Engine) countLost(ctx dbos.Context, counter lostCounter, in PhaseInput) error {
+func (e *Engine) countLost(ctx dbos.Context, counter LostCounter, in PhaseInput) error {
 	// Only a phase that a stop or a crash ended has a session already.
 	session, err := e.savedSession(workflowID(ctx))
 	if err != nil || session == "" {
