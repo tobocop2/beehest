@@ -61,7 +61,7 @@ func (e *Engine) openPinned(ctx dbos.Context, in *ItemInput) (*workflow.Sources,
 
 	sources, err := workflow.Open(in.File, in.Files)
 	if err != nil {
-		return nil, resumed{}, fileRefusal{fmt.Errorf("%w. %s", err, newFileStep(workflowID(ctx), in.Item))}
+		return nil, resumed{}, fileRefusal{fmt.Errorf("%w. %s", err, newFileStep(workflowID(ctx), in.Item, in.Project))}
 	}
 
 	return sources, from, nil

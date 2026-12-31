@@ -106,7 +106,7 @@ func TestResume_RefusesWhenTheFreshClaimCannotBeTaken(t *testing.T) {
 	err = client.Resume(testItem)
 
 	require.ErrorContains(t, err, "claim of item 12")
-	require.ErrorContains(t, err, "If a canceled run holds the claim, the next beehest run frees it. Then run beehest resume 12 again")
+	require.ErrorContains(t, err, "If a canceled run holds the claim, the next beehest run frees it. Then run the same command again")
 
 	rows, err := client.Status()
 	require.NoError(t, err)
