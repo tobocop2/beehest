@@ -67,7 +67,7 @@ type script struct {
 	ctx   dbos.Context
 	in    ItemInput
 	login string
-	// waited is the last wait for a usage cap that the run recorded, so that one wait is one line of the log.
+	// waited is the wait for a usage cap that the last line of the log names, so that one wait is one line.
 	waited model.UsageWait
 	// treeStart is the commit that the recorded step made the worktree of a round item at. A step that finds the worktree removed makes it again there.
 	// It is empty for any other item.

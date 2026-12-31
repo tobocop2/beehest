@@ -244,6 +244,108 @@ func TestUsageWait_ARunCanceledBeforeTheRecordOfItsWaitWritesNoLine(t *testing.T
 	assert.Empty(t, waitLines(out))
 }
 
+// movedWait is the wait of sevenDayWait with its reset time moved by the given time.
+func movedWait(move time.Duration) model.UsageWait {
+	wait := sevenDayWait("one", 93)
+	wait.ResetsAt = wait.ResetsAt.Add(move)
+
+	return wait
+}
+
+// resetsOf are the reset times that the lines name, in order.
+func resetsOf(lines []string) []string {
+	resets := make([]string, 0, len(lines))
+
+	for _, line := range lines {
+		_, reset, _ := strings.Cut(strings.TrimSpace(line), "resets_at=")
+		resets = append(resets, reset)
+	}
+
+	return resets
+}
+
+func TestUsageWait_AResetThatMovedByAMinuteSinceTheLastLineIsANewLine(t *testing.T) {
+	t.Parallel()
+
+	const s, ms = time.Second, time.Millisecond
+
+	for name, tc := range map[string]struct {
+		moves []time.Duration // the move of the reset time at each look
+		lines []string        // the reset times that the log names
+	}{
+		"a_slow_move_of_five_minutes": {
+			[]time.Duration{0, 50 * s, 100 * s, 150 * s, 200 * s, 250 * s, 300 * s},
+			[]string{"2026-11-01T05:00:00Z", "2026-11-01T05:01:40Z", "2026-11-01T05:03:20Z", "2026-11-01T05:05:00Z"},
+		},
+		"one_move_of_five_minutes":  {[]time.Duration{0, 0, 300 * s, 300 * s}, []string{"2026-11-01T05:00:00Z", "2026-11-01T05:05:00Z"}},
+		"jitter_over_a_minute_edge": {[]time.Duration{-100 * ms, 100 * ms, -100 * ms, 100 * ms}, []string{"2026-11-01T04:59:59Z"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			h.wall = func() time.Time { return waitReset.Add(24 * time.Hour) }
+
+			waits := make([]model.UsageWait, len(tc.moves))
+			for i, move := range tc.moves {
+				waits[i] = movedWait(move)
+			}
+
+			h.picker = &waitingPool{refusals: len(waits), waits: waits}
+			out := &safeBuffer{}
+
+			_, err := loggedEngine(t, h, out).Run(testItem, testProject)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.lines, resetsOf(waitLines(out)))
+		})
+	}
+}
+
+func TestUsageWait_ARestartDuringACreepWritesNoLineAndStatusShowsTheNewestReset(t *testing.T) {
+	t.Parallel()
+
+	onBothDatabases(t, "the_pick_of_the_run", func(t *testing.T, h *harness) {
+		t.Helper()
+
+		h.wall = func() time.Time { return waitReset.Add(time.Hour) }
+		// The line of 100 s is the last one, and the newest look is 50 s after it.
+		newest := movedWait(150 * time.Second)
+		pool := &waitingPool{refusals: -1, waits: []model.UsageWait{movedWait(0), movedWait(50 * time.Second), movedWait(100 * time.Second), newest}}
+		h.picker = pool
+		before, after := &safeBuffer{}, &safeBuffer{}
+
+		first, err := NewEngine(t.Context(), h.opts, h.deps())
+		require.NoError(t, err)
+
+		first.logger = slog.New(slog.NewTextHandler(before, nil))
+		require.NoError(t, first.Launch())
+
+		client := h.client(t, testVersion)
+		done := runInBackground(first, testItem)
+		read := newStatusRead(client)
+		showsNewest := waiting[struct{}]{what: "the status to show the newest reset time", run: runOfClient(t, client), last: read.last, read: func() (struct{}, bool, error) {
+			infos := read.next()
+
+			return struct{}{}, read.err == nil && len(infos) == 1 && infos[0].UsageWait != nil && infos[0].UsageWait.ResetsAt.Equal(newest.ResetsAt), nil
+		}}
+
+		waitOn(t, showsNewest)
+		require.NoError(t, first.Shutdown(t.Context()))
+		receive(t, done)
+
+		seen := pool.picks()
+		loggedEngine(t, h, after)
+		waitOn(t, condition(func() bool { return pool.picks() >= seen+3 }))
+		waitOn(t, showsNewest)
+		pool.open()
+		waitOn(t, condition(func() bool { return len(h.agents.seen()) == 1 }))
+
+		assert.Equal(t, []string{"2026-11-01T05:00:00Z", "2026-11-01T05:01:40Z"}, resetsOf(waitLines(before)))
+		assert.Empty(t, waitLines(after), "the reset time did not move by a minute since the last line")
+	})
+}
+
 func TestUsageWait_AStandingThatNamesNoLoginIsNoWait(t *testing.T) {
 	t.Parallel()
 

@@ -104,12 +104,14 @@ func (s *script) sayWait(ctx context.Context, choice loginChoice) {
 		"login", wait.Login, "window", wait.Window, "use_percent", wait.Use, "limit_percent", wait.Limit, "resets_at", wait.ResetsAt.Format(time.RFC3339))
 }
 
-// noteWait keeps the wait of a recorded choice, so the next choice of the run knows whether it waits for the same one.
+// noteWait keeps the wait that the log names, so the next choice of the run knows whether it waits for the same one.
+// A choice that goes on with that wait does not replace it, so a reset time that creeps gives a new line once it moved by a minute.
 // A choice that names no wait ends the last one.
 func (s *script) noteWait(choice loginChoice) {
-	s.waited = model.UsageWait{}
-
-	if choice.Wait != nil {
+	switch {
+	case choice.Wait == nil:
+		s.waited = model.UsageWait{}
+	case !choice.Wait.Same(s.waited):
 		s.waited = *choice.Wait
 	}
 }
