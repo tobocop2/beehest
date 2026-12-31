@@ -533,6 +533,7 @@ linters:
           files:
             - "!**/cmd/beehest/**"
             - "!**/examples/**"
+            - "!**/exampletest/**"
             - "!**/internal/hostsetup/**"
             - "!**/internal/model/**"
             - "!**/internal/config/**"

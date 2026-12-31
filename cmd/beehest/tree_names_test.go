@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The engine names no method. This test walks the files git lists, except examples/remediation, and fails on a name that belongs to the method of one owner.
+// The engine names no method. This test walks the files git lists, except examples/remediation and its tests, and fails on a name that belongs to the method of one owner.
 // Each name is spelled from fragments, so this file does not match itself.
 var forbiddenNames = []*regexp.Regexp{
 	regexp.MustCompile("(?i)blast" + "-radius-" + "review"),
@@ -61,9 +61,17 @@ const identifierList = "scripts/licences/spdx-ids.txt" //nolint:misspell // the 
 // methodExample is the example that holds the method. The scan skips it. The test that no core test reads the examples folder allows this one constant by name (see allowedExampleConstants).
 const methodExample = "examples/remediation"
 
-// exempt is true for the files of the method example.
+// methodExampleTests holds the tests of the method example. The scan skips it too.
+const methodExampleTests = "exampletest/remediation"
+
+// exempt is true for the files of the method example and of its tests.
 func exempt(rel string) bool {
-	return rel == methodExample || strings.HasPrefix(rel, methodExample+"/")
+	for _, folder := range []string{methodExample, methodExampleTests} {
+		if rel == folder || strings.HasPrefix(rel, folder+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // withoutMethod returns the paths that are not files of the method example.
@@ -157,11 +165,12 @@ func TestNamesIn_LeavesMethodWordsAloneInAnyFile(t *testing.T) {
 func TestExempt_HoldsTheMethodExampleOnly(t *testing.T) {
 	t.Parallel()
 
-	for _, rel := range []string{methodExample, methodExample + "/workflow.star"} {
+	for _, rel := range []string{methodExample, methodExample + "/workflow.star", methodExampleTests + "/merge_test.go"} {
 		require.True(t, exempt(rel), rel)
 	}
 	for _, rel := range []string{
 		methodExample + "x/workflow.star",
+		methodExampleTests + "x/merge_test.go",
 		"cmd/beehest/testdata/e2e/other.txt",
 		"cmd/beehest/testdata/e2e/round-full-landing.txt",
 		"cmd/beehest/testdata/e2e/" + "round-full.txt.bak",
