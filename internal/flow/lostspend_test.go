@@ -65,7 +65,7 @@ func TestLostSpend_EachStopOfTheEngineCountsTheStepAtItsCapInTheLedgerAndInTheRu
 
 	tree, _, err := engine.treeSpend(testRun)
 	require.NoError(t, err)
-	assert.Equal(t, agent.Spend{Cost: 13, Estimated: true}, tree, "the tree cap and the run cap read the same sum")
+	assert.Equal(t, agent.Spend{Cost: 13, Estimated: true, Firm: 3}, tree, "the tree cap and the run cap read the same sum")
 }
 
 func TestLostSpend_AStepWithNoCapHoldsTheNextStepAndTheMessageNamesTheStoppedStepAndTheSetting(t *testing.T) {
@@ -107,6 +107,8 @@ func TestLostSpend_TheRunCapHoldsTheNextStepAtTheCapOfTheStoppedSteps(t *testing
 	require.NotNil(t, got.Stop)
 	assert.Equal(t, scopeRun, got.Stop.Scope)
 	assert.Contains(t, got.Stop.Note, "spent $13 (estimate)")
+	assert.Contains(t, got.Stop.Note, "At least $10 of that sum", "the two stopped starts count their cap of 5 dollars each")
+	assert.Contains(t, got.Stop.Note, "price() in runners.star")
 }
 
 func TestLostSpend_AResumeCountsTheStoppedAndTheFailedRunOnce(t *testing.T) {

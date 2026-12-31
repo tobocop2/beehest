@@ -176,7 +176,7 @@ func TestSpend_AStepThatATimeoutStoppedKeepsItsCapWhenTheEndWriteReachesTheLimit
 		run.held.release()
 
 		tree, week := bothCostSums(t, run.engine)
-		assert.Equal(t, ledger.Sum{Dollars: 5, Estimated: true}, tree)
+		assert.Equal(t, ledger.Sum{Dollars: 5, Rough: 5}, tree)
 		assert.Equal(t, tree, week)
 		assert.Contains(t, run.log.String(), "cannot set the cost of the agent call")
 		assert.Contains(t, run.log.String(), "step=agent:a")
@@ -247,7 +247,7 @@ func TestSpend_APanicAfterATimeoutStoppedTheStepLeavesItsCap(t *testing.T) {
 		require.ErrorContains(t, err, "the code after the stop panics")
 
 		tree, week := bothCostSums(t, engine)
-		assert.Equal(t, ledger.Sum{Dollars: 5, Estimated: true}, tree)
+		assert.Equal(t, ledger.Sum{Dollars: 5, Rough: 5}, tree)
 		assert.Equal(t, tree, week)
 	})
 }
