@@ -240,7 +240,7 @@ type Engine struct {
 	ledger *ledger.Ledger
 	// inbox holds the messages to the runs. The retention deletes the messages of a run before the run.
 	inbox *inbox.Store
-	// childWaits holds the id of each run that only waits for its child runs.
+	// childWaits holds, by the id of each run that only waits for its child runs, the ids of the runs that first_of watches.
 	childWaits sync.Map
 	// database is where the state lives, and holder is the lock that this engine holds on a Postgres database. It is nil on SQLite.
 	database config.Database
