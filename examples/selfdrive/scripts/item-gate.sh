@@ -3,7 +3,8 @@
 # The gate of one item of beehest's own repository. It runs in the clone of the candidate head, and it judges only what the head changes:
 #   - make liter-llm-native, go vet, make format-check, make lint and the secret scan, for the whole module;
 #   - the tests of scan-tests.tsv, always. They read the source, the documents or a golden list, so a change in one package can make a test of another red;
-#   - the tests of each package that holds a changed file. A changed .star file or a changed file in docs/ adds ./examples.
+#   - the tests of each package that holds a changed file. A changed .star file or a changed file in docs/ adds ./exampletest.
+#     A changed file of an example folder adds the folder of the same name below exampletest/, which holds its tests;
 #     A changed Go file, module file, file in examples/, recording of an agent or file in internal/ or cmd/ outside testdata adds ./cmd/beehest, whose end-to-end scripts run the built program.
 #     Its tests run in eight parts, one after the other, because one run of all of them passes the time limit of a run on a small host;
 #   - for a package of HEAVY, only the tests that the changed test files name;
@@ -212,7 +213,11 @@ while read -r file; do
 		;;
 	esac
 	case $file in
-	docs/* | *.star) packages="$packages examples" ;;
+	examples/remediation/tools/*.go) ;;
+	examples/*) packages="$packages $(package_of "exampletest/${file#examples/}")" ;;
+	esac
+	case $file in
+	docs/* | *.star) packages="$packages exampletest" ;;
 	esac
 	case $file in
 	*.go | go.mod | go.sum | examples/*) packages="$packages cmd/beehest" ;;

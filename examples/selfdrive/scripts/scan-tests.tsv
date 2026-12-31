@@ -1,10 +1,10 @@
 ./cmd/beehest	TestCore_NoCoreTestReadsTheExamplesFolder|TestExamplesReaders_.*|TestAllowedExampleConstants_.*|TestMakefile_.*|TestGremlinsConfig_.*|TestServeDocs_.*|TestTree_HoldsNoNameOfTheMethod|TestChatCommands_.*|TestOpenCodeCommands_FolderIsSound|TestPlugin_.*|TestMerge_TheValuesRowTheExampleHoldsEverySettingAndNoIdentity|TestCI_NoFlowShardIsPlannedNearTheGoTestTimeout
-./examples	TestScripts_NoSQLValueIsInDoubleQuotes|TestRestartText_.*|TestGitTexts_.*
-./examples/config	TestLoadFolder_.*
-./examples/local	TestLocalExample_HoldsNoMethodWord
-./examples/remediation	TestConformance_.*|TestPrompts_.*
 ./examples/remediation/tools/remedy	TestWorkflow_Every.*
-./examples/selfdrive	TestFiles_HoldNoHomeFolderAndNoAddress|TestScanList_EveryRowNamesATest
+./exampletest	TestScripts_NoSQLValueIsInDoubleQuotes|TestRestartText_.*|TestGitTexts_.*|TestExampleFolders_HoldNoTestFile
+./exampletest/config	TestLoadFolder_.*
+./exampletest/local	TestLocalExample_HoldsNoMethodWord
+./exampletest/remediation	TestConformance_.*|TestPrompts_.*
+./exampletest/selfdrive	TestFiles_HoldNoHomeFolderAndNoAddress|TestScanList_EveryRowNamesATest
 ./internal/cli	TestInit_TheStubsEqualTheGoldenCopy|TestWorkflowStubs_.*
 ./internal/config	TestLoadFolder_EveryArgumentNamesItsConstructor
 ./internal/exectest	TestTests_NeverWriteAProgramWithoutTheForkLock
