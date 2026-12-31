@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
@@ -183,8 +182,8 @@ func (s *script) nextStart(name string, a agentArgs, in PhaseInput) (PhaseInput,
 		}
 
 		return in, true, err
-	case recorded && sleepsAgain(next.StepName):
-		return in, false, s.waitAsRecorded(next.StepName) // the record says what the run waited for
+	case recorded && strings.HasSuffix(next.StepName, usageWaitSub):
+		return in, false, s.waitForRoom(next.StepName, loginChoice{}) // the record holds what the run waited for
 	case recorded && isLoginStep(next) && s.login == "":
 		_, err = s.poolLogin()
 
@@ -215,18 +214,6 @@ func (in PhaseInput) startedAs(was startedPhase) PhaseInput {
 	in.Prompt = was.Prompt
 
 	return in
-}
-
-// sleepsAgain reports whether a record is of a wait for room: the sleep, or the choice that a call records before its sleep.
-func sleepsAgain(name string) bool { return name == sleepStep || strings.HasSuffix(name, usageWaitSub) }
-
-// waitAsRecorded waits again as the record says. The record holds the choice, or the end of the sleep.
-func (s *script) waitAsRecorded(name string) error {
-	if name == sleepStep {
-		return s.waitForReset(time.Time{})
-	}
-
-	return s.waitForRoom(name, loginChoice{})
 }
 
 // newStart returns the input of a start that has no record. It returns false after a sleep, when no runner of the call had room.
