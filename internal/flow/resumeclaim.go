@@ -186,9 +186,10 @@ func (c *Client) releaseOwn(ctx context.Context, in ItemInput, owner string) err
 }
 
 // giveUnstarted gives back the claim of a run that failed before its work began, and nothing else.
+// A run that was refused because another run holds the item took no claim, so it gives nothing back.
 // A canceled run has a give-back of its own. An engine that stops, or that lost the run or its database, gives nothing back: the engine that continues the run holds the same claim.
 func (e *Engine) giveUnstarted(ctx dbos.Context, a *attempt, failed error) {
-	if ctx.Err() != nil || leftRun(failed) || e.holder.reason() != nil {
+	if ctx.Err() != nil || claimHeld(failed) || leftRun(failed) || e.holder.reason() != nil {
 		return
 	}
 

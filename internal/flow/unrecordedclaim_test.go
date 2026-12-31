@@ -78,7 +78,7 @@ func TestGiveUnrecorded_OnlyTheClaimThatTheRunCanHaveTakenGoesBack(t *testing.T)
 	}
 }
 
-func TestGiveUnstarted_AnEngineThatNoLongerHasTheRunGivesNothingBack(t *testing.T) {
+func TestGiveUnstarted_OnlyARunThatCanHoldTheClaimGivesItBack(t *testing.T) {
 	t.Parallel()
 
 	lost := &engineLock{lost: make(chan struct{}), why: errFake}
@@ -91,6 +91,7 @@ func TestGiveUnstarted_AnEngineThatNoLongerHasTheRunGivesNothingBack(t *testing.
 		gives   int
 	}{
 		"a step that failed":        {errFake, nil, false, 1},
+		"an item held elsewhere":    {errHeldElsewhere, nil, false, 0},
 		"a run of another engine":   {errors.Join(errFake, dbos.ErrConflictingWorkflowID), nil, false, 0},
 		"a canceled run":            {errors.Join(errFake, dbos.ErrWorkflowCancelled), nil, false, 0},
 		"an engine that lost it":    {errFake, lost, false, 0},
