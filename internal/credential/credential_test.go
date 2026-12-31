@@ -1,6 +1,7 @@
 package credential_test
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -76,18 +77,22 @@ func TestLoad_AFileIsRefusedForItsModeItsPlaceItsOwnerItsKindOrItsText(t *testin
 	require.NoError(t, os.WriteFile(outside, []byte("tok-1"), 0o600))
 	require.ErrorContains(t, load(outside, env), "is outside")
 
-	require.ErrorContains(t, load(filepath.Join(dir, "missing.token"), env), "the credential file")
+	err := load(filepath.Join(dir, "missing.token"), env)
+	require.ErrorContains(t, err, "missing.token: file does not exist. Write the token to a file in "+filepath.Dir(path)+
+		" that the credential names, then run chmod 700 on its folder and chmod 600 on the file")
+	require.ErrorIs(t, err, fs.ErrNotExist)
+	require.ErrorContains(t, load(filepath.Join(path, "under-a-file"), env), "the credential file: ")
 	require.ErrorContains(t, load(path, map[string]string{}), "needs the HOME variable")
 	require.ErrorContains(t, load(filepath.Dir(path), env), "not the kind of entry")
 
 	empty := model.Credential{File: path}
 	require.NoError(t, os.WriteFile(path, []byte(" \n"), 0o600))
-	_, err := credential.Load(t.Context(), empty, env)
-	require.ErrorContains(t, err, "empty token")
+	_, err = credential.Load(t.Context(), empty, env)
+	require.ErrorContains(t, err, "w.token: the credential gave an empty token. Write only the token in the file, on one line")
 
 	require.NoError(t, os.WriteFile(path, []byte("a\nb"), 0o600))
 	_, err = credential.Load(t.Context(), empty, env)
-	require.ErrorContains(t, err, "more than one line")
+	require.ErrorContains(t, err, "w.token: the credential gave a token of more than one line. Write only the token in the file, on one line")
 
 	_, err = credential.Load(t.Context(), model.Credential{File: path}, map[string]string{"HOME": filepath.Join(dir, "nohome")})
 	require.ErrorContains(t, err, "the credential")
@@ -106,4 +111,5 @@ func TestLoad_ACommandGivesItsOutputAndSeesOnlyPathHomeAndUser(t *testing.T) {
 
 	_, err = credential.Load(t.Context(), model.Credential{Command: []string{"sh", "-c", "true"}}, env)
 	require.ErrorContains(t, err, "empty token")
+	require.NotContains(t, err.Error(), "the credential file")
 }
