@@ -38,9 +38,10 @@ const firstOfWithNoOpenRun = "def worker(item):\n    return None\n\n" +
 	"    first_of(runs = runs, topics = [\"go\"], name = \"next\")\n"
 
 // The run of item 22 ends, so first_of returns and the parent goes on while the run of item 21 asks.
-const firstOfThenWork = "def worker(item):\n    if item.id == \"21\":\n        wait(name = \"held\", question = \"Child?\")\n\n" +
-	"def main(item):\n    runs = spawn(items = [\"21\", \"22\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, name = \"next\")\n" +
-	"    sleep(\"1h\", name = \"own\")\n"
+const firstOfThenWork = "def asker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
+	"def quick(item):\n    pass\n\n" +
+	"def main(item):\n    held = spawn(items = [\"21\"], entry = \"asker\", name = \"fan\")\n    ended = spawn(items = [\"22\"], entry = \"quick\", name = \"short\")\n" +
+	"    first_of(runs = held + ended, name = \"next\")\n    sleep(\"1h\", name = \"own\")\n"
 
 const nestedAsk = "def leaf(item):\n    wait(name = \"held\", question = \"Grandchild?\")\n\n" +
 	"def worker(item):\n    runs = spawn(items = [\"31\"], entry = \"leaf\", name = \"deep\")\n    first_of(runs = runs, name = \"deeper\")\n\n" +
