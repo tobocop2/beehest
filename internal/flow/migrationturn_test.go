@@ -503,3 +503,16 @@ func TestOpenClient_ATransactionLimitOfTheServerEndsNoStatementOfTheFirstStart(t
 	require.NoError(t, <-openInBackground(t, h, openLimit))
 	assert.Equal(t, 1, counted(t, admin, librarySpace))
 }
+
+// The address of the migration changes only when the server limits the time of a transaction: a pooler can refuse a setting that it does not know.
+func TestTakeMigrationTurn_ADatabaseWithNoTransactionLimitHasNone(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+
+	turn, limited, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { endMigrationTurn(t.Context(), turn) })
+
+	assert.False(t, limited)
+}
