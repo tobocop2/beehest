@@ -25,7 +25,7 @@ func (in ItemInput) claimKey(run string) string {
 }
 
 // resumeKey names the take of the claim by a resume of the run in row from the state folder dir. The same resume gets the same key again until the run goes on, because the key holds the end of the run.
-// The token of a cancel mark is a part of the key, so the give-back of that cancel never releases the claim of the resume.
+// The id of the last cancel of the run is a part of the key, so no give-back of a cancel, also a late or a second one, releases the claim of a later resume.
 func (in ItemInput) resumeKey(row dbos.WorkflowStatus, dir string) (string, error) {
 	var canceled string
 	if _, err := decodeAttribute(row, cancelIDAttribute, &canceled); err != nil {

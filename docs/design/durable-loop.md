@@ -745,12 +745,12 @@ A run that fails before its work starts gives the claim back, and never the work
 
 A resume takes the claim before it changes the run, also when the run never had one. So one resume at a time holds the item. The claim step of a run that has the claim of its resume makes no take. It records that claim, and the first renewal proves it.
 
-The owner token of a resume is a hash of the key of the run, the time of the end that the resume takes back, the state folder, the run id and the token of a cancel mark that is still on the run.
+The owner token of a resume is a hash of the key of the run, the time of the end that the resume takes back, the state folder, the run id and the id of the last cancel of the run.
 
-- The same command again has the same token. So a resume that stopped, or that got no answer from the tracker, goes on with its own claim when you run it again.
+- The same command again has the same token, unless a cancel came between. So a resume that stopped, or that got no answer from the tracker, goes on with its own claim when you run it again.
 - A resume from another state folder or another machine has another token, and it is refused.
 - The run ends at another time after each resume, so each end gives a new token.
-- The give-back of a cancel mark releases the token that the mark names. The mark is part of the hash, so the next resume never has that token.
+- Each cancel writes a new random id on the run, and the id stays when the give-back clears the cancel mark. So a resume after a cancel has another token than each resume before it. A give-back that comes late or twice never releases the claim of the later resume.
 
 The resume saves the token in the state folder before the take, so `beehest cancel` can give back the claim of a resume that stopped. If the tracker refuses the take, the resume puts the earlier token back. Until the run is open again, the resume renews the claim every 2 seconds.
 
@@ -851,7 +851,7 @@ The release runs beside the tick, so a slow tracker delays no renewal and no sca
 
 #### Cancel marks
 
-`beehest cancel` sets the attribute `cancel` on the run before it cancels the run. The attribute holds the item, the project and the claim token of the run. The release clears it.
+`beehest cancel` sets the attribute `cancel` on the run before it cancels the run. The attribute holds the item, the project and the claim token of the run. The release clears it. The same write sets the attribute `cancel_id` to a new random text, which stays on the run.
 
 - If an engine stops before it finishes the release, the mark stays on the row, and the next `beehest run` gives the item back when it starts. The mark outlives the executor because the store holds it, not a file.
 - A mark on a run that is no longer cancelled, or whose item has a newer run, is dropped. On a tick, the mark of a run that is still open stays, because the cancel may still come.
