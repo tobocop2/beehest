@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -48,9 +49,20 @@ type logins struct {
 	uses *engineUses
 }
 
-// newLogins reads the projects of the config. The pool pick reads the usage of each runner through the agent entries.
-func newLogins(cfg config.Config, opts flow.Options) logins {
-	return loginsCounting(cfg, readUsage(agentEntries(opts.Env)))
+// engineLogins is the logins of an engine over the table: its read of the usage logs on the logger of the engine.
+func engineLogins(cfg config.Config, read pool.Reader, table adapters) logins {
+	return loginsCounting(cfg, notingUsage(read, table.runLog.logger))
+}
+
+// notingUsage is read, with a log line for the processes that the kill at the end of a usage read could not end.
+func notingUsage(read pool.Reader, log func() *slog.Logger) pool.Reader {
+	return func(ctx context.Context, runner model.Runner) model.Reading {
+		noted := proc.WithLeft(ctx, func(err error) {
+			log().WarnContext(ctx, "processes may still run after a usage read", "runner", runner.Name, "error", err)
+		})
+
+		return read(noted, runner)
+	}
 }
 
 // loginsCounting is loginsReading over a reader that counts the usage of a runner that reports none from the ledger of the engine, once the engine is bound.
@@ -62,7 +74,7 @@ func loginsCounting(cfg config.Config, read pool.Reader) logins {
 	return picks
 }
 
-// loginsReading is newLogins with the reader of the usage given. A test of the whole command gives a reader that needs no login.
+// loginsReading reads the projects of the config, with the reader of the usage that the pool pick uses. A test of the whole command gives a reader that needs no login.
 func loginsReading(cfg config.Config, read pool.Reader) logins {
 	kind, reports := defaultAgent(cfg.Runners, agentEntries(nil))
 	made := logins{projects: cfg.Projects, reset: poolReset(cfg, read), standing: poolStanding(cfg, read)}
@@ -221,14 +233,7 @@ func newEngine(ctx context.Context, cfg config.Config, opts flow.Options) (*flow
 
 // newEngineWith builds the engine of the run command over a table of adapters. A test passes a table with one adapter replaced.
 func newEngineWith(ctx context.Context, cfg config.Config, opts flow.Options, table adapters) (*flow.Engine, error) {
-	table, err := table.started(ctx, cfg, opts)
-	if err != nil {
-		return nil, err
-	}
-
-	picks := newLogins(cfg, opts)
-
-	return table.bindRunLog(picks.bind(flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, picks, table))))
+	return newEngineOn(ctx, cfg, opts, readUsage(agentEntries(opts.Env)), table)
 }
 
 // stepModules lists the step modules that the engine runs.
@@ -260,7 +265,7 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 		return nil, err
 	}
 
-	picks := loginsCounting(cfg, read)
+	picks := engineLogins(cfg, read, table)
 
 	return table.bindRunLog(picks.bind(flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, picks, table))))
 }

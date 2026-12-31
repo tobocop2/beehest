@@ -43,11 +43,11 @@ func (h platformHooks) ctl() string { return orDefault(h.systemctl, "systemctl")
 
 func (h platformHooks) prefix() string { return orDefault(h.unitPrefix, unitPrefix) }
 
-// cgroupDir is the folder that holds the cgroups of the user scopes.
+// cgroupDir is the folder of the cgroup of the user manager, which holds the cgroups of the user scopes.
 func (h platformHooks) cgroupDir() string {
 	uid := os.Getuid()
 
-	return orDefault(h.cgroupRoot, fmt.Sprintf("/sys/fs/cgroup/user.slice/user-%d.slice/user@%d.service/app.slice", uid, uid))
+	return orDefault(h.cgroupRoot, fmt.Sprintf("/sys/fs/cgroup/user.slice/user-%d.slice/user@%d.service", uid, uid))
 }
 
 func orDefault(value, fallback string) string {
@@ -312,15 +312,60 @@ func (h platformHooks) stopScope(ctx context.Context, unit string) error {
 		err = fmt.Errorf("no answer after %s: %w", scopeStopTimeout, ctx.Err())
 	}
 
-	return fmt.Errorf("could not stop the systemd scope %s (%w: %s); %s", unit, err, strings.TrimSpace(string(out)), h.hardKill(unit))
+	return h.stopFailed(unit, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out))))
 }
 
-// hardKill writes to cgroup.kill of the scope, which kills every process of the cgroup without the help of systemd. It returns what happened, in words.
-func (h platformHooks) hardKill(unit string) string {
-	file, err := os.OpenFile(filepath.Join(h.cgroupDir(), unit+".scope", "cgroup.kill"), os.O_WRONLY, 0) //nolint:gosec // the unit name is made by this package
+// stopFailed gives the scope of a failed stop a hard kill and returns the error of the stop. A scope that is not there any more holds no process, so it is no failure.
+func (h platformHooks) stopFailed(unit string, cause error) error {
+	folder, lost := h.scopeFolder(unit)
+	if folder == "" && lost == nil {
+		return nil
+	}
+
+	return fmt.Errorf("could not stop the systemd scope %s (%w); %s", unit, cause, hardKill(folder, lost))
+}
+
+// scopeFolder returns the folder of the cgroup of the scope of unit, in any slice below the user manager, or "" when the scope has none: the kernel removes
+// a cgroup only once it holds no process. It fails when it cannot prove that, as for a folder of the user manager that is not a cgroup.
+func (h platformHooks) scopeFolder(unit string) (string, error) {
+	root := h.cgroupDir()
+
+	found, unread := findFolder(root, unit+".scope")
+	if found != "" {
+		return found, nil
+	}
+
+	_, err := os.Stat(filepath.Join(root, "cgroup.procs"))
+
+	return "", errors.Join(err, unread)
+}
+
+// findFolder returns the folder named name in the tree of root, or "" when it sees none, and the error of a folder that it cannot read. A folder that ends
+// during the walk is no error.
+func findFolder(root, name string) (found string, unread error) {
+	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error { //nolint:errcheck // the function keeps each error
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			unread = err
+		}
+
+		if entry != nil && entry.IsDir() && entry.Name() == name {
+			found = path
+
+			return fs.SkipAll
+		}
+
+		return nil
+	})
+
+	return found, unread
+}
+
+// hardKill writes to cgroup.kill in the folder of a scope, which kills every process of the cgroup without the help of systemd. It returns what happened, in
+// words. lost says why the folder was not found.
+func hardKill(folder string, lost error) string {
+	err := lost
 	if err == nil {
-		_, err = file.WriteString("1")
-		err = errors.Join(err, file.Close())
+		err = writeKill(filepath.Join(folder, "cgroup.kill"))
 	}
 
 	if err != nil {
@@ -328,4 +373,16 @@ func (h platformHooks) hardKill(unit string) string {
 	}
 
 	return "the cgroup got a hard kill"
+}
+
+// writeKill writes 1 to a cgroup.kill file that exists.
+func writeKill(path string) error {
+	file, err := os.OpenFile(path, os.O_WRONLY, 0) //nolint:gosec // the unit name is made by this package
+	if err != nil {
+		return err
+	}
+
+	_, err = file.WriteString("1")
+
+	return errors.Join(err, file.Close())
 }

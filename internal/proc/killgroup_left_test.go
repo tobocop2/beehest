@@ -68,3 +68,36 @@ func TestKillGroupID_IsCleanWhenTheLastLookShowsNoRunningProcess(t *testing.T) {
 		})
 	}
 }
+
+// A last kill that fails is followed by one more look too. The first look of each case ends the job and waits until the test reaped it, so the last kill
+// finds no group.
+func TestKillGroupID_LooksOnceMoreAfterALastKillThatFails(t *testing.T) {
+	gone := `kill -KILL $job; while kill -0 $job 2>/dev/null; do :; done; echo no process`
+
+	for name, tc := range map[string]struct {
+		last  string
+		named bool
+	}{
+		"a process still runs": {`echo "$other 1 $job R"`, true},
+		"no process is left":   {"exit 0", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			job, other := startSleep(t), startSleep(t)
+			reaped := make(chan error, 1)
+
+			go func() { reaped <- job.Wait() }()
+
+			t.Setenv("PATH", fakePs(t, job.Process.Pid, other.Process.Pid, gone, tc.last))
+
+			err := proc.KillGroupID(job.Process.Pid)
+
+			require.Error(t, <-reaped, "the job ended by a signal")
+
+			if tc.named {
+				require.ErrorContains(t, err, "stop them yourself: "+strconv.Itoa(other.Process.Pid))
+			} else {
+				require.ErrorIs(t, err, syscall.ESRCH)
+			}
+		})
+	}
+}
