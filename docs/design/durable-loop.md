@@ -78,7 +78,7 @@ The workflow runs these steps in order:
 An `agent` step that names no `runner` uses the login of the run.
 
 - A run that a spawn or the queue started has its login in its input.
-- A run that `beehest run` started picks the login at its first such step, from the pool (see [Runner pool](runtime-checks.md#runner-pool)). The step waits when the usage caps leave no room.
+- A run that `beehest run` started picks the login at its first such step, from the pool (see [Runner pool](runtime-checks.md#runner-pool)). The step waits when the usage caps leave no room. The log and `beehest status` say why: see "The wait for a usage limit" in [Runner pool](runtime-checks.md#runner-pool).
 - A run with no such step picks no login.
 
 The pick is a recorded step, so a resume keeps that login. A step that resumes a session runs on the login that owns the session. An empty pick fails the step.

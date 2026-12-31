@@ -14,6 +14,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/step"
 )
 
@@ -86,8 +87,10 @@ type StepLine struct {
 	CapStop *CapStop `json:"cap_stop,omitempty"`
 	// LimitWait is set while the step waits for a provider limit to reset.
 	LimitWait *LimitWait `json:"limit_wait,omitempty"`
-	Verdict   string     `json:"verdict,omitempty"`
-	Head      string     `json:"head,omitempty"`
+	// UsageWait is set while the step waits for a login with room under the usage caps.
+	UsageWait *model.UsageWait `json:"usage_wait,omitempty"`
+	Verdict   string           `json:"verdict,omitempty"`
+	Head      string           `json:"head,omitempty"`
 	// Rewrote is set when the commit the agent started on is not in the history of its head: the agent amended, squashed or reset.
 	Rewrote bool       `json:"rewrote,omitempty"`
 	Passed  *bool      `json:"passed,omitempty"`
@@ -697,7 +700,18 @@ func unfinishedLine(records, pending []dbos.StepInfo, state RunState, open bool,
 		line.State, line.Seconds = string(state), spanSeconds(line.Started, now)
 	}
 
+	if open {
+		line.takeUsageWait(records)
+	}
+
 	return []StepLine{line}
+}
+
+// takeUsageWait marks the line of an open run that sleeps until a login has room. A line named for the sleep takes a name that says what it waits for.
+func (l *StepLine) takeUsageWait(records []dbos.StepInfo) {
+	if l.UsageWait = usageWaitOf(records); l.UsageWait != nil && l.Name == sleepStep {
+		l.Name = usageWaitLine
+	}
 }
 
 // runningLine is the line of a step that runs and has recorded nothing yet.
