@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"time"
 
@@ -430,15 +429,11 @@ func (e *Engine) giveBackWhenEnded(a *attempt, stop <-chan struct{}) {
 	}
 }
 
-// giveBack removes the worktree of a canceled item and releases the claim of the attempt. A run that never claimed has nothing to give back.
+// giveBack removes the worktree of a canceled item and releases the claim of the attempt.
 // The files of the run go only while they name the token of the attempt: a resume can take the item once the release frees it.
 func (e *Engine) giveBack(ctx context.Context, a *attempt) {
-	owner, err := releaseOwner(e.ctx, a)
-	if err == nil {
-		err = e.asClient().giveOwned(ctx, a, owner)
-	}
-
-	if err != nil && !errors.Is(err, errNoOwner) {
+	owner, err := e.asClient().giveHeld(ctx, a)
+	if err != nil {
 		e.logger.WarnContext(ctx, "cannot release the canceled item", "item", a.in.Item, "error", err)
 
 		return

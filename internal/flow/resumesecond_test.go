@@ -43,24 +43,6 @@ func (l *lateLife) gaveBack(t *testing.T, client *Client) {
 	require.NotEqual(t, l.took, saved)
 }
 
-// lateSteps runs after once, when the first read of the steps of a run is done. A resume that found no claim in that read takes none.
-type lateSteps struct {
-	dbos.Client
-
-	after func()
-}
-
-func (s *lateSteps) GetWorkflowSteps(_ dbos.Client, id string, opts ...dbos.GetWorkflowStepsOption) ([]dbos.StepInfo, error) {
-	steps, err := s.Client.GetWorkflowSteps(s.Client, id, opts...)
-
-	if after := s.after; after != nil {
-		s.after = nil
-		after()
-	}
-
-	return steps, err
-}
-
 // secondFlow has a wait that times out, a command after it, and a command that fails.
 const secondFlow = "r = wait(name = \"ask\", question = \"What now?\", timeout = \"1s\")\ncommand(run = [\"after\", str(r.timed_out)])\n" + staleOwn
 
@@ -254,7 +236,7 @@ func (r *halfRig) writeFile(t *testing.T, flow string) {
 	require.NoError(t, os.WriteFile(r.file, []byte(flow), 0o600))
 }
 
-// TestResumeSecond_ARunWithNoClaimIsReadAgainToo has a run that failed at its claim step. Its resume takes no claim, and the first resume ends before the second one writes.
+// TestResumeSecond_ARunWithNoClaimIsReadAgainToo has a run that failed at its claim step. The first resume ends before the second one has the claim.
 func TestResumeSecond_ARunWithNoClaimIsReadAgainToo(t *testing.T) {
 	t.Parallel()
 
@@ -274,7 +256,7 @@ func TestResumeSecond_ARunWithNoClaimIsReadAgainToo(t *testing.T) {
 
 				var was secondSeen
 
-				second.flow = &lateSteps{second.flow, func() {
+				life := &lateLife{fakeLifecycle: rig.h.life, before: func() {
 					// The command of the run did not start yet, so its first run is the one of the first resume.
 					if end.state == runFailed {
 						rig.setFails([]string{testItem}, 1)
@@ -287,8 +269,10 @@ func TestResumeSecond_ARunWithNoClaimIsReadAgainToo(t *testing.T) {
 					was = rig.seen(t, first)
 				}}
 
+				second.give.Lifecycle = life
 				err := second.Resume(testItem)
 				rig.left(t, err, first, was, end, end.next)
+				life.gaveBack(t, second)
 				rig.goesOn(t, end, testVersion)
 			})
 		})

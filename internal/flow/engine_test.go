@@ -206,7 +206,7 @@ func TestRun_FailuresNameTheStepAndKeepTheRelease(t *testing.T) {
 		{"the_agent_times_out", func(h *harness) {
 			h.agents.result = func(AgentRequest) agent.Result { return agent.Result{Outcome: agent.OutcomeTimedOut, ExitCode: -1} }
 		}, "ended as timed-out", []string{"claim:12", "release:12"}},
-		{"the_claim_fails", func(h *harness) { h.life.failing["claim"] = true }, "claim of item 12", []string{"claim:12"}},
+		{"the_claim_fails", func(h *harness) { h.life.failing["claim"] = true }, "claim of item 12", []string{"claim:12", "release:12"}},
 		{"the_release_fails", func(h *harness) { h.life.failing["release"] = true }, "release of item 12", []string{"claim:12", "release:12"}},
 	}
 

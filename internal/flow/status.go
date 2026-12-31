@@ -530,22 +530,13 @@ func (c *Client) resumeRun(item string) (string, error) {
 	return last.Status.ID, nil
 }
 
-// claimAndReopen puts the run back to work under a fresh claim, while probe.lock is held. The run replays its recorded claim step, whose claim was released, so the claim comes first.
+// claimAndReopen puts the run back to work under a fresh claim, while probe.lock is held.
 func (c *Client) claimAndReopen(item string, last run) error {
-	project, owner, err := c.takeClaim(context.Background(), item, last)
-	if err != nil {
-		return err
-	}
-
-	if err := c.reopenRun(last); err != nil {
-		return errors.Join(err, c.dropClaim(context.Background(), project, item, last.Status.ID, owner))
-	}
-
-	return nil
+	return c.underClaim(context.Background(), item, last, func() error { return c.reopenRun(last) })
 }
 
-// dropClaim gives back a claim that Resume took for run id, when the run did not reopen, and removes the token it saved: a gate waits for the reopen of a run that has one.
-// An empty owner means Resume took none.
+// dropClaim gives back a claim that was taken for run id, when the run did not open, and removes the token that was saved: a gate waits for the reopen of a run that has one.
+// An empty owner is the claim of a fork whose run claims by itself.
 func (c *Client) dropClaim(ctx context.Context, project, item, id, owner string) error {
 	if owner == "" {
 		return nil
@@ -590,40 +581,12 @@ func (c *Client) reopenRun(last run) error {
 	return c.resumeCanceled(last.Status.ID, "")
 }
 
-// takeClaim takes a fresh claim on the item of a run and saves its token for the run. The run reads that token in place of the recorded one.
-// A run whose claim step has no result takes no claim here: the step runs again and claims, so the owner is empty.
-// Another resume can have run the run to its end since last was read, and that end frees the claim. So the run is read again once the claim is held, and a run that changed gives the claim back.
-func (c *Client) takeClaim(ctx context.Context, item string, last run) (project, owner string, err error) {
-	project, err = last.project()
-	if err != nil {
-		return "", "", err
-	}
-
-	recorded, err := recordedClaim(c.flow, last.Status.ID)
-	if err == nil && recorded != "" {
-		owner, err = c.claimFresh(ctx, project, item, last.Status.ID, "the same command")
-	}
-
-	if err != nil {
-		return project, "", err
-	}
-
-	if err := c.requireSameEnd(last.Status); err != nil {
-		return project, "", errors.Join(err, c.dropClaim(ctx, project, item, last.Status.ID, owner))
-	}
-
-	return project, owner, nil
-}
-
-// claimFresh takes the claim under a timeout and saves its token for the run. A token that cannot be saved is given back.
-// again is the command that the error tells the owner to run once the claim is free.
+// claimFresh takes the claim of a new run under a timeout and saves its token for the run. A token that cannot be saved is given back.
+// The token is saved after the take: the run is not in the store yet, and another run can get its id when this command stops.
 func (c *Client) claimFresh(ctx context.Context, project, item, id, again string) (string, error) {
-	bound, cancel := c.give.limit(context.WithoutCancel(ctx))
-	defer cancel()
-
-	owner, err := c.give.Lifecycle.Claim(bound, project, item, rand.Text())
+	owner, err := c.claimWith(ctx, project, item, rand.Text(), again)
 	if err != nil {
-		return "", fmt.Errorf("%s of item %s: %w. If a canceled run holds the claim, the next beehest run frees it. Then run %s again", model.StepClaim, item, err, again)
+		return "", err
 	}
 
 	if err := saveOwner(c.dir, id, owner); err != nil {
@@ -985,14 +948,9 @@ func (c *Client) releaseUnowned(ctx context.Context, a *attempt) error {
 }
 
 // giveBack releases the worktree and the claim of a canceled attempt with its token, then removes the files of the run that hold that token.
-// A run that never claimed has nothing to give back.
 func (c *Client) giveBack(ctx context.Context, a *attempt) error {
-	owner, err := releaseOwner(c.flow, a)
-	if err == nil {
-		err = c.giveOwned(ctx, a, owner)
-	}
-
-	if err != nil && !errors.Is(err, errNoOwner) {
+	owner, err := c.giveHeld(ctx, a)
+	if err != nil {
 		return err
 	}
 

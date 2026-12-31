@@ -16,20 +16,32 @@ import (
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
-// freshLife takes and releases the claim through the claim package over the local store, and mints a new owner token for each claim, as the real lifecycle does.
+// freshLife takes and releases the claim through the claim package over the local store, and gives each key its own owner token, as the real lifecycle does.
 type freshLife struct {
 	*fakeLifecycle
 	claims *claim.Claims
 	mu     sync.Mutex
-	count  int
+	tokens map[string]string
 	taken  int
 }
 
-func (l *freshLife) Claim(ctx context.Context, project, item, _ string) (string, error) {
+func (l *freshLife) Owner(key string) string {
 	l.mu.Lock()
-	l.count++
-	owner := fmt.Sprintf("tok%d", l.count)
-	l.mu.Unlock()
+	defer l.mu.Unlock()
+
+	if l.tokens == nil {
+		l.tokens = map[string]string{}
+	}
+
+	if l.tokens[key] == "" {
+		l.tokens[key] = fmt.Sprintf("tok%d", len(l.tokens)+1)
+	}
+
+	return l.tokens[key]
+}
+
+func (l *freshLife) Claim(ctx context.Context, project, item, key string) (string, error) {
+	owner := l.Owner(key)
 
 	if err := l.claims.Take(ctx, owner, item); err != nil {
 		return "", err

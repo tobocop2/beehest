@@ -124,10 +124,16 @@ func TestResume_GivesTheFreshClaimBackWhenItCannotSaveTheToken(t *testing.T) {
 	_, err := engine.Run(testItem, testProject)
 	require.Error(t, err)
 
-	require.NoError(t, os.WriteFile(filepath.Join(harness.opts.StateDir, ownersDir), nil, ownerMode))
+	owners := filepath.Join(harness.opts.StateDir, ownersDir)
+	require.NoError(t, os.WriteFile(owners, nil, ownerMode))
+	require.ErrorContains(t, client.Resume(testItem), "read the claim of run item-12-r1")
 
+	require.NoError(t, os.Remove(owners))
+	require.NoError(t, os.Mkdir(owners, 0o500)) // no process can write a file in the folder
 	require.ErrorContains(t, client.Resume(testItem), "save the claim of run item-12-r1")
-	assert.Equal(t, []string{"owner-12", "owner-12#2"}, harness.life.releasedBy())
+
+	assert.Equal(t, 1, countOf(harness.life.seen(), "claim"), "a resume that cannot save its token takes no claim")
+	assert.Equal(t, []string{"owner-12"}, harness.life.releasedBy())
 }
 
 func TestTakeClaim_ReportsARunWhoseInputIsNotReadable(t *testing.T) {
