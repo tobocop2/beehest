@@ -44,7 +44,7 @@ func TestAnswers_EachAnswerFromTheStartOnCountsOnce(t *testing.T) {
 
 	config := transcript(t,
 		strings.NewReplacer(afterStart, "2026-03-02T08:00:00.000Z", `"a"`, `"old"`).Replace(answerA),
-		answerA, answerA,
+		answerA, answerA, strings.Replace(answerA, `"tool_use"`, "null", 1),
 		`{"type":"assistant","timestamp":"`+afterStart+`","message":{"id":"own","model":"<synthetic>","usage":{"input_tokens":100}}}`)
 
 	got := claude.New(nil).Profile().Answers(config, "s", start(t))
@@ -55,18 +55,24 @@ func TestAnswers_EachAnswerFromTheStartOnCountsOnce(t *testing.T) {
 func TestAnswers_ACountThatCanLeaveOutWorkIsNotWhole(t *testing.T) {
 	t.Parallel()
 
+	// Each line but the last case stands before an answer with an end, so only the line itself can leave the count not whole.
 	for name, line := range map[string]string{
 		"a_message_that_waits":  `{"type":"user","timestamp":"` + afterStart + `"}`,
 		"an_answer_with_no_end": `{"type":"assistant","timestamp":"` + afterStart + `","message":{"id":"b","model":"m","stop_reason":null,"usage":{}}}`,
 		"a_cut_line":            `{"type":"assist`,
-		"a_subagent_answer":     `{"type":"assistant","isSidechain":true,"timestamp":"` + afterStart + `"}`,
+		"a_subagent_answer":     `{"type":"assistant","isSidechain":true,"timestamp":"` + afterStart + `","message":{"id":"s","stop_reason":"end_turn"}}`,
 		"a_summary_message":     `{"type":"user","isCompactSummary":true,"timestamp":"` + afterStart + `"}`,
 		"a_summary_boundary":    `{"type":"system","subtype":"compact_boundary","timestamp":"` + afterStart + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			got := claude.New(nil).Profile().Answers(transcript(t, answerA, line), "s", start(t))
+			lines := []string{line, answerA}
+			if name == "a_message_that_waits" {
+				lines = []string{answerA, line}
+			}
+
+			got := claude.New(nil).Profile().Answers(transcript(t, lines...), "s", start(t))
 
 			assert.True(t, got.Found)
 			assert.False(t, got.Whole)
@@ -110,4 +116,8 @@ func TestAnswers_NoTranscriptGivesNoCount(t *testing.T) {
 	}
 
 	assert.Equal(t, agent.Answers{}, claude.New(nil).Profile().Answers(t.TempDir(), "s", start(t)))
+
+	old := transcript(t, strings.Replace(answerA, afterStart, "2026-03-02T08:00:00.000Z", 1))
+
+	assert.Equal(t, agent.Answers{}, claude.New(nil).Profile().Answers(old, "s", start(t)), "no answer since the start is no whole count of zero")
 }
