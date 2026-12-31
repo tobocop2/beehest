@@ -427,6 +427,17 @@ func TestMigrateInTurn_AServerThatDoesNotAnswerGivesTheError(t *testing.T) {
 	require.ErrorContains(t, migrateInTurn(t.Context(), poolOf(t, database), database, slog.New(slog.DiscardHandler), nil), "connect")
 }
 
+// Only a server with a transaction limit gets one more setting in the address: a pooler can refuse a setting that it does not know.
+func TestMigrationAddress_OnlyALimitedServerGetsTheSetting(t *testing.T) {
+	t.Parallel()
+
+	database, err := config.ParseDatabase("postgres://beehest@db.example.test:5432/beehest?sslmode=disable")
+	require.NoError(t, err)
+
+	assert.Equal(t, database.URL(), migrationAddress(database, false))
+	assert.Equal(t, database.URL()+"&transaction_timeout=0", migrationAddress(database, true))
+}
+
 // limitTransactions gives each new session of the database of the harness a transaction limit. A server before Postgres 17 has no such limit, and the answer is false.
 func limitTransactions(t *testing.T, h *harness, limit time.Duration) bool {
 	t.Helper()

@@ -118,13 +118,16 @@ func migrateInTurn(ctx context.Context, pool *pgxpool.Pool, database config.Data
 
 	defer endMigrationTurn(ctx, turn)
 
-	// The library connects by itself, and only the address reaches its connections. They end with the migration.
-	address := database.URL()
+	return dbos.Migrate(ctx, migrationAddress(database, limited), dbos.WithMigrateLogger(logger))
+}
+
+// migrationAddress is the address for the migration of the library. The library connects by itself, and only the address reaches its connections. They end with the migration.
+func migrationAddress(database config.Database, limited bool) string {
 	if limited {
-		address = database.URLWith(noTransactionLimit)
+		return database.URLWith(noTransactionLimit)
 	}
 
-	return dbos.Migrate(ctx, address, dbos.WithMigrateLogger(logger))
+	return database.URL()
 }
 
 // takeMigrationTurn waits for the migration lock and returns the connection that holds it. The server frees the lock when the connection ends.
