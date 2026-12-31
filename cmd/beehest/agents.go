@@ -425,7 +425,7 @@ func (a agents) countAnswers(spec agent.Spec, tap *sessionTap, modelName string,
 	session, ended := tap.ending()
 	count := spec.Adapter.Profile().Answers
 
-	if ended || spend.Cost > 0 || count == nil {
+	if ended || count == nil {
 		return spend
 	}
 

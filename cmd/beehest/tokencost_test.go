@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/agent/codex"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
@@ -108,10 +110,26 @@ func TestAgents_ACountThatIsNotWholeLeavesTheCostCapToCount(t *testing.T) {
 func TestAgents_AnAnswerOfAModelWithNoPriceLeavesTheCostCapToCount(t *testing.T) {
 	t.Parallel()
 
-	result := tokenCost(t, agent.Prices{}, "exit 3", answerLine("a", `"tool_use"`, later))
+	for name, end := range map[string]string{"a_crash": "exit 3", "a_stop_of_beehest": hang} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			result := tokenCost(t, agent.Prices{}, end, answerLine("a", `"tool_use"`, later))
+
+			assert.Zero(t, result.Cost)
+			assert.True(t, result.Partial)
+		})
+	}
+}
+
+func TestAgents_ARunWithAResultLineKeepsItsCost(t *testing.T) {
+	t.Parallel()
+
+	result := tokenCost(t, mPrices(), `echo '{"type":"result","subtype":"success","session_id":"s","total_cost_usd":0,"result":"done"}'`,
+		answerLine("a", `"end_turn"`, later))
 
 	assert.Zero(t, result.Cost)
-	assert.True(t, result.Partial)
+	assert.False(t, result.Estimated)
 }
 
 func TestAgents_ARunWithNoAnswerCountsNothing(t *testing.T) {
@@ -128,9 +146,18 @@ func TestAgents_CountLost(t *testing.T) {
 	config := t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(config, "projects", "folder", "s.jsonl"), answerLine("a", `"tool_use"`, later)+"\n"))
 
+	require.NoError(t, exectest.Write(filepath.Join(config, "projects", "folder", "w.jsonl"), answerLine("a", "null", later)+"\n"))
+
+	clis := map[model.Agent]agent.Adapter{"claude": claude.New(nil), "codex": codex.New()}
 	a := agents{
-		runners: []model.Runner{{Name: "main", Agent: "claude", ConfigDir: config}},
-		adapter: func(model.Agent) agent.Adapter { return claude.New(nil) },
+		runners: []model.Runner{
+			{Name: "main", Agent: "claude", ConfigDir: config},
+			{Name: "counts_none", Agent: "codex", ConfigDir: config},
+			{Name: "no_adapter", Agent: "none", ConfigDir: config},
+			{Name: "no_folder", Agent: "claude"},
+		},
+		adapter: func(name model.Agent) agent.Adapter { return clis[name] },
+		home:    func() (string, error) { return "", errors.New("no home folder") },
 		prices:  mPrices(),
 	}
 
@@ -146,6 +173,10 @@ func TestAgents_CountLost(t *testing.T) {
 		"a_model_of_no_price": {"main", "n", "s"},
 		"a_missing_session":   {"main", "m", "t"},
 		"a_path_as_session":   {"main", "m", "../folder/s"},
+		"a_count_not_whole":   {"main", "m", "w"},
+		"a_cli_with_no_count": {"counts_none", "m", "s"},
+		"an_unknown_cli":      {"no_adapter", "m", "s"},
+		"an_unknown_folder":   {"no_folder", "m", "s"},
 	} {
 		_, ok := a.CountLost(t.Context(), c[0], c[1], c[2], time.Now())
 		assert.False(t, ok, name)
