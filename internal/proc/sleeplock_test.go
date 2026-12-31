@@ -3,6 +3,7 @@ package proc
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -34,22 +35,22 @@ func logText(log string) string {
 	return string(text)
 }
 
-func TestSleepLock_EachSystemRunsItsCommandOverAPipe(t *testing.T) {
+func TestSleepLock_EachSystemHasItsCommand(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"caffeinate", "-i", "cat"}, sleepLockCommand("darwin"))
-	assert.Equal(t, []string{"systemd-inhibit", "--what=idle", "--who=beehest", "--why=a run is active", "cat"}, sleepLockCommand("linux"))
-	assert.Nil(t, sleepLockCommand("plan9"))
+	assert.Equal(t, []string{"caffeinate", "-i", "-w", "42"}, sleepLockCommand("darwin", 42))
+	assert.Equal(t, []string{"systemd-inhibit", "--what=idle", "--who=beehest", "--why=a run is active", "cat"}, sleepLockCommand("linux", 42))
+	assert.Nil(t, sleepLockCommand("plan9", 42))
 }
 
 func TestSleepLock_HoldStartsOneCommandAndReleaseEndsItByItsInput(t *testing.T) {
 	t.Parallel()
 
-	dir, log := lockProgram(t, "caffeinate", "echo \"$*\" >> \"$LOG\"\n/bin/cat\necho ended >> \"$LOG\"")
+	dir, log := lockProgram(t, "systemd-inhibit", "echo \"$*\" >> \"$LOG\"\n/bin/cat\necho ended >> \"$LOG\"")
 
 	var said []string
 
-	lock := NewSleepLock("darwin", dir, func(line string) { said = append(said, line) })
+	lock := NewSleepLock("linux", dir, func(line string) { said = append(said, line) })
 
 	lock.Release()
 	lock.Hold()
@@ -63,8 +64,24 @@ func TestSleepLock_HoldStartsOneCommandAndReleaseEndsItByItsInput(t *testing.T) 
 	lock.Release()
 	lock.Release()
 
-	assert.Equal(t, "-i cat\nended\n", logText(log))
+	assert.Equal(t, "--what=idle --who=beehest --why=a run is active cat\nended\n", logText(log))
 	assert.Empty(t, said)
+}
+
+func TestSleepLock_CaffeinateWatchesThisProcessAndReleaseEndsItByASignal(t *testing.T) {
+	t.Parallel()
+
+	dir, log := lockProgram(t, "caffeinate", "trap 'echo ended >> \"$LOG\"; kill $!; exit 0' TERM\n/bin/sleep 600 &\necho \"$*\" >> \"$LOG\"\nwait $!")
+	lock := NewSleepLock("darwin", dir, func(string) {})
+
+	lock.Hold()
+	require.Eventually(t, func() bool { return logText(log) != "" }, 10*time.Second, 10*time.Millisecond)
+
+	began := time.Now()
+	lock.Release()
+
+	assert.Less(t, time.Since(began), sleepLockEnd, "the command does not wait for its input")
+	assert.Equal(t, "-i -w "+strconv.Itoa(os.Getpid())+"\nended\n", logText(log))
 }
 
 func TestSleepLock_ACommandThatEndsOnItsOwnIsSaidOnceAndTheLockStaysOff(t *testing.T) {
@@ -127,8 +144,8 @@ func TestSleepLock_ACommandThatCannotStartIsSaidOnce(t *testing.T) {
 func TestSleepLock_ACommandThatIgnoresItsInputIsKilled(t *testing.T) {
 	t.Parallel()
 
-	dir, log := lockProgram(t, "caffeinate", "echo start >> \"$LOG\"\nexec /bin/sleep 600")
-	lock := NewSleepLock("darwin", dir, func(string) {})
+	dir, log := lockProgram(t, "systemd-inhibit", "echo start >> \"$LOG\"\nexec /bin/sleep 600")
+	lock := NewSleepLock("linux", dir, func(string) {})
 
 	lock.Hold()
 	require.Eventually(t, func() bool { return logText(log) != "" }, 10*time.Second, 10*time.Millisecond)
