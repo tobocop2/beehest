@@ -182,7 +182,7 @@ func TestCore_NoCoreTestReadsTheExamplesFolder(t *testing.T) {
 	found, err := examplesReaders(os.DirFS(root))
 	require.NoError(t, err)
 	unlisted, stale := readerDrift(found, allowedExampleReaders())
-	require.Empty(t, unlisted, "a core test reads the examples folder: put the test under examples/ or use a fixture in testdata")
+	require.Empty(t, unlisted, "a core test reads the examples folder: put the test under exampletest/ or use a fixture in testdata")
 	require.Empty(t, stale, "the file no longer reads the examples folder: remove its entry from allowedExampleReaders")
 }
 
