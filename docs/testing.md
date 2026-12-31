@@ -1,6 +1,6 @@
 # Tests of the beehest repository
 
-`make test` runs the tests of `internal/flow` in shards, one `go test` run for each shard, and the other packages in one more run. A local run has 15 shards and starts them all at once. CI takes the number of shards from the recorded times: the `plan` job of `.github/workflows/ci.yaml` runs `make ci-shards`, which gives the smallest multiple of three at which no shard is planned above 75 percent of the limit, and the job matrix for that number. CI runs the same target in several jobs, and `GO_TEST_SLICE=<job>/<jobs>` picks the runs of one job.
+`make test` runs the tests of `internal/flow` in shards, one `go test` run for each shard, and the other packages in one more run. A local run has 15 shards and starts them all at once. CI takes the number of shards from the recorded times: the `plan` job of `.github/workflows/ci.yaml` runs `make ci-shards`, which gives the smallest multiple of three at which no shard is planned above 60 percent of the limit, and the job matrix for that number. A shard on the runner has taken up to 1.5 times its plan. CI runs the same target in several jobs, and `GO_TEST_SLICE=<job>/<jobs>` picks the runs of one job.
 
 A small machine limits the number of runs at once: `make test GO_TEST_RUNS=2`. Each run then gets the cores of the machine divided by that number. A run that fails does not stop the others, and `make test` fails at the end.
 

@@ -123,7 +123,7 @@ stdout '^mutation-pr: no verdict: a signal ended gremlins in the run of \.$'
 ! stdout 'exited with status'
 ! stdout '^finding: '
 
-# gremlins shuts down on a signal by itself, and can end with status 0 and a report of a part of the mutants.
+# The line that gremlins prints when it shuts down on a signal gives no verdict, whatever its status.
 env GREMLINS_STATUS=
 env GREMLINS_SAYS='Shutting down gracefully...'
 ! exec sh repo/scripts/mutation-pr.sh main

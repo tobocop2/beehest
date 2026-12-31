@@ -91,7 +91,7 @@ print_failed() {
 failed_names() {
 	for name in "$@"; do
 		grep -a -E '^(=== FAIL: |make(\[[0-9]+\])?: \*\*\* )' "$REPORTS/step-$name.log" || true
-	done | awk -v max="$FAILED_NAMES_BYTES" '{ size += length($0) + 1 } size <= max { print } END { if (size > max) print "The list of failed tests is cut." }'
+	done | awk -v max="$FAILED_NAMES_BYTES" 'NR == 1 { print "== failed tests and make targets ==" } { size += length($0) + 1 } size <= max { print } END { if (size > max) print "The list of failed tests is cut." }'
 }
 
 # skips <report>...: name and count each test that the JUnit reports show as skipped. absent holds the names of the last report.
@@ -316,8 +316,7 @@ count=
 
 if [ -n "$failed" ]; then
 	print_failed $failed
-	names=$(failed_names $failed)
-	[ -z "$names" ] || printf '== failed tests and make targets ==\n%s\n' "$names"
+	failed_names $failed
 	echo "item-gate: failed:$failed$count"
 	exit 1
 fi

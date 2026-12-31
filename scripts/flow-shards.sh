@@ -22,7 +22,7 @@
 #       the go test timeout of the Makefile is the one limit on the time of a shard.
 #   flow-shards.sh ci <times> <timeout> <parts>
 #       Print the split of CI for the tests of <times>: a line "shards=<n>" and a line "slices=<JSON list>". <n> is the smallest multiple of
-#       three at which no shard is planned above 75 percent of <timeout>. A job runs three shards, or one of the <parts> parts of the
+#       three at which no shard is planned above 60 percent of <timeout>. A job runs three shards, or one of the <parts> parts of the
 #       command tests, and the list has a slice "<job>/<jobs>" for each job. It fails when no number up to 300 is enough.
 #   flow-shards.sh share <report> <label> <timeout>
 #       Print the time of the package in the JUnit report of one run, named <label>, and its share of <timeout>, a go test duration such
@@ -221,16 +221,16 @@ cmd_ci() {
 	awk 'NF { print $2 }' "$times" >"$names"
 	[ -s "$names" ] || { echo "flow-shards: $times holds no test" >&2; exit 1; }
 	shards=3
-	# The limit is 75 percent of the timeout in hundredths of a second: a shard on the runner takes about 10 percent more than its plan.
+	# The limit is 60 percent of the timeout in hundredths of a second: a shard on the runner has taken up to 1.5 times its plan.
 	while :; do
-		over=$(cmd_assign "$names" "$times" "$shards" | awk -v limit="$((seconds * 75))" '
+		over=$(cmd_assign "$names" "$times" "$shards" | awk -v limit="$((seconds * 60))" '
 			FILENAME == ARGV[1] { c[$2] = int($1 * 100 + 0.5); next }
 			{ load[$2] += c[$1] }
 			END { for (s in load) if (load[s] > limit) { print s; exit } }
 		' "$times" -)
 		[ -n "$over" ] || break
 		shards=$((shards + 3))
-		[ "$shards" -le 300 ] || { echo "flow-shards: 300 shards are not enough for 75 percent of $timeout: one test of $times takes longer. Split it." >&2; exit 1; }
+		[ "$shards" -le 300 ] || { echo "flow-shards: 300 shards are not enough for 60 percent of $timeout: one test of $times takes longer. Split it." >&2; exit 1; }
 	done
 	awk -v shards="$shards" -v parts="$parts" 'BEGIN {
 		jobs = parts + shards / 3

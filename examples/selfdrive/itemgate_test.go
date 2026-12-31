@@ -60,6 +60,7 @@ const fakeMake = logged + `case "$*" in
 	done
 	if [ -n "$FAILED_TESTS" ]; then
 		awk -v n="$FAILED_TESTS" 'BEGIN { for (i = 1; i <= n; i++) print "=== FAIL: cmd/beehest TestScripts/broken" i " (0.50s)" }'
+		[ -z "$FAILED_NAME" ] || printf '=== FAIL: cmd/beehest %s (0.50s)\n' "$FAILED_NAME"
 		echo 'make: *** [Makefile:274: test-run-cmd-1] Error 1'
 		yes "a line of a part that passed" | head -c 40000
 		exit 2
@@ -532,6 +533,16 @@ func TestItemGate_ALongListOfFailedTestsIsCutAndStaysInTheKeptOutput(t *testing.
 	assert.Contains(t, kept, "=== FAIL: cmd/beehest TestScripts/broken1 (0.50s)\n")
 	assert.NotContains(t, kept, "TestScripts/broken500 ")
 	assert.Contains(t, kept, "The list of failed tests is cut.\n")
+}
+
+// dash with LC_ALL=C adds bytes to such a name when it holds the list in a variable.
+func TestItemGate_AFailedTestNameThatIsNotASCIIKeepsItsBytes(t *testing.T) {
+	t.Parallel()
+
+	run := runItemGate(t, map[string]string{"cmd/beehest/main.go": "package main // new\n"}, "FAILED_TESTS=1", "FAILED_NAME=TestBroken/語_ü", "LC_ALL=C")
+
+	require.Equal(t, 1, run.code, run.out)
+	assert.Contains(t, run.out[len(run.out)-keptBytes:], "=== FAIL: cmd/beehest TestBroken/語_ü (0.50s)\n")
 }
 
 func TestItemGate_AStepWhoseShellIsKilledIsRed(t *testing.T) {

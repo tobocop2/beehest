@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	// flowPlanPercent is the share of the go test timeout that the planned time of a CI shard can take. A shard on the runner takes about
-	// 10 percent more than its plan.
-	flowPlanPercent = 75
+	// flowPlanPercent is the share of the go test timeout that the planned time of a CI shard can take. A shard on the runner has taken up
+	// to 1.5 times its plan.
+	flowPlanPercent = 60
 	// flowShardsPerJob is the number of flow shards of one 4-core CI job.
 	flowShardsPerJob = 3
 )
@@ -118,8 +118,8 @@ func TestCI_TheShardJobsAndTheCoverageJobTakeTheSplitFromThePlanJob(t *testing.T
 func TestFlowShards_CIGivesTheSmallestMultipleOfThreeThatKeepsEachShardUnderItsShareOfTheLimit(t *testing.T) {
 	t.Parallel()
 
-	// Seven tests of 405 s under a limit of 810 s: three shards put three of them in one, six shards hold two at most.
-	times := putText(t, filepath.Join(t.TempDir(), "times"), "405.00 TestA\n405.00 TestB\n405.00 TestC\n405.00 TestD\n405.00 TestE\n405.00 TestF\n405.00 TestG\n")
+	// Seven tests of 240 s under a limit of 648 s: three shards put three of them in one, six shards hold two at most.
+	times := putText(t, filepath.Join(t.TempDir(), "times"), "240.00 TestA\n240.00 TestB\n240.00 TestC\n240.00 TestD\n240.00 TestE\n240.00 TestF\n240.00 TestG\n")
 
 	out, err := runFlowShards(t, "ci", times, "18m", "2")
 
@@ -130,7 +130,7 @@ func TestFlowShards_CIGivesTheSmallestMultipleOfThreeThatKeepsEachShardUnderItsS
 func TestFlowShards_CIRefusesATestThatIsLongerThanItsShareOfTheLimitAndADurationItCannotRead(t *testing.T) {
 	t.Parallel()
 
-	times := putText(t, filepath.Join(t.TempDir(), "times"), "811.00 TestA\n")
+	times := putText(t, filepath.Join(t.TempDir(), "times"), "649.00 TestA\n")
 
 	out, err := runFlowShards(t, "ci", times, "18m", "3")
 

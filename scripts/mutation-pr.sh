@@ -484,8 +484,8 @@ while IFS= read -r folder; do
 		fi
 		over_limit "in the coverage run of $folder, before the first mutant"
 	fi
-	# A status above 128 is that of a signal. gremlins also shuts down on a signal by itself, says so and can end with status 0 and a
-	# report of a part of the mutants.
+	# A status above 128 is that of a signal. gremlins also shuts down on SIGINT and SIGTERM by itself, says so and ends with status
+	# 130 and no report.
 	if [ "$code" -gt 128 ] || grep -q '^Shutting down gracefully' "$exitdir/output"; then
 		no_verdict "a signal ended gremlins in the run of $folder"
 	fi
