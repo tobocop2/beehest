@@ -39,6 +39,9 @@ type Profile struct {
 	// SessionTotal returns the token total of a session from its transcript file, for a CLI that reports the total of the whole session (Seen.Thread). The run of a
 	// resumed session counts its tokens from that total. A nil SessionTotal means the CLI reports the tokens of one run.
 	SessionTotal func(transcript string) Tokens
+	// Answers counts the answers of the session from since on, from what the CLI writes in the config folder configDir. A run that ends with no cost
+	// on its output is priced from this count. A nil Answers means the CLI leaves no count of each answer.
+	Answers func(configDir, session string, since time.Time) Answers
 	// Configs returns the config files of the user that the CLI of a run can read, from the environment of the engine and the config folder of the runner, and
 	// WorkConfigs those of the work folder, each relative to it. The result of a run leaves out of its error output the values of their secret keys.
 	Configs     func(env map[string]string, configDir string) []string

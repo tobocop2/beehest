@@ -72,7 +72,7 @@ func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput) PhaseOutput {
 	bound := e.bound(in)
 
 	if !cutShort(out, unknowable) || out.Partial && !bound.Valid {
-		return out
+		return asLost(out, stopped && out.Estimated)
 	}
 
 	switch {
@@ -82,7 +82,12 @@ func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput) PhaseOutput {
 		out.Unknown = true
 	}
 
-	if stopped {
+	return asLost(out, stopped)
+}
+
+// asLost empties the session of the output when lost is true. Its row in the ledger is then the row of a lost run, so the sums keep the mark of an estimate.
+func asLost(out PhaseOutput, lost bool) PhaseOutput {
+	if lost {
 		out.Session = ""
 	}
 

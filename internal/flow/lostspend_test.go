@@ -145,6 +145,7 @@ func TestSettleSpend_ARunWithNoReportCountsAtItsCapWhenItWasCutShort(t *testing.
 
 	reported := agent.Spend{Cost: 2}
 	atCap := agent.Spend{Cost: 3, Estimated: true}
+	estimate := agent.Spend{Cost: 1, Estimated: true}
 
 	for name, c := range map[string]struct {
 		stopped bool
@@ -159,6 +160,7 @@ func TestSettleSpend_ARunWithNoReportCountsAtItsCapWhenItWasCutShort(t *testing.
 		"a_stop_before_the_agent_started_counts_at_the_cap": {stopped: true, outcome: agent.OutcomeNotStarted, global: 3, want: atCap},
 		"a_stop_with_no_cap_is_unknown":                     {stopped: true, outcome: agent.OutcomeCancelled, want: agent.Spend{Unknown: true}},
 		"a_stop_after_a_report_keeps_the_report":            {stopped: true, outcome: agent.OutcomeCancelled, global: 3, spend: reported, want: reported, session: session},
+		"a_stop_with_an_estimate_keeps_it_as_a_lost_run":    {stopped: true, outcome: agent.OutcomeCancelled, global: 3, spend: estimate, want: estimate},
 		"a_timeout_counts_at_the_cap":                       {outcome: agent.OutcomeTimedOut, global: 3, want: atCap, session: session},
 		"a_silent_run_counts_at_the_cap":                    {outcome: agent.OutcomeIdle, global: 3, want: atCap, session: session},
 		"a_cancel_counts_at_the_cap":                        {outcome: agent.OutcomeCancelled, global: 3, want: atCap, session: session},

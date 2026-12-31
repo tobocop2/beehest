@@ -1,0 +1,122 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/model"
+)
+
+// later is a timestamp of a transcript line that is after the start of any run of a test.
+const later = "2099-01-01T00:00:00.000Z"
+
+// answerLine is a transcript line of one content block of the answer id: 1,000,000 input tokens of which 400,000 are cached, and 100,000 output tokens.
+func answerLine(id, stop, at string) string {
+	return `{"type":"assistant","isSidechain":false,"timestamp":"` + at + `","message":{"id":"` + id + `","model":"m","stop_reason":` + stop +
+		`,"usage":{"input_tokens":500000,"cache_creation_input_tokens":100000,"cache_read_input_tokens":400000,"output_tokens":100000}}}`
+}
+
+func messageLine(at string) string {
+	return `{"type":"user","isSidechain":false,"timestamp":"` + at + `","message":{"role":"user","content":"go on"}}`
+}
+
+// tokenCost runs a stand-in claude that writes the transcript lines of its session and then ends with end, with no result line. The model "m" has
+// the price of prices: 2 dollars an input token million, 1 dollar a cached one and 10 dollars an output one, so one answer of answerLine costs 2.6 dollars.
+func tokenCost(t *testing.T, prices agent.Prices, end string, lines ...string) agent.Result {
+	t.Helper()
+	exectest.TakeInterrupt()
+
+	config, bin := t.TempDir(), t.TempDir()
+	folder := filepath.Join(config, "projects", "folder")
+	script := "#!/bin/sh\nmkdir -p '" + folder + "'\n" +
+		"cat > '" + folder + "/s.jsonl' <<'EOF'\n" + strings.Join(lines, "\n") + "\nEOF\n" +
+		`echo '{"type":"system","subtype":"init","claude_code_version":"2.1.285","session_id":"s"}'` + "\n" +
+		end + "\n"
+	require.NoError(t, exectest.Write(filepath.Join(bin, "claude"), script))
+
+	a := agents{run: agent.Runner{}.Run, prices: prices}
+	adapter := claude.New(nil)
+	tap := a.tapOf(adapter, flow.AgentRequest{}, "", "")
+
+	return a.runCosted(t.Context(), tap, agent.Spec{
+		Adapter: adapter, Prompt: "p", Dir: t.TempDir(), ConfigFolder: config, Log: tap, Timeout: 2 * time.Second,
+		Env: map[string]string{"PATH": bin + ":/usr/bin:/bin"},
+	}, "m")
+}
+
+func mPrices() agent.Prices {
+	return agent.Prices{Models: map[string]model.Price{"m": {Input: 2, CachedInput: 1, Output: 10}}}
+}
+
+const hang = "while :; do sleep 0.1; done"
+
+func TestAgents_AStoppedStepWithNoReportCountsEachAnswerOnceAtThePriceOfItsModel(t *testing.T) {
+	t.Parallel()
+
+	result := tokenCost(t, mPrices(), hang,
+		answerLine("old", `"tool_use"`, "2000-01-01T00:00:00.000Z"),
+		messageLine(later), answerLine("a", `"tool_use"`, later), answerLine("a", `"tool_use"`, later), messageLine(later), answerLine("b", `"tool_use"`, later))
+
+	assert.Equal(t, agent.OutcomeTimedOut, result.Outcome, result.Note)
+	assert.InDelta(t, 5.2, result.Cost, 1e-9, "two answers, the repeated line of one once, and the answer of an earlier run not at all")
+	assert.True(t, result.Estimated)
+	assert.False(t, result.Partial)
+	assert.Equal(t, agent.Tokens{Input: 2000000, CachedInput: 800000, Output: 200000}, result.Tokens)
+}
+
+func TestAgents_ACLIThatCrashesWithNoReportCountsItsAnswers(t *testing.T) {
+	t.Parallel()
+
+	result := tokenCost(t, mPrices(), "exit 3", messageLine(later), answerLine("a", `"end_turn"`, later))
+
+	assert.InDelta(t, 2.6, result.Cost, 1e-9)
+	assert.True(t, result.Estimated)
+}
+
+func TestAgents_ACountThatIsNotWholeLeavesTheCostCapToCount(t *testing.T) {
+	t.Parallel()
+
+	for name, lines := range map[string][]string{
+		"an_answer_to_come":      {answerLine("a", `"tool_use"`, later), messageLine(later)},
+		"an_answer_with_no_end":  {messageLine(later), answerLine("a", "null", later)},
+		"a_line_that_was_cut":    {answerLine("a", `"tool_use"`, later), `{"type":"assist`},
+		"a_subagent_answer":      {`{"type":"assistant","isSidechain":true,"timestamp":"` + later + `","message":{"id":"s"}}`, answerLine("a", `"tool_use"`, later)},
+		"a_summary_of_a_session": {`{"type":"system","subtype":"compact_boundary","timestamp":"` + later + `"}`, answerLine("a", `"tool_use"`, later)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			result := tokenCost(t, mPrices(), "exit 3", lines...)
+
+			assert.Zero(t, result.Cost)
+			assert.False(t, result.Estimated)
+			assert.True(t, result.Partial, "a partial count never counts as the whole cost")
+		})
+	}
+}
+
+func TestAgents_AnAnswerOfAModelWithNoPriceLeavesTheCostCapToCount(t *testing.T) {
+	t.Parallel()
+
+	result := tokenCost(t, agent.Prices{}, "exit 3", answerLine("a", `"tool_use"`, later))
+
+	assert.Zero(t, result.Cost)
+	assert.True(t, result.Partial)
+}
+
+func TestAgents_ARunWithNoAnswerCountsNothing(t *testing.T) {
+	t.Parallel()
+
+	result := tokenCost(t, mPrices(), "exit 3", messageLine(later))
+
+	assert.Zero(t, result.Spend)
+}

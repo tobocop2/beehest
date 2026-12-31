@@ -402,6 +402,7 @@ func holdsSession(ctx context.Context, ask agent.Asker, env map[string]string, a
 
 // runCosted runs the spec and gives the result its cost: the one the CLI reported, or an estimate from the tokens of the run for the model.
 func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec, modelName string) agent.Result {
+	started := time.Now()
 	result := a.run(ctx, spec)
 	if result.KeptFirst {
 		tap.keepFirst()
@@ -412,9 +413,35 @@ func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec,
 		result.ReportedAfterStop = spend.Cost
 	}
 
+	spend = a.countAnswers(spec, tap, modelName, spend, started)
 	result.Spend = stopMarks(spend, result.Closing, tap.reported())
 
 	return result
+}
+
+// countAnswers gives a run that ended with no result line the cost of its tokens, from what its CLI wrote on disk since the start. A count that is
+// not whole, or a model with no price, leaves a partial spend with no dollars, so the run counts at its cost cap.
+func (a agents) countAnswers(spec agent.Spec, tap *sessionTap, modelName string, spend agent.Spend, started time.Time) agent.Spend {
+	session, ended := tap.ending()
+	count := spec.Adapter.Profile().Answers
+
+	if ended || spend.Cost > 0 || count == nil {
+		return spend
+	}
+
+	answers := count(spec.ConfigFolder, session, started)
+	if !answers.Found {
+		return spend
+	}
+
+	out := agent.Spend{Tokens: answers.Tokens, Counted: true}
+	if dollars, priced := a.prices.Estimate(modelName, answers.Tokens); priced && answers.Whole {
+		out.Cost, out.Estimated = dollars, true
+	} else {
+		out.Partial = true
+	}
+
+	return out
 }
 
 // stopMarks marks the spend of a run that beehest stopped. The CLI estimates the answer that the stop cut, so a cost that it wrote after the stop is an estimate. A cost of the CLI from before the stop (reported) is only a part of the cost.
@@ -423,7 +450,7 @@ func stopMarks(spend agent.Spend, closing agent.Closing, reported bool) agent.Sp
 	case agent.ClosedWithCost:
 		spend.Estimated = spend.Estimated || spend.Cost > 0
 	case agent.ClosedWithoutCost:
-		spend.Partial = reported
+		spend.Partial = spend.Partial || reported
 	case agent.NotStopped:
 	}
 
@@ -965,6 +992,14 @@ func (t *sessionTap) spent(modelName string, streamed float64) agent.Spend {
 	spend.Tokens, spend.Counted = t.usage, t.counted
 
 	return spend
+}
+
+// ending returns the session id of the run, and whether a result line ended it.
+func (t *sessionTap) ending() (session string, ended bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.session, t.ended
 }
 
 // reported says whether a result line of the run gave its cost.
