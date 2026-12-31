@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -241,7 +242,7 @@ func TestGivenUp_ARoundThatIsGivenUpNamesAResumeThatStartsIt(t *testing.T) {
 }
 
 // unrecorded leaves one run of testItem open, gives it the status of a given-up run, and starts an engine that records nothing until the test asks.
-func unrecorded(t *testing.T, h *harness, logged *bytes.Buffer) *Engine {
+func unrecorded(t *testing.T, h *harness, logged *bytes.Buffer, changes ...func(*Engine)) *Engine {
 	t.Helper()
 
 	leftOpen(t, h, testItem, 1)
@@ -249,7 +250,13 @@ func unrecorded(t *testing.T, h *harness, logged *bytes.Buffer) *Engine {
 	// The library stamps the completion time with the status, and the mark of a give-up is that time.
 	storeExec(t, h, fmt.Sprintf("UPDATE workflow_status SET status = '%s', completed_at = %d WHERE workflow_uuid = '%s'", dbos.WorkflowStatusMaxRecoveryAttemptsExceeded, time.Now().UnixMilli(), testRun))
 
-	return h.engineWith(t, func(e *Engine) { e.logger = newLogger(logged, runRedactor(nil)) })
+	return h.engineWith(t, func(e *Engine) {
+		e.logger = newLogger(logged, runRedactor(nil))
+
+		for _, change := range changes {
+			change(e)
+		}
+	})
 }
 
 // recordedRows records the given-up runs and returns the runs that have a notice row.
@@ -379,6 +386,30 @@ func TestGivenUp_AStoreOrALedgerThatFailsIsLoggedAndTheNextLookRecords(t *testin
 			require.NoError(t, engine.Shutdown(t.Context()))
 		})
 	}
+
+	t.Run("the run under the lock", func(t *testing.T) {
+		t.Parallel()
+
+		var logged bytes.Buffer
+
+		var failing atomic.Bool
+
+		h := noticeHarness(t)
+		engine := unrecorded(t, h, &logged, func(e *Engine) {
+			e.ctx = failingRunsRead{Context: e.ctx, from: "flow.(*Engine).workflowRow", armed: &failing}
+		})
+		failing.Store(true)
+
+		assert.Empty(t, recordedRows(t, engine))
+		assert.Contains(t, logged.String(), "read the workflow "+testRun)
+		assert.Empty(t, h.life.releasedBy(), "a run that cannot be read again keeps its claim")
+
+		failing.Store(false)
+
+		assert.Equal(t, []string{testRun}, recordedRows(t, engine))
+		assert.NotEmpty(t, h.life.releasedBy())
+		require.NoError(t, engine.Shutdown(t.Context()))
+	})
 }
 
 func TestGivenUp_ALedgerThatFailsLeavesTheGiveUpForTheNextLook(t *testing.T) {
@@ -419,14 +450,17 @@ func TestGivenUp_ARunWhoseItemCannotBeListedIsLeftForTheNextLook(t *testing.T) {
 
 	var logged bytes.Buffer
 
+	var failing atomic.Bool
+
 	h := noticeHarness(t)
-	engine := unrecorded(t, h, &logged)
-	whole := engine.ctx
-	engine.ctx = failingRunsRead{Context: whole}
+	engine := unrecorded(t, h, &logged, func(e *Engine) {
+		e.ctx = failingRunsRead{Context: e.ctx, from: "flow.replaced", armed: &failing}
+	})
+	failing.Store(true)
 
 	assert.Empty(t, recordedRows(t, engine))
 
-	engine.ctx = whole
+	failing.Store(false)
 
 	assert.Contains(t, logged.String(), "list the runs of item "+testItem)
 	assert.Equal(t, []string{testRun}, recordedRows(t, engine))
