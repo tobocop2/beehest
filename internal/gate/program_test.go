@@ -183,7 +183,7 @@ func toolFolder(t *testing.T, dir string) {
 func runJobText(t *testing.T, text func(root string) string) (int, string) {
 	t.Helper()
 
-	requireFlock(t)
+	RequireFlock(t)
 
 	root := t.TempDir()
 	bin := filepath.Join(root, "bin")

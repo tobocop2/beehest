@@ -601,7 +601,7 @@ func (c *Client) takeClaim(ctx context.Context, item string, last run) (project,
 
 	recorded, err := recordedClaim(c.flow, last.Status.ID)
 	if err == nil && recorded != "" {
-		owner, err = c.claimFresh(ctx, project, item, last.Status.ID, "beehest resume "+item)
+		owner, err = c.claimFresh(ctx, project, item, last.Status.ID, "the same command")
 	}
 
 	if err != nil {
@@ -666,7 +666,7 @@ func nothingToCancel(r run) error {
 
 	if state == runDone {
 		if settled, result, err := settledOf(r.Status); err == nil && settled == runStopped {
-			return fmt.Errorf("%w: %s is %s and has nothing to cancel. Fix the cause, then run beehest run %s to start a new attempt", ErrWrongState, r.Status.ID, settled, result.Item)
+			return fmt.Errorf("%w: %s is %s and has nothing to cancel. Fix the cause, then run %s to start a new attempt", ErrWrongState, r.Status.ID, settled, runCommand(result.Item, projectOf(r)))
 		}
 	}
 
@@ -1075,7 +1075,7 @@ func (e *runAsItemError) Unwrap() error { return errNoRun }
 
 // noRunError is the error of an id that has no run as an item. An id of a run in the store gets the state of that run and its item.
 func noRunError(client storeView, id string) error {
-	none := fmt.Errorf("%w: start item %s with beehest run %s", errNoRun, id, id)
+	none := fmt.Errorf("%w: start item %s with beehest run %s <project>", errNoRun, id, id)
 	if !runIDForm.MatchString(id) {
 		return none
 	}

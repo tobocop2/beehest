@@ -1,7 +1,9 @@
 package flow
 
 import (
+	"bytes"
 	"context"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -263,6 +265,14 @@ func stepRecordedByRetry(engine *Engine, step string, readErrors *atomic.Int64) 
 	return err == nil && slices.ContainsFunc(steps, func(s dbos.StepInfo) bool { return s.StepName == step })
 }
 
+// onInboxFollower says whether the caller runs on the follower of the inbox. The shutdown waits for the follower before it cancels a run, so a test must not hold it.
+func onInboxFollower() bool {
+	// The frame of the follower is the outermost one, so the buffer must hold the whole stack.
+	stack := make([]byte, 1<<16)
+
+	return bytes.Contains(stack[:runtime.Stack(stack, false)], []byte(".followInbox."))
+}
+
 // resumedEnds returns the error of the resumed call, and fails when the call does not end within resumeBound. A call that waits out a wait that the first engine recorded ends after the one-minute window.
 func resumedEnds(t *testing.T, done <-chan runOutcome) error {
 	t.Helper()
@@ -308,7 +318,7 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 		now := time.Now().Add(time.Duration(skew.Load()))
 
 		engine := first.Load()
-		if engine == nil || released.Load() {
+		if engine == nil || released.Load() || onInboxFollower() {
 			return now
 		}
 

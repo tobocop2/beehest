@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -43,9 +42,7 @@ func cloneSource(t *testing.T, script string) (repo, head string) {
 func runJob(t *testing.T, command string) (string, int) {
 	t.Helper()
 
-	if runtime.GOOS != "linux" {
-		t.Skip("a host job needs flock, which this system does not have")
-	}
+	gate.RequireFlock(t)
 
 	job := exec.CommandContext(t.Context(), "env", "GIT_CONFIG_GLOBAL="+os.DevNull, "sh", "-c", command) //nolint:gosec // the command under test
 

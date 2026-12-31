@@ -371,7 +371,7 @@ func TestEngine_ARunAfterTheShutdownIsRefusedByTheEngine(t *testing.T) {
 	_, err := engine.Run(testItem, testProject)
 
 	require.ErrorIs(t, err, errEngineShutDown)
-	require.ErrorContains(t, err, "item 12 was not started: run beehest run 12 again")
+	require.ErrorContains(t, err, "item 12 was not started: run beehest run 12 p again")
 	assert.Empty(t, rowsOf(t, harness.client(t, testVersion), testItem), "a refused run stores no row")
 }
 
@@ -422,7 +422,7 @@ func TestEngine_TheShutdownWaitsForACallOfRunThatReadsTheStore(t *testing.T) {
 	engine := newHarness(t).engine(t)
 
 	// Count a call as run does between its entry and its return.
-	require.NoError(t, engine.enter(testItem))
+	require.NoError(t, engine.enter(testItem, testProject))
 
 	release := sync.OnceFunc(engine.callers.Done)
 	t.Cleanup(release)
@@ -445,7 +445,7 @@ func TestEngine_ACountedCallThatReachesTheStartAfterTheShutdownBeganIsRefused(t 
 	engine := newHarness(t).engine(t)
 
 	// A call of run that passed enter before the shutdown began reaches its start after the shutdown began.
-	require.NoError(t, engine.enter(testItem))
+	require.NoError(t, engine.enter(testItem, testProject))
 
 	release := sync.OnceFunc(engine.callers.Done)
 	t.Cleanup(release)
@@ -506,7 +506,7 @@ func TestEngine_ARunAfterTheShutdownIsRefusedAndCountsNoCall(t *testing.T) {
 	engine := newHarness(t).engine(t)
 	require.NoError(t, engine.Shutdown(t.Context()))
 
-	require.ErrorIs(t, engine.enter(testItem), errEngineShutDown)
+	require.ErrorIs(t, engine.enter(testItem, testProject), errEngineShutDown)
 
 	counted := make(chan struct{})
 

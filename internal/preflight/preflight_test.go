@@ -171,6 +171,7 @@ func TestCheck_AStackedPullRequestPassesOnTheBranchOfItsParentAndOnTheBase(t *te
 		{"the parent is open", "parent", stacked, preflight.Unchanged},
 		{"the forge moved it to the base", "main", stacked, preflight.Unchanged},
 		{"a third branch", "other-base", stacked, preflight.BaseChanged},
+		{"an answer with no base", "", stacked, preflight.BaseChanged},
 		{"the branch of a parent that the request does not name", "parent", preflight.Request{PR: 1, ExpectBase: "main"}, preflight.BaseChanged},
 		{"no base to check", "other-base", preflight.Request{PR: 1, StackedOn: "parent"}, preflight.Unchanged},
 	}

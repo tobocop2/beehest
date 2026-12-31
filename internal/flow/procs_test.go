@@ -591,7 +591,8 @@ type blockingAgents struct {
 }
 
 func (b blockingAgents) Run(ctx context.Context, request AgentRequest) (agent.Result, error) {
-	cmd := proc.GroupCommand(ctx, "sleep", []string{"60"}, "")
+	// The sleeper outlives the wait of requireDies, so only a kill of the group ends it in time.
+	cmd := proc.GroupCommand(ctx, "sleep", []string{"600"}, "")
 	if err := cmd.Start(); err != nil {
 		return agent.Result{}, err
 	}

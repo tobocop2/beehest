@@ -119,7 +119,7 @@ func (s *script) refusedAtCall(b *starlark.Builtin, kwargs []starlark.Tuple) err
 			}
 
 			if refusal := choice.refused(s.runMode()); refusal != nil {
-				return fmt.Errorf("%w. %s", refusal, startOverStep(workflowID(s.ctx), s.in.Item))
+				return fmt.Errorf("%w. %s", refusal, startOverStep(workflowID(s.ctx), s.in.Item, s.in.Project))
 			}
 
 			return nil
