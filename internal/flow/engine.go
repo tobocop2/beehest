@@ -498,11 +498,12 @@ func (o ownStores) close() error {
 func (e *Engine) openStores(ctx context.Context, opts Options, state store) (ownStores, error) {
 	holder, err := holdDatabase(ctx, opts.Database, e.deps.Clock.GiveUp, e.logger, e.outage.over)
 	if err != nil {
-		return ownStores{}, err
+		return ownStores{}, StartFailure(ctx, err)
 	}
 
 	held, err := ledger.Open(ctx, opts.Database, state.dir)
 	if err != nil {
+		err = StartFailure(ctx, err)
 		holder.release()
 
 		return ownStores{}, err
@@ -510,6 +511,7 @@ func (e *Engine) openStores(ctx context.Context, opts Options, state store) (own
 
 	box, err := inbox.Open(ctx, opts.Database, state.dir)
 	if err != nil {
+		err = StartFailure(ctx, err)
 		holder.release()
 
 		return ownStores{}, errors.Join(err, held.Close())
@@ -540,7 +542,7 @@ func (e *Engine) open(ctx context.Context, opts Options, state store) error {
 func (e *Engine) openWorkflows(ctx context.Context, opts Options, state store, held *ledger.Ledger) error {
 	setup, err := engineConfig(ctx, opts, state, e.logger)
 	if err != nil {
-		return err
+		return StartFailure(ctx, err)
 	}
 
 	flowCtx, err := dbos.NewContext(context.WithoutCancel(ctx), setup)
@@ -550,7 +552,7 @@ func (e *Engine) openWorkflows(ctx context.Context, opts Options, state store, h
 
 	// The check reads on the context of the start, so a stop of the start ends it.
 	if err := refuseUnrecordedPass(ctx, viewOf(dbos.From(flowCtx, ctx), state.dir), held, opts.Database); err != nil {
-		return errors.Join(err, dbos.Shutdown(flowCtx, shutdownTimeout))
+		return errors.Join(StartFailure(ctx, err), dbos.Shutdown(flowCtx, shutdownTimeout))
 	}
 
 	e.ctx = flowCtx

@@ -522,6 +522,47 @@ func TestServe_AnEngineThatCannotOpenFailsWithExitOne(t *testing.T) {
 	assert.Contains(t, stderr, errFake.Error())
 }
 
+func TestServe_AStartThatWasStoppedExitsZeroAndPrintsNothing(t *testing.T) {
+	t.Parallel()
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	rig := newRig(t)
+	rig.onEngine = func(starting context.Context, _ flow.Options) error {
+		stop()
+
+		return flow.StartFailure(starting, errFake)
+	}
+
+	code, stdout, stderr := rig.execute(ctx, "serve")
+
+	assert.Equal(t, 0, code)
+	assert.Empty(t, stdout)
+	assert.Empty(t, stderr)
+}
+
+func TestServe_AStartThatFailedBeforeTheStopExitsOne(t *testing.T) {
+	t.Parallel()
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	rig := newRig(t)
+	rig.onEngine = func(starting context.Context, _ flow.Options) error {
+		failure := flow.StartFailure(starting, errFake)
+
+		stop()
+
+		return failure
+	}
+
+	code, _, stderr := rig.execute(ctx, "serve")
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, errFake.Error())
+}
+
 func TestServe_ALaunchThatFailsShutsTheEngineDownAndExitsOne(t *testing.T) {
 	t.Parallel()
 

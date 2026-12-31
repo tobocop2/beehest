@@ -1,0 +1,29 @@
+# An interrupt while beehest serve opens its stores is a stop as any other, here on Postgres. The engine holds the lock of the database then, and frees it.
+[!postgres] skip 'BEEHEST_TEST_POSTGRES is not set, so the engine has no database lock to free'
+
+pgdatabase
+isolate
+! exec bd version
+! exec gh version
+
+# A first engine makes the stores.
+exec sh -c 'exec beehestmain serve 2>first.err' &first&
+waitline first.err 'the engine runs'
+kill -INT first
+wait first
+
+# The interrupt arrives while the engine waits to open the inbox. The command ends with code 0 and prints nothing.
+inboxhold
+exec sh -c 'exec beehestmain serve 2>held.err' &held&
+inboxwait
+kill -INT held
+wait held
+! grep . held.err
+! exists state/engine.info
+inboxrelease
+
+# A second engine starts at once.
+exec sh -c 'exec beehestmain serve 2>again.err' &again&
+waitline again.err 'the engine runs'
+kill -INT again
+wait again

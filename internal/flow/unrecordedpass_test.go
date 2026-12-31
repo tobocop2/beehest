@@ -264,6 +264,7 @@ func TestOpenWorkflows_AStoppedStartEndsTheCheckOfThePasses(t *testing.T) {
 	probe := &Engine{logger: engine.logger}
 	err = probe.openWorkflows(stopped, h.opts, state, engine.ledger)
 	require.ErrorContains(t, err, "list the passes of the rounds")
+	require.ErrorIs(t, err, ErrStartStopped)
 	assert.ErrorContains(t, err, context.Canceled.Error())
 }
 
