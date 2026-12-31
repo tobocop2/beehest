@@ -182,13 +182,67 @@ func probe(roles map[string]writerRole, env map[string]string, others ...string)
 	return credential.Probe(agent.LoginEnv(env, agent.Profile{}, ""), tokens...)
 }
 
-// readRole reads the writer token of the project and makes the gh config folder of its role. A source that is not an https address is refused: the token
-// serves https only. An empty source is the clone address of the forge, which is https.
-func readRole(ctx context.Context, project model.Project, opts flow.Options) (writerRole, error) {
-	if project.Source != "" {
-		if _, err := credential.HTTPSHost(project.Source); err != nil {
-			return writerRole{}, err
+// unreadToken stands for the writer token in the table of beehest check config, which makes no call.
+const unreadToken = "unread"
+
+// projectCheck returns the check of beehest check config. It builds what a project names with a table of its own, which holds a writer with no token, and
+// then refuses the credentials that the engine start refuses with no call to a forge or a tracker.
+func projectCheck(env map[string]string) func(context.Context, model.Project) error {
+	table := newAdapters(proc.NewExecRunner("bd", ""), func() (string, error) { return config.StateDir(env) }, env)
+
+	return func(ctx context.Context, project model.Project) error {
+		table.writers.byProject = map[string]writerRole{project.Name: {token: unreadToken}}
+
+		if err := table.check(ctx, project); err != nil {
+			return err
 		}
+
+		if err := checkTokenSources(ctx, project, env); err != nil {
+			return fmt.Errorf("project %s: %w", project.Name, err)
+		}
+
+		return nil
+	}
+}
+
+// checkTokenSources reads the token file of each credential of the project and drops the token. It runs no credential command, because a command can use the
+// network. A project with a writer also needs a source that the writer token serves.
+func checkTokenSources(ctx context.Context, project model.Project, env map[string]string) error {
+	if project.HasWriter() {
+		if err := writerSource(project); err != nil {
+			return err
+		}
+	}
+
+	for _, role := range slices.Sorted(maps.Keys(project.Credentials)) {
+		declared := project.Credentials[role]
+		if len(declared.Command) > 0 {
+			continue
+		}
+
+		if _, err := credential.Load(ctx, declared, env); err != nil {
+			return fmt.Errorf("the %s credential: %w", role, err)
+		}
+	}
+
+	return nil
+}
+
+// writerSource refuses a source that is not an https address: the writer token serves https only. An empty source is the clone address of the forge, which is https.
+func writerSource(project model.Project) error {
+	if project.Source == "" {
+		return nil
+	}
+
+	_, err := credential.HTTPSHost(project.Source)
+
+	return err
+}
+
+// readRole reads the writer token of the project and makes the gh config folder of its role.
+func readRole(ctx context.Context, project model.Project, opts flow.Options) (writerRole, error) {
+	if err := writerSource(project); err != nil {
+		return writerRole{}, err
 	}
 
 	token, err := credential.Load(ctx, project.Credentials[model.RoleWriter], opts.Env)

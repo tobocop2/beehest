@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +40,12 @@ func Load(ctx context.Context, cred model.Credential, env map[string]string) (st
 		return "", err
 	}
 
-	return oneLine(text)
+	token, err := oneLine(text)
+	if err != nil && len(cred.Command) == 0 {
+		return "", fmt.Errorf("the credential file %s: %w. Write only the token in the file, on one line", cred.File, err)
+	}
+
+	return token, err
 }
 
 // read returns the text that the source of the credential gives.
@@ -89,18 +95,32 @@ func fromFile(path, home string) (string, error) {
 		path = filepath.Join(home, rest)
 	}
 
-	resolved, err := filepath.EvalSymlinks(path)
+	resolved, err := resolveFile(path)
 	if err != nil {
-		return "", fmt.Errorf("the credential file: %w", err)
+		return "", err
 	}
 
 	if err = checkFile(filepath.Join(home, storeFolder), resolved); err != nil {
 		return "", err
 	}
 
-	text, err := os.ReadFile(resolved)
+	text, err := os.ReadFile(filepath.Clean(resolved))
 
 	return string(text), err //nolint:wrapcheck // the error of the read names the path
+}
+
+// resolveFile returns the file that path names, with each link followed.
+func resolveFile(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("the credential file %s: %w. Write the token to it, then run chmod 700 on its folder and chmod 600 on the file", path, fs.ErrNotExist)
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("the credential file: %w", err)
+	}
+
+	return resolved, nil
 }
 
 // checkFile refuses a file that is not inside the folder root, or a file or folder that has the wrong kind, owner or mode.
