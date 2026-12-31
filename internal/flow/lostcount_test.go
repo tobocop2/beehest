@@ -82,6 +82,22 @@ func TestPriceLost_ALostStartThatCannotBeCountedKeepsItsCap(t *testing.T) {
 	}
 }
 
+func TestPriceLost_ASessionWithNoLostStartInTheLedgerPricesNothing(t *testing.T) {
+	t.Parallel()
+
+	_, engine := lostTwice(t, 50, func(string, time.Time) (float64, bool) {
+		assert.Fail(t, "no lost start to price")
+
+		return 0, false
+	})
+	setRows(t, engine, `DELETE FROM spend`)
+
+	_, err := engine.Run(testItem, testProject)
+	require.NoError(t, err)
+
+	require.Len(t, spendRows(t, engine), 1)
+}
+
 func TestPriceLost_NoStartBeforeAReportedOneIsPriced(t *testing.T) {
 	t.Parallel()
 
