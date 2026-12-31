@@ -110,7 +110,7 @@ def main(item):
             break
         ruling = wait("The budget of %d cents is spent. Answer the cents to add, such as 500, or stop to end the backfill here." % request.budget, name = "budget-%d" % round, timeout = BUDGET_TIMEOUT)
         if ruling.timed_out:
-            fail("REFUSE: no answer about the budget within %s. Every loaded day stays in the warehouse. If you cancel the run, do not resume it: a resume replays this answer, and only a new run asks again. To be asked again, run beehest resume %s, then beehest run %s." % (BUDGET_TIMEOUT, item.id, item.id))
+            fail("REFUSE: no answer about the budget within %s. Every loaded day stays in the warehouse. To be asked again, run beehest resume %s, then beehest run %s. After a cancel, the first such pair replays this answer: run both commands once more." % (BUDGET_TIMEOUT, item.id, item.id))
         if not ruling.answer.strip().isdigit():
             break
         request = struct(first = request.first, last = request.last, budget = request.budget + int(ruling.answer.strip()))

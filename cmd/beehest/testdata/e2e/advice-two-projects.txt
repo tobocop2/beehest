@@ -30,6 +30,10 @@ advised note-1
 stdout 'item note-1 finished'
 ! stderr 'named project'
 
+# An item with no run has no project yet, so the refusal leaves the place for it.
+! exec beehestreal resume note-9
+stderr 'start item note-9 with beehest run note-9 <project>'
+
 -- body.txt --
 Write the release note.
 -- verdicts --

@@ -15,7 +15,7 @@ import (
 )
 
 // ErrNotLoaded is the reason a call is refused when its project declares credentials and the process holds none.
-var ErrNotLoaded = errors.New("the credentials of the project are not loaded. The engine loads them at its start: start it with beehest serve")
+var ErrNotLoaded = errors.New("the credentials of the project are not loaded. Only a running engine loads them, so this command cannot use them")
 
 // ErrNoOwnerToken is the reason a call to an https remote of a project with no credentials is refused when the owner has no token for the host.
 var ErrNoOwnerToken = errors.New("the owner has no gh token")

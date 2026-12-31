@@ -127,7 +127,7 @@ func TestClient_ResumeOnThisFileRefusesAnItemWithNoRun(t *testing.T) {
 	err := newHarness(t).client(t, testVersion).ResumeOnThisFile(testItem)
 
 	require.ErrorIs(t, err, errNoRun)
-	require.ErrorContains(t, err, "start item "+testItem+" with beehest run "+testItem)
+	require.ErrorContains(t, err, "start item "+testItem+" with beehest run "+testItem+" <project>")
 }
 
 func TestClient_ResumeOnThisFileRefusesAnItemThatIsNoItemId(t *testing.T) {

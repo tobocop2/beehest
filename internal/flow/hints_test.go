@@ -95,7 +95,7 @@ func TestResume_ARunIDInPlaceOfTheItemNamesTheItemAndTheStateOfTheRun(t *testing
 		require.EqualError(t, err, "item-12-r1 is a run id, not an item id: that run of item 12 is done. Run beehest run 12 p to start again", name)
 	}
 
-	require.ErrorContains(t, client.Resume("item-12-r9"), "start item item-12-r9 with beehest run item-12-r9", "no run has this id")
+	require.ErrorContains(t, client.Resume("item-12-r9"), "start item item-12-r9 with beehest run item-12-r9 <project>", "no run has this id")
 
 	_, err = engine.Run(testItem, testProject)
 	require.NoError(t, err, "the command of the hint works")

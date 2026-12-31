@@ -1,4 +1,4 @@
-# A canceled run keeps the recorded timeout of its question, so a resume does not ask again. The text says so. A new run asks again.
+# A canceled run keeps the recorded timeout of its question, so the first resume replays it. The text says so, and the next pair of commands asks again.
 [!exec:jq] skip
 [!exec:sqlite3] skip
 isolate
@@ -15,20 +15,14 @@ env ODD_TIMEOUT=2s
 
 exec beehestreal item add pipeline day-3 --title 'April 3' --body-file day3.json
 ! exec beehestreal run day-3 pipeline --workflow pl/partition.star
-stderr 'a resume replays this answer, and only a new run asks again'
+stderr 'After a cancel, the first such pair replays this answer: run both commands once more'
 
 exec beehestreal cancel day-3
 exec beehestreal resume day-3
 ! exec beehestreal run day-3 pipeline
 stderr 'REFUSE: no answer about day 2026-04-03 within 2s'
 
-# The new run asks again, and the answer counts. The long timeout keeps a slow host from ending the question first.
-exec beehestreal cancel day-3
-env ODD_TIMEOUT=120s
-exec beehestreal run day-3 pipeline --workflow pl/partition.star &asks&
-waitstatus 'Day 2026-04-03'
-exec beehestreal answer day-3 skip
-wait asks
+advised -answer skip day-3
 stdout 'item day-3 finished'
 
 -- day3.json --
