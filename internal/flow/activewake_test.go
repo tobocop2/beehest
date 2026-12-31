@@ -59,7 +59,7 @@ func TestActive_AFirstOfWhoseChildEndsWithNoNoticeIsActive(t *testing.T) {
 	for name, flow := range map[string]string{
 		"alone": workers + "    first_of(runs = runs, name = \"next\")\n",
 		"beside_a_child_that_asks": workers +
-			"    first_of(runs = runs + spawn(items = [\"22\"], entry = \"asker\", name = \"other\"), name = \"next\")\n",
+			"    first_of(runs = runs.runs + spawn(items = [\"22\"], entry = \"asker\", name = \"other\").runs, name = \"next\")\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -119,7 +119,7 @@ func TestActive_AFirstOfAfterARunThatAnEarlierCallReturnedIsNotActive(t *testing
 	h := newHarness(t)
 	h.flowIs(t, "def asker(item):\n    wait(name = \"held\", question = \"Child?\")\n\ndef quick(item):\n    pass\n\n"+
 		"def main(item):\n    held = spawn(items = [\"21\"], entry = \"asker\", name = \"fan\")\n    ended = spawn(items = [\"22\"], entry = \"quick\", name = \"short\")\n"+
-		"    first_of(runs = held + ended, name = \"one\")\n    first_of(runs = held + ended, name = \"next\")\n")
+		"    first_of(runs = held.runs + ended.runs, name = \"one\")\n    first_of(runs = held.runs + ended.runs, name = \"next\")\n")
 	engine := h.engine(t)
 
 	runInBackground(engine, testItem)

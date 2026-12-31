@@ -18,10 +18,7 @@ func (e *Engine) Active() (bool, error) {
 		return false, fmt.Errorf("list the open runs: %w", err)
 	}
 
-	listed := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		listed[row.ID] = true
-	}
+	listed := idsOf(rows)
 
 	for _, row := range rows {
 		// A run of another build never runs on this engine.
@@ -37,12 +34,21 @@ func (e *Engine) Active() (bool, error) {
 	return false, nil
 }
 
+// idsOf returns the ids of the rows.
+func idsOf(rows []dbos.WorkflowStatus) map[string]bool {
+	ids := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		ids[row.ID] = true
+	}
+
+	return ids
+}
+
 // waitsElsewhere reports whether the run has no work of its own: it only waits for its child runs, or it waits for a person. marked says that the run was marked
 // before the list, and listed holds the ids of the open runs of the list. A run that first_of watches and that ended is work for the run, with or without a notice.
 func (e *Engine) waitsElsewhere(run string, marked bool, listed map[string]bool) (bool, error) {
-	if watched, still := e.childWaits.Load(run); marked && still {
-		ids, _ := watched.([]string)
-
+	watched, still := e.childWaits.Load(run)
+	if ids, holds := watched.([]string); marked && still && holds {
 		return e.allOpen(slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return listed[id] }))
 	}
 
@@ -73,8 +79,9 @@ func (e *Engine) marked() map[string]bool {
 	ids := map[string]bool{}
 
 	e.childWaits.Range(func(key, _ any) bool {
-		id, _ := key.(string)
-		ids[id] = true
+		if id, isRun := key.(string); isRun {
+			ids[id] = true
+		}
 
 		return true
 	})

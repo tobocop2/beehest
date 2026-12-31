@@ -41,7 +41,7 @@ const firstOfWithNoOpenRun = "def worker(item):\n    return None\n\n" +
 const firstOfThenWork = "def asker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
 	"def quick(item):\n    pass\n\n" +
 	"def main(item):\n    held = spawn(items = [\"21\"], entry = \"asker\", name = \"fan\")\n    ended = spawn(items = [\"22\"], entry = \"quick\", name = \"short\")\n" +
-	"    first_of(runs = held + ended, name = \"next\")\n    sleep(\"1h\", name = \"own\")\n"
+	"    first_of(runs = held.runs + ended.runs, name = \"next\")\n    sleep(\"1h\", name = \"own\")\n"
 
 const nestedAsk = "def leaf(item):\n    wait(name = \"held\", question = \"Grandchild?\")\n\n" +
 	"def worker(item):\n    runs = spawn(items = [\"31\"], entry = \"leaf\", name = \"deep\")\n    first_of(runs = runs, name = \"deeper\")\n\n" +
