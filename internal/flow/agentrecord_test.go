@@ -96,7 +96,7 @@ func TestPhase_AResumeWaitsForTheAgentOfItsItemThatStopsInTime(t *testing.T) {
 
 	rig := newStuckRig(t, newHarness, func(h *harness) {
 		h.opts.MaxConcurrent, h.opts.MaxReviewConcurrent, h.opts.PerLogin = 5, 5, 2
-		h.jobStop = 10 * time.Minute
+		h.jobStop = time.Minute
 	}, "21")
 	first := rig.start("21")
 	rig.agents(t, 1)
@@ -105,7 +105,13 @@ func TestPhase_AResumeWaitsForTheAgentOfItsItemThatStopsInTime(t *testing.T) {
 	require.Error(t, receive(t, first).err)
 
 	require.NoError(t, rig.client.Resume("21"))
-	assert.Never(t, func() bool { return len(rig.h.agents.seen()) > 1 }, time.Second, 50*time.Millisecond, "no second agent starts beside the first one")
+
+	resumed := runOfClient(t, rig.client)
+	resumed.id = "item-21-r1"
+	waitOn(t, conditionOf(resumed, func() bool {
+		return strings.Contains(rig.shown.String(), "in run item-21-r1, waits for its end") || len(rig.h.agents.seen()) > 1
+	}))
+	require.Len(t, rig.h.agents.seen(), 1, "no second agent starts beside the first one")
 
 	rig.free["21"]()
 	assert.Equal(t, runDone, rig.resumedState(t, "21", runDone, runFailed))
