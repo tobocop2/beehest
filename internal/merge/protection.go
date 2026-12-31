@@ -42,12 +42,12 @@ func (a *attempt) protected() *refusal {
 func RefuseBase(ctx context.Context, forge any, base, forgeName, again string) error {
 	reads, ok := forge.(Protections)
 	if !ok {
-		return unreadableBase(base, forgeName, nil).err()
+		return unreadableBase(base, forgeName, nil).then(again).err()
 	}
 
 	protection, err := reads.Protection(ctx, base)
 	if err != nil {
-		return unreadableBase(base, forgeName, err).err()
+		return unreadableBase(base, forgeName, err).then(again).err()
 	}
 
 	if refused := incomplete(base, protection, again); refused != nil {
@@ -66,6 +66,9 @@ func (r baseRefusal) Error() string { return string(r) }
 func (r *refusal) err() error {
 	return baseRefusal(strings.Join(slices.Concat(r.lines, r.detail), "\n"))
 }
+
+// then adds what to do next to the detail of the refusal.
+func (r *refusal) then(again string) *refusal { return r.detailed("        Then " + again + ".") }
 
 // incomplete refuses a base whose protection lacks a pull request rule or a required status. The refusal names the base, the missing pieces and the fix.
 func incomplete(base string, protection model.Protection, again string) *refusal {

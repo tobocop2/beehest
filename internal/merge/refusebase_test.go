@@ -37,9 +37,9 @@ func TestRefuseBase_NamesTheMissingRuleOrSaysWhyTheBaseWasNotRead(t *testing.T) 
 	}{
 		"no pull request rule": {baseRules{protection: model.Protection{RequiredStatuses: full.RequiredStatuses}}, []string{"does not require a pull request.", "then start the round again."}},
 		"no review status":     {baseRules{protection: model.Protection{PullRequest: true, RequiredStatuses: []string{model.ContextGate}}}, []string{"the base integration/s1 does not require " + model.ContextReview + "."}},
-		"a failed read":        {baseRules{err: errors.New("HTTP 502")}, []string{"cannot read the protection of the base integration/s1", "HTTP 502"}},
-		"no such ability":      {baseRules{err: model.ErrNoCapability}, []string{"the forge gitforge cannot read the protection"}},
-		"no such read":         {struct{}{}, []string{"the forge gitforge cannot read the protection"}},
+		"a failed read":        {baseRules{err: errors.New("HTTP 502")}, []string{"cannot read the protection of the base integration/s1", "HTTP 502", "Then start the round again."}},
+		"no such ability":      {baseRules{err: model.ErrNoCapability}, []string{"the forge gitforge cannot read the protection", "Then start the round again."}},
+		"no such read":         {struct{}{}, []string{"the forge gitforge cannot read the protection", "Then start the round again."}},
 	} {
 		err := refused(one.forge)
 		require.Error(t, err, name)

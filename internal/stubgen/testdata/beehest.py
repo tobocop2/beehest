@@ -1194,7 +1194,7 @@ class RoundPassResult:
 
 
 def round_pass(name: str = None) -> RoundPassResult:
-    """Read the pass of this run and the open runs of its round. Return round, number, id, held, seen, acked, posted and runs. It runs only in a round item. For a project with credentials, the first pass fails on a base branch that does not require a pull request and the statuses beehest/gate and beehest/review.
+    """Read the pass of this run and the open runs of its round. Return round, number, id, held, seen, acked, posted and runs. It runs only in a round item. For a project with a writer entry in credentials, the first pass fails on a base branch that does not require a pull request and the statuses beehest/gate and beehest/review.
 
     Args:
         name: the suffix of the name of the step in the record.
