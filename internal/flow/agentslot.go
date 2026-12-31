@@ -13,11 +13,12 @@ import (
 
 // agentSlot is the queue and the login of an agent. project, item and run name it, and pid is its process, 0 while the engine knows none. An agent that an
 // earlier engine left has no run.
-// started is true once the agent step runs its body, and stuck for an agent that was told to stop and did not stop within the stop limit.
+// started is true once the agent step runs its body, and stuck for an agent that was told to stop and did not stop within the stop limit. unproved is true
+// for a process that an earlier engine recorded and whose start time cannot be read, so it can also be another program.
 type agentSlot struct {
 	queue, login, project, item, run string
 	pid                              int
-	started, stuck                   bool
+	started, stuck, unproved         bool
 }
 
 // agentSlots holds the agents that this engine runs, also the ones whose step ended at the stop limit and gave its slot back to the queue of the library.
@@ -211,11 +212,14 @@ func (e *Engine) ceilingInAll(queue string) int {
 
 // named is the order to stop the process of the agent, with its number when the engine knows it.
 func (a agentSlot) named() string {
-	if a.pid == 0 {
+	switch {
+	case a.unproved:
+		return fmt.Sprintf("Look at process %d. If it is that agent, stop it", a.pid)
+	case a.pid == 0:
 		return "Stop the process of that agent"
+	default:
+		return fmt.Sprintf("Stop the process of that agent (process %d)", a.pid)
 	}
-
-	return fmt.Sprintf("Stop the process of that agent (process %d)", a.pid)
 }
 
 // who names the agent for a person.
@@ -225,6 +229,15 @@ func (a agentSlot) who() string {
 	}
 
 	return fmt.Sprintf("the agent of item %s in run %s", a.item, a.run)
+}
+
+// state says that the agent runs, or that beehest cannot tell.
+func (a agentSlot) state() string {
+	if a.unproved {
+		return fmt.Sprintf("process %d can be %s, and beehest cannot read its start time", a.pid, a.who())
+	}
+
+	return a.who() + " still runs"
 }
 
 // itemWait is the wait of an agent step for the end of another agent of its item: when it began, zero for no wait, and whether the terminal named it.
@@ -261,8 +274,8 @@ func (e *Engine) takeAgentSlot(ctx context.Context, in PhaseInput) (*agentSlot, 
 
 // tryAgentSlot is take with the limits of now. An agent of the item that an earlier engine left counts as an agent of the item.
 func (e *Engine) tryAgentSlot(ctx context.Context, slot *agentSlot) (taken bool, before *agentSlot) {
-	if pid := e.procs.leftOf(ctx, slot.project, slot.item); pid != 0 {
-		return false, &agentSlot{project: slot.project, item: slot.item, pid: pid}
+	if pid, state := e.procs.leftOf(ctx, slot.project, slot.item); state != leaderGone {
+		return false, &agentSlot{project: slot.project, item: slot.item, pid: pid, unproved: state == leaderUnknown}
 	}
 
 	return e.slots.take(slot, e.perLogin, e.limitInAll(slot.queue), e.ceilingInAll(slot.queue))
@@ -294,14 +307,14 @@ func (e *Engine) waitForItem(slot, before *agentSlot, wait *itemWait) error {
 	if !wait.told && waited >= limit/stopNoticePart {
 		wait.told = true
 
-		e.progress.say("%s still runs. The next agent step of the item, in run %s, waits for its end, for at most %s. %s to go on", before.who(), slot.run, limit, before.named())
+		e.progress.say("%s. The next agent step of the item, in run %s, waits for its end, for at most %s. %s to go on", before.state(), slot.run, limit, before.named())
 	}
 
 	if waited < limit {
 		return nil
 	}
 
-	return e.programRuns(slot.run, "%s still runs after a wait of %s, so this agent step does not start beside it. %s", before.who(), limit, before.named())
+	return e.programRuns(slot.run, "%s after a wait of %s, so this agent step does not start beside it. %s", before.state(), limit, before.named())
 }
 
 // agentReturn is how the body of an agent step ended.

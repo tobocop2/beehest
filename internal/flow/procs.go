@@ -183,19 +183,23 @@ func (r groupRow) leaderAt(started string, err error) leaderState {
 	}
 }
 
-// leftOf returns the process of an agent of the item that an earlier engine left and that did not provably end, and 0 for none.
-func (g *groups) leftOf(ctx context.Context, project, item string) int {
+// leftOf returns the process of an agent of the item that an earlier engine left and that did not provably end, with its state, and leaderGone for none.
+func (g *groups) leftOf(ctx context.Context, project, item string) (int, leaderState) {
 	g.mu.Lock()
 	rows := slices.Clone(g.rows)
 	g.mu.Unlock()
 
 	for _, row := range rows {
-		if row.attempt == nil && row.project == project && row.item == item && row.leader(ctx) != leaderGone {
-			return row.pgid
+		if row.attempt != nil || row.project != project || row.item != item {
+			continue
+		}
+
+		if state := row.leader(ctx); state != leaderGone {
+			return row.pgid, state
 		}
 	}
 
-	return 0
+	return 0, leaderGone
 }
 
 // write replaces the file with the rows in memory.

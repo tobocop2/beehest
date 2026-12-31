@@ -77,6 +77,21 @@ func TestPhase_AStepBehindAnAgentOfItsItemWaitsForAtMostTheStopLimitAndSaysSo(t 
 	assert.Equal(t, 1, heldAgents(engine), "the refused step holds no slot")
 }
 
+// A process that nothing proves is not called an agent that runs: the texts say that beehest cannot tell, and ask for a look before a stop.
+func TestPhase_AStepBehindALeftProcessWithNoStartTimeSaysThatBeehestCannotTell(t *testing.T) {
+	t.Parallel()
+
+	_, engine, shown := itemWaiter(t)
+	slot := &agentSlot{project: testProject, item: "21", run: "item-21-r1"}
+	left := &agentSlot{project: testProject, item: "21", pid: 4242, unproved: true}
+
+	err := engine.waitBehind(slot, left, &itemWait{since: time.Now().Add(-time.Hour)})
+
+	require.ErrorIs(t, err, errProgramRuns)
+	require.ErrorContains(t, err, "process 4242 can be an agent of item 21 that an earlier start of beehest left, and beehest cannot read its start time after a wait of 300ms, so this agent step does not start beside it. Look at process 4242. If it is that agent, stop it")
+	assert.Contains(t, shown.String(), "process 4242 can be an agent of item 21 that an earlier start of beehest left, and beehest cannot read its start time. The next agent step of the item, in run item-21-r1, waits for its end, for at most 300ms. Look at process 4242. If it is that agent, stop it to go on")
+}
+
 // A step that waited behind an agent of its item, and then for a place, has the whole stop limit again behind the next agent of its item.
 func TestPhase_AWaitForAPlaceEndsTheWaitBehindAnAgentOfTheItem(t *testing.T) {
 	t.Parallel()
@@ -143,10 +158,11 @@ func TestGroups_LeftOfNamesOnlyAnAgentOfTheItemThatDidNotProvablyEnd(t *testing.
 	ended.pgid, ended.started = gone, goneStart
 
 	for name, c := range map[string]struct {
-		row  groupRow
-		want int
+		row   groupRow
+		want  int
+		state leaderState
 	}{
-		"it runs":                           {row: left, want: pid},
+		"it runs":                           {row: left, want: pid, state: leaderRuns},
 		"another program has its number":    {row: reused},
 		"it ended and its group has a rest": {row: ended},
 		"it is an agent of this engine":     {row: running},
@@ -154,7 +170,10 @@ func TestGroups_LeftOfNamesOnlyAnAgentOfTheItemThatDidNotProvablyEnd(t *testing.
 		g := newGroups(t)
 		g.rows = []groupRow{c.row}
 
-		assert.Equal(t, c.want, g.leftOf(t.Context(), testProject, "21"), name)
+		found, state := g.leftOf(t.Context(), testProject, "21")
+
+		assert.Equal(t, c.want, found, name)
+		assert.Equal(t, c.state, state, name)
 	}
 
 	assert.True(t, alive(pid), "the look stops nothing")
@@ -222,7 +241,9 @@ func TestGroups_AKillThatCannotProveTheEndOfAnAgentKeepsItsRecord(t *testing.T) 
 	assert.Equal(t, []groupRow{row}, next.rows, "the start keeps the record")
 
 	requireDies(t, other)
-	assert.Zero(t, next.leftOf(t.Context(), testProject, "21"), "the process ended, so the item is free")
+
+	_, state := next.leftOf(t.Context(), testProject, "21")
+	assert.Equal(t, leaderGone, state, "the process ended, so the item is free")
 
 	last := &groups{path: g.path}
 	_, err = last.reap(context.Background())
