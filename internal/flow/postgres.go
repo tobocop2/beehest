@@ -29,7 +29,8 @@ const (
 	noTransactionLimit = `transaction_timeout=0`
 	// tryMigrationLock takes the lock until the transaction ends, or answers false at once. A statement that waited for the lock would hold the snapshot that the index build of the holder waits for.
 	tryMigrationLock = `SELECT pg_try_advisory_xact_lock(`
-	// noIndexWork ends the try: the answer is yes only while no index of the library is built or dropped. The server goes on with such a statement after its
+	// noIndexWork ends the try: the answer is yes only while it sees no index of the library being built or dropped. It does not see a build of another role that it
+	// has no right to read, or one of a dead command that still waits for the lock on its table. The server goes on with such a statement after its
 	// command died, and the migration of the next command would drop the index under it. The progress view lists a build from before its index exists.
 	// A drop has no such view: it holds this lock on the index, which VACUUM and ANALYZE take on tables only.
 	noIndexWork = `) AND NOT EXISTS (SELECT FROM pg_stat_progress_create_index p JOIN pg_class c ON c.oid = p.relid JOIN pg_namespace n ON n.oid = c.relnamespace ` +
