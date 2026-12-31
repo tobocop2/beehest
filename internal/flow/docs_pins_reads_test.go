@@ -165,6 +165,12 @@ func readPins() []docPin {
 			"TestAgentStep_OnlySubagentsTrueLetsTheAgentStartSubagents", "TestLaunch_AStepThatMayStartNoSubagentHasOneListOfDeniedTools",
 		}},
 		{"keyword agent.label", "It never changes what the step does.", []string{"TestAgentStep_ALabelChangesNoFieldOfTheRequestOfTheAgent", "TestAgent_AReadOnlyStepRunsOnTheReviewQueue"}},
+		{"keyword agent.output_check", "A reason refuses the output file, so the next try corrects it.", []string{
+			"TestOutputCheck_AReasonRefusesTheFileAndTheNextTryCorrectsIt", "TestOutputCheck_WithNoTryLeftTheRunFailsWithTheReason",
+		}},
+		{"keyword agent.output_check", "It calls no builtin but struct.", []string{
+			"TestOutputCheck_ACheckThatCannotJudgeFailsTheStepWithNoOtherTry", "TestOutputCheck_ACheckMayBuildAStruct",
+		}},
 		{"keyword agent.max_context_percent", "the share of the context window from 0 to 100 at which the step stops.", []string{
 			"TestRunner_AContextFigureExactlyAtTheLimitStopsTheRun", "TestAgentStep_AContextLimitThatTheRunComputesOutsideZeroToOneHundredIsRefusedBeforeTheAgentStarts",
 		}},

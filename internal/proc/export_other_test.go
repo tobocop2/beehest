@@ -3,6 +3,7 @@
 package proc
 
 import (
+	"context"
 	"os"
 	"syscall"
 
@@ -11,7 +12,7 @@ import (
 
 // WithCount returns r with a count of the processes of the user that tests supply.
 func WithCount(r ExecRunner, count func() (int, error)) ExecRunner {
-	r.hooks.count = count
+	r.hooks.count = func(context.Context) (int, error) { return count() }
 
 	return r
 }

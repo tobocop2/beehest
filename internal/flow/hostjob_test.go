@@ -241,7 +241,7 @@ func (l lapsingSubmitJobs) Submit(ctx context.Context, request CommandRequest) (
 	return job, err
 }
 
-func TestHostJob_AWaitAfterTheLeaseLapsedWithNoTickWaitsForNothing(t *testing.T) {
+func TestHostJob_AWaitAfterTheLeaseLapsedWithNoTickStillWaitsForTheJob(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
@@ -256,7 +256,7 @@ func TestHostJob_AWaitAfterTheLeaseLapsedWithNoTickWaitsForNothing(t *testing.T)
 
 	require.ErrorIs(t, err, errClaimLost)
 	assert.Equal(t, []string{"x"}, jobs.submits, "the submit ran before the lease lapsed, so the job exists")
-	assert.Empty(t, jobs.awaits, "the wait runs under the claim of the run, so a run that lost it waits for no job")
+	assert.Equal(t, []model.JobID{"job-1"}, jobs.awaits, "the wait asks no claim: the job goes on, so the call still reads its end")
 }
 
 func TestSplitsHostJob_OnlyACallWithAHostAndACommandsRunnerSplits(t *testing.T) {

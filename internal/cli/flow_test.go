@@ -510,6 +510,8 @@ type flowRig struct {
 	subagentsEdit bool
 	// interruptIgnored is what the command line gets when SIGINT was ignored at the start.
 	interruptIgnored bool
+	// hangupStops is what the command line gets when SIGHUP was not ignored at the start.
+	hangupStops bool
 }
 
 func newRig(t *testing.T) *flowRig {
@@ -587,9 +589,28 @@ func (rig *flowRig) execute(ctx context.Context, args ...string) (int, string, s
 		registered = cardsRegistry()
 	}
 
-	code := cli.Execute(ctx, append(args, "--config", rig.dir), cli.BuildInfo{Modules: modules(), Registry: registered, Version: "v9", Flow: rig.factory(), InterruptIgnored: rig.interruptIgnored}, rig.env, &stdout, &stderr)
+	code := cli.Execute(ctx, append(args, "--config", rig.dir), cli.BuildInfo{Modules: modules(), Registry: registered, Version: "v9", Flow: rig.factory(), InterruptIgnored: rig.interruptIgnored, HangupStops: rig.hangupStops}, rig.env, &stdout, &stderr)
 
 	return code, stdout.String(), stderr.String()
+}
+
+// The first client of a run can wait for another command before the database opens, and it has a place to say so.
+func TestRun_TheFirstClientOfARunWritesItsWaitToTheErrorOutput(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.clientOf = func() error {
+		if rig.options.Progress != nil {
+			_, err := io.WriteString(rig.options.Progress, "a line of the client\n")
+			assert.NoError(t, err)
+		}
+
+		return errFake
+	}
+
+	_, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	assert.Contains(t, stderr, "a line of the client")
 }
 
 func TestRun_ASentBackItemSaysItWentBackToDraft(t *testing.T) {

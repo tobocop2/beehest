@@ -51,6 +51,7 @@ agent(prompt, model)
 | `subagents` | bool |  | `False` | true when the agent may start subagents. False takes the subagent tools of the agent CLI away. |
 | `at` | text |  |  | the head that a pr_fetch of this run returned. The step runs in a read-only checkout of the pull request at that commit. Any other commit is refused, and so is a step that may edit. After a pr_fetch, a call with edits = False needs at. An empty text reads the item folder. |
 | `sole_output` | text |  |  | the name in outputs that may stand alone. When the agent writes a text in it that is not blank, it may leave out the other outputs, and each one it left out is an empty text. |
+| `output_check` | any |  |  | a function of one argument, the result of the step. It returns an empty text for good outputs, else what is wrong with them. A reason refuses the output file, so the next try corrects it. It calls no builtin but struct. |
 
 Returns: `text`, `session`, `transcript`, `head_sha`, `violations`, `stop`, `cost_usd`, `cost_estimated`, `cost_unknown`, `input_tokens`, `cached_input_tokens`, `output_tokens`, `reasoning_tokens`, `rewrote`, `committed`, `skills`, `commit_subject`, `commit_body`, `uncommitted`.
 

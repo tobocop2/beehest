@@ -626,7 +626,7 @@ func newProcEngine(t *testing.T, agents agents) *Engine {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, held.Close()) })
 
-	engine := &Engine{ctx: runningEngine{}, deps: Deps{Agents: agents, Trees: fakeTrees{}}, procs: newGroups(t), logger: newLogger(io.Discard, runRedactor(nil)), ledger: held}
+	engine := &Engine{ctx: runningEngine{}, deps: Deps{Agents: agents, Trees: fakeTrees{}}, procs: newGroups(t), logger: newLogger(io.Discard, runRedactor(nil)), ledger: held, perLogin: 8, maxConcurrent: 8, maxReviewConcurrent: 8}
 	holdClaim(engine, procRun, claimHold{renewed: time.Now()})
 
 	return engine
@@ -639,7 +639,33 @@ func runAgentOf(ctx context.Context, engine *Engine, in PhaseInput) (PhaseOutput
 		return PhaseOutput{}, err
 	}
 
-	return engine.runAgent(ctx, claim, holder, in, nil)
+	slot, err := engine.takeAgentSlot(ctx, in)
+	if err != nil {
+		return PhaseOutput{}, err
+	}
+
+	defer engine.slots.leaveUnstarted(slot)
+
+	return engine.runAgent(ctx, claim, holder, slot, in, nil)
+}
+
+// The slot of a running agent holds its process number.
+func TestRunAgent_TheSlotOfARunningAgentHoldsItsProcess(t *testing.T) {
+	t.Parallel()
+
+	agents := blockingAgents{pid: make(chan int, 1), proceed: make(chan struct{})}
+	engine := newProcEngine(t, agents)
+	done := make(chan error, 1)
+
+	go func() {
+		_, err := runAgentOf(t.Context(), engine, PhaseInput{Run: procRun, Item: testItem})
+		done <- err
+	}()
+
+	pid := receive(t, agents.pid)
+	assert.Equal(t, []int{pid}, slotProcesses(engine))
+	close(agents.proceed)
+	require.NoError(t, receive(t, done))
 }
 
 func TestRunAgent_AGroupDiesWhenThePhaseIsCancelled(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -55,6 +56,7 @@ func e2eReal() {
 	// The umask is open, so a file is private only when the code asks for it. main sets privateUmask, and this proves the explicit mode under it.
 	syscall.Umask(0)
 
+	hangupStops := !signal.Ignored(syscall.SIGHUP)
 	ctx, stop, interruptIgnored := stopContext()
 	env := config.ProcessEnv()
 	idle := func(context.Context, model.Runner) model.Reading { return model.Known(model.Usage{}) }
@@ -66,7 +68,7 @@ func e2eReal() {
 	e2eRecordRun(os.Args[1:])
 
 	info := buildInfo(env, e2eVersion, factory)
-	info.InterruptIgnored = interruptIgnored
+	info.InterruptIgnored, info.HangupStops = interruptIgnored, hangupStops
 	code := cli.Execute(ctx, os.Args[1:], info, env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)

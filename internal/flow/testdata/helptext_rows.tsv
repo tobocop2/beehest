@@ -81,6 +81,7 @@ keyword agent.max_budget_usd	3ce1d03106c72af7
 keyword agent.max_context_percent	c28f767b0ccfe081
 keyword agent.model	c89ed53201ddecd2
 keyword agent.name	f5bacb57f71de6ea
+keyword agent.output_check	89ddbd4691c39566
 keyword agent.output_tries	dc37657a4ccbf3f4
 keyword agent.outputs	c7ce00e130425122
 keyword agent.pin	ebe15789ae1187d5
