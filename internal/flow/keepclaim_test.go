@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestResumeClaim_AMoveThatCannotReopenAJobGivesTheClaimBack takes away the jobs of a failed run, so the move stops before its rewind.
+// TestResumeClaim_AMoveThatCannotReopenAJobGivesTheClaimBack refuses the read of the jobs of a failed run. A move that went on would open the run again with a job that is still canceled.
 func TestResumeClaim_AMoveThatCannotReopenAJobGivesTheClaimBack(t *testing.T) {
 	t.Parallel()
 
@@ -22,21 +22,10 @@ func TestResumeClaim_AMoveThatCannotReopenAJobGivesTheClaimBack(t *testing.T) {
 	_, err := engine.Run(testItem, testProject)
 	require.ErrorContains(t, err, errFake.Error())
 
-	steps, err := dbos.GetWorkflowSteps(client.flow, testRun)
-	require.NoError(t, err)
+	last := run{Status: storedRun(t, client, testRun)}
+	client.flow = &refusedReads{Client: client.flow, in: "reopenCanceledPhases"}
 
-	var jobs []string
-
-	for _, step := range steps {
-		if step.ChildWorkflowID != "" {
-			jobs = append(jobs, step.ChildWorkflowID)
-		}
-	}
-
-	require.NotEmpty(t, jobs)
-	require.NoError(t, dbos.DeleteWorkflows(client.flow, jobs))
-
-	require.ErrorIs(t, client.reopenHeld(testItem, run{Status: storedRun(t, client, testRun)}), errNoRow)
+	require.ErrorIs(t, client.reopenHeld(testItem, last), errSpy)
 	assert.Equal(t, dbos.WorkflowStatusError, storedRun(t, client, testRun).Status, "the run stays as it ended")
 	assert.Equal(t, []string{"owner-12", "owner-12#2"}, h.life.releasedBy())
 }
