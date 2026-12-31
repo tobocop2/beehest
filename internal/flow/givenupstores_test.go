@@ -18,11 +18,14 @@ import (
 	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
-// failingRunsRead fails each read that asks whether a later run took the place of a given-up one. No count of reads picks it.
-type failingRunsRead struct{ dbos.Context }
+// failingRunsRead fails each read of runs that the function with the suffix from makes. No count of reads picks it.
+type failingRunsRead struct {
+	dbos.Context
+	from string
+}
 
 func (f failingRunsRead) ListWorkflows(_ dbos.Client, opts ...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) {
-	if calledFrom("flow.replaced") {
+	if calledFrom(f.from) {
 		return nil, errors.New("the store failed")
 	}
 

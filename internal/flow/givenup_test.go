@@ -379,6 +379,27 @@ func TestGivenUp_AStoreOrALedgerThatFailsIsLoggedAndTheNextLookRecords(t *testin
 			require.NoError(t, engine.Shutdown(t.Context()))
 		})
 	}
+
+	t.Run("the run under the lock", func(t *testing.T) {
+		t.Parallel()
+
+		var logged bytes.Buffer
+
+		h := noticeHarness(t)
+		engine := unrecorded(t, h, &logged)
+		whole := engine.ctx
+		engine.ctx = failingRunsRead{Context: whole, from: "flow.(*Engine).workflowRow"}
+
+		assert.Empty(t, recordedRows(t, engine))
+		assert.Contains(t, logged.String(), "read the workflow "+testRun)
+		assert.Empty(t, h.life.releasedBy(), "a run that cannot be read again keeps its claim")
+
+		engine.ctx = whole
+
+		assert.Equal(t, []string{testRun}, recordedRows(t, engine))
+		assert.NotEmpty(t, h.life.releasedBy())
+		require.NoError(t, engine.Shutdown(t.Context()))
+	})
 }
 
 func TestGivenUp_ALedgerThatFailsLeavesTheGiveUpForTheNextLook(t *testing.T) {
@@ -422,7 +443,7 @@ func TestGivenUp_ARunWhoseItemCannotBeListedIsLeftForTheNextLook(t *testing.T) {
 	h := noticeHarness(t)
 	engine := unrecorded(t, h, &logged)
 	whole := engine.ctx
-	engine.ctx = failingRunsRead{Context: whole}
+	engine.ctx = failingRunsRead{Context: whole, from: "flow.replaced"}
 
 	assert.Empty(t, recordedRows(t, engine))
 
