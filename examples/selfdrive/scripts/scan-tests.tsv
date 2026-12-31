@@ -1,6 +1,6 @@
 ./cmd/beehest	TestCore_NoCoreTestReadsTheExamplesFolder|TestExamplesReaders_.*|TestAllowedExampleConstants_.*|TestMakefile_.*|TestGremlinsConfig_.*|TestServeDocs_.*|TestTree_HoldsNoNameOfTheMethod|TestChatCommands_.*|TestOpenCodeCommands_FolderIsSound|TestPlugin_.*|TestMerge_TheValuesRowTheExampleHoldsEverySettingAndNoIdentity|TestCI_NoFlowShardIsPlannedNearTheGoTestTimeout
 ./examples/remediation/tools/remedy	TestWorkflow_Every.*
-./exampletest	TestScripts_NoSQLValueIsInDoubleQuotes|TestRestartText_.*|TestGitTexts_.*
+./exampletest	TestScripts_NoSQLValueIsInDoubleQuotes|TestRestartText_.*|TestGitTexts_.*|TestExampleFolders_HoldNoTestFile
 ./exampletest/config	TestLoadFolder_.*
 ./exampletest/local	TestLocalExample_HoldsNoMethodWord
 ./exampletest/remediation	TestConformance_.*|TestPrompts_.*
