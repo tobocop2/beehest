@@ -148,9 +148,8 @@ func (s *script) startPass(ctx context.Context, key string) (passRead, error) {
 	}
 
 	_, base := model.SplitKey(key)
-	again := fmt.Sprintf("run `beehest resume %s` and then `beehest run %s`", s.in.Item, s.in.Item)
 
-	return read, s.e.deps.Rounds.BaseRules(ctx, s.in.Project, base, again)
+	return read, s.e.deps.Rounds.BaseRules(ctx, s.in.Project, base, resumeThenRun(s.in.Item, s.in.Project))
 }
 
 // readPass reads the round of the run, the state that its pass carries and the running items of the round. A run that is no pass is pass 0 of the open round.
