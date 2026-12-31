@@ -96,8 +96,8 @@ func ExpectStart(unit string) (started func() bool, err error) {
 func ScopeAdvice() string { return probeAdvice(busEnv(), "set agents.reap_leftovers = False") }
 
 // scopedCommand returns a command for binary that runs in its own process group, inside a new systemd user scope named unit. A cap of tree above zero sets TasksMax to the cap plus one.
-// The kernel counts the tasks of that control group alone, so other programs of the user do not use the cap. A canceled context stops the scope, which kills every process in it,
-// also one that left the process group with setsid. If the scope cannot start, the call fails and the command does not run: a cap that counts the wrong thing is refused.
+// The kernel counts the tasks of that control group alone, so other programs of the user do not use the cap. A canceled context kills the process group and then stops the scope, which
+// kills every process in it, also one that left the process group with setsid. If the scope cannot start, the call fails and the command does not run: a cap that counts the wrong thing is refused.
 // The runner uses it for a step that sets a cap or asks to reap. An agent run and the enforcers of the sandbox use Scope, and a job on another host takes no scope.
 func (h platformHooks) scopedCommand(ctx context.Context, binary string, args []string, dir string, tree Tree, unit string) (*exec.Cmd, error) {
 	expands, err := h.probe(ctx, tree.MaxNewProcesses > 0)
@@ -165,12 +165,9 @@ func (h platformHooks) cancelScope(ctx context.Context, cmd *exec.Cmd, unit stri
 }
 
 // scopeArgs returns the arguments of systemd-run: the scope with its cap when the tree has one, then the command. A command with its own environment starts through env, so that no variable
-// of this process reaches it, also none that systemd-run itself needs. expands is true for a systemd-run that expands the words of the command.
+// of this process reaches it, also none that systemd-run itself needs. A command with the environment of this process inherits it, so that no value of it shows in an argument list. expands is true for a systemd-run that expands the words of the command.
 func scopeArgs(expands bool, unit, binary string, args []string, tree Tree) []string {
-	inner := append([]string{binary}, args...)
-	if tree.Env != nil {
-		inner = append(append([]string{envBinary, "-i"}, tree.Env...), inner...)
-	}
+	inner := inEnvironment(tree.Env, append([]string{binary}, args...))
 
 	if tree.mark != "" {
 		inner = append([]string{"/bin/sh", "-c", markScript, tree.mark}, inner...)
@@ -186,6 +183,29 @@ func scopeArgs(expands bool, unit, binary string, args []string, tree Tree) []st
 	}
 
 	return append(append(head, "--"), inner...)
+}
+
+// inEnvironment returns the words of a command with its environment env. A nil env is the environment of this process, which the scope inherits.
+func inEnvironment(env, command []string) []string {
+	if env == nil {
+		return append(ownInvocation(), command...)
+	}
+
+	return append(append([]string{envBinary, "-i"}, env...), command...)
+}
+
+// invocationVar is the one variable that systemd-run replaces in the environment of a scope.
+const invocationVar = "INVOCATION_ID"
+
+// ownInvocation returns the words that give the command of a scope the invocation ID of this process, or none when this process has none.
+func ownInvocation() []string {
+	for _, pair := range (&exec.Cmd{}).Environ() {
+		if strings.HasPrefix(pair, invocationVar+"=") {
+			return []string{envBinary, pair}
+		}
+	}
+
+	return []string{envBinary, "-u", invocationVar}
 }
 
 // busEnv is the environment that systemd-run needs to reach the user manager.

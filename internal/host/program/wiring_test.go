@@ -148,16 +148,33 @@ func TestLocalRunner_RunsAProgramWithTheEnvironmentOfTheProcessAndGitWithTheHook
 	repo := t.TempDir()
 	initRepo(t, repo)
 
-	runner := LocalRunner(func(string) bool { return true }, gitexec.NewRepositories(t.TempDir(), gitexectest.Guard()))
+	runner := LocalRunner(func(string) bool { return true }, gitexec.NewRepositories(t.TempDir(), gitexectest.Guard()), nil)
 
 	assert.Equal(t, proc.ExecRunner{Binary: "sh", Dir: "/tree", Timeout: time.Second, Job: true}, runner("p", "sh", "/tree", time.Second), "a program that is not git runs as it is")
 
 	pinned := runner("p", "git", repo, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
 	require.ErrorIs(t, pinned.SetupErr, gitexec.ErrUnknownRepository, "a project with a repository runs git only in a clone of its repositories")
 
-	plain := LocalRunner(func(string) bool { return false }, gitexec.NewRepositories(t.TempDir(), gitexectest.Guard()))("p", "git", repo, 0).Run(t.Context(), []string{"rev-parse", "--is-inside-work-tree"})
+	plain := LocalRunner(func(string) bool { return false }, gitexec.NewRepositories(t.TempDir(), gitexectest.Guard()), nil)("p", "git", repo, 0).Run(t.Context(), []string{"rev-parse", "--is-inside-work-tree"})
 	require.NoError(t, plain.SetupErr)
 	assert.Equal(t, "true", strings.TrimSpace(plain.Stdout), "a project with no repository runs git in its own folder")
+}
+
+func TestNew_TheLocalRunnerReapsOnlyWhenAStepRunsInAScope(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		scoped func() bool
+		want   bool
+	}{
+		"a scope starts":  {func() bool { return true }, true},
+		"no scope starts": {func() bool { return false }, false},
+		"none is given":   {nil, false},
+	} {
+		got := New(emptyConfig(), Wiring{Scoped: tc.scoped}).Local("p", "sh", "/tree", time.Second)
+
+		assert.Equal(t, proc.ExecRunner{Binary: "sh", Dir: "/tree", Timeout: time.Second, Job: true, Reap: tc.want}, got, name)
+	}
 }
 
 func TestNew_BuildsTheProgramsOverTheWiring(t *testing.T) {

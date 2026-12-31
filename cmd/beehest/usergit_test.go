@@ -99,7 +99,7 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 	trees := newWorktrees(projects, flow.Options{StateDir: evaluated(t, t.TempDir())}, nil, nil, gitexectest.Guard())
 	built := func(model.Project) (forge.Forge, error) { return fileForge{dir: t.TempDir()}, nil }
 	pushes := pushing(pulls{projects: projects, forge: built, trees: trees})
-	runs := program.Programs{Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos, gitexectest.Guard()))}
+	runs := program.Programs{Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos, gitexectest.Guard()), nil)}
 
 	ran := plantedFsmonitor(t)
 

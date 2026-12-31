@@ -26,7 +26,7 @@ func TestSkyRunners_ALaunchKeepsTheEndOfALongLogAndFailsNoCallForIt(t *testing.T
 func TestProjectGate_AGateAndAGateJobOverTheLimitWithNoSandboxKeepTheirExitCode(t *testing.T) {
 	t.Parallel()
 
-	gate := projectGate{projects: localProject(), programs: program.Programs{Local: program.LocalRunner(nil, gitexec.Repositories{})}, timeout: time.Minute}
+	gate := projectGate{projects: localProject(), programs: program.Programs{Local: program.LocalRunner(nil, gitexec.Repositories{}, nil)}, timeout: time.Minute}
 
 	for _, code := range []int{0, 3} {
 		command := "head -c 17000000 /dev/zero; exit " + strconv.Itoa(code)

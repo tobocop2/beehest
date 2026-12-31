@@ -3,6 +3,7 @@
 package proc_test
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -414,4 +415,46 @@ func TestExecRunner_ACanceledStepWhoseScopeStopFailsKillsAGrandchildInItsProcess
 	assert.Equal(t, 130, done.ExitCode)
 	assert.Eventually(t, func() bool { return len(markedPids(t.Context(), mark)) == 0 }, 5*time.Second, 100*time.Millisecond,
 		"a grandchild in the process group of the step is still alive: the group kill did not run after the failed stop")
+}
+
+func TestExecRunner_AReapedStepWithNoEnvironmentOfItsOwnPutsNoValueInTheArguments(t *testing.T) {
+	t.Setenv("P2B_SECRET", "s3cr3t-of-the-engine")
+
+	fakes := newScopeFakes(t)
+	done := fakes.runner(proc.ExecRunner{Binary: "sh", Reap: true}).Run(t.Context(), []string{"-c", "echo \"$P2B_SECRET\""})
+
+	require.NoError(t, done.SetupErr)
+	assert.Equal(t, "s3cr3t-of-the-engine\n", done.Stdout, "the step inherits the environment")
+	assert.NotContains(t, strings.Join(lines(t, fakes.runLog), "\n"), "s3cr3t-of-the-engine")
+}
+
+func TestExecRunner_AReapedStepGetsTheVariablesThatItAdds(t *testing.T) {
+	t.Parallel()
+
+	fakes := newScopeFakes(t)
+	done := fakes.runner(proc.ExecRunner{Binary: "sh", Reap: true, Env: []string{"P2B_ADDED=of-the-step"}}).Run(t.Context(), []string{"-c", "echo \"$P2B_ADDED\""})
+
+	require.NoError(t, done.SetupErr)
+	assert.Equal(t, "of-the-step\n", done.Stdout)
+}
+
+func TestExecRunner_AReapedStepKeepsTheInvocationIDOfTheEngine(t *testing.T) {
+	for name, caller := range map[string]string{"one": "of-the-engine", "none": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("INVOCATION_ID", caller)
+
+			if caller == "" {
+				require.NoError(t, os.Unsetenv("INVOCATION_ID"))
+			}
+
+			fakes := newScopeFakes(t)
+			// systemd-run gives each scope an invocation ID of its own.
+			require.NoError(t, exectest.Write(fakes.run, "#!/bin/sh\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nINVOCATION_ID=of-the-scope exec \"$@\"\n"))
+
+			done := fakes.runner(proc.ExecRunner{Binary: "sh", Reap: true}).Run(t.Context(), []string{"-c", "echo \"${INVOCATION_ID-unset}\""})
+
+			require.NoError(t, done.SetupErr)
+			assert.Equal(t, cmp.Or(caller, "unset")+"\n", done.Stdout)
+		})
+	}
 }
