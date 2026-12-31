@@ -106,3 +106,31 @@ func TestDatabase_NamedKeepsTheServerAndTheRoleAndChangesTheDatabaseOnly(t *test
 func addressOf(scheme string, user *url.Userinfo, host, path, query string) string {
 	return (&url.URL{Scheme: scheme, User: user, Host: host, Path: path, RawQuery: query}).String()
 }
+
+func TestDatabase_AnAddressWithOneMoreSettingKeepsTheOthersAndTheLastValueWins(t *testing.T) {
+	t.Parallel()
+
+	for name, query := range map[string]string{"no query": "", "a query": "application_name=mine", "the setting already": "transaction_timeout=5s"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			database := postgresAt(t, "one", query)
+
+			longer, err := config.ParseDatabase(database.URLWith("transaction_timeout=0"))
+			require.NoError(t, err)
+
+			setup, err := longer.Connection()
+			require.NoError(t, err)
+
+			before, err := database.Connection()
+			require.NoError(t, err)
+
+			before.RuntimeParams["transaction_timeout"] = "0"
+
+			assert.Equal(t, before.RuntimeParams, setup.RuntimeParams)
+			assert.Equal(t, before.Password, setup.Password)
+		})
+	}
+
+	assert.Empty(t, config.Database{}.URLWith("transaction_timeout=0"))
+}

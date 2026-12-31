@@ -20,8 +20,13 @@ const (
 	// It is not the key of the stores: an opener waits for that lock inside a statement, and an index build of the library waits for every such statement.
 	migrationLockKey = 4_131_306
 	// openMigrationTurn begins the transaction of one try. It is read committed, so between two statements it holds no snapshot that an index build waits for,
-	// and no idle limit of the server ends it while the tables are made.
-	openMigrationTurn = `BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL idle_in_transaction_session_timeout = 0`
+	// and no idle limit and no transaction limit of the server ends it while the tables are made.
+	openMigrationTurn = `BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL idle_in_transaction_session_timeout = 0; ` + unlimitTransaction
+	// unlimitTransaction turns the transaction limit off until the transaction ends, and answers whether the server sets one for this role in this database.
+	// A server before Postgres 17 has no such limit, and there it changes nothing and gives no row.
+	unlimitTransaction = `SELECT reset_val <> '0', set_config(name, '0', true) FROM pg_settings WHERE name = 'transaction_timeout'`
+	// noTransactionLimit is the setting of an address whose connections have no transaction limit.
+	noTransactionLimit = `transaction_timeout=0`
 	// tryMigrationLock takes the lock until the transaction ends, or answers false at once. A statement that waited for the lock would hold the snapshot that the index build of the holder waits for.
 	tryMigrationLock = `SELECT pg_try_advisory_xact_lock(`
 	// noIndexWork ends the try: the answer is yes only while no index of the library is built or dropped. The server goes on with such a statement after its
@@ -105,49 +110,58 @@ func sharedPool(ctx context.Context, database config.Database, logger *slog.Logg
 
 // migrateInTurn migrates the tables of the workflow library while no other process does: the library takes no lock between processes.
 func migrateInTurn(ctx context.Context, pool *pgxpool.Pool, database config.Database, logger *slog.Logger, terminal io.Writer) error {
-	turn, err := takeMigrationTurn(ctx, pool, terminal)
+	turn, limited, err := takeMigrationTurn(ctx, pool, terminal)
 	if err != nil {
 		return err
 	}
 
 	defer endMigrationTurn(ctx, turn)
 
-	return dbos.Migrate(ctx, database.URL(), dbos.WithMigrateLogger(logger))
+	// The library connects by itself, and only the address reaches its connections. They end with the migration.
+	address := database.URL()
+	if limited {
+		address = database.URLWith(noTransactionLimit)
+	}
+
+	return dbos.Migrate(ctx, address, dbos.WithMigrateLogger(logger))
 }
 
 // takeMigrationTurn waits for the migration lock and returns the connection that holds it. The server frees the lock when the connection ends.
+// It also reports whether the server limits the time of a transaction.
 // The connection takes the settings of the pool: the address can hold settings of a pool, and a server refuses a connection that sends them.
-func takeMigrationTurn(ctx context.Context, pool *pgxpool.Pool, terminal io.Writer) (*pgx.Conn, error) {
+func takeMigrationTurn(ctx context.Context, pool *pgxpool.Pool, terminal io.Writer) (*pgx.Conn, bool, error) {
 	turn, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
+	var limited bool
+
 	if _, err = turn.Exec(ctx, freeWhenDead); err == nil {
-		err = waitForTurn(ctx, turn, terminal)
+		limited, err = waitForTurn(ctx, turn, terminal)
 	}
 
 	if err != nil {
 		endMigrationTurn(ctx, turn)
 
-		return nil, err
+		return nil, false, err
 	}
 
-	return turn, nil
+	return turn, limited, nil
 }
 
 // waitForTurn tries for the lock until it gets it. A wait that lasts is said once on terminal, which can be nil.
-func waitForTurn(ctx context.Context, turn *pgx.Conn, terminal io.Writer) error {
+func waitForTurn(ctx context.Context, turn *pgx.Conn, terminal io.Writer) (bool, error) {
 	said, notice := terminal == nil, time.Now().Add(migrationNotice)
 
 	for waited := false; ; waited = true {
-		mine, err := tryTurn(ctx, turn)
+		mine, limited, err := tryTurn(ctx, turn)
 
 		switch {
 		case err != nil && waited && ctx.Err() != nil:
-			return fmt.Errorf("stopped while it waited for %s: %w", migrationBlocker, err)
+			return false, fmt.Errorf("stopped while it waited for %s: %w", migrationBlocker, err)
 		case err != nil || mine:
-			return err
+			return limited, err
 		case !said && time.Now().After(notice):
 			// A failed write to the terminal does not stop the command.
 			_, _ = fmt.Fprintln(terminal, "waiting for "+migrationBlocker)
@@ -161,18 +175,22 @@ func waitForTurn(ctx context.Context, turn *pgx.Conn, terminal io.Writer) error 
 
 // tryTurn asks for the lock once, in a transaction of its own. An index build that sees the snapshot of a try waits for the end of that transaction,
 // so a command that got no lock ends it at once. The query is a plain one: a prepared one keeps its snapshot until the transaction ends.
-func tryTurn(ctx context.Context, turn *pgx.Conn) (bool, error) {
+func tryTurn(ctx context.Context, turn *pgx.Conn) (mine, limited bool, err error) {
 	results, err := turn.PgConn().Exec(ctx, openMigrationTurn+"; "+tryMigrationLock+strconv.Itoa(migrationLockKey)+noIndexWork).ReadAll()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 
-	mine := string(results[len(results)-1].Rows[0][0]) == "t"
+	// The last two answers are the ones of unlimitTransaction and of tryMigrationLock.
+	limit, lock := results[len(results)-2].Rows, results[len(results)-1].Rows
+	limited = len(limit) > 0 && string(limit[0][0]) == "t"
+
+	mine = string(lock[0][0]) == "t"
 	if !mine {
 		_, err = turn.Exec(ctx, dropMigrationTurn)
 	}
 
-	return mine, err
+	return mine, limited, err
 }
 
 // endMigrationTurn closes the connection of a turn, which frees the lock.

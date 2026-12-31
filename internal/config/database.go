@@ -65,6 +65,18 @@ func (d Database) URL() string {
 	return d.address.String()
 }
 
+// URLWith is URL with one more setting at the end of its query. The driver takes the last value of a setting. The zero Database has no address.
+func (d Database) URLWith(setting string) string {
+	if d.address == nil {
+		return ""
+	}
+
+	longer := *d.address
+	longer.RawQuery = strings.TrimPrefix(longer.RawQuery+"&"+setting, "&")
+
+	return longer.String()
+}
+
 // Named returns the Database with the same server and role and the database name instead. The zero Database stays the zero Database.
 func (d Database) Named(name string) Database {
 	if d.address == nil {
