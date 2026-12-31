@@ -38,7 +38,7 @@ const firstOfWithNoOpenRun = "def worker(item):\n    return None\n\n" +
 	"    first_of(runs = runs, topics = [\"go\"], name = \"next\")\n"
 
 // The run of item 22 ends, so first_of returns and the parent goes on while the run of item 21 asks.
-const firstOfThenWork = "def worker(item):\n    if item == \"21\":\n        wait(name = \"held\", question = \"Child?\")\n\n" +
+const firstOfThenWork = "def worker(item):\n    if item.id == \"21\":\n        wait(name = \"held\", question = \"Child?\")\n\n" +
 	"def main(item):\n    runs = spawn(items = [\"21\", \"22\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, name = \"next\")\n" +
 	"    sleep(\"1h\", name = \"own\")\n"
 
