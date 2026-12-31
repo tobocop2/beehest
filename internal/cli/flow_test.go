@@ -53,6 +53,8 @@ type fakeRunner struct {
 	// continues lists the run id that each RunFile call waited for.
 	continues []string
 	shutdowns int
+	// activeHang holds each Active call until it is closed.
+	activeHang chan struct{}
 	// shutdownCtx is the context of the last Shutdown call.
 	shutdownCtx context.Context //nolint:containedctx // the test reads which context the command passed
 	// launched is closed by Launch. started is closed by the first Shutdown. slow holds Shutdown until it is closed.
@@ -63,6 +65,10 @@ type fakeRunner struct {
 	lost chan struct{}
 	// onLaunch runs at the start of Launch.
 	onLaunch func()
+	// active and activeErr are what Active returns, and reads counts its calls.
+	active    bool
+	activeErr error
+	reads     int
 }
 
 func (r *fakeRunner) Launch() error {
@@ -101,6 +107,36 @@ func (r *fakeRunner) RunFile(item, project, file string, options ...flow.RunOpti
 
 // Lost gives the channel that a test closes to take the database from the engine.
 func (r *fakeRunner) Lost() <-chan struct{} { return r.lost }
+
+func (r *fakeRunner) Active() (bool, error) {
+	r.mu.Lock()
+	r.reads++
+	hang := r.activeHang
+	r.mu.Unlock()
+
+	if hang != nil {
+		<-hang
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.active, r.activeErr
+}
+
+func (r *fakeRunner) setActive(active bool, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.active, r.activeErr = active, err
+}
+
+func (r *fakeRunner) activeReads() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.reads
+}
 
 // Shutdown releases a blocked Run, as a real engine shutdown ends the run it holds.
 func (r *fakeRunner) Shutdown(ctx context.Context) error {
@@ -295,6 +331,9 @@ func (s *fakeSteering) CheckStart(_ context.Context, item, project, file string,
 
 	return s.startRefusal
 }
+
+// RunCommand names the project p for every item and run.
+func (s *fakeSteering) RunCommand(id string) string { return "beehest run " + id + " p" }
 
 // OpenRun returns the open run that the test set: a pinned file, or openRun with the stored mode openMode. The mode is the one that the real function gives.
 func (s *fakeSteering) OpenRun(_ string) (flow.OpenRun, error) {
@@ -770,6 +809,40 @@ func TestRun_TheProjectIsNamedOrTheOnlyOneAndNeverGuessed(t *testing.T) {
 			for _, want := range test.wantErr {
 				assert.Contains(t, stderr, want)
 			}
+		})
+	}
+}
+
+func TestRun_ARunThatDoesNotFinishSaysItsProjectWhenTheConfigHoldsMore(t *testing.T) {
+	t.Parallel()
+
+	const said = "item 12: this command named project p. The config holds 2 projects"
+
+	for name, test := range map[string]struct {
+		extra bool
+		set   func(*flowRig)
+		args  []string
+		says  bool
+	}{
+		"a failed run":     {true, func(r *flowRig) { r.runner.runErr = errFake }, []string{"run", "12", "p"}, true},
+		"a stopped run":    {true, func(r *flowRig) { r.runner.stopped = &flow.Stopped{Step: "check", RC: 2} }, []string{"run", "12", "p"}, true},
+		"a finished run":   {true, func(*flowRig) {}, []string{"run", "12", "p"}, false},
+		"the only project": {false, func(r *flowRig) { r.runner.runErr = errFake }, []string{"run", "12"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			if test.extra {
+				writeConfig(t, rig.dir, "projects/q.star", validProject)
+			}
+
+			test.set(rig)
+
+			_, _, stderr := rig.execute(t.Context(), test.args...)
+
+			assert.Equal(t, test.says, strings.Contains(stderr, "this command named project"), stderr)
+			assert.Equal(t, test.says, strings.Contains(stderr, said), stderr)
 		})
 	}
 }

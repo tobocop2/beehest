@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
-
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
@@ -312,7 +310,7 @@ func (s *script) waitForReset(reset time.Time) error {
 		wait = cmp.Or(clock.CapWait, capWaitFloor)
 	}
 
-	if _, err := dbos.Sleep(s.ctx, wait); err != nil {
+	if _, err := s.e.sleep(s.ctx, wait); err != nil {
 		return fmt.Errorf("wait for a usage cap or a provider limit of item %s to reset: %w", s.in.Item, err)
 	}
 

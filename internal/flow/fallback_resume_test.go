@@ -316,9 +316,10 @@ func TestResumePlace_AFallbackThatTheFileNamesNoMoreStartsNoNewTry(t *testing.T)
 		ranOn     string
 		refused   string
 	}{
-		"another fallback":                         {`"oc-free"`, `"oc-other"`, false, "oc-free/free-model,oc-other/free-model,oc-other/free-model", ""},
-		"another fallback, the own runner is free": {`"oc-free"`, `"oc-other"`, true, "oc-free/free-model,oc-go/paid,oc-go/paid", ""},
-		"a comment, the file names it still":       {"def main(item):", "# edited\ndef main(item):", false, "oc-free/free-model,oc-free/free-model", "declared free"},
+		"another fallback":                          {`"oc-free"`, `"oc-other"`, false, "oc-free/free-model,oc-other/free-model,oc-other/free-model", ""},
+		"another fallback, the own runner is free":  {`"oc-free"`, `"oc-other"`, true, "oc-free/free-model,oc-go/paid,oc-go/paid", ""},
+		"another model on the same fallback runner": {"free-model", "next-model", false, "oc-free/free-model,oc-free/next-model", "declared free"},
+		"a comment, the file names it still":        {"def main(item):", "# edited\ndef main(item):", false, "oc-free/free-model,oc-free/free-model", "declared free"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

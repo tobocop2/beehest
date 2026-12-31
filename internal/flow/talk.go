@@ -100,7 +100,7 @@ func endedTalk(named run, item string) error {
 		item = in.Item
 	}
 
-	return &noOpenRunError{item: item, first: endFailedFirst(named, item)}
+	return &noOpenRunError{item: item, project: projectOf(named), first: endFailedFirst(named, item)}
 }
 
 // Say stores a message for the agent of the open run of a target, which is a run id or an item id, and returns the id of the message.

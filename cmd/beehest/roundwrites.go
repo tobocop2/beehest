@@ -5,6 +5,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/roundcut"
@@ -16,6 +17,21 @@ import (
 // roundWrites runs the forge writes of a round as the writer role of the project: the forge of a project is built with the runner of its role, so each call
 // carries the token of the writer and never the login of the owner. A forge that lacks a call that a write needs is an error.
 type roundWrites struct{ pulls pulls }
+
+// BaseRules refuses the base of a round that lacks a rule that a merge needs. A project with no credentials posts no status, so no rule is needed.
+func (r roundWrites) BaseRules(ctx context.Context, project, base, again string) error {
+	found, err := r.pulls.projectOf(project)
+	if err != nil || !found.HasWriter() {
+		return err
+	}
+
+	built, err := r.pulls.forgeOf(project)
+	if err != nil {
+		return err
+	}
+
+	return merge.RefuseBase(ctx, built, base, string(found.Forge), again)
+}
 
 // Sync merges the trunk into the sync branch of the round and opens the sync pull request.
 func (r roundWrites) Sync(ctx context.Context, project string, req roundsync.Request) (roundsync.Result, error) {

@@ -136,6 +136,23 @@ func queuedHarness(t *testing.T, polls ...merge.Result) (*harness, *repoHost) {
 	return rig.h, rig.host
 }
 
+func TestMerge_TheIntentOfARealRunHoldsTheTimeOfTheClock(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	harness, host := queuedHarness(t, merge.Result{Stop: merge.Refused, Reason: merge.Queued})
+	harness.wall = func() time.Time { return at }
+
+	_, err := harness.engine(t).Run(testItem, testProject)
+
+	require.ErrorIs(t, err, errMergeRefused)
+	require.NotEmpty(t, host.times)
+
+	for _, got := range host.times {
+		assert.True(t, at.Equal(got), "the intent holds %s", got)
+	}
+}
+
 func TestAwaitQueued_ACancelDuringTheWaitTurnsOffTheQueuedMerge(t *testing.T) {
 	t.Parallel()
 

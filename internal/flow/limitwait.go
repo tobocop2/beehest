@@ -201,7 +201,7 @@ func (e *Engine) dateLimit(ctx context.Context, in PhaseInput, out *PhaseOutput)
 
 	reset, known, err := e.deps.Logins.Reset(ctx, in.Project, in.Login)
 	if err != nil {
-		return fmt.Errorf("read the usage of login %s for the reset of the %s: %w. %s", in.Login, out.Limit.Name(), err, resumeStep(in.Run, in.Item, "when the usage read works"))
+		return fmt.Errorf("read the usage of login %s for the reset of the %s: %w. %s", in.Login, out.Limit.Name(), err, resumeStep(in.Run, in.Item, in.Project, "when the usage read works"))
 	}
 
 	if known {
@@ -223,7 +223,7 @@ func undated(in PhaseInput, limit agent.Limit) error {
 		why = limit.Words() + ". It gives no reset time"
 	}
 
-	return fmt.Errorf("the agent step of item %s stopped at the %s of login %s%s. %s", in.Item, limit.Name(), in.Login, why, resumeStep(in.Run, in.Item, whenLimitGone))
+	return fmt.Errorf("the agent step of item %s stopped at the %s of login %s%s. %s", in.Item, limit.Name(), in.Login, why, resumeStep(in.Run, in.Item, in.Project, whenLimitGone))
 }
 
 // limitEnd fails the phase of a run that a provider limit stopped when no wait has an end: the limit gives no reset time, it is the second limit
@@ -237,7 +237,7 @@ func limitEnd(in PhaseInput, limit agent.Limit, now time.Time) error {
 		return undated(in, limit)
 	case in.ResetPassed && !limit.ResetsAt.After(now):
 		return fmt.Errorf("the agent step of item %s stopped at the %s of login %s twice in a row with a reset time that has passed (%s), so the reset time is wrong. "+
-			"%s", in.Item, limit.Name(), in.Login, limit.ResetsAt.Format(time.RFC3339), resumeStep(in.Run, in.Item, whenLimitGone))
+			"%s", in.Item, limit.Name(), in.Login, limit.ResetsAt.Format(time.RFC3339), resumeStep(in.Run, in.Item, in.Project, whenLimitGone))
 	}
 
 	return nil

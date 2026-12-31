@@ -34,7 +34,7 @@ builtin next_pass	583283d3796fd581
 builtin now	fcd0516a6ff90c2f
 builtin patched	3d2c52e0ccf02b69
 builtin paths_outside	4780fa57efc9516e
-builtin pr_checks	443cad1d1ee58727
+builtin pr_checks	ed0fbc74265fc26a
 builtin pr_closing	b5b26043e8f8cccb
 builtin pr_comment	01cb29859f324c66
 builtin pr_edit	d6034f00b664ea0e
@@ -58,7 +58,7 @@ builtin recv	98af9fdd2757d6ea
 builtin remote_branch	6a59fa3660beb1b1
 builtin round_cut	401fe9666e2fdf9b
 builtin round_land	bfb5495177480022
-builtin round_pass	f4ba3e66bca2f562
+builtin round_pass	8a8a2e67933ee421
 builtin round_sync	e4c785e1760d550e
 builtin run_read	3605fcd17755ec41
 builtin sandbox	62fa850d1f0a378d

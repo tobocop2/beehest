@@ -376,7 +376,7 @@ func (p *RunProgress) takeHolds(line StepLine) {
 	}
 }
 
-// sleepStep is the name of the step in which the workflow library records the end of a sleep, as epoch milliseconds, before the call waits.
+// sleepStep is the name of the step that records the end of a sleep, as epoch milliseconds, before the call waits. It is the name that dbos.Sleep uses.
 const sleepStep = "DBOS.sleep"
 
 // waitDeadline reads the time that the wait of an open run ends from its deadline step. The wait has set a question. Every wait records its notify step first,

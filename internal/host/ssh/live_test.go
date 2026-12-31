@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,13 +26,8 @@ import (
 type localSSH struct{ runtime string }
 
 func (l localSSH) Run(ctx context.Context, args []string) model.CommandResult {
-	at := 0
-
-	for i, arg := range args {
-		if arg == "--" {
-			at = i
-		}
-	}
+	// The first "--" ends the options of ssh. A later one belongs to the remote command.
+	at := slices.Index(args, "--")
 
 	var stdout, stderr strings.Builder
 

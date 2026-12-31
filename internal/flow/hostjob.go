@@ -55,7 +55,7 @@ func (e *Engine) claimedSubmit(ctx context.Context, jobs HostJobRunner, in Exclu
 			return nil
 		}
 
-		_, lost := e.claimed(in.Run, in.RunItem)
+		_, lost := e.claimed(in.Run, in.RunItem, in.Project)
 
 		return errors.Join(lost, err)
 	})
