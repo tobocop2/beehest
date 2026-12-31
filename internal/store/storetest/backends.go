@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/tobocop2/beehest/internal/config"
@@ -101,7 +100,7 @@ func parseServer(t Scratch, raw string) config.Database {
 func execOn(t Scratch, database config.Database, statement string, args []any) {
 	t.Helper()
 
-	conn, err := pgx.ParseConfig(database.URL())
+	conn, err := database.Connection()
 	if err != nil {
 		t.Fatalf("read the address of %s: %s", database.Host(), database.Redact(err.Error()))
 	}
