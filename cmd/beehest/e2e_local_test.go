@@ -64,7 +64,7 @@ func e2eReal() {
 		return newEngineQuickPoll(ctx, cfg, opts, idle)
 	})
 	factory.SendLimit = e2eSendLimit()
-	factory.Logins = e2eLogins(idle)
+	factory.Logins = e2eUsageReads(idle)
 
 	e2eRecordRun(os.Args[1:])
 
@@ -75,8 +75,8 @@ func e2eReal() {
 	os.Exit(code)
 }
 
-// e2eLogins is the usage read of the commands with read in place of each agent, as the engine of the scripts has it: a fake claude answers no usage request.
-func e2eLogins(read pool.Reader) func(flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading {
+// e2eUsageReads is the usage read of the commands with read in place of each agent, as the engine of the scripts has it: a fake claude answers no usage request.
+func e2eUsageReads(read pool.Reader) func(flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading {
 	return func(opts flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading {
 		logins := clientLogins(opts)
 		for agent := range logins {

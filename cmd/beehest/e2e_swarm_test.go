@@ -84,7 +84,7 @@ func e2eStandIn(build func(config.Config) config.Config, adjust func(config.Conf
 
 		return flow.NewEngine(ctx, withModules(opts), adjust(cfg, deps))
 	})
-	factory.Logins = e2eLogins(idle)
+	factory.Logins = e2eUsageReads(idle)
 	e2eRecordRun(os.Args[1:])
 
 	code := cli.Execute(ctx, os.Args[1:], buildInfo(env, e2eVersion, factory), env, os.Stdout, os.Stderr)
