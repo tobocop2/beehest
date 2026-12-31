@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -200,6 +201,47 @@ func TestUsageWait_AWaitAfterTheRunWentOnIsANewLine(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 4, pool.picks())
 	assert.Len(t, waitLines(out), 2, "each call waited, and the first call ran between the two waits")
+}
+
+// cancelingPool cancels the run while the call reads its fallback, so the run is canceled before it records its wait.
+type cancelingPool struct {
+	*waitingPool
+
+	cancel func()
+}
+
+func (p cancelingPool) Standing(ctx context.Context, project, login string) (Standing, error) {
+	p.cancel()
+
+	return p.waitingPool.Standing(ctx, project, login)
+}
+
+func TestUsageWait_ARunCanceledBeforeTheRecordOfItsWaitWritesNoLine(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.flowIs(t, fallbackCall)
+	h.wall = func() time.Time { return waitReset.Add(-time.Hour) }
+
+	var (
+		client   *Client
+		canceled error
+	)
+
+	spent := Standing{State: StandingSpent, Reset: waitReset, Wait: sevenDayWait("free", 99)}
+	h.picker = cancelingPool{
+		waitingPool: &waitingPool{refusals: -1, waits: []model.UsageWait{sevenDayWait("one", 93)}, standing: spent},
+		cancel:      func() { canceled = client.Cancel(testItem) },
+	}
+	out := &safeBuffer{}
+	engine := loggedEngine(t, h, out)
+	client = h.client(t, testVersion)
+
+	result := receive(t, runInBackground(engine, testItem))
+
+	require.NoError(t, canceled)
+	require.ErrorIs(t, result.err, dbos.ErrWorkflowCancelled)
+	assert.Empty(t, waitLines(out))
 }
 
 func TestUsageWait_AStandingThatNamesNoLoginIsNoWait(t *testing.T) {
