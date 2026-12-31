@@ -184,7 +184,7 @@ func (s *script) nextStart(name string, a agentArgs, in PhaseInput) (PhaseInput,
 
 		return in, true, err
 	case recorded && sleepsAgain(next.StepName):
-		return in, false, s.waitAsRecorded(next.StepName)
+		return in, false, s.waitAsRecorded(next.StepName) // the record says what the run waited for
 	case recorded && isLoginStep(next) && s.login == "":
 		_, err = s.poolLogin()
 

@@ -700,20 +700,20 @@ func unfinishedLine(records, pending []dbos.StepInfo, state RunState, open bool,
 		line.State, line.Seconds = string(state), spanSeconds(line.Started, now)
 	}
 
-	line.takeUsageWait(records, open)
-
-	return []StepLine{line}
+	return []StepLine{line.withUsageWait(records, open)}
 }
 
-// takeUsageWait marks the line of an open run that sleeps until a login has room. A line named for the sleep takes a name that says what it waits for.
-func (l *StepLine) takeUsageWait(records []dbos.StepInfo, open bool) {
+// withUsageWait marks the line of an open run that sleeps until a login has room. A line named for the sleep takes a name that says what it waits for.
+func (l StepLine) withUsageWait(records []dbos.StepInfo, open bool) StepLine {
 	if !open {
-		return
+		return l
 	}
 
 	if l.UsageWait = usageWaitOf(records); l.UsageWait != nil && l.Name == sleepStep {
 		l.Name = usageWaitLine
 	}
+
+	return l
 }
 
 // runningLine is the line of a step that runs and has recorded nothing yet.
