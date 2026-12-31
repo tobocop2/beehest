@@ -1074,6 +1074,7 @@ Every value is read from the step records, the events and the options of the cli
 - `spent` (`cost_usd`, `cost_estimated`, `cost_unknown`)
 - `cap_usd`
 - `cap_stop` and `limit_wait`, while a cap or a provider limit holds a step
+- `usage_wait` (`login`, `window`, `use_percent`, `limit_percent`, `resets_at`), while the run waits for a login with room under the usage caps. The run has no `now` then.
 - `claim_wait`: the item whose claim the run waits for. It is left out for a run that waits for no claim.
 - `loop_steps`: the agent steps in a loop whose result a resume kept. It is left out when there is none.
 - `now`
