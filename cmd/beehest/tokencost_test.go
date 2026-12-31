@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -144,6 +145,7 @@ func TestAgents_CountLost(t *testing.T) {
 	t.Parallel()
 
 	config := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(config, "projects", "folder"), 0o700))
 	require.NoError(t, exectest.Write(filepath.Join(config, "projects", "folder", "s.jsonl"), answerLine("a", `"tool_use"`, later)+"\n"))
 
 	require.NoError(t, exectest.Write(filepath.Join(config, "projects", "folder", "w.jsonl"), answerLine("a", "null", later)+"\n"))
