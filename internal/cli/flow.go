@@ -248,14 +248,22 @@ func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flo
 		return cfg, flow.Options{}, &ExitError{Code: exitProblems}
 	}
 
+	opts, err := f.stateOptions(cfg, stderr)
+
+	return cfg, opts, err
+}
+
+// stateOptions builds the options of the state folder. A command says on stderr that it waits for another one before its database opens.
+func (f flowCommands) stateOptions(cfg config.Config, stderr io.Writer) (flow.Options, error) {
 	state, err := f.stateFolder(cfg)
 	if err != nil {
-		return cfg, flow.Options{}, err
+		return flow.Options{}, err
 	}
 
 	opts, err := f.digestedOptions(cfg, state)
+	opts.Progress = stderr
 
-	return cfg, opts, err
+	return opts, err
 }
 
 // stateFolder returns the state folder. It refuses a state folder, or else a temporary folder, that lies inside the source folder of a project.
@@ -942,7 +950,7 @@ const statusHelp = "List the runs, the questions that wait for you and the runs 
 	"The hosts section lists each build host that a project declares, once, with its verdict, its load, its slot use for each class, the jobs that wait and the free disk. " +
 	"It reads each ssh host once, all hosts at the same time, and a host that gives no answer in 10 seconds shows as unreadable. A host of another provider shows n/a.\n\n" +
 	"Add --" + jsonFlag + " to the list for one JSON object with the same data: runs, schedules, days, poll, poll_not_scheduled, agents_concurrency and hosts. " +
-	"Each run has the fields id, state, item, project, question, asked, deadline, receiving, streaming, time_left_seconds, merge, sent_back, closed and stopped. " +
+	"Each run has the fields id, state, item, project, question, asked, deadline, receiving, streaming, time_left_seconds, merge, sent_back, closed, stopped and given_up. " +
 	"A field with no value is left out. Apart from the hosts section, the list reads recorded state only.\n\n" +
 	"The list also shows the figures of each local day from the last --" + daysFlag + " days (default 7, the current day included): the runs that started, the runs that ended as done, failed or canceled, and the spend of those runs with the estimate and unknown marks of the run total. " +
 	"The day is the local day of the clock of this command. A run that spans midnight counts as started on its start day and as ended on its end day. " +
@@ -1273,7 +1281,7 @@ func notesTail(info flow.RunInfo, now time.Time) string {
 	return "\t" + strings.Join(notes, "\t")
 }
 
-// finishedNote is the tab and text that a run adds to its status line when it ended: a send back, a close, a stop or a merge state. It is empty for none.
+// finishedNote is the tab and text that a run adds to its status line when it ended: a send back, a close, a stop, a give-up or a merge state. It is empty for none.
 func finishedNote(info flow.RunInfo) string {
 	switch {
 	case info.SentBack != "":
@@ -1282,6 +1290,8 @@ func finishedNote(info flow.RunInfo) string {
 		return "\tended: " + model.OneLine(info.Closed)
 	case info.Stopped != nil:
 		return stoppedNote(info.Stopped)
+	case info.GivenUp != "":
+		return "\t" + info.GivenUp
 	case info.Merge != "":
 		return "\tmerge: " + info.Merge
 	}

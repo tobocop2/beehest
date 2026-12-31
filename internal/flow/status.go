@@ -77,6 +77,8 @@ type RunInfo struct {
 	LostJob *LostJobShown `json:"lost_job,omitempty"`
 	// Stopped is the command step that ended a finished run on a code of its `stop_on_rc`. It is nil when no step did. A run with a Stopped has the state stopped.
 	Stopped *Stopped `json:"stopped,omitempty"`
+	// GivenUp says why the engine gave the run up and what goes on with it. It is empty for every other run.
+	GivenUp string `json:"given_up,omitempty"`
 	// RunProgress holds the cost against the run cap, the step that runs now, the deadline of a wait, the last gate result and the rounds.
 	RunProgress
 }
@@ -116,7 +118,7 @@ type Client struct {
 	places        *placeStore
 	// inbox holds the messages to the runs. It opens at its first use, so a command that uses no message opens nothing.
 	inbox *inbox.Store
-	// progress is Options.Progress: a cancel of a canceled run writes there the runs it stopped.
+	// progress is Options.Progress: a long wait for the workflow tables is said there, and so are the runs that a cancel of a canceled run stopped.
 	progress io.Writer
 	// redact is the one redactor of the client: the log and the messages that send puts on an inbox pass it.
 	redact func(string) string
@@ -147,7 +149,7 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 func (c *Client) connect(ctx context.Context, state store) error {
 	c.logger, _ = newStoreLogger(state.log, c.redact, c.database)
 
-	setup, err := clientConfig(ctx, c.database, state, c.logger)
+	setup, err := clientConfig(ctx, c.database, state, c.logger, c.progress)
 	if err != nil {
 		return err
 	}
@@ -308,10 +310,9 @@ func (c *Client) details(row dbos.WorkflowStatus, info *RunInfo) error {
 	case !run{Status: row}.terminal():
 		err = c.openDetails(row.ID, info)
 	case info.State == runDone:
-		var result ItemResult
-
-		info.State, result, err = settledOf(row)
-		info.SentBack, info.Closed, info.Merge, info.Stopped = result.SentBack, result.Closed, result.Merge, result.Stopped
+		err = takeResult(row, info)
+	case info.State == runFailed:
+		info.GivenUp, err = c.givenUpNote(row)
 	}
 
 	if err != nil {
@@ -319,6 +320,15 @@ func (c *Client) details(row dbos.WorkflowStatus, info *RunInfo) error {
 	}
 
 	info.Kept, err = c.keptOf(row.ID)
+
+	return err
+}
+
+// takeResult reads the state and the result of a run that the store records as success into the info.
+func takeResult(row dbos.WorkflowStatus, info *RunInfo) error {
+	state, result, err := settledOf(row)
+	info.State = state
+	info.SentBack, info.Closed, info.Merge, info.Stopped = result.SentBack, result.Closed, result.Merge, result.Stopped
 
 	return err
 }
@@ -566,8 +576,9 @@ func (c *Client) requireResumable(item string, last run) error {
 }
 
 // reopenRun puts a canceled or failed run back to work. DBOS resumes a canceled run but ignores one that ended with an error: that one needs a rewind.
+// A given-up run needs a rewind too: a job of the run can fail after the give-up, and only a rewind reopens a failed job.
 func (c *Client) reopenRun(last run) error {
-	if last.Status.Status == dbos.WorkflowStatusError {
+	if last.Status.Status == dbos.WorkflowStatusError || last.givenUp() {
 		return c.reopen(last.Status.ID)
 	}
 
