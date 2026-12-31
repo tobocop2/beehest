@@ -75,8 +75,8 @@ func TestStepModuleTable_HoldsTheNineModulesOnceEach(t *testing.T) {
 func TestApplicationVersion_HoldsOneVersionForEachModule(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "v1+core23.agent21.tracker6.forge23.land18.gate10.host1.round10.inbox1", applicationVersion("v1"))
-	assert.Equal(t, "v1+core23.agent21.tracker6.forge23.land18.gate7.host1.round10.inbox1", versionWithModule("v1", moduleGate, 7))
+	assert.Equal(t, "v1+core23.agent22.tracker6.forge23.land18.gate10.host1.round10.inbox1", applicationVersion("v1"))
+	assert.Equal(t, "v1+core23.agent22.tracker6.forge23.land18.gate7.host1.round10.inbox1", versionWithModule("v1", moduleGate, 7))
 }
 
 func TestStepModules_TheCoreModuleIsAtVersionTwentyThree(t *testing.T) {
@@ -110,10 +110,10 @@ func TestStepModules_TheInboxModuleIsAtVersionOne(t *testing.T) {
 	}
 }
 
-func TestStepModules_TheAgentModuleIsAtVersionTwenty(t *testing.T) {
+func TestStepModules_TheAgentModuleIsAtVersionTwentyTwo(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, strings.Split(moduleVersions(), "."), "agent21", "the phase input holds the fallback of the call since agent21, the place of the call since agent20, the limit record, the phase output and the recorded lost run hold no thread total since agent19, the result of an agent call holds the token counts since agent17, and the cost of a failed run comes from the record of the failed phase since agent16")
+	assert.Contains(t, strings.Split(moduleVersions(), "."), "agent22", "the login record names what a wait for a usage cap depends on since agent22, the phase input holds the fallback of the call since agent21, the place of the call since agent20, the limit record, the phase output and the recorded lost run hold no thread total since agent19, the result of an agent call holds the token counts since agent17, and the cost of a failed run comes from the record of the failed phase since agent16")
 }
 
 func TestStepModules_TheLandModuleIsAtVersionEighteen(t *testing.T) {

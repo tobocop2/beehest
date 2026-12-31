@@ -79,7 +79,7 @@ The workflow runs these steps in order:
 An `agent` step that names no `runner` uses the login of the run.
 
 - A run that a spawn or the queue started has its login in its input.
-- A run that `beehest run` started picks the login at its first such step, from the pool (see [Runner pool](runtime-checks.md#runner-pool)). The step waits when the usage caps leave no room.
+- A run that `beehest run` started picks the login at its first such step, from the pool (see [Runner pool](runtime-checks.md#runner-pool)). The step waits when the usage caps leave no room. The log and `beehest status` say why: see "The wait for a usage limit" in [Runner pool](runtime-checks.md#runner-pool).
 - A run with no such step picks no login.
 
 The pick is a recorded step, so a resume keeps that login. A step that resumes a session runs on the login that owns the session. An empty pick fails the step.
@@ -1008,7 +1008,7 @@ The command refuses in these cases:
 |---|---|
 | The claim lease of the run in the store has not ended, because the build that holds the run still renews it. | Names the holder and when the lease ends. |
 | The workflow file or a pinned file changed since the run started. | Names the file, names `--on-this-build --on-this-file` as the way to keep the finished steps, says that an agent call whose line or column moved runs again and costs again, and counts the `command` calls whose script is not known, which are not pinned. A script outside the repository that starts with `#!` is a pinned file. |
-| The run recorded a step of a step module whose version differs from the version in this build. The application version ends in one version for each module, such as `+core23.agent21.tracker6.forge23.land18.gate10.host1.round10.inbox1`. The kind at the start of each step name (`gate:g#1`) names the module of that step. A module that the run recorded no step of may differ. | Names the module and both versions, and says to start the item again. |
+| The run recorded a step of a step module whose version differs from the version in this build. The application version ends in one version for each module, such as `+core23.agent22.tracker6.forge23.land18.gate10.host1.round10.inbox1`. The kind at the start of each step name (`gate:g#1`) names the module of that step. A module that the run recorded no step of may differ. | Names the module and both versions, and says to start the item again. |
 | The run recorded a step that this build does not record. The steps of the engine (the claim, the worktree, a step that DBOS records) are recorded by every build. A kind that only an older build recorded keeps its module in the table: `merge:<label>#<n>` of the single merge (land), `scope-check:<label>#<n>` (round) and the `watch` read of the owner merge wait (core). The replay cannot reach such a step, so the move fails closed, even when the stored list equals the list of this build. | Names the step and the module of the older build, or says that no module records it, and says to start the item again. |
 | The version of the inbox module differs from the version in this build, or the build that started the run has no inbox module. The build that started the run holds its messages, so every run uses the module. The check runs before the cancel, so nothing changes. | Names the run and both versions, and says to finish the run on the build that started it, or to end it there and start the item again on this one. |
 | The version of the forge module differs from the version in this build. The version of the forge module covers the step `origin`, which reads who wrote the item at the start of every run, so every run uses the module, even a run that an older build recorded with no such step. | Names the forge versions and the step `origin`, and says to finish the run on the build that started it or to start the item again. |
@@ -1076,6 +1076,7 @@ Every value is read from the step records, the events and the options of the cli
 - `spent` (`cost_usd`, `cost_estimated`, `cost_unknown`)
 - `cap_usd`
 - `cap_stop` and `limit_wait`, while a cap or a provider limit holds a step
+- `usage_wait` (`login`, `window`, `use_percent`, `limit_percent`, `resets_at`), while the run waits for a login with room under the usage caps. The run has no `now` then.
 - `claim_wait`: the item whose claim the run waits for. It is left out for a run that waits for no claim.
 - `loop_steps`: the agent steps in a loop whose result a resume kept. It is left out when there is none.
 - `now`

@@ -153,7 +153,10 @@ func TestLogins_StandingIsRoomSpentOrUnknown(t *testing.T) {
 	spent, err := loginsReading(cfg, countedReader(cfg, noUsage, spentUses, clockAt(countedNow))).Standing(ctx, "p", "oc-1")
 
 	require.NoError(t, err)
-	assert.Equal(t, flow.Standing{State: flow.StandingSpent, Reset: countedEpoch.Add(10 * time.Hour)}, spent)
+	assert.Equal(t, flow.StandingSpent, spent.State)
+	assert.Equal(t, countedEpoch.Add(10*time.Hour), spent.Reset)
+	assert.Equal(t, "oc-1", spent.Wait.Login)
+	assert.Equal(t, countedEpoch.Add(10*time.Hour), spent.Wait.ResetsAt)
 
 	unknown, err := loginsReading(cfg, countedReader(cfg, noUsage, roomUses, clockAt(countedNow))).Standing(ctx, "p", "cx-1")
 

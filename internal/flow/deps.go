@@ -214,6 +214,8 @@ const (
 type Standing struct {
 	State StandingState
 	Reset time.Time
+	// Wait names what a wait until Reset depends on, and is the zero value when no reset time is known.
+	Wait model.UsageWait
 	// Reason says why the state is unknown, and is empty for any other state.
 	Reason string
 }
@@ -222,6 +224,11 @@ type Standing struct {
 // and false when none is known.
 type resetter interface {
 	ResetAt() (time.Time, bool)
+}
+
+// usageWaiter is the refusal that also names what the wait until the reset time depends on.
+type usageWaiter interface {
+	UsageWait() (model.UsageWait, bool)
 }
 
 // lifecycle holds the claim of one item. Claim runs first and Release last, on every exit.

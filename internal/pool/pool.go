@@ -37,12 +37,17 @@ var ErrNoRunner = errors.New("no runner of that agent")
 type NoneQualifiesError struct {
 	Message string
 	Reset   time.Time
+	// Wait names the login and the window that the wait until Reset depends on. It is the zero value when no reset time is known.
+	Wait model.UsageWait
 }
 
 func (e *NoneQualifiesError) Error() string { return e.Message }
 
 // ResetAt returns the earliest time a runner gets room, and false when the pool knows no reset time.
 func (e *NoneQualifiesError) ResetAt() (time.Time, bool) { return e.Reset, !e.Reset.IsZero() }
+
+// UsageWait returns what the wait until Reset depends on, and false when the pool knows no reset time.
+func (e *NoneQualifiesError) UsageWait() (model.UsageWait, bool) { return e.Wait, e.Wait.Login != "" }
 
 // Reader reads the usage of one runner. A failure is a reading with a reason, never a panic.
 type Reader func(ctx context.Context, runner model.Runner) model.Reading
@@ -129,6 +134,36 @@ func EarliestReset(readings map[string]model.Reading, caps config.Pool) (time.Ti
 	}
 
 	return earliest, !earliest.IsZero()
+}
+
+// Holding returns what a wait for a runner with room depends on: the runner that gets room first, and its over-cap window that resets last.
+// Of two runners that get room at one time it takes the first of runners. It returns false when EarliestReset knows no time.
+func Holding(runners []model.Runner, readings map[string]model.Reading, caps config.Pool) (model.UsageWait, bool) {
+	var first model.UsageWait
+
+	for _, runner := range runners {
+		usage, known := readings[runner.Name].Usage()
+		if !known {
+			continue
+		}
+
+		over := OverCap(usage, caps)
+
+		free, ok := freeAt(over)
+		if !ok || first.Login != "" && !free.Before(first.ResetsAt) {
+			continue
+		}
+
+		last := slices.IndexFunc(over, func(window model.Window) bool { return window.ResetsAt.Equal(free) })
+		first = usageWait(runner.Name, over[last], caps)
+	}
+
+	return first, first.Login != ""
+}
+
+// usageWait is the wait of a login on one window over its cap.
+func usageWait(login string, window model.Window, caps config.Pool) model.UsageWait {
+	return model.UsageWait{Login: login, Window: window.Name, Use: window.Percent, Limit: caps[window.Name], ResetsAt: window.ResetsAt}
 }
 
 // freeAt returns the latest reset of the windows, and false when there is no window or one has no reset time.
@@ -341,8 +376,9 @@ func Headroom(ctx context.Context, runners []model.Runner, caps config.Pool, age
 // none builds the error of a pick that finds no runner with room.
 func none(runners []model.Runner, readings map[string]model.Reading, caps config.Pool, agent model.Agent) *NoneQualifiesError {
 	reset, _ := EarliestReset(readings, caps)
+	wait, _ := Holding(runners, readings, caps)
 
-	return &NoneQualifiesError{Message: Refusal(runners, readings, caps, agent), Reset: reset}
+	return &NoneQualifiesError{Message: Refusal(runners, readings, caps, agent), Reset: reset, Wait: wait}
 }
 
 // Command returns one line for each runner of the agent, then the pick. When none qualifies, the last line is "pick: none" and the error is a NoneQualifiesError.
