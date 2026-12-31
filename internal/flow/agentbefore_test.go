@@ -77,6 +77,21 @@ func TestPhase_AStepBehindAnAgentOfItsItemWaitsForAtMostTheStopLimitAndSaysSo(t 
 	assert.Equal(t, 1, heldAgents(engine), "the refused step holds no slot")
 }
 
+// A step that waited behind an agent of its item, and then for a place, has the whole stop limit again behind the next agent of its item.
+func TestPhase_AWaitForAPlaceEndsTheWaitBehindAnAgentOfTheItem(t *testing.T) {
+	t.Parallel()
+
+	_, engine, _ := itemWaiter(t)
+	slot := &agentSlot{queue: queueName, login: "one", project: testProject, item: "21", run: "item-21-r2"}
+	before := &agentSlot{queue: queueName, login: "one", project: testProject, item: "21", run: "item-21-r1", pid: 4242}
+	wait := itemWait{since: time.Now().Add(-time.Hour), told: true}
+
+	require.ErrorIs(t, engine.waitBehind(slot, before, &wait), errProgramRuns, "the wait is over")
+	require.NoError(t, engine.waitBehind(slot, nil, &wait))
+	require.NoError(t, engine.waitBehind(slot, before, &wait), "the next wait has its own start")
+	assert.False(t, wait.told, "the terminal names the next agent too")
+}
+
 // leftRow is the row that an earlier engine left for an agent of item 21 with the process pid.
 func leftRow(t *testing.T, pid int) groupRow {
 	t.Helper()
