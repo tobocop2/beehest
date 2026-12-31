@@ -182,7 +182,7 @@ func (e *Engine) replayCut(ctx dbos.Context, a *attempt, taken claimTake, workEr
 		return workErr
 	}
 
-	return fmt.Errorf("the workflow file ends before the step %s, which the run of item %s already recorded. Put the steps before it back in the file. %s", next, a.in.Item, newFileStep(workflowID(ctx), a.in.Item))
+	return fmt.Errorf("the workflow file ends before the step %s, which the run of item %s already recorded. Put the steps before it back in the file. %s", next, a.in.Item, newFileStep(workflowID(ctx), a.in.Item, a.in.Project))
 }
 
 // nextRecorded returns the name of the first step that an earlier process recorded after the step that a replayed run reached, or "" when there is none.
@@ -244,7 +244,7 @@ func (e *Engine) workHolding(ctx dbos.Context, a *attempt, opened opening, taken
 	result, err := e.workTrusted(ctx, a, opened, taken)
 
 	// The run asks for its claim here, so the claim is forgotten after it.
-	e.stopLostGates(ctx, a.id, a.in.Item)
+	e.stopLostGates(ctx, a.id, a.in.Item, a.in.Project)
 
 	return result, err
 }
@@ -262,7 +262,7 @@ func (e *Engine) workTrusted(ctx dbos.Context, a *attempt, opened opening, taken
 
 	result, err := e.runStar(ctx, a.in, opened, start)
 
-	if _, lost := e.claimed(a.id, a.in.Item); lost != nil {
+	if _, lost := e.claimed(a.id, a.in.Item, a.in.Project); lost != nil {
 		return result, lost
 	}
 
@@ -293,7 +293,7 @@ func (e *Engine) trustClaim(ctx context.Context, a *attempt, taken claimTake) er
 	}
 
 	if gateCut(steps, -1) >= 0 {
-		return e.lostError(a.id, a.in.Item, "the engine that lost it canceled the gates of the run and stopped before the run ended")
+		return e.lostError(a.id, a.in.Item, a.in.Project, "the engine that lost it canceled the gates of the run and stopped before the run ended")
 	}
 
 	if releaseIndex(steps) < 0 {
@@ -322,7 +322,7 @@ func (e *Engine) firstTrust(ctx context.Context, a *attempt, taken claimTake) er
 		return err
 	}
 
-	_, err := e.claimed(a.id, a.in.Item)
+	_, err := e.claimed(a.id, a.in.Item, a.in.Project)
 
 	return err
 }

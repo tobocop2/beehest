@@ -282,12 +282,12 @@ func TestTrust_AReadAfterAWakeAsksTheStoreOnceAndKeepsTheClaim(t *testing.T) {
 
 	run.clock.sleep(wakeSleep)
 
-	_, err := run.engine.claimed(testRun, testItem)
+	_, err := run.engine.claimed(testRun, testItem, testProject)
 	require.NoError(t, err, "the store row is still ours, so the read passes")
 	assert.Len(t, run.harness.beats.seen(), 1)
 	assert.True(t, alive(run.agent))
 
-	_, err = run.engine.claimed(testRun, testItem)
+	_, err = run.engine.claimed(testRun, testItem, testProject)
 	require.NoError(t, err)
 	assert.Len(t, run.harness.beats.seen(), 1, "the renewal stamped both readings, so the next read asks nothing")
 
@@ -304,7 +304,7 @@ func TestTrust_AClaimVerifiedAfterAWakeStaysTrustedForTheWholeLimit(t *testing.T
 	run.engine.beatClaims()
 	run.clock.advance(trustLimit - time.Second)
 
-	_, err := run.engine.claimed(testRun, testItem)
+	_, err := run.engine.claimed(testRun, testItem, testProject)
 	require.NoError(t, err, "the wall age counts from the renewal, not from before the sleep")
 	assert.Len(t, run.harness.beats.seen(), 1)
 
@@ -324,7 +324,7 @@ func TestTrust_AReadAfterAWakeGivesUpTheClaimWhenAnotherEngineHoldsTheRow(t *tes
 	run.harness.beats.fail(testOwner+testItem, "heartbeat for session-x failed: it holds no claim row", nil)
 	run.clock.sleep(wakeSleep)
 
-	_, err := run.engine.claimed(testRun, testItem)
+	_, err := run.engine.claimed(testRun, testItem, testProject)
 	require.ErrorIs(t, err, errClaimLost)
 	require.ErrorContains(t, err, "after a wake, another engine holds the claim")
 	requireDies(t, run.agent)
@@ -341,7 +341,7 @@ func TestTrust_AReadAfterAWakeGivesUpTheClaimWhenTheRenewalFails(t *testing.T) {
 	run.harness.beats.fail(testOwner+testItem, "", errFake)
 	run.clock.sleep(wakeSleep)
 
-	_, err := run.engine.claimed(testRun, testItem)
+	_, err := run.engine.claimed(testRun, testItem, testProject)
 	require.ErrorIs(t, err, errClaimLost)
 	require.ErrorContains(t, err, "after a wake, the claim renewal failed: "+errFake.Error())
 	requireDies(t, run.agent)
@@ -978,7 +978,7 @@ func TestTrust_ATickRenewalAfterAShortSleepStampsTheWallReading(t *testing.T) {
 
 	run.clock.advance(trustLimit - time.Second)
 
-	_, err := run.engine.claimed(testRun, testItem)
+	_, err := run.engine.claimed(testRun, testItem, testProject)
 	require.NoError(t, err)
 	assert.Len(t, run.harness.beats.seen(), 1, "the tick stamped the wall reading of the renewal, so the sleep before it does not age the claim again")
 

@@ -80,7 +80,7 @@ func (c *Client) claimSaved(ctx context.Context, project, item, id, key string) 
 		return "", err
 	}
 
-	_, err = c.claimWith(ctx, project, item, key, "beehest resume "+item)
+	_, err = c.claimWith(ctx, project, item, key, "the same command")
 	if claimHeld(err) {
 		err = errors.Join(err, restoreOwner(c.dir, id, owner, earlier))
 	}

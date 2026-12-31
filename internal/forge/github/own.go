@@ -261,9 +261,22 @@ func (f *Forge) failTimedOut(ctx context.Context, rows []model.Check) {
 			continue
 		}
 
-		notes, err := f.annotations(ctx, rows[i].Link)
-		if err != nil || slices.ContainsFunc(notes, func(n annotation) bool { return says(n, timeLimit) }) {
-			rows[i].Bucket = model.CheckFail
+		if cause := f.cancelCause(ctx, rows[i].Link); cause != "" {
+			rows[i].Bucket, rows[i].Cause = model.CheckFail, cause
 		}
 	}
+}
+
+// cancelCause is why the canceled run behind link counts as failed, or empty when its annotations name no time limit.
+func (f *Forge) cancelCause(ctx context.Context, link string) model.CancelCause {
+	notes, err := f.annotations(ctx, link)
+
+	switch {
+	case err != nil:
+		return model.CancelUnread
+	case slices.ContainsFunc(notes, func(n annotation) bool { return says(n, timeLimit) }):
+		return model.CancelTimeLimit
+	}
+
+	return ""
 }

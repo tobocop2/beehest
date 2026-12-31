@@ -26,8 +26,8 @@ import (
 
 const requeueKey = "requeue_minutes"
 
-// requeueHang is the longest that a wait of these tests lasts before it counts as a hang.
-const requeueHang = 2 * time.Minute
+// requeueEndShare is the share of the remaining time of the test that a wait leaves, so a wait that hangs fails with its message.
+const requeueEndShare = 5
 
 // requeueClockReadings is the number of readings of the fake clock, one minute each, that a round with the timer off lets pass: many times the default timer.
 const requeueClockReadings = 60
@@ -123,9 +123,22 @@ func startRequeue(t *testing.T, items string, hidden, hold bool, change func(*ro
 	return p
 }
 
-// requeueUntil polls the condition for the bound and reports whether it held.
-func requeueUntil(bound time.Duration, cond func() bool) bool {
-	end := time.Now().Add(bound)
+// requeueEnd is the time at which a wait of these tests gives up: near the end of the test, or after eventTimeout when the test has no limit.
+func requeueEnd(t *testing.T) time.Time {
+	t.Helper()
+
+	if end, limited := t.Deadline(); limited {
+		return end.Add(-time.Until(end) / requeueEndShare)
+	}
+
+	return time.Now().Add(eventTimeout)
+}
+
+// requeueUntil polls the condition until it holds or the test is near its end, and reports whether it held.
+func requeueUntil(t *testing.T, cond func() bool) bool {
+	t.Helper()
+
+	end := requeueEnd(t)
 
 	for time.Now().Before(end) {
 		if cond() {
@@ -138,8 +151,8 @@ func requeueUntil(bound time.Duration, cond func() bool) bool {
 	return cond()
 }
 
-// finish lets the held child go and answers the owner until the run of the round item and its chain of passes end. It reports false when they did not end in time.
-func (p *requeueRound) finish(t *testing.T, bound time.Duration) (runOutcome, bool) {
+// finish lets the held child go and answers the owner until the run of the round item and its chain of passes end. It reports false when they did not end before requeueEnd.
+func (p *requeueRound) finish(t *testing.T) (runOutcome, bool) {
 	t.Helper()
 
 	select {
@@ -153,7 +166,7 @@ func (p *requeueRound) finish(t *testing.T, bound time.Duration) (runOutcome, bo
 		begun bool
 	)
 
-	end := time.Now().Add(bound)
+	end := requeueEnd(t)
 
 	for time.Now().Before(end) {
 		if !begun {
@@ -276,13 +289,13 @@ func TestRound_TheRequeueTimerOffReadsTheQueueOnlyWhenAChildEnds(t *testing.T) {
 
 	p := startRequeue(t, "1 "+requeueReady, true, true, func(rig *roundRig) { rig.setRound(requeueKey, json.Number("0")) })
 
-	require.True(t, requeueUntil(requeueHang, func() bool { return p.reads() >= 1 }), "the first pass reads the queue")
-	require.True(t, requeueUntil(requeueHang, func() bool { return p.ticks.Load() >= requeueClockReadings }), "the clock runs far past the default timer")
+	require.True(t, requeueUntil(t, func() bool { return p.reads() >= 1 }), "the first pass reads the queue")
+	require.True(t, requeueUntil(t, func() bool { return p.ticks.Load() >= requeueClockReadings }), "the clock runs far past the default timer")
 
 	assert.Equal(t, 1, p.reads(), "a held child and a clock that moves: one queue read")
 	assert.False(t, p.started(requeueReady), "the hidden row is not spawned")
 
-	_, ended := p.finish(t, requeueHang)
+	_, ended := p.finish(t)
 	assert.True(t, ended, "the round ends after the child ends and the owner answers")
 	assert.GreaterOrEqual(t, p.reads(), 2, "the end of the child starts the next pass")
 }
@@ -292,13 +305,13 @@ func TestRound_TheRequeueTimerStartsAPassThatSpawnsAReadyRowIntoAFreeLaneWhileAC
 
 	p := startRequeue(t, "1 "+requeueReady, true, true, func(rig *roundRig) { rig.setRound(requeueKey, json.Number("10")) })
 
-	ok := requeueUntil(requeueHang, func() bool { return p.reads() >= 2 && requeueSpawned(t, p.engine, 2) })
+	ok := requeueUntil(t, func() bool { return p.reads() >= 2 && requeueSpawned(t, p.engine, 2) })
 	assert.True(t, ok, "the timer starts pass 2 while child 1 is held, and pass 2 spawns the ready row: reads=%d", p.reads())
 
 	assert.True(t, p.chainRuns(t), "the chain of passes goes on: the open child 1 was not canceled or lost")
 	assert.False(t, itemEnded(p.rig.last, "1"), "child 1 is held and still open")
 
-	_, _ = p.finish(t, requeueHang)
+	_, _ = p.finish(t)
 }
 
 func TestRound_TheRequeueTimerReadsTheQueueAgainAndKeepsTheOpenChildWhenNoRowIsReady(t *testing.T) {
@@ -306,14 +319,14 @@ func TestRound_TheRequeueTimerReadsTheQueueAgainAndKeepsTheOpenChildWhenNoRowIsR
 
 	p := startRequeue(t, "1", false, true, func(rig *roundRig) { rig.setRound(requeueKey, json.Number("10")) })
 
-	ok := requeueUntil(requeueHang, func() bool { return p.reads() >= 3 })
+	ok := requeueUntil(t, func() bool { return p.reads() >= 3 })
 	assert.True(t, ok, "two timers end, so the queue is read in pass 2 and pass 3 with child 1 open: reads=%d", p.reads())
 
 	names := strings.Join(stepNames(t, p.engine), " ")
 	assert.NotContains(t, names, "round-spawn-2", "no ready row, no second spawn")
 	assert.Contains(t, names, "round-gather-2", "the gather waits again")
 
-	_, _ = p.finish(t, requeueHang)
+	_, _ = p.finish(t)
 }
 
 func TestRound_TheRequeueTimerSpawnsNothingWhenEveryLaneIsBusy(t *testing.T) {
@@ -325,12 +338,12 @@ func TestRound_TheRequeueTimerSpawnsNothingWhenEveryLaneIsBusy(t *testing.T) {
 		rig.setRound(requeueKey, json.Number("10"))
 	})
 
-	ok := requeueUntil(requeueHang, func() bool { return p.reads() >= 3 })
+	ok := requeueUntil(t, func() bool { return p.reads() >= 3 })
 	assert.True(t, ok, "the timer reads the queue again: reads=%d", p.reads())
 	assert.False(t, requeueSpawned(t, p.engine, 2), "the ready row waits: the one slot of the items queue holds child 1")
 	assert.False(t, requeueSpawned(t, p.engine, 3), "no spawn in a later pass either")
 
-	_, _ = p.finish(t, requeueHang)
+	_, _ = p.finish(t)
 }
 
 func TestRound_AChildThatEndsBeforeTheRequeueTimerStartsTheNextPassAtOnce(t *testing.T) {
@@ -378,12 +391,12 @@ func TestRound_TimerPassesDoNotUseUpThePassBound(t *testing.T) {
 		rewriteExample(t, rig, swap{"MAX_PASSES = 500\n", "MAX_PASSES = 2\n"})
 	})
 
-	ok := requeueUntil(requeueHang, func() bool { return p.reads() >= 8 })
+	ok := requeueUntil(t, func() bool { return p.reads() >= 8 })
 	assert.True(t, ok, "more timer passes than the bound of 2: reads=%d", p.reads())
 
 	assert.True(t, p.chainRuns(t), "the chain did not end at the pass bound: timer passes stand outside it")
 
-	_, _ = p.finish(t, requeueHang)
+	_, _ = p.finish(t)
 }
 
 // swap is a text of the example and the text that replaces it.

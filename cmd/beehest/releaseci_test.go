@@ -132,3 +132,22 @@ func TestGoreleaser_EachArchiveAndTheImageHoldTheLicenceNotices(t *testing.T) {
 		assert.Subset(t, image.ExtraFiles, []string{"LICENSE", "THIRD_PARTY_NOTICES"})
 	}
 }
+
+// The image check tests what a new start does with the command of a killed run, which needs the start time that internal/proc reads.
+func TestCI_TheImageCheckRunsForAChangeOfTheProcessCode(t *testing.T) {
+	t.Parallel()
+
+	text, err := os.ReadFile(flowRepoPath(t, ".github", "workflows", "docker-image.yaml"))
+	require.NoError(t, err)
+
+	var workflow struct {
+		On struct {
+			PullRequest struct {
+				Paths []string `yaml:"paths"`
+			} `yaml:"pull_request"`
+		} `yaml:"on"`
+	}
+
+	require.NoError(t, yaml.Unmarshal(text, &workflow))
+	assert.Contains(t, workflow.On.PullRequest.Paths, "internal/proc/**")
+}

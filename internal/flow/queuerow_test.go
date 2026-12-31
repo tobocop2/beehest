@@ -316,7 +316,7 @@ func TestQueue_ABeehestRunOfAStoppedItemStartsANewAttemptAndTheRowLeavesStopped(
 
 	cancel := h.client(t, testVersion).Cancel("21")
 	require.ErrorContains(t, cancel, "item-21-r1 is stopped and has nothing to cancel")
-	require.ErrorContains(t, cancel, "run beehest run 21 to start a new attempt")
+	require.ErrorContains(t, cancel, "run beehest run 21 p to start a new attempt")
 	require.ErrorContains(t, h.client(t, testVersion).CancelRun(runID("21", 1)), "is stopped and has nothing to cancel. Fix the cause, then run beehest run 21")
 
 	stopping.Store(false)
@@ -341,7 +341,7 @@ func TestQueue_ABeehestRunOfAnItemWhoseResultCannotBeReadReplacesThatRun(t *test
 
 	_, err = rowsSeenBy(t, h, engine, "7")
 	require.ErrorContains(t, err, "read the result of "+runID("21", 1))
-	require.ErrorContains(t, err, "Run beehest run 21 to start a new attempt")
+	require.ErrorContains(t, err, "Run beehest run 21 p to start a new attempt")
 
 	_, err = engine.RunFile("21", testProject, writeFlow(t, stopOrWork), modeOff())
 	require.NoError(t, err)

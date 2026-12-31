@@ -226,7 +226,9 @@ func TestHandoff_TheNoteIsCutAtTheSizeBound(t *testing.T) {
 		require.NoError(t, err, tc.name)
 
 		prompt := rig.h.agents.seen()[2].Prompt
-		assert.Equal(t, tc.marks, strings.Count(prompt, "Z"), tc.name)
+		// The prompt holds temporary paths, which can hold the letter, so only the run of letters of the note counts.
+		assert.Contains(t, prompt, strings.Repeat("Z", tc.marks), tc.name)
+		assert.NotContains(t, prompt, strings.Repeat("Z", tc.marks+1), tc.name)
 		assert.Equal(t, tc.cut, strings.Contains(prompt, strings.Repeat("Z", tc.marks)+"..."), tc.name)
 	}
 }

@@ -28,6 +28,7 @@ type sweepMachine struct {
 
 func newSweepMachine(t *testing.T) sweepMachine {
 	t.Helper()
+	gate.RequireFlock(t)
 
 	home, bin := t.TempDir(), t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(bin, "git"), gitShim))

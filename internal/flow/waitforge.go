@@ -91,7 +91,7 @@ func (s *script) hearPeople(plan waitPlan) (heard, error) {
 		return heard{}, err
 	}
 
-	forged, err := routeOf(plan, patched, startOverStep(workflowID(s.ctx), s.in.Item))
+	forged, err := routeOf(plan, patched, startOverStep(workflowID(s.ctx), s.in.Item, s.in.Project))
 
 	switch {
 	case err != nil:
@@ -271,7 +271,7 @@ func endedAt(end time.Time, at int64) bool {
 
 // readAfter sleeps until the next read of the comments is due, then records the read.
 func (s *script) readAfter(asked Asked, mark int64, times schedule, gap time.Duration) (forgeRead, error) {
-	if _, err := dbos.Sleep(s.ctx, s.e.pollGap(gap, times, asked)); err != nil {
+	if _, err := s.e.sleep(s.ctx, s.e.pollGap(gap, times, asked)); err != nil {
 		return forgeRead{}, fmt.Errorf("wait for the next read of the comments of #%d: %w", asked.Via, err)
 	}
 

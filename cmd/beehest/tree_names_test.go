@@ -18,27 +18,54 @@ import (
 
 // The engine names no method. This test walks the files git lists, except examples/remediation, and fails on a name that belongs to the method of one owner.
 // Each name is spelled from fragments, so this file does not match itself.
-var forbiddenNames = []*regexp.Regexp{
-	regexp.MustCompile("(?i)blast" + "-radius-" + "review"),
-	regexp.MustCompile("(?i)diff-" + "against-" + "oracle"),
-	regexp.MustCompile("(?i)orchestrated-" + "remedia" + "tion"),
-	regexp.MustCompile("(?i)cross-" + "cutting-" + "api-change"),
-	regexp.MustCompile("(?i)systems-" + "au" + "dit"),
-	regexp.MustCompile("(?i)pr-" + "history-" + "cleanup"),
-	regexp.MustCompile("(?i)plan-" + "vs-" + "conventions"),
-	regexp.MustCompile("(?i)cloud-" + "ho" + "st"),
-	regexp.MustCompile("(?i)verify-" + "backlog-" + "against-merge"),
-	regexp.MustCompile("(?i)documentation-" + "polish" + "ing"),
-	regexp.MustCompile("(?i)multi-" + "la" + "ng"),
-	regexp.MustCompile("(?i)ci-" + "fi" + "x"),
-	regexp.MustCompile("(?i)brood" + "bee"),
-	regexp.MustCompile("(?i)lang" + "graph"),
+var forbiddenNames = []methodName{
+	anyCase("blast" + "-radius-" + "review"),
+	anyCase("diff-" + "against-" + "oracle"),
+	anyCase("orchestrated-" + "remedia" + "tion"),
+	anyCase("cross-" + "cutting-" + "api-change"),
+	anyCase("systems-" + "au" + "dit"),
+	anyCase("pr-" + "history-" + "cleanup"),
+	anyCase("plan-" + "vs-" + "conventions"),
+	anyCase("cloud-" + "ho" + "st"),
+	anyCase("verify-" + "backlog-" + "against-merge"),
+	anyCase("documentation-" + "polish" + "ing"),
+	anyCase("multi-" + "la" + "ng"),
+	anyCase("ci-" + "fi" + "x"),
+	anyCase("brood" + "bee"),
+	anyCase("lang" + "graph"),
+}
+
+// methodName is a pattern and the text in lower case that each of its matches holds.
+type methodName struct {
+	part    string
+	pattern *regexp.Regexp
+}
+
+// anyCase is the name that matches the plain text in any case.
+func anyCase(text string) methodName {
+	return methodName{part: text, pattern: regexp.MustCompile("(?i)" + text)}
+}
+
+// foldCase is the data in lower case, with the long s as an s, as a pattern that takes any case reads it.
+func foldCase(data []byte) []byte {
+	return bytes.ReplaceAll(bytes.ToLower(data), []byte("\u017f"), []byte("s"))
+}
+
+// matches returns one line for each name that the data holds. folded is foldCase of the data: a plain search in it is cheap, and it spares the patterns.
+func matches(rel string, data, folded []byte, names []methodName) []string {
+	var hits []string
+	for _, name := range names {
+		if bytes.Contains(folded, []byte(name.part)) && name.pattern.Match(data) {
+			hits = append(hits, rel+" matches "+name.pattern.String())
+		}
+	}
+	return hits
 }
 
 // languageNames are the name of a language and the extension of its files. The engine names them only in the files of stubFiles and in identifierList.
-var languageNames = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)\bpy` + `thon\b`),
-	regexp.MustCompile(`[A-Za-z0-9_]\.p` + `y\b`),
+var languageNames = []methodName{
+	{part: "py" + "thon", pattern: regexp.MustCompile(`(?i)\bpy` + `thon\b`)},
+	{part: ".p" + "y", pattern: regexp.MustCompile(`[A-Za-z0-9_]\.p` + `y\b`)},
 }
 
 // stubFiles are the files that write or describe the stubs for a Starlark language server. The server reads only files of one language, so these files name it and its extension.
@@ -86,18 +113,10 @@ func namesIn(tree fs.FS, rel string) ([]string, error) {
 	if bytes.IndexByte(data, 0) >= 0 {
 		return nil, nil
 	}
-	var hits []string
-	for _, name := range forbiddenNames {
-		if name.Match(data) {
-			hits = append(hits, rel+" matches "+name.String())
-		}
-	}
+	folded := foldCase(data)
+	hits := matches(rel, data, folded, forbiddenNames)
 	if !writesStubs(rel) && rel != identifierList {
-		for _, name := range languageNames {
-			if name.Match(data) {
-				hits = append(hits, rel+" matches "+name.String())
-			}
-		}
+		hits = append(hits, matches(rel, data, folded, languageNames)...)
 	}
 	return hits, nil
 }
@@ -110,6 +129,18 @@ func TestNamesIn_MatchesEveryNameInAnyCase(t *testing.T) {
 		hits, err := namesIn(tree, "note.md")
 		require.NoError(t, err)
 		require.NotEmpty(t, hits, word)
+	}
+}
+
+func TestNamesIn_FindsEachForbiddenNameInUpperCaseAndWithALongS(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range forbiddenNames {
+		for _, word := range []string{strings.ToUpper(name.part), strings.ReplaceAll(name.part, "s", "\u017f")} {
+			hits, err := namesIn(fstest.MapFS{"note.md": {Data: []byte("the " + word + " here")}}, "note.md")
+			require.NoError(t, err)
+			require.Len(t, hits, 1, word)
+		}
 	}
 }
 

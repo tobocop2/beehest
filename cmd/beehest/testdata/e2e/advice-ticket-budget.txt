@@ -17,6 +17,13 @@ env BUDGET_TIMEOUT=2s
 exec beehestreal item add pipeline bf-1 --title 'January' --body-file body.txt
 ! exec beehestreal run bf-1 pipeline --workflow pl/backfill.star
 stderr 'REFUSE: no answer about the budget within 2s'
+stderr 'After a cancel, the first such pair replays this answer: run both commands once more'
+
+# After a cancel, the first pair of commands replays the recorded answer, and the next pair asks again.
+exec beehestreal cancel bf-1
+exec beehestreal resume bf-1
+! exec beehestreal run bf-1 pipeline
+stderr 'REFUSE: no answer about the budget within 2s'
 
 advised -answer stop bf-1
 stdout 'item bf-1 finished'

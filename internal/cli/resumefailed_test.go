@@ -35,7 +35,7 @@ func TestResumeFailed_ResumesEachPickedRunThroughTheSingleResume(t *testing.T) {
 	require.Equal(t, 0, code, stderr)
 
 	assert.Equal(t, []string{"failed-runs", "resume 12", "resume 13", "resume 14"}, rig.steering.calls, "each run goes through Resume, and no other call resumes")
-	assert.Equal(t, "12\titem-12-r1\t2026-11-03T09:00:00Z\tresumed\n13\titem-13-r2\t2026-11-03T09:01:00Z\tresumed\n14\titem-14-r1\t2026-11-03T09:02:00Z\tresumed\n3 resumed, 0 skipped, 0 refused\nEach resumed run is queued. Run beehest run <item> for each one to continue it.\n", stdout)
+	assert.Equal(t, "12\titem-12-r1\t2026-11-03T09:00:00Z\tresumed\n13\titem-13-r2\t2026-11-03T09:01:00Z\tresumed\n14\titem-14-r1\t2026-11-03T09:02:00Z\tresumed\n3 resumed, 0 skipped, 0 refused\nEach resumed run is queued. Run beehest run <item> <project> for each one to continue it.\n", stdout)
 
 	rig = failedRig(t)
 
@@ -77,7 +77,7 @@ func TestResumeFailed_APartialFailurePrintsEachRunAndExitsOne(t *testing.T) {
 
 	assert.Equal(t, 1, code)
 	assert.Equal(t, []string{"failed-runs", "resume 12", "resume 13", "resume 14"}, rig.steering.calls, "a refusal does not stop the loop")
-	assert.Equal(t, "12\titem-12-r1\t2026-11-03T09:00:00Z\tresumed\n13\titem-13-r2\t2026-11-03T09:01:00Z\trefused: fake failure: the claim of 13 is held by another run\n14\titem-14-r1\t2026-11-03T09:02:00Z\tresumed\n2 resumed, 0 skipped, 1 refused\nEach resumed run is queued. Run beehest run <item> for each one to continue it.\n", stdout)
+	assert.Equal(t, "12\titem-12-r1\t2026-11-03T09:00:00Z\tresumed\n13\titem-13-r2\t2026-11-03T09:01:00Z\trefused: fake failure: the claim of 13 is held by another run\n14\titem-14-r1\t2026-11-03T09:02:00Z\tresumed\n2 resumed, 0 skipped, 1 refused\nEach resumed run is queued. Run beehest run <item> <project> for each one to continue it.\n", stdout)
 	assert.Contains(t, stderr, "1 of 3 runs refused")
 }
 

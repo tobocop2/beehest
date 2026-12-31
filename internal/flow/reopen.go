@@ -706,7 +706,21 @@ func (c *Client) changedRun(row dbos.WorkflowStatus) error {
 
 	now := run{Status: closedRead(full)}
 
-	return fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. %s", ErrWrongState, row.ID, settledState(now), changedStep(now, c.version))
+	// A run that another run started goes on with that run, so the command is the one for the run at the top.
+	top, err := c.topRun(now)
+
+	return errors.Join(fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. %s", ErrWrongState, row.ID, settledState(now), changedStep(top, c.version)), err)
+}
+
+// topRun is the run that no other run started, above r. It is r itself for such a run, and an empty run when a row above r is not read.
+func (c *Client) topRun(r run) (run, error) {
+	var err error
+
+	for r.Status.ParentWorkflowID != "" && err == nil {
+		r.Status, err = c.row(r.Status.ParentWorkflowID)
+	}
+
+	return r, err
 }
 
 // reopenCanceledPhases puts back to work each gate, merge and build job of a canceled item that the cancel reached or that was refused, except a job that the item is past (see pastJobs).

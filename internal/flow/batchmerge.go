@@ -324,7 +324,7 @@ func (b *batchBase) mergeReads(ctx context.Context, m workflow.PullRequest, sett
 			return memberOutcome{Status: memberUnsettled, Reason: fmt.Sprintf("%s after %d reads of %s", out.Reason, read, m.Item)}, nil
 		}
 
-		if _, err := dbos.Sleep(b.s.ctx, cmp.Or(b.s.e.deps.Clock.Settle, settleEvery)); err != nil {
+		if _, err := b.s.e.sleep(b.s.ctx, cmp.Or(b.s.e.deps.Clock.Settle, settleEvery)); err != nil { //nolint:contextcheck // the batch session holds the context of the run in a field
 			return memberOutcome{}, err
 		}
 	}
