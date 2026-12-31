@@ -607,7 +607,7 @@ func (f swarmForgeAt) MergePR(ctx context.Context, pr int, sha string) error {
 		return err
 	}
 
-	return f.pauseAfterMerge(ctx, swarmBarrierBound)
+	return f.pauseAfterMerge(ctx, f.barrierBound())
 }
 
 // failsMerge is the stand-in of a landing that the forge defers. If the file fail-merge exists in the forge folder, a merge fails while a task runs,
@@ -637,7 +637,7 @@ func (f swarmForgeAt) failsMerge(pr int) bool {
 // pauseAfterMerge is the barrier of a landing. If the file pause-after-merge exists in the forge folder, the first merge waits, after it is recorded,
 // until the stand-in agent has ended the task that the file names. The agent step is the last step of a task run, and the agent writes the file ended-<id> as it ends,
 // so the run ends at the moment when the landing goes on, and a script can end a run in the middle of a landing on every run, and not only under load.
-// It waits for that file. It ends when the file is there (nil), when the context of the merge ends (the error of ctx), or at bound (errBarrierClosed).
+// It waits for that file. It ends when the file is there (nil), when the context of the merge ends (the error of ctx), or at bound (errBarrierClosed). A merge of a script gives barrierBound.
 func (f swarmForgeAt) pauseAfterMerge(ctx context.Context, bound time.Duration) error {
 	named, err := os.ReadFile(f.path("pause-after-merge"))
 	if err != nil {
@@ -663,9 +663,25 @@ func (f swarmForgeAt) pauseAfterMerge(ctx context.Context, bound time.Duration) 
 	}
 }
 
-const swarmBarrierBound = 30 * time.Second
+// swarmEndFile holds, in the forge folder, the time in seconds of Unix at which the script gives up its waits.
+const swarmEndFile = "script-end"
 
-var errBarrierClosed = errors.New("harness fault: the landing barrier was not opened within 30 seconds")
+// barrierBound is the time until the script gives up its waits, or e2eWait for a forge folder that no script made.
+func (f swarmForgeAt) barrierBound() time.Duration {
+	text, err := os.ReadFile(f.path(swarmEndFile))
+	if err != nil {
+		return e2eWait
+	}
+
+	end, err := strconv.ParseInt(string(text), 10, 64)
+	if err != nil {
+		return e2eWait
+	}
+
+	return time.Until(time.Unix(end, 0))
+}
+
+var errBarrierClosed = errors.New("harness fault: the landing barrier was not opened before the script gave up its waits")
 
 // cmdSwarmFakes is "swarmfakes": it writes the fake claude of the swarm scripts to fake/claude, with the work folder in place of the marker.
 func cmdSwarmFakes(ts *testscript.TestScript, _ bool, args []string) {
@@ -733,6 +749,10 @@ func swarmInit(ts *testscript.TestScript, dir string, work *os.Root) {
 	}
 
 	if err := work.MkdirAll("forge", e2eFolderMode); err != nil {
+		ts.Fatalf("swarmfakes: %v", err)
+	}
+
+	if err := work.WriteFile("forge/"+swarmEndFile, []byte(strconv.FormatInt(e2eEnd(ts).Unix(), 10)), e2eFileMode); err != nil {
 		ts.Fatalf("swarmfakes: %v", err)
 	}
 

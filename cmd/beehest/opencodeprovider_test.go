@@ -31,8 +31,8 @@ const fakeServeArg = "--fake-opencode-serve"
 const testProcessArg = "--test-process"
 
 // fakeServe takes and closes connections on the loopback port that follows "--port" in args until the process is killed or the process that follows testProcessArg
-// is gone. It returns when the port cannot be opened.
-func fakeServe(args []string) {
+// is gone. It returns an error when the port cannot be opened.
+func fakeServe(args []string) error {
 	port, testProcess := "0", 0
 
 	for i := 0; i+1 < len(args); i++ {
@@ -46,7 +46,7 @@ func fakeServe(args []string) {
 
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:"+port)
 	if err != nil {
-		return
+		return fmt.Errorf("the fake OpenCode server cannot take port %s: %w", port, err)
 	}
 
 	fmt.Println("server listening on http://127.0.0.1:" + port)
@@ -60,11 +60,31 @@ func fakeServe(args []string) {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
-			return
+			return nil //nolint:nilerr // the listener is closed because the test process is gone
 		}
 
 		_ = conn.Close()
 	}
+}
+
+func TestFakeServe_EndsWithTheCauseWhenItsPortIsTaken(t *testing.T) {
+	t.Parallel()
+
+	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = taken.Close() })
+
+	_, port, err := net.SplitHostPort(taken.Addr().String())
+	require.NoError(t, err)
+
+	self, err := os.Executable()
+	require.NoError(t, err)
+
+	out, err := exec.CommandContext(t.Context(), self, fakeServeArg, "serve", "--port", port).CombinedOutput() //nolint:gosec // the test runs its own binary
+
+	require.Error(t, err)
+	assert.Contains(t, string(out), "harness fault: the fake OpenCode server cannot take port "+port)
 }
 
 // planEnforcer runs each command as it is, with no confinement, and records the plan of each call by the first argument after the program.

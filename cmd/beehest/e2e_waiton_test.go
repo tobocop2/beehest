@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,48 @@ import (
 
 	"github.com/tobocop2/beehest/internal/model"
 )
+
+func TestWithFileEnd_GivesTheStateAndTheLastLinesOfTheFile(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "serve.err")
+	lines := make([]string, 0, e2eEndLines+1)
+
+	for i := range e2eEndLines + 1 {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+
+	require.NoError(t, os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), e2eFileMode))
+
+	got := withFileEnd(func() string { return "the status" }, path)()
+
+	assert.Equal(t, "the status; the end of the file:\n"+strings.Join(lines[1:], "\n"), got)
+}
+
+func TestWithFileEnd_GivesTheStartOfADumpThatIsBeforeTheEnd(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "serve.err")
+	lines := []string{"step one done", "SIGQUIT: quit", "PC=0x1"}
+
+	for i := range e2eEndLines {
+		lines = append(lines, fmt.Sprintf("r%d 0x0", i))
+	}
+
+	require.NoError(t, os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), e2eFileMode))
+
+	got := withFileEnd(func() string { return "the status" }, path)()
+
+	assert.Equal(t, "the status; the start of a dump in the file:\nSIGQUIT: quit\nPC=0x1; the end of the file:\n"+strings.Join(lines[3:], "\n"), got)
+}
+
+func TestWithFileEnd_SaysThatTheFileCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	got := withFileEnd(func() string { return "the status" }, filepath.Join(t.TempDir(), "none"))()
+
+	assert.Contains(t, got, "the status; the file cannot be read: ")
+}
 
 // failures records the failure texts of a wait, as ts.Fatalf does for a script.
 type failures struct{ texts []string }
@@ -213,10 +256,10 @@ func TestMergePR_EndsItsBarrierWithItsOwnContext(t *testing.T) {
 	hostGit(t, work, "commit", "-q", "-m", "feature")
 	hostGit(t, work, "push", "-q", remote, "feature")
 
-	// The barrier names a task that never ends, so only the context of the merge can end the wait before the bound of 30 seconds.
+	// The barrier names a task that never ends, so only the context of the merge can end the wait before the bound of a forge with no script.
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "pause-after-merge"), []byte("c\n"), e2eFileMode))
 
-	ctx, cancel := context.WithTimeout(t.Context(), swarmBarrierBound/6)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	sha := hostGit(t, work, "rev-parse", "HEAD")
@@ -224,8 +267,20 @@ func TestMergePR_EndsItsBarrierWithItsOwnContext(t *testing.T) {
 	err := swarmForgeAt{remote: remote, dir: dir}.MergePR(ctx, 1, sha)
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.Less(t, time.Since(start), swarmBarrierBound/2, "the barrier ends with the context, not at its bound")
+	assert.Less(t, time.Since(start), e2eWait/2, "the barrier ends with the context, not at its bound")
 	assert.FileExists(t, filepath.Join(dir, "merged-1"), "the merge is recorded before the barrier")
+}
+
+func TestBarrierBound_LastsUntilTheScriptGivesUp(t *testing.T) {
+	t.Parallel()
+
+	forge := swarmForgeAt{dir: t.TempDir()}
+	assert.Equal(t, e2eWait, forge.barrierBound(), "a forge folder with no script")
+
+	end := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
+	require.NoError(t, os.WriteFile(forge.path(swarmEndFile), []byte(end), e2eFileMode))
+
+	assert.InDelta(t, time.Hour, forge.barrierBound(), float64(time.Minute))
 }
 
 func TestPauseAfterMerge_EndsAtOnceWhenTheContextIsDone(t *testing.T) {
@@ -406,4 +461,22 @@ func TestWaitOn_ARunThatMakesStepsWithoutEndFailsAtTheLastWindow(t *testing.T) {
 	}})
 
 	assert.Equal(t, []string{"waited 100ms for the file; the run made 6 steps"}, got.texts)
+}
+
+func TestWaitOn_ARunThatMakesStepsFailsAtTheEndOfTheWait(t *testing.T) {
+	t.Parallel()
+
+	var got failures
+
+	made := 0
+
+	waitOn(got.fail, e2eWaiting{what: "the file", runs: runsOf(t, os.Getpid()), bound: 100 * time.Millisecond, end: time.Now().Add(250 * time.Millisecond), found: func() bool { return false }, steps: func() int {
+		made++
+
+		return made
+	}})
+
+	require.Len(t, got.texts, 1)
+	assert.Contains(t, got.texts[0], "for the file; the run made ")
+	assert.Less(t, made, e2eWindows+1, "the end of the wait comes before the last window")
 }

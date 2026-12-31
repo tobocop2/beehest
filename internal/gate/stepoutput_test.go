@@ -47,13 +47,13 @@ func stepsRepo(t *testing.T) (repo, head, tip string) {
 // The job exits with a code that the tests do not read: they read the log.
 func stepsJob(t *testing.T, project model.Project, repo, head, base, baseSHA string) string {
 	t.Helper()
+	RequireFlock(t)
 
 	root := t.TempDir()
-	path := "/usr/bin:/bin"
+	found, err := exec.LookPath("flock")
+	require.NoError(t, err)
 
-	if found, err := exec.LookPath("flock"); err == nil {
-		path = filepath.Dir(found) + ":/usr/bin:/bin"
-	}
+	path := filepath.Dir(found) + ":/usr/bin:/bin"
 
 	command := hostCommand(project, nil, jobSource{from: repo, cloneURL: repo}, head, root+"/beehest-gate-demo-"+head, base, baseSHA)
 	job := exec.CommandContext(t.Context(), "sh", "-c", command) //nolint:gosec // the job text under test

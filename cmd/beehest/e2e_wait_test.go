@@ -17,6 +17,7 @@ import (
 
 // e2eWaiting is a fact that a script waits for. runs is the folder where the run and serve processes of the script record their pids.
 // ended, when set, closes when the run that the wait is inside of ends. bound is the guard against a real hang. state, when set, says where the run stands.
+// end, when set, is the time at which the wait gives up: no window reaches past it.
 // steps, when set, counts the steps that the run made. The guard then fails only when a window of bound adds no step, or at the end of window e2eWindows.
 type e2eWaiting struct {
 	what  string
@@ -24,6 +25,7 @@ type e2eWaiting struct {
 	runs  string
 	ended <-chan struct{}
 	bound time.Duration
+	end   time.Time
 	state func() string
 	steps func() int
 }
@@ -39,7 +41,9 @@ func waitOn(fail func(format string, args ...any), w e2eWaiting) {
 	ticker := time.NewTicker(e2ePoll)
 	defer ticker.Stop()
 
-	guard := time.NewTimer(w.bound)
+	waited := w.window()
+
+	guard := time.NewTimer(waited)
 	defer guard.Stop()
 
 	made, windows := w.stepCount(), 1
@@ -63,15 +67,15 @@ func waitOn(fail func(format string, args ...any), w e2eWaiting) {
 
 			return
 		case <-guard.C:
-			now := w.stepCount()
-			if now > made && windows < e2eWindows {
-				made, windows = now, windows+1
-				guard.Reset(w.bound)
+			now, next := w.stepCount(), w.window()
+			if now > made && windows < e2eWindows && next > 0 {
+				made, windows, waited = now, windows+1, waited+next
+				guard.Reset(next)
 
 				continue
 			}
 
-			fail("waited %s for %s%s", time.Duration(windows)*w.bound, w.what, w.stepText(now)+w.stateText())
+			fail("waited %s for %s%s", waited, w.what, w.stepText(now)+w.stateText())
 
 			return
 		}
@@ -98,6 +102,15 @@ func e2eRunWait(ts *testscript.TestScript, neg bool, w e2eWaiting) {
 	}
 
 	ts.Logf("%s", text)
+}
+
+// window is the length of the next window of the guard: the bound, or less when the end of the wait is nearer.
+func (w e2eWaiting) window() time.Duration {
+	if w.end.IsZero() {
+		return w.bound
+	}
+
+	return min(w.bound, time.Until(w.end))
 }
 
 // failAbsent fails the wait with the text and the state of the run, unless the fact is recorded by now.
@@ -137,6 +150,25 @@ type e2eEndKey struct{}
 // e2eEndShare is the share of the remaining time of the test that a script leaves. testscript stops a script when a tenth is left, so this leaves more.
 const e2eEndShare = 5
 
+// e2eStart is a time before each testscript.Run of the package.
+var e2eStart = time.Now()
+
+// e2eStopShare is the share of the time of the test that each wait leaves. testscript stops all scripts when a tenth of the time from its own start is left.
+const e2eStopShare = 8
+
+// e2eScriptEnd is the time at which a script that starts at now gives up its waits, in a test that started no sooner than start and ends at deadline.
+// The share of the script alone ends after the stop of testscript for a script that starts late.
+func e2eScriptEnd(start, now, deadline time.Time) time.Time {
+	own := deadline.Add(-deadline.Sub(now) / e2eEndShare)
+	latest := deadline.Add(-deadline.Sub(start) / e2eStopShare)
+
+	if latest.Before(own) {
+		return latest
+	}
+
+	return own
+}
+
 // e2eSetEnd keeps, for the waits of a script, a time before the end of the test, so a wait that hangs fails with its state.
 func e2eSetEnd(env *testscript.Env) {
 	// The T of a script of testscript.Run is its *testing.T in a wrapper, which has the deadline of the test.
@@ -146,7 +178,7 @@ func e2eSetEnd(env *testscript.Env) {
 	}
 
 	if end, limited := test.Deadline(); limited {
-		env.Values[e2eEndKey{}] = end.Add(-time.Until(end) / e2eEndShare)
+		env.Values[e2eEndKey{}] = e2eScriptEnd(e2eStart, time.Now(), end)
 	}
 }
 

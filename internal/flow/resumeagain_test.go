@@ -60,6 +60,10 @@ type againRig struct {
 	prompts  []string
 	// childFails is the number of times that the command "child <item>" fails, by item.
 	childFails map[string]int
+	// heldChild, when set, is the item whose command "child" waits until the flow runs the command "release", which closes released.
+	heldChild string
+	released  chan struct{}
+	release   func()
 	// edits makes each "show" command change the tracked file.
 	edits   bool
 	tracked string
@@ -71,6 +75,8 @@ func newAgainRig(t *testing.T, base *agentRig, ends map[string][]string) *againR
 	t.Helper()
 
 	r := &againRig{agentRig: base, ends: ends, starts: map[string]int{}, paid: map[string]float64{}, finished: map[string]string{}, childFails: map[string]int{}, shown: map[string]string{}}
+	r.released = make(chan struct{})
+	r.release = sync.OnceFunc(func() { close(r.released) })
 	r.tracked = filepath.Join(r.dir, "tracked.txt")
 	r.h.agents.result = r.answer
 	r.h.commands.before = r.command
@@ -160,7 +166,15 @@ func (r *againRig) end(q AgentRequest, end, numbered string, out *agent.Result) 
 }
 
 // command fails "child <item>", or "child" in the run of an item, as often as the test says, and records each "show <key> <values>".
-func (r *againRig) command(_ context.Context, q CommandRequest) error {
+func (r *againRig) command(ctx context.Context, q CommandRequest) error {
+	if q.Run[0] == "child" && q.Item == r.heldChild {
+		select {
+		case <-r.released:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -171,6 +185,8 @@ func (r *againRig) command(_ context.Context, q CommandRequest) error {
 
 			return errFake
 		}
+	case "release":
+		r.release()
 	case "show":
 		r.shown[q.Run[1]] = strings.Join(q.Run[1:], " ")
 
@@ -676,11 +692,15 @@ func TestResumeAgain_AWaitForFailedChildrenKeepsTheFinishedCalls(t *testing.T) {
 		starts int
 		// same is true for a walk that takes the same steps.
 		same bool
+		// held is the child that waits for the command "release" of the body.
+		held string
 	}{
 		"a first_of before the gather": {
-			body:   "runs = spawn(items = [\"22\", \"23\"], entry = \"lane\", name = \"fan\")\nfirst_of(runs = runs, name = \"w\")\ndone = gather(runs)\n" + checks + "if not ok:\n    first_of(runs = runs, name = \"w\")\n",
+			// The child 23 ends after the first first_of, so one look never returns both children and leaves the second first_of without a run.
+			body:   "runs = spawn(items = [\"22\", \"23\"], entry = \"lane\", name = \"fan\")\nfirst_of(runs = runs, name = \"w\")\ncommand(run = [\"release\"])\ndone = gather(runs)\n" + checks + "if not ok:\n    first_of(runs = runs, name = \"w\")\n",
 			fails:  map[string]int{"22": 1},
 			starts: 2,
+			held:   "23",
 		},
 		"a gather that starts a child again": {
 			body:   "done = gather(spawn(items = [\"22\", \"23\"], entry = \"bare\", retries = 1, name = \"fan\"))\n" + checks + "if not ok:\n    command(run = [\"x\"])\n",
@@ -700,7 +720,7 @@ func TestResumeAgain_AWaitForFailedChildrenKeepsTheFinishedCalls(t *testing.T) {
 				t.Helper()
 
 				rig := newAgainRig(t, base, map[string][]string{"12 f": {endBad, endLimit}})
-				rig.childFails = maps.Clone(c.fails)
+				rig.childFails, rig.heldChild = maps.Clone(c.fails), c.held
 				engine, client, _ := rig.fails(t, shiftWorker+bodyFlow(c.body+againCall("f", "output_tries = 2, ")+againCall("g", "")+againEnd), againFails)
 				first, before := rig.state(), againStarts(t, engine)
 				require.Equal(t, c.starts+4, first.total)
