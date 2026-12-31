@@ -13,14 +13,35 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/review"
 )
 
 // refusedItem is the item of the round whose merge or command job the claim check refuses.
 const refusedItem = "3"
 
-// refusedResultPoll is the interval at which a run of a round reads the result of its child. It is long enough that the round ends, and cancels the
-// run of refusedItem, before that run reads the refusal of its job.
-const refusedResultPoll = 5 * time.Second
+// refusedResultPoll is the interval at which a run of a round reads the result of its child. A run reads once when it starts to wait, and then not
+// again within the life of the test, so the round cancels the run of refusedItem before that run reads the refusal of its job.
+const refusedResultPoll = time.Hour
+
+// endedGates holds the forge read that a run makes after it queued a gate and before it waits for that gate, until the gate has ended.
+// A run that waits for a gate at refusedResultPoll then finds its result at the first read.
+type endedGates struct {
+	forge
+	rig *refusedRig
+}
+
+func (f endedGates) Pull(ctx context.Context, project, item string) (review.Standing, error) {
+	if calledFrom("flow.(*Engine).stopSuperseded") {
+		until(ctx, func() bool {
+			rows, err := dbos.ListWorkflows(f.rig.engine.Load().ctx, dbos.WithFilterName(exclusiveName))
+
+			return err == nil && len(rows) == 1 && rows[0].Status == dbos.WorkflowStatusSuccess
+		})
+	}
+
+	return f.forge.Pull(ctx, project, item)
+}
 
 // refusedRig is a workflow in which the claim of each run lapses before the job starts, so the claim check refuses the job.
 // With no round the run of the test item makes the job and ends in error. In a round item 1 fails in its build first, then the claims lapse,
@@ -88,6 +109,8 @@ func newRefusedRig(t *testing.T, kind string, round bool) *refusedRig {
 	job, lapseAt := refusedKinds[kind], "build"
 	if job == "" {
 		lapseAt = "pre"
+		// A gate of a pull request with a head makes the read that endedGates holds.
+		rig.h.forge.heads = map[string]string{refusedItem: batch.heads[refusedItem]}
 		job = `    g = gate(name = "g")
     command(name = "pre", run = ["pre"])
     merge(members = [struct(item = "` + refusedItem + `", head = "` + batch.heads[refusedItem] + `", closes = [])], base = "main", repo = "o/r", gate = g, own = {"logins": ["` + shipOwner + `"], "emails": ["` + shipMail + `"]}, name = "b")`
@@ -200,6 +223,7 @@ func (r *refusedRig) launch() *Engine {
 
 	if r.round && !r.readsFirst && !r.refused.Load() {
 		deps.Clock.Result = refusedResultPoll
+		deps.Forge = endedGates{forge: deps.Forge, rig: r}
 	}
 
 	engine, err := NewEngine(r.t.Context(), r.h.opts, deps)
@@ -215,7 +239,9 @@ func (r *refusedRig) refuse() string {
 	r.t.Helper()
 
 	engine := r.launch()
-	receive(r.t, runInBackground2(engine, writeFlow(r.t, r.text)))
+	// The call of RunFile reads the end of the run at the result interval, so the test reads the end from the store.
+	runInBackground2(engine, writeFlow(r.t, r.text))
+	acc933Last(r.t, engine, run.terminal)
 
 	var id string
 
