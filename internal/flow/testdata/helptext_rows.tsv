@@ -58,7 +58,7 @@ builtin recv	98af9fdd2757d6ea
 builtin remote_branch	6a59fa3660beb1b1
 builtin round_cut	401fe9666e2fdf9b
 builtin round_land	bfb5495177480022
-builtin round_pass	8856315175cdda35
+builtin round_pass	8a8a2e67933ee421
 builtin round_sync	e4c785e1760d550e
 builtin run_read	3605fcd17755ec41
 builtin sandbox	62fa850d1f0a378d
