@@ -40,6 +40,9 @@ var errProjectConflict = errors.New("the item has an open run under another proj
 // errStranded is returned when a run belongs to another build version.
 var errStranded = errors.New("the run belongs to another version of beehest")
 
+// errHeld is returned when an engine of this build still holds the run.
+var errHeld = errors.New("another engine holds the run")
+
 // errRunFailed is returned when run finds that the last attempt of the item failed.
 var errRunFailed = errors.New("the last run of the item failed")
 

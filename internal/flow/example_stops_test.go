@@ -345,3 +345,29 @@ func TestExampleLoop_AStopDuringTheRulingOfTheOwnerStartsNoSettleAgent(t *testin
 	assert.Equal(t, "preflight:before-settle", outcome.result.Stopped.Step)
 	assert.Equal(t, preflight.Merged.Code(), outcome.result.Stopped.RC)
 }
+
+// The settle step comes after the ruling of the owner, and its check reads a draft that still targets the branch of the open parent.
+func TestExampleLoop_TheSettleAgentOfAStackedChildStartsOnItsStackedDraft(t *testing.T) {
+	t.Parallel()
+
+	rig, file, spy := stopLoopRig(t, 0, nil, false)
+	rig.h.reader = &fakeReader{parents: map[string]string{testItem: "bb-4"}}
+	rig.h.forge.historyOf = map[string][]model.PriorPull{"bb-4": {{Number: 3, State: "OPEN", Branch: "bb-4", Base: "main"}}}
+	setRoundOf(&rig.project, "base", "main")
+	rig.baseAt(t, "main")
+	spy.world.pull = preflightPull(t, rig.head, map[string]any{"baseRefName": "main"})
+	rig.h.forge.onCreate = func(string) {
+		spy.world.pull = preflightPull(t, rig.head, map[string]any{"isDraft": true, "baseRefName": "bb-4"})
+	}
+	rig.setRound("fix_rounds", oneFixRound)
+	done := pipelineInBackground(rig.h.engine(t), file)
+
+	waitOn(t, ownerAsks(t, rig.h))
+	require.NoError(t, rig.h.client(t, testVersion).Reply(testItem, Reply{Text: "park all"}))
+	outcome := receive(t, done)
+
+	require.NoError(t, outcome.err)
+	assert.Nil(t, outcome.result.Stopped, "the check before the settle agent accepts the base of the parent")
+	assert.Equal(t, append([]string{"opus", "sonnet"}, append(capModels(2), "sonnet")...), rig.models(), "the settle agent starts")
+	assert.Equal(t, "bb-4", spy.asked[len(spy.asked)-1].StackedOn, "the last call is the check before the settle agent")
+}

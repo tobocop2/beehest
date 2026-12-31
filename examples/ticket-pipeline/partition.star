@@ -47,7 +47,7 @@ def ask_person(day, why, item):
         return DAY.ODD
     ruling = wait("Day %s: %s\nAnswer load to load the day as it is, or skip to leave it out." % (day, why), name = "odd-" + day, choices = ["load", "skip"], timeout = ODD_TIMEOUT)
     if ruling.timed_out:
-        fail("REFUSE: no answer about day %s within %s. The extract stays in the stage. To be asked again, run beehest resume %s, then beehest run %s." % (day, ODD_TIMEOUT, item, item))
+        fail("REFUSE: no answer about day %s within %s. The extract stays in the stage. To be asked again, run beehest resume %s, then beehest run %s. After a cancel, the first such pair replays this answer: run both commands once more." % (day, ODD_TIMEOUT, item, item))
     return ruling.answer
 
 def load_day(day, backfill, budget, asks_for = ""):

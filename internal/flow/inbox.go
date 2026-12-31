@@ -287,10 +287,10 @@ func (s *script) itemDestination(item, label string) (spawnedRun, error) {
 }
 
 // noOpenRunError is the error of an item that has no open run. first is what the owner does before a new run can start.
-type noOpenRunError struct{ item, first string }
+type noOpenRunError struct{ item, project, first string }
 
 func (e *noOpenRunError) Error() string {
-	return fmt.Sprintf("item %s has no open run. %sRun beehest status to see the runs, or beehest run %s to start one", e.item, e.first, e.item)
+	return fmt.Sprintf("item %s has no open run. %sRun beehest status to see the runs, or %s to start one", e.item, e.first, runCommand(e.item, e.project))
 }
 
 // openRunInProject finds the open run of an item and refuses a run of another project. A dry run has no other item, so it ends clean where the run is absent.
@@ -427,7 +427,7 @@ func openRunOf(client storeView, version, item string) (run, error) {
 	case errors.Is(err, errNoRun):
 		return run{}, &noOpenRunError{item: item}
 	case err == nil && last.terminal():
-		return run{}, &noOpenRunError{item: item, first: endFailedFirst(last, item)}
+		return run{}, &noOpenRunError{item: item, project: projectOf(last), first: endFailedFirst(last, item)}
 	}
 
 	return last, err

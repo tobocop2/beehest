@@ -35,6 +35,8 @@ type spyRounds struct {
 	callsCount int
 }
 
+func (s *spyRounds) BaseRules(context.Context, string, string, string) error { return nil }
+
 func (s *spyRounds) Sync(_ context.Context, project string, req roundsync.Request) (roundsync.Result, error) {
 	s.syncReq, s.projectOf, s.callsCount = req, project, s.callsCount+1
 

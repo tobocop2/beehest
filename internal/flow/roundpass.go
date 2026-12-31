@@ -130,7 +130,7 @@ func (s *script) roundPass(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 		return nil, err
 	}
 
-	read, err := countedStep(s, roundPassKind, label, func(c context.Context) (passRead, error) { return s.e.readPass(c, base, workflowID(s.ctx)) })
+	read, err := countedStep(s, roundPassKind, label, func(c context.Context) (passRead, error) { return s.startPass(c, base) })
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +138,18 @@ func (s *script) roundPass(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 	s.adopt(read.Runs)
 
 	return passValue(read), nil
+}
+
+// startPass reads the pass of the run. The first pass refuses a base branch that lacks a rule, so a round stops before its first item.
+func (s *script) startPass(ctx context.Context, key string) (passRead, error) {
+	read, err := s.e.readPass(ctx, key, workflowID(s.ctx))
+	if err != nil || read.Number != 0 || s.e.deps.Rounds == nil {
+		return read, err
+	}
+
+	_, base := model.SplitKey(key)
+
+	return read, s.e.deps.Rounds.BaseRules(ctx, s.in.Project, base, resumeThenRun(s.in.Item, s.in.Project))
 }
 
 // readPass reads the round of the run, the state that its pass carries and the running items of the round. A run that is no pass is pass 0 of the open round.

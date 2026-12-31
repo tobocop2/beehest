@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -267,7 +266,7 @@ func (s *script) tryAll(call string, plan commandPlan) (stepResult, error) {
 			return done, err
 		}
 
-		if _, err := dbos.Sleep(s.ctx, retryWait(plan.tries.policy, n)); err != nil {
+		if _, err := s.e.sleep(s.ctx, retryWait(plan.tries.policy, n)); err != nil {
 			return stepResult{}, err
 		}
 	}
@@ -440,7 +439,7 @@ func (s *script) exclusiveGate(request CommandRequest, head, label string) (map[
 	s.noteGateHost(ran)
 
 	if err != nil {
-		return nil, fmt.Errorf("gate %q could not run: %w%s", label, err, folderAdvice(err, workflowID(s.ctx), in.Item))
+		return nil, fmt.Errorf("gate %q could not run: %w%s", label, err, folderAdvice(err, workflowID(s.ctx), in.Item, in.Project))
 	}
 
 	// A lost job with no proof at the limit asks the owner here, in the item run, under the name of the gate call that comes next.
