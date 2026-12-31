@@ -71,7 +71,7 @@ func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput) PhaseOutput {
 	unknowable := stopped || out.Outcome == agent.OutcomeContextCap
 	bound := e.bound(in)
 
-	if !cutShort(out, unknowable) || out.Partial && !bound.Valid {
+	if !cutShort(out, unknowable) || out.Partial && out.Cost > 0 && !bound.Valid {
 		return asLost(out, stopped && out.Estimated)
 	}
 

@@ -313,7 +313,7 @@ The total counts in full, or in a larger part, when a cost of the session is in 
 |---|---|
 | The CLI reports no cost, or a dry run | `cost_usd` is 0. |
 | The CLI reports tokens and no dollars | beehest multiplies the tokens by the price of the model: the `price(...)` of `runners.star` ([configuration](configuration.md#price)), or else the row of the table `internal/agent/prices.json`. `cost_estimated` is true. A CLI that reports 0 dollars reports no dollars. |
-| A run of Claude Code ended with no cost, and its transcript holds every answer of the run | The tokens of the answers count at the price of the model, and `cost_estimated` is true (see [the tokens of the answers](#the-tokens-of-the-answers)). The four rows below then do not apply. |
+| A run of Claude Code ended with no cost, and its transcript holds every answer of the run | The tokens of the answers count at the price of the model, and `cost_estimated` is true (see [the tokens of the answers](#the-tokens-of-the-answers)). The three rows below then do not apply. |
 | A stop or a crash of the engine ended the run before it reported a cost | The run counts at its cost cap: the lower of `max_budget_usd` of the call and `agents.max_budget_usd`. `cost_estimated` is true. With no cap, `cost_unknown` is true. |
 | A timeout or a cancel ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_usd` is 0. |
 | The context cap ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_unknown` is true. |
@@ -339,7 +339,7 @@ The cost is recorded in the phase and in the read step of the agent call, and in
 
 The output of a Claude Code step holds a placeholder for the output tokens of an answer. The transcript of the session holds the count of each answer, one line for each content block, all with the id of the answer. When a run ends with no result line, beehest counts the answers that the transcript holds from the start of the run, each id once, at the price of the model. A run that a timeout, a cancel, the context cap, a stop of the engine or a crash of the CLI ended is such a run.
 
-The count serves only when it is whole: each answer has a stop reason, no answer is to come, no subagent wrote and the session was not summarized. A count that is not whole, or a model with no price, counts the cost cap. So a stop while the model writes an answer counts the cap, and a stop while a tool runs can count the tokens.
+The count serves only when it is whole: each answer has a stop reason, no answer is to come, no subagent wrote and the session was not summarized. A count that is not whole, or a model with no price, counts the cost cap, also after a crash of the CLI. So a stop while the model writes an answer counts the cap, and a stop while a tool runs can count the tokens. The four token outputs of such a run hold the counts of the answers that the transcript holds.
 
 After a stop or a crash of the engine, the next start of the step prices the newest lost run from the transcript before it looks at the caps, and writes it to the `spend` row. The row keeps its empty session, so the sums still show an estimate.
 
@@ -356,7 +356,7 @@ A stop of the engine kills every agent as soon as it cancels their runs, and a c
 - When the next engine finishes the phase, the output of the phase holds the cost of the run and of each lost run before it. So `beehest status` shows the sum with `(estimate)`. While a cap holds the step back, no agent runs, and the output of the phase holds no cost.
 - The tree cap and the week cap sum the `spend` rows. The run cap sums the step records and adds each row of the run that no step record and no failed run counts. So the three caps count the same lost runs, also after a cancel and a resume.
 - A cap can stop early after a restart, because a lost run seldom spent its whole cap. It can stop late by the error of an estimate (see above).
-- The message of a cap names the dollars of its sum that are an estimate or a cost cap. The tree cap and the week cap know this only for lost runs, so the message says "at least".
+- The message of a cap names the dollars of its sum that are in steps with an estimate or a cost cap. The tree cap and the week cap know this only for lost runs, so the message says "at least".
 - An agent that never started, because the engine stopped just before, also counts at its cap.
 - Set `agents.max_budget_usd` when you set any of the caps on a sum. Without it, one crash or one stop at the context cap makes the cost unknown, and the next step under a cap does not start. Codex and Gemini have no option to cap the cost, so with them a step under this cap does not start: leave it at 0.
 - To go on after such a step, set each cap that the message names to 0, restart beehest and run `beehest resume <item>`. While one of these caps is on, the check refuses each later step under it.

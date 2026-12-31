@@ -311,7 +311,7 @@ func roughNote(spent agent.Spend) string {
 		return ""
 	}
 
-	return "At least $" + dollars(rough) + " of that sum is from agent steps that count an estimate or a full cost cap in place of a reported cost. " +
+	return "At least $" + dollars(rough) + " of that sum is in agent steps that count an estimate or a full cost cap in place of a reported cost. " +
 		"A price for the model (price() in runners.star) can count such a step closer. "
 }
 

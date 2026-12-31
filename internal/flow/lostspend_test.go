@@ -107,7 +107,7 @@ func TestLostSpend_TheRunCapHoldsTheNextStepAtTheCapOfTheStoppedSteps(t *testing
 	require.NotNil(t, got.Stop)
 	assert.Equal(t, scopeRun, got.Stop.Scope)
 	assert.Contains(t, got.Stop.Note, "spent $13 (estimate)")
-	assert.Contains(t, got.Stop.Note, "At least $10 of that sum", "the two stopped starts count their cap of 5 dollars each")
+	assert.Contains(t, got.Stop.Note, "At least $11.5 of that sum", "the step of the two stopped starts, 5 dollars each, holds an estimate")
 	assert.Contains(t, got.Stop.Note, "price() in runners.star")
 }
 
@@ -168,6 +168,7 @@ func TestSettleSpend_ARunWithNoReportCountsAtItsCapWhenItWasCutShort(t *testing.
 		"a_cancel_counts_at_the_cap":                        {outcome: agent.OutcomeCancelled, global: 3, want: atCap, session: session},
 		"a_context_cap_counts_at_the_cap":                   {outcome: agent.OutcomeContextCap, global: 3, want: atCap, session: session},
 		"a_context_cap_with_a_report_keeps_the_report":      {outcome: agent.OutcomeContextCap, global: 3, spend: reported, want: reported, session: session},
+		"a_partial_count_at_a_context_cap_is_unknown":       {outcome: agent.OutcomeContextCap, spend: agent.Spend{Partial: true}, want: agent.Spend{Partial: true, Unknown: true}, session: session},
 		"a_context_cap_with_no_cap_is_unknown":              {outcome: agent.OutcomeContextCap, want: agent.Spend{Unknown: true}, session: session},
 		"a_timeout_with_a_report_keeps_the_report":          {outcome: agent.OutcomeTimedOut, global: 3, spend: reported, want: reported, session: session},
 		"a_timeout_with_no_cap_counts_nothing":              {outcome: agent.OutcomeTimedOut, session: session},
