@@ -1018,6 +1018,8 @@ Nobody merges their own work, and our pull requests merge only on an approval th
 
 `spawn(items, entry="main", base="", retries=0, on_open="join", again=false, name="")` starts each item as its own run of the same workflow file, and returns `runs`, a list of structs with the fields `item` and `run`.
 
+- To gather the runs of two `spawn` calls, join their lists: `gather(first.runs + second.runs)`. A `+` with the result of `spawn` itself is refused.
+
 - With `on_open="replace"`, `spawn` cancels the open run of an item with its children, as `beehest cancel` does, and starts the next attempt. The parent of the canceled run reads its end at once. `spawn` still refuses a failed run, an open run of another project, and an item that a run above the call executes. The default `on_open="join"` refuses an open run, as below. The cancel is part of the recorded plan of the call, so a replay cancels nothing again.
 
 - `spawn` takes no `debounce`: the DBOS debouncer has no priority and no queue for each call, and a spawned child has both. The window is an option of `beehest run --debounce`.
