@@ -85,6 +85,18 @@ func (p *waitingPool) picks() int {
 	return p.calls
 }
 
+// onBothDatabases runs test as a subtest of its own on SQLite and on Postgres.
+func onBothDatabases(t *testing.T, name string, test func(*testing.T, *harness)) {
+	t.Helper()
+
+	for database, newOn := range map[string]func(*testing.T) *harness{"sqlite": newHarness, "postgres": postgresHarness} {
+		t.Run(database+"/"+name, func(t *testing.T) {
+			t.Parallel()
+			test(t, newOn(t))
+		})
+	}
+}
+
 // loggedEngine is an engine of the harness that writes its log to out.
 func loggedEngine(t *testing.T, h *harness, out *safeBuffer) *Engine {
 	t.Helper()
@@ -139,10 +151,7 @@ func TestUsageWait_ARestartOfTheEngineWritesNoSecondLine(t *testing.T) {
 	t.Parallel()
 
 	for name, flowText := range map[string]string{"the_pick_of_the_run": defaultFlow, "a_call_with_a_fallback": fallbackCall} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			h := newHarness(t)
+		onBothDatabases(t, name, func(t *testing.T, h *harness) {
 			h.flowIs(t, flowText)
 			h.wall = func() time.Time { return waitReset.Add(time.Hour) }
 			wait := sevenDayWait("one", 93)

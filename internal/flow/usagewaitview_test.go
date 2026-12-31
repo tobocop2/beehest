@@ -27,10 +27,7 @@ func TestUsageWait_TheStatusSaysWhatTheRunWaitsForInPlaceOfTheStepName(t *testin
 		// The fallback gets room first, so the wait depends on it and the text names it.
 		"a_call_with_a_fallback": {fallbackCall, "agent:c0#1", fallback},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			h := newHarness(t)
+		onBothDatabases(t, name, func(t *testing.T, h *harness) {
 			h.flowIs(t, tc.flow)
 			h.wall = func() time.Time { return waitReset.Add(-time.Hour) }
 			h.picker = &waitingPool{refusals: -1, waits: []model.UsageWait{own}, standing: Standing{State: StandingSpent, Reset: fallback.ResetsAt, Wait: fallback}}
