@@ -16,19 +16,20 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 )
 
-// lockStub puts a stand-in for the lock command of this system on the PATH of the rig. It writes a line when it starts and one when its input closes.
-// The returned function reads the lines.
+// lockStub puts a stand-in for the lock command of this system on the PATH of the rig. It writes a line when it starts and one when it is told to end:
+// by the close of its input on Linux, and by a signal on macOS. The returned function reads the lines.
 func lockStub(t *testing.T, rig *flowRig) func() []string {
 	t.Helper()
 
-	name := "systemd-inhibit"
-	if runtime.GOOS == "darwin" {
-		name = "caffeinate"
-	}
-
 	dir := t.TempDir()
 	log := filepath.Join(dir, "lines")
-	script := "#!/bin/sh\necho held >> '" + log + "'\n/bin/cat\necho gone >> '" + log + "'\n"
+	name, script := "systemd-inhibit", "#!/bin/sh\necho held >> '"+log+"'\n/bin/cat\necho gone >> '"+log+"'\n"
+
+	if runtime.GOOS == "darwin" {
+		name = "caffeinate"
+		script = "#!/bin/sh\ntrap 'echo gone >> \"" + log + "\"; kill $!; exit 0' TERM\n/bin/sleep 600 &\necho held >> '" + log + "'\nwait $!\n"
+	}
+
 	require.NoError(t, exectest.Write(filepath.Join(dir, name), script))
 	rig.env["PATH"] = dir
 
