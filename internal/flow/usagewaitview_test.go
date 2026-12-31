@@ -28,6 +28,8 @@ func TestUsageWait_TheStatusSaysWhatTheRunWaitsForInPlaceOfTheStepName(t *testin
 		"a_call_with_a_fallback": {fallbackCall, "agent:c0#1", fallback},
 	} {
 		onBothDatabases(t, name, func(t *testing.T, h *harness) {
+			t.Helper()
+
 			h.flowIs(t, tc.flow)
 			h.wall = func() time.Time { return waitReset.Add(-time.Hour) }
 			h.picker = &waitingPool{refusals: -1, waits: []model.UsageWait{own}, standing: Standing{State: StandingSpent, Reset: fallback.ResetsAt, Wait: fallback}}
@@ -70,6 +72,14 @@ func TestUsageWait_TheStatusSaysWhatTheRunWaitsForInPlaceOfTheStepName(t *testin
 			h.tick(t)
 			require.ErrorIs(t, receive(t, done).err, dbos.ErrWorkflowCancelled)
 			assert.Nil(t, onlyRun(t, client).UsageWait, "a run that ended waits for nothing")
+
+			ended, err := client.Steps(info.ID)
+			require.NoError(t, err)
+			assert.Nil(t, ended.UsageWait)
+
+			for _, step := range ended.Steps {
+				assert.Nil(t, step.UsageWait, step.Name)
+			}
 		})
 	}
 }
@@ -93,6 +103,7 @@ func TestUsageWaitOf_ReadsTheChoiceBeforeTheSleepThatIsLast(t *testing.T) {
 		"the_sleep_ended_and_a_step_began": {[]dbos.StepInfo{record("login#1"), sleep, record("login#2")}, nil},
 		"a_sleep_after_another_step":       {[]dbos.StepInfo{record("command#1"), sleep}, nil},
 		"a_pick_with_no_sleep":             {[]dbos.StepInfo{record("login#1")}, nil},
+		"a_pick_then_another_step":         {[]dbos.StepInfo{record("login#1"), {StepName: "command#1"}}, nil},
 		"only_a_sleep":                     {[]dbos.StepInfo{sleep}, nil},
 		"no_record":                        {nil, nil},
 		"a_pick_that_found_a_login":        {[]dbos.StepInfo{{StepName: "login#1", Output: `{"login":"alice"}`}, sleep}, nil},

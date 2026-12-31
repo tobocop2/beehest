@@ -152,6 +152,8 @@ func TestUsageWait_ARestartOfTheEngineWritesNoSecondLine(t *testing.T) {
 
 	for name, flowText := range map[string]string{"the_pick_of_the_run": defaultFlow, "a_call_with_a_fallback": fallbackCall} {
 		onBothDatabases(t, name, func(t *testing.T, h *harness) {
+			t.Helper()
+
 			h.flowIs(t, flowText)
 			h.wall = func() time.Time { return waitReset.Add(time.Hour) }
 			wait := sevenDayWait("one", 93)
@@ -198,4 +200,21 @@ func TestUsageWait_AWaitAfterTheRunWentOnIsANewLine(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 4, pool.picks())
 	assert.Len(t, waitLines(out), 2, "each call waited, and the first call ran between the two waits")
+}
+
+func TestUsageWait_AWaitForALoginThatIsNotNamedSaysNothing(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.flowIs(t, fallbackCall)
+	h.wall = func() time.Time { return waitReset.Add(time.Hour) }
+	// The fallback gets room first, and its standing names no window.
+	standing := Standing{State: StandingSpent, Reset: waitReset.Add(-time.Minute)}
+	h.picker = &waitingPool{each: true, waits: []model.UsageWait{sevenDayWait("one", 93)}, standing: standing}
+	out := &safeBuffer{}
+
+	_, err := loggedEngine(t, h, out).Run(testItem, testProject)
+
+	require.NoError(t, err)
+	assert.Empty(t, waitLines(out), "a line with no login says nothing")
 }
