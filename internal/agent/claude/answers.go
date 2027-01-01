@@ -166,6 +166,9 @@ func (t *answerTally) answers() agent.Answers {
 	return found
 }
 
+// shortWritesPerInput is the number of tokens of a 5-minute cache write that together cost one input token more than their count.
+const shortWritesPerInput = 4
+
 // writeSurcharge is the input tokens that the cache writes of an answer cost on top of their count: a write that lives 5 minutes costs 1.25 times
 // an input token, and a write that lives 1 hour costs 2 times. A write that names no lifetime counts as 1 hour. A part of a token rounds up.
 func writeSurcharge(usage map[string]any) int64 {
@@ -173,5 +176,5 @@ func writeSurcharge(usage map[string]any) int64 {
 	short := usageCount(split, "ephemeral_5m_input_tokens")
 	long := max(usageCount(usage, "cache_creation_input_tokens")-short, usageCount(split, "ephemeral_1h_input_tokens"))
 
-	return (short+3)/4 + long
+	return (short+shortWritesPerInput-1)/shortWritesPerInput + long
 }

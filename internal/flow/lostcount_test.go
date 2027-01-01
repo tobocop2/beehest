@@ -137,8 +137,14 @@ func TestPriceLost_ACostThatTheCLIReportedIsNotReplacedByACount(t *testing.T) {
 	partial := costing(6)
 	partial.Outcome, partial.Partial = agent.OutcomeTimedOut, true
 
-	// The CLI wrote its cost after a timeout stopped it, or before the stop with more than the cap, and the engine stops before the step is on record.
-	for name, result := range map[string]agent.Result{"after_the_stop": stopped, "before_the_stop_over_the_cap": partial} {
+	under := costing(3)
+	under.Outcome, under.Partial = agent.OutcomeTimedOut, true
+
+	// The CLI wrote a cost after a timeout stopped it, or before the stop, and the engine stops before the step is on record.
+	for name, c := range map[string]struct {
+		result agent.Result
+		want   float64
+	}{"after_the_stop": {stopped, 3}, "before_the_stop_over_the_cap": {partial, 6}, "before_the_stop_under_the_cap": {under, 5}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -147,6 +153,7 @@ func TestPriceLost_ACostThatTheCLIReportedIsNotReplacedByACount(t *testing.T) {
 			harness.flowIs(t, `def main(item):
     agent(name = "a", prompt = "prompts/work.md", model = "m")
 `)
+			result := c.result
 			result.Session = "s1"
 			harness.agents.named, harness.agents.countLost = "s1", func(string, time.Time) (float64, bool) { return 0.5, true }
 			harness.agents.result = func(AgentRequest) agent.Result { return result }
@@ -162,7 +169,7 @@ func TestPriceLost_ACostThatTheCLIReportedIsNotReplacedByACount(t *testing.T) {
 			_, err := engine.Run(testItem, testProject)
 			require.NoError(t, err)
 
-			assert.Equal(t, sql.NullFloat64{Float64: result.Cost, Valid: true}, spendRows(t, engine)[0].Cost)
+			assert.Equal(t, sql.NullFloat64{Float64: c.want, Valid: true}, spendRows(t, engine)[0].Cost)
 		})
 	}
 }

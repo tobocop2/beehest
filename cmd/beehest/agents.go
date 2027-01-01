@@ -436,10 +436,9 @@ func (a agents) countAnswers(spec agent.Spec, tap *sessionTap, modelName string,
 		return spend
 	}
 
-	// The CLI can take another model than the one that it named, also before its first answer.
-	whole := answers.Whole && (named == "" || named == answers.Model)
 	out := agent.Spend{Tokens: answers.Tokens, Counted: true}
-	if dollars, priced := a.prices.Estimate(modelName, answers.Priced()); priced && whole {
+	// The CLI can take another model than the one that it named, also before its first answer.
+	if dollars, priced := a.prices.Estimate(modelName, answers.Priced()); priced && answers.Whole && (named == "" || named == answers.Model) {
 		out.Cost, out.Estimated = dollars, true
 	} else {
 		out.Partial = true

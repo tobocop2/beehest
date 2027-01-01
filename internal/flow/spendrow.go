@@ -71,9 +71,11 @@ func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput, reported float64) P
 	stopped := e.ctx.Err() != nil
 	unknowable := stopped || out.Outcome == agent.OutcomeContextCap
 	bound := e.bound(in)
+	// A stopped engine records no phase, so the row of the run is all that is left of it.
+	lost := stopped && reported == 0
 
 	if !cutShort(out, unknowable) || out.Partial && out.Cost > 0 && !bound.Valid {
-		return asLost(out, stopped && out.Estimated && reported == 0)
+		return asLost(out, lost && out.Estimated)
 	}
 
 	switch {
@@ -83,7 +85,7 @@ func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput, reported float64) P
 		out.Unknown = true
 	}
 
-	return asLost(out, stopped && (reported == 0 || reported < out.Cost))
+	return asLost(out, lost)
 }
 
 // asLost empties the session of the output when lost is true. Its row in the ledger is then the row of a lost run, so the sums keep the mark of an estimate.
