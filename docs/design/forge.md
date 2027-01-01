@@ -27,6 +27,7 @@ The `Forge` interface holds the calls that every backend must make. A backend ad
 | posting reviews | `Reviewer` | The step `pr_review` refuses with `ErrNoCapability`. |
 | resolving review threads | `ThreadResolver` | The step `pr_thread_resolve` refuses with `ErrNoCapability`. `pr_feedback` still reads the threads. |
 | workflow runs | `Runs` | The start refuses a project with `vars.ci_once` true. The step `ci_sweep` refuses with `ErrNoCapability`. |
+| setting the reviews of strangers aside | `HolderReads` | The start refuses a project with `merge_holders = "related"`. |
 | labels and milestones | `Tagger` | The step `issue_edit` refuses with `ErrNoCapability` before any read. |
 | merged pull requests | `MergedPullsRead` | The step `pr_merged` gives an empty list, so no row of the queue is delivered. A forge that has the ability and fails the read fails the step. |
 
@@ -36,9 +37,9 @@ The `Forge` interface holds the calls that every backend must make. A backend ad
 
 `pr_checks` adds no ability and no forge method. It reads the poster of each engine name through `ReadStatuses`, which gives the creator of each status. Every forge has `PRChecks`, which reads the check runs and the commit statuses of the head of a pull request. Each check carries its bucket and the raw state text of the forge. The GitHub adapter reads the bucket and the state from `gh pr checks --json`, which exits 0 on a pending check, and the Forgejo adapter reads the combined status of the head commit.
 
-`ReviewThreads` reads the review threads of a pull request with every comment. `UnresolvedThreads` is the open part of that read, so the merge check and `pr_feedback` count the same threads. Each backend reads at most 100 threads. A pull request with more than 100 threads is refused, never cut: the read fails, and so does `pr_thread_resolve` on that pull request, because it checks the id against the same read. A thread of more than 100 comments holds the first 100 and has `More` true. The read is not refused for it. A thread that the forge gives no path has an empty path. A thread that the forge gives no line, such as an outdated thread, has line 0.
+`ReviewThreads` reads the review threads of a pull request with every comment. `UnresolvedThreads` is the open part of that read, without the threads that `merge_holders` sets aside, so the merge check and `pr_feedback` count the same threads. Each backend reads at most 100 threads. A pull request with more than 100 threads is refused, never cut: the read fails, and so does `pr_thread_resolve` on that pull request, because it checks the id against the same read. A thread of more than 100 comments holds the first 100 and has `More` true. The read is not refused for it. A thread that the forge gives no path has an empty path. A thread that the forge gives no line, such as an outdated thread, has line 0.
 
-An optional step refuses when it is used. The start checks only the abilities that a project needs: statuses for a project with a writer, and security alerts for a project with `security_alerts`.
+An optional step refuses when it is used. The start checks only the abilities that a project needs: statuses for a project with a writer, security alerts for a project with `security_alerts`, and setting the reviews of strangers aside for a project with `merge_holders = "related"`.
 
 ## Project boards
 
