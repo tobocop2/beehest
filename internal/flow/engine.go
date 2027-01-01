@@ -545,7 +545,7 @@ func (e *Engine) openWorkflows(ctx context.Context, opts Options, state store, h
 
 	flowCtx, err := dbos.NewContext(context.WithoutCancel(ctx), setup)
 	if err != nil {
-		return fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error()))
+		return trackerstore.AdviseWorkflowFile(ctx, opts.Database, state.dir, fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())))
 	}
 
 	// The check reads on the context of the start, so a stop of the start ends it.

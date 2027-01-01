@@ -21,6 +21,7 @@ import (
 	"github.com/tobocop2/beehest/internal/inbox"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/step"
+	trackerstore "github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -139,7 +140,9 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 
 	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, uncappedRound: opts.UncappedRound, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, database: opts.Database, places: newPlaceStore(opts.Database, state.dir), inbox: inbox.At(opts.Database, state.dir), configDigest: opts.ConfigDigest, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
 	if err := client.connect(ctx, state); err != nil {
-		return nil, errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), state.log.Close())
+		failed := trackerstore.AdviseWorkflowFile(ctx, opts.Database, state.dir, fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())))
+
+		return nil, errors.Join(failed, state.log.Close())
 	}
 
 	return client, nil

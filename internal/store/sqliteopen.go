@@ -17,6 +17,8 @@ import (
 	// The driver registers itself under the name sqlite, as it does for the workflow store.
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
+
+	"github.com/tobocop2/beehest/internal/config"
 )
 
 const (
@@ -91,16 +93,59 @@ func OpenSQLite(ctx context.Context, dir string, file SQLiteFile) (*sql.DB, erro
 
 // adviseDamaged adds the advice to move the file away when SQLite reports a damaged file or a file that is not a database. Every other error keeps its own cause.
 func adviseDamaged(err error, away string) error {
-	var sqliteErr *sqlite.Error
-
-	if errors.As(err, &sqliteErr) {
-		switch sqliteErr.Code() & primaryCodeMask {
-		case sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB:
-			return fmt.Errorf("%w. If the file is damaged, move %s and start again", err, away)
-		}
+	if damaged(err) {
+		return fmt.Errorf("%w. If the file is damaged, move %s and start again", err, away)
 	}
 
 	return err
+}
+
+// damaged reports whether SQLite says that a file is damaged or is not a database.
+func damaged(err error) bool {
+	var sqliteErr *sqlite.Error
+
+	if !errors.As(err, &sqliteErr) {
+		return false
+	}
+
+	code := sqliteErr.Code() & primaryCodeMask
+
+	return code == sqlite3.SQLITE_CORRUPT || code == sqlite3.SQLITE_NOTADB
+}
+
+// AdviseWorkflowFile adds to cause, a failed open of the workflow store in dir, the advice to move the store away when a folder has the name of its file or the file is damaged.
+// The library that opens the store gives no such advice. Every other failure, and each failure on Postgres, keeps cause as it is.
+func AdviseWorkflowFile(ctx context.Context, database config.Database, dir string, cause error) error {
+	if database.Postgres() {
+		return cause
+	}
+
+	path := filepath.Join(dir, WorkflowFile)
+	away := Away(WorkflowFile, InboxFile)
+
+	info, err := os.Lstat(path)
+
+	switch {
+	case err != nil:
+		return cause
+	case info.IsDir():
+		return fmt.Errorf("%w. %s is a folder. Move %s, and beehest makes new files", cause, WorkflowFile, away)
+	}
+
+	db, err := sql.Open("sqlite", SQLiteDSN(path, 0, nil))
+	if err != nil {
+		return cause
+	}
+
+	// The read of the table list reads the schema of the file, which a file that is not a database does not have.
+	var tables int
+
+	err = errors.Join(db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master`).Scan(&tables), db.Close())
+	if damaged(err) {
+		return fmt.Errorf("%w. If the file is damaged, move %s and start again", cause, away)
+	}
+
+	return cause
 }
 
 // Away names the files that a user moves away, each with its -wal and -shm files: a process that was killed leaves them, and a new file of the same name takes their rows.
