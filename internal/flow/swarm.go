@@ -691,6 +691,8 @@ type gatherRule struct {
 	onTimeout workflow.OnTimeout
 	// children opens the ended runs again that the run takes back. A nil one opens none.
 	children *childOpener
+	// wait is the mark of this gather as a wait for child runs, which gather sets.
+	wait *childWait
 }
 
 // gather waits until every run ended, or until ctx ends. It reads the rows of the runs once for each poll.
@@ -698,8 +700,9 @@ type gatherRule struct {
 // With a deadline, the wait ends at it, and the runs that are still open read "deadline". With cancel the step after the wait cancels them.
 func (e *Engine) gather(ctx context.Context, in ItemInput, refs []spawnedRun, rule gatherRule) (gathered, error) {
 	fired := raiseResult{trigger: -1}
+	rule.wait = &childWait{}
 
-	defer e.childWaits.Delete(rule.parent.id)
+	defer e.childWaits.CompareAndDelete(rule.parent.id, rule.wait)
 
 	for {
 		done, finished, err := e.gatherOnce(ctx, in, refs, rule, &fired)

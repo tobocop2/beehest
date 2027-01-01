@@ -167,7 +167,7 @@ func sleepingEngine(t *testing.T) (*harness, *Engine, *listHook) {
 	return h, engine, hook
 }
 
-// A run can enter or leave its wait while Active reads the list, so only a mark that holds on both sides of the list counts.
+// A run can enter or leave its wait while Active reads the list, so only one wait that holds on both sides of the list counts.
 func TestActive_AMarkThatChangesDuringTheListDoesNotHideTheRun(t *testing.T) {
 	t.Parallel()
 
@@ -177,6 +177,11 @@ func TestActive_AMarkThatChangesDuringTheListDoesNotHideTheRun(t *testing.T) {
 	}{
 		"the_run_enters_its_wait": {during: func(engine *Engine, _ func()) { engine.onlyWaitsForChildren(testRun, nil) }},
 		"the_run_leaves_its_wait": {marked: true, during: func(_ *Engine, done func()) { done() }},
+		// The next wait can have a new child that the list lacks.
+		"the_run_enters_its_next_wait": {marked: true, during: func(engine *Engine, done func()) {
+			done()
+			engine.onlyWaitsForChildren(testRun, nil)
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
