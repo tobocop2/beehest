@@ -97,6 +97,8 @@ A reset time prints with its offset and, when it has a fraction, six digits of i
 
 A wait depends on one login: the one that gets room first, and of its windows over the cap the one that resets last. With several logins at one time, it is the first of the config. A call with a fallback waits for the runner of the two that gets room first. The wait names that login by its name in the config, its window, the use, the limit and the time of the reset.
 
+A run that waits on a usage cap does not read the pool again before the reset, so a new runner or a raised cap needs `beehest cancel --run <run id>` and a new run.
+
 The engine log has one line at the start of a wait. A further look that finds the same login, window, limit and reset time writes none, and neither does a restart of the engine: the line comes from the body of a recorded step. A change of the use alone is no new wait.
 
 `beehest status` shows the wait in place of the name of the step: a note in the text, `usage_wait` in the JSON output of the run. `beehest status <run id>` shows `usage_wait` on the line of the step. A call with a fallback records the wait as `<call>/usage-wait` before its sleep.

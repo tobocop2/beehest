@@ -104,3 +104,31 @@ func TestStatusFollow_PrintsOneLineWithTheQuestionOfARunThatWaits(t *testing.T) 
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "-- p1, try 1\nLINE-ONE\n-- waiting for an answer to: go?\n", stdout)
 }
+
+func TestStatusFollow_AStopSignalLeavesTheViewWithNoError(t *testing.T) {
+	t.Parallel()
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	rig := newRig(t)
+	rig.steering.during = stop
+	rig.steering.followErr = context.Canceled
+
+	code, _, stderr := rig.execute(ctx, "status", "fix-a", "--follow")
+
+	assert.Equal(t, 0, code, stderr)
+	assert.Empty(t, stderr)
+}
+
+func TestStatusFollow_ACancelThatNoSignalMadeIsAnError(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.followErr = context.Canceled
+
+	code, _, stderr := rig.execute(t.Context(), "status", "fix-a", "--follow")
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "context canceled")
+}

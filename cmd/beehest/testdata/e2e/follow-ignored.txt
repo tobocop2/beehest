@@ -14,7 +14,7 @@ exec beehestreal item add local paint-door --title 'Paint the door' --body-file 
 
 exec beehestreal run paint-door local --workflow flow/wf.star &run&
 waitfile started
-! exec sh -c 'echo $$ > view.pid; trap "" INT; exec beehestmain status paint-door --follow > view.out' &view&
+exec sh -c 'echo $$ > view.pid; trap "" INT; exec beehestmain status paint-door --follow > view.out' &view&
 waitline view.out 'I paint'
 exec sh -c 'kill -INT "$(cat view.pid)"'
 # A stop takes effect at once, so a view that the signal stops is gone after this time.
@@ -22,12 +22,14 @@ exec sleep 2
 exec sh -c 'kill -0 "$(cat view.pid)"'
 exec sh -c 'kill "$(cat view.pid)"'
 wait view
+! stderr 'context canceled'
 
-# Without it, an interrupt leaves the view, and the run goes on.
-! exec sh -c 'echo $$ > view.pid; exec beehestmain status paint-door --follow > again.out' &again&
+# Without it, an interrupt leaves the view with no error, and the run goes on.
+exec sh -c 'echo $$ > view.pid; exec beehestmain status paint-door --follow > again.out' &again&
 waitline again.out 'I paint'
 exec sh -c 'kill -INT "$(cat view.pid)"'
 wait again
+! stderr 'context canceled'
 exec sh -c ': > release'
 wait run
 stdout 'item paint-door finished'

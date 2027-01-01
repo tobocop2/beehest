@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -33,7 +34,13 @@ func (f flowCommands) follow(cmd *cobra.Command, flag, item string, args []strin
 
 		f.listenToKeys(client, args[0], printer)
 
-		return client.Follow(f.ctx, args[0], printer.print)
+		err := client.Follow(f.ctx, args[0], printer.print)
+		// Ctrl-C and the other stop signals cancel f.ctx. They leave the view, so the command does not fail.
+		if errors.Is(err, context.Canceled) && f.ctx.Err() != nil {
+			return nil
+		}
+
+		return err
 	})
 }
 
