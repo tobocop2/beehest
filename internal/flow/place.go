@@ -124,28 +124,31 @@ func otherReady(ready []ratedHost, chosen string) []string {
 	var others []string
 
 	for _, r := range ready {
-		if r.Host == chosen {
-			continue
+		if r.Host != chosen {
+			others = append(others, r.figures())
 		}
-
-		load := "unknown"
-		if r.read.LoadKnown {
-			load = strconv.FormatFloat(r.read.Load, 'f', 2, 64)
-		}
-
-		text := fmt.Sprintf("%s: free_slots=%d load_per_core=%s", r.Host, r.free, load)
-		if r.read.Reserved {
-			text += " reserved"
-		}
-
-		if r.read.Over {
-			text += " over_limits"
-		}
-
-		others = append(others, text)
 	}
 
 	return others
+}
+
+// figures is the host with the figures that ranked it, as the log of a placement shows it.
+func (r ratedHost) figures() string {
+	load := "unknown"
+	if r.read.LoadKnown {
+		load = strconv.FormatFloat(r.read.Load, 'f', 2, 64)
+	}
+
+	text := fmt.Sprintf("%s: free_slots=%d load_per_core=%s", r.Host, r.free, load)
+	if r.read.Reserved {
+		text += " reserved"
+	}
+
+	if r.read.Over {
+		text += " over_limits"
+	}
+
+	return text
 }
 
 // gateTakers is the candidates of in that the config lets take gates. An engine that starts on a changed config can find a waiting gate with a candidate whose `gate_slots` is 0.

@@ -277,3 +277,17 @@ func TestReadLoad_WithNoRuntimeVariableTheFolderIsThatOfTheUserID(t *testing.T) 
 	require.NoError(t, err)
 	assert.Equal(t, model.CleanupEnded, load.Cleanup.State)
 }
+
+func TestCleanup_AMarkerThatIsALinkToNothingStartsNoCommand(t *testing.T) {
+	t.Parallel()
+
+	requireFlock(t)
+
+	tools := newCleanupTools(t)
+	between(t, tools, "ln -s "+tools.root+"/nowhere "+tools.root+"/.beehest/drain")
+
+	run, err := tools.host(t, "touch "+tools.root+"/ran").Cleanup(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, model.CleanupDrained, run.State)
+	assert.False(t, exists(filepath.Join(tools.root, "ran")))
+}

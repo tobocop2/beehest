@@ -84,7 +84,7 @@ const cleanupLog = "cleanup.log"
 
 // cleanupAsk prints what the cleanup does now. In the mode start it first starts the unit when none runs, none ran a short time ago and the host is not drained.
 // Its arguments are the state folder, the mode, the work root and the script of the unit as base64.
-const cleanupAsk = host.ThereScript + `export d="$1"
+const cleanupAsk = `export d="$1"
 ` + cleanupFolder + cleanupRecent + `answer() {
 state=$(systemctl --user show -p ActiveState --value ` + cleanupUnit + `) || exit 1
 case $state in active | activating | deactivating | reloading) echo ` + cleanupActive + `; return ;; esac
@@ -143,7 +143,7 @@ func (h *Host) askCleanup(ctx context.Context, mode string) (model.Cleanup, erro
 	lock := path.Join(dir, host.SlotsFolder, host.WholeLock)
 	job := fmt.Sprintf(cleanupJob, model.ShellQuote(dir), model.ShellQuote(h.config.CleanupCommand), model.ShellQuote(lock), model.ShellQuote(path.Join(dir, cleanupLog)))
 
-	out, err := h.run(ctx, "cleanup", "sh", "-c", fmt.Sprintf(cleanupAsk, stopTimeout), "sh", dir, mode, root, base64.StdEncoding.EncodeToString([]byte(job)))
+	out, err := h.run(ctx, "cleanup", "sh", "-c", host.ThereScript+fmt.Sprintf(cleanupAsk, stopTimeout), "sh", dir, mode, root, base64.StdEncoding.EncodeToString([]byte(job)))
 	if err != nil {
 		return model.Cleanup{}, err
 	}

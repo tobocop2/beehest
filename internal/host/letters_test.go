@@ -1,6 +1,8 @@
 package host_test
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // lettersFolder is a new folder under parent whose name holds the letters.
@@ -112,6 +115,19 @@ func TestBankAfterJob_LeavesOutTheRunningJobUnderAWorkRootWithLettersInDash(t *t
 	require.ErrorIs(t, look(), host.ErrNoRepos, "the job of the folder answers for its commit")
 }
 
+// kept is a real program that keeps the result of its last call.
+type kept struct {
+	proc.Runner
+
+	last *model.CommandResult
+}
+
+func (k kept) Run(ctx context.Context, args []string) model.CommandResult {
+	*k.last = k.Runner.Run(ctx, args)
+
+	return *k.last
+}
+
 func TestEnsureUnused_SeesAUserOfAFolderWithLettersInDash(t *testing.T) { //nolint:paralleltest // sets the locale
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan reads /proc")
@@ -132,5 +148,13 @@ func TestEnsureUnused_SeesAUserOfAFolderWithLettersInDash(t *testing.T) { //noli
 		assert.ErrorAs(t, user.Wait(), &killed)
 	})
 
-	require.ErrorIs(t, host.EnsureUnused(t.Context(), tool("dash"), folder), host.ErrInUse)
+	// Only the resolved path matches a process that holds a folder which is asked for by a link.
+	link := filepath.Join(t.TempDir(), "lane")
+	require.NoError(t, os.Symlink(folder, link))
+
+	sh := kept{Runner: tool("dash"), last: &model.CommandResult{}}
+
+	// The scan can fail on the processes of other users, so the test reads the link that the scan found.
+	require.Error(t, host.EnsureUnused(t.Context(), sh, link))
+	assert.Contains(t, sh.last.Stdout, fmt.Sprintf("/proc/%d/", user.Process.Pid), sh.last.Stderr)
 }

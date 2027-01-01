@@ -300,14 +300,8 @@ func (s *script) askTry(ctx context.Context, try string, request CommandRequest)
 		return nil, nil
 	}
 
-	// The library answers a read of an event that does not exist with a timeout, so the read waits for no time.
-	_, err := dbos.GetEvent[bool](dbos.WithoutCancel(s.e.ctx), workflowID(s.ctx), askedEvent+try, 0)
-
-	switch {
-	case err == nil:
-		return nil, nil
-	case !errors.Is(err, context.DeadlineExceeded):
-		return nil, fmt.Errorf("read whether the try started: %w", err)
+	if started, err := s.tryStarted(try); started || err != nil {
+		return nil, err
 	}
 
 	if refusal := s.askDefaultClass(request); refusal != nil {
@@ -321,6 +315,21 @@ func (s *script) askTry(ctx context.Context, try string, request CommandRequest)
 	}
 
 	return nil, nil
+}
+
+// tryStarted says that the try passed the question of askTry before.
+func (s *script) tryStarted(try string) (bool, error) {
+	// The library answers a read of an event that does not exist with a timeout, so the read waits for no time.
+	_, err := dbos.GetEvent[bool](dbos.WithoutCancel(s.e.ctx), workflowID(s.ctx), askedEvent+try, 0)
+
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, context.DeadlineExceeded):
+		return false, nil
+	default:
+		return false, fmt.Errorf("read whether the try started: %w", err)
+	}
 }
 
 // askDefaultClass returns the refusal of the host when request is of the default class and the host does not take it.

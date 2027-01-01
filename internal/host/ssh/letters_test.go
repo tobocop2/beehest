@@ -79,7 +79,7 @@ func TestCleanup_AWorkRootWithLettersRunsItsCommandInEachShell(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, model.CleanupEnded, run.State)
 
-			text, err := os.ReadFile(filepath.Join(tools.root, ".beehest", "cleanup.log")) //nolint:gosec // the path is inside the temporary folder of the test
+			text, err := os.ReadFile(filepath.Join(tools.root, ".beehest", "cleanup.log"))
 			require.NoError(t, err)
 			assert.Equal(t, "freed\n", string(text))
 		})
