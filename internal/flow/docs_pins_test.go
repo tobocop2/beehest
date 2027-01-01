@@ -115,6 +115,7 @@ func docPins() []docPin {
 	pins := []docPin{
 		{"builtin ci_sweep", "Only a run that a push or a pull request of this repository started is touched.", []string{"TestWorkflowRuns_LeavesOutARunOfAForkAndOfAnotherEvent"}},
 		{"builtin ci_sweep", "The trunk is refused for every kind.", []string{"TestCISweep_RefusesTheTrunkForEveryKindBeforeAnyRead"}},
+		{"builtin now", "A dry run has a clock of its own, which starts on 2030-01-02.", []string{"TestDryRun_AMachineThatNeedsMoreTimeInOneOfTwoRunsChangesNoText"}},
 		{"builtin pr_history", "A foreign pull request has no title, and no branch other than the branch of the item, and a closing comment from another account is empty, when the run may not hold foreign text.", []string{"TestPrHistory_AForeignPullRequestKeepsOnlyTheBranchOfTheItem", "TestPrHistory_AForeignPullRequestWithholdsItsTitle"}},
 		{"keyword agent.model", "A call without a model fails.", []string{"TestBuiltins_ABadCallIsRefusedAtItsPositionAndRunsNothing"}},
 		{"builtin remote_branch", "held is true when the next run of the item starts with the commits of the branch.", []string{

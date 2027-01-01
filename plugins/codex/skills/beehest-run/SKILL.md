@@ -10,7 +10,7 @@ Take one item through its workflow with beehest.
 The arguments are: <arguments>
 
 1. If the arguments hold no item id, ask the user for it and stop. Do not guess.
-2. `beehest run` needs a workflow file: `workflow.star` in the current folder, or the file that `--workflow` names. It needs a project when the config holds more than one. If beehest names the workflow file or the project as missing, ask the user for it. Do not guess.
+2. `beehest run` needs a workflow file: `workflow.star` in the current folder, or the file that `--workflow` names. It needs a project when the config holds more than one and the item has no open run. If beehest names the workflow file or the project as missing, ask the user for it. Do not guess.
 3. Show the command, then run it with the arguments:
 
 ```sh

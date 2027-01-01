@@ -29,7 +29,7 @@ If the last run of an item failed, `beehest run` refuses and names the step. Run
 
 If the last run was cancelled, `beehest run` does not refuse: it starts a new run that repeats the finished steps. Ask the user to choose: resume the old run (`beehest resume <item>`, then `beehest run <item>`) or start a new run.
 
-`beehest run` needs a workflow file: `workflow.star` in the current folder, or the file that `--workflow` names. It needs a project when the config holds more than one. If beehest names one as missing, ask the user for it.
+`beehest run` needs a workflow file: `workflow.star` in the current folder, or the file that `--workflow` names. It needs a project when the config holds more than one and the item has no open run. If beehest names one as missing, ask the user for it.
 
 If beehest says another `beehest run` owns the state folder, do not run the command again. Run `beehest status` and wait.
 
