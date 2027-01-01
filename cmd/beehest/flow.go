@@ -49,7 +49,7 @@ type logins struct {
 	uses *engineUses
 }
 
-// engineLogins is the logins of an engine over the table: its read of the usage logs on the logger of the engine.
+// engineLogins is the logins of an engine over the table: its usage read logs on the logger of the engine.
 func engineLogins(cfg config.Config, read pool.Reader, table adapters) logins {
 	return loginsCounting(cfg, notingUsage(read, table.runLog.logger))
 }
@@ -302,7 +302,7 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 	life := newLife(cfg, table, trees)
 	folders := &fstree.Folders{}
 	box, commands, scoped := commandsOf(cfg, trees, folders, table)
-	gates := projectGate{projects: cfg.Projects, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"])
+	gates := projectGate{tempFull: trees.disk.tempFull, projects: cfg.Projects, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"])
 
 	return flow.Deps{
 		Agents: checkedAgents(newAgents(cfg, opts, runtime.GOOS, trees, table, folders), table, box), Gate: gateWithState{gates}, GateAt: func(commit string) flow.Gate { return gateWithState{gates.atCommit(commit)} }, Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: treesOf(trees), Beats: life, Others: life,

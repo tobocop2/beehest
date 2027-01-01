@@ -71,6 +71,11 @@ func (f *fakeGh) label(args []string) model.CommandResult {
 			}
 		}
 
+		// gh prints nothing, and not [], when no label matches.
+		if len(rows) == 0 {
+			return model.CommandResult{}
+		}
+
 		return model.CommandResult{Stdout: mustMarshal(rows)}
 	case args[1] == "create" && !f.hasLabel(args[2]):
 		f.repoLabels = append(f.repoLabels, args[2])
@@ -631,7 +636,7 @@ func TestSetStatus_AHoldThatCannotReadOrCreateTheLabelRefusesAndDoesNotEdit(t *t
 			r.PlanResult(model.CommandResult{ExitCode: 1, Stdout: "[]", Stderr: "boom"}, "label", "list")
 		},
 		"the label list is not json": func(r *proctest.Scripted) { r.Plan("not json", "label", "list") },
-		"the label create fails":     func(r *proctest.Scripted) { r.Plan("[]", "label", "list"); r.PlanFail("denied", "label", "create") },
+		"the label create fails":     func(r *proctest.Scripted) { r.Plan("", "label", "list"); r.PlanFail("denied", "label", "create") },
 	} {
 		run := &proctest.Scripted{}
 		run.Plan(`{"state":"OPEN","labels":[]}`, "issue", "view")
@@ -725,7 +730,7 @@ func TestCreate_RefusesAndFilesNothingWhenALabelCannotBeCreated(t *testing.T) {
 
 	run := &proctest.Scripted{}
 	run.Plan("[]", "issue", "list")
-	run.Plan("[]", "label", "list")
+	run.Plan("", "label", "list")
 	run.PlanFail("denied", "label", "create")
 
 	gh, err := github.New(ghRepo, strict(run))
@@ -772,4 +777,28 @@ func TestComment_RefusesAnUnreadableViewAndAnIdThatIsNotANumber(t *testing.T) {
 	require.NoError(t, err)
 	require.Error(t, gh.Comment(t.Context(), "1", "k", "t"))
 	require.Error(t, gh.Comment(t.Context(), "x", "k", "t"))
+}
+
+// beatenGh is a gh on which another run creates each label just before this one does.
+type beatenGh struct{ *fakeGh }
+
+func (b beatenGh) Run(ctx context.Context, args []string) model.CommandResult {
+	if len(args) > 2 && args[0] == "label" && args[1] == "create" {
+		b.repoLabels = append(b.repoLabels, args[2])
+	}
+
+	return b.fakeGh.Run(ctx, args)
+}
+
+func TestSetStatus_AHoldLabelThatAnotherRunCreatesFirstStillHoldsTheItem(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeGh()
+	fake.issues[1] = &fakeIssue{title: "t"}
+	gh, err := github.New(ghRepo, strict(beatenGh{fake}))
+	require.NoError(t, err)
+
+	require.NoError(t, gh.SetStatus(t.Context(), "1", store.StatusHold))
+	assert.Equal(t, []string{"hold"}, fake.issues[1].labels)
+	assert.Equal(t, []string{"hold"}, fake.repoLabels)
 }

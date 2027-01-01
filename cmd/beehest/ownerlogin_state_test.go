@@ -106,7 +106,7 @@ func fakeGH(t *testing.T, token string) string {
 
 	bin := t.TempDir()
 	log := filepath.Join(bin, "gh-calls")
-	body := "#!/bin/sh\necho \"$*\" >> " + log + "\n"
+	body := "#!/bin/sh\n[ \"$1\" = --version ] && echo 'gh version 2.101.0' && exit 0\necho \"$*\" >> " + log + "\n"
 
 	if token == "" {
 		body += "exit 1\n"

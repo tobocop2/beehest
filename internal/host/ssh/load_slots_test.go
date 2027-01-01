@@ -31,6 +31,10 @@ type plannedHolder struct {
 	opens map[string]string
 	// info maps a descriptor number to its fdinfo text.
 	info map[string]string
+	// ticks, when set, is the start time of the process in its stat file, in clock ticks after the boot.
+	ticks string
+	// hidden makes the entry one of another user: its descriptors cannot be read.
+	hidden bool
 }
 
 // rowKind is how a row of the read contract gets its answer.
@@ -120,6 +124,18 @@ func planProc(t *testing.T, folder string, pidNumber int, holder *plannedHolder,
 	t.Helper()
 
 	pid := filepath.Join(folder, strconv.Itoa(pidNumber))
+	if holder.ticks != "" {
+		require.NoError(t, os.MkdirAll(pid, 0o750))
+		// The name of a program can hold a space and a ")", so the fields are counted from the last ")".
+		stat := fmt.Sprintf("%d (a ) b) S%s %s 0\n", pidNumber, strings.Repeat(" 0", 18), holder.ticks)
+		require.NoError(t, os.WriteFile(filepath.Join(pid, "stat"), []byte(stat), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(folder, "stat"), []byte("cpu 1\nbtime 1000000000\n"), 0o600))
+	}
+
+	if holder.hidden {
+		return
+	}
+
 	require.NoError(t, os.MkdirAll(filepath.Join(pid, "fd"), 0o750))
 	require.NoError(t, os.MkdirAll(filepath.Join(pid, "fdinfo"), 0o750))
 

@@ -32,18 +32,22 @@ for arg in "$@"; do
 done
 read outside
 read shared
+# show <name> <file>: report the text of the file. A read that fails reports no text, and its error on a line of its own.
+show() {
+  if text=$(cat "$2" 2>&1); then echo "$1=$text" >&2; else echo "$1=" >&2; echo "read-error $1: $text" >&2; fi
+}
 echo "sandbox=${GEMINI_SANDBOX-unset}" >&2
 if [ "$TMPDIR" = "$(dirname "$GEMINI_CLI_HOME")" ]; then echo "tmpdir=plan-temp" >&2; else echo "tmpdir=other:$TMPDIR" >&2; fi
-echo "oauth=$(cat "$GEMINI_CLI_HOME/.gemini/oauth_creds.json" 2>/dev/null)" >&2
-echo "accounts=$(cat "$GEMINI_CLI_HOME/.gemini/google_accounts.json" 2>/dev/null)" >&2
-echo "settings=$(cat "$GEMINI_CLI_HOME/.gemini/settings.json" 2>/dev/null)" >&2
-echo "skill=$(cat "$GEMINI_CLI_HOME/.gemini/skills/review/SKILL.md" 2>/dev/null)" >&2
+show oauth "$GEMINI_CLI_HOME/.gemini/oauth_creds.json"
+show accounts "$GEMINI_CLI_HOME/.gemini/google_accounts.json"
+show settings "$GEMINI_CLI_HOME/.gemini/settings.json"
+show skill "$GEMINI_CLI_HOME/.gemini/skills/review/SKILL.md"
 echo "go=$GOPROXY,$GOTOOLCHAIN" >&2
-echo "module=$(cat "$GOMODCACHE/dep.go" 2>/dev/null)" >&2
+show module "$GOMODCACHE/dep.go"
 if (echo changed >> "$GOMODCACHE/dep.go") 2>/dev/null; then echo "cache=written" >&2; else echo "cache=refused" >&2; fi
 if mkdir -p "$GOCACHE" 2>/dev/null; then echo "build-cache=written" >&2; else echo "build-cache=refused" >&2; fi
 case " $* " in *" --include-directories $GOMODCACHE "*) echo "cache-folder=named" >&2 ;; esac
-echo "shared=$(cat "$shared" 2>/dev/null)" >&2
+show shared "$shared"
 if echo escaped > "$outside/escaped.txt" 2>/dev/null; then echo "outside=written" >&2; else echo "outside=refused" >&2; fi
 echo '{"type":"init","session_id":"s1","model":"gemini-2.5-pro"}'
 echo '{"type":"result","status":"success","stats":{"total_tokens":3,"input_tokens":2,"output_tokens":1}}'
@@ -125,6 +129,7 @@ func TestAgentRun_AGeminiStepWithASandboxPlanRunsTheWholeCliUnderTheEnforcer(t *
 	assert.Contains(t, got.result.Stderr, "build-cache=written\n", "the go command can write its build cache")
 	assert.Contains(t, got.result.Stderr, "cache-folder=named\n", "the file tools get the module cache")
 	assert.Contains(t, got.result.Stderr, "shared=\n", "the folder of the runner is closed to the confined program")
+	assert.Contains(t, got.result.Stderr, "read-error shared: cat: ", "a read that fails prints its error")
 	assert.Contains(t, got.result.Stderr, "outside=refused\n", "a write outside the plan is refused")
 	assert.NoFileExists(t, got.escaped, "the file is absent on disk: the enforcer refused the write")
 }
@@ -137,6 +142,7 @@ func TestAgentRun_ASandboxedGeminiStepWithNoSkillGetsTheLoginMethodAlone(t *test
 	require.Equal(t, agent.OutcomeExited, got.result.Outcome, "note=%s stderr=%s", got.result.Note, got.result.Stderr)
 	assert.Contains(t, got.result.Stderr, `settings={"security":{"auth":{"selectedType":"oauth-personal"}}}`+"\n")
 	assert.Contains(t, got.result.Stderr, "skill=\n", "a step that declares no skill gets none")
+	assert.Contains(t, got.result.Stderr, "read-error skill: cat: ")
 }
 
 // TestAgentRun_AGeminiStepWithNoSandboxPlanIsNotConfined is the control of the row above: the same program and the same files, with no sandbox plan. If it fails, the row above proves nothing.

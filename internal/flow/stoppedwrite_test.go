@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -201,15 +200,24 @@ func TestSpend_TheEngineStopsInTimeWhileTheEndWriteOfAStoppedStepIsBlocked(t *te
 		case err := <-stopped:
 			// The run still waits for its write, so the stop says that it did not wait for the run to its end.
 			require.ErrorContains(t, err, "shutdown timed out after 10s waiting for: workflows")
+			require.ErrorIs(t, err, errLeft)
 		case <-time.After(15 * time.Second):
 			assert.Fail(t, "the engine did not stop while the end write was blocked")
 		}
 
+		// The stop left the step at its write, and the step writes to the state folder until it ends. The folder is free after that.
+		running, err := engineRuns(run.engine.dir)
+		require.NoError(t, err)
+		assert.True(t, running, "the step can still write into the state folder")
+
 		run.held.release()
 		require.Error(t, <-run.ran, "a step that a timeout stopped fails its run")
 
-		// The first stop left the step at its write, and the step writes to the state folder until it ends. A second stop of the library waits for that end.
-		require.NoError(t, dbos.Shutdown(run.engine.ctx, time.Minute))
+		soon(t, func() bool {
+			running, err = engineRuns(run.engine.dir)
+
+			return err == nil && !running
+		}, "the step has ended")
 
 		// The cleanup of the rig stops the engine again, and the engine answers with the error of its first stop.
 		run.engine.downErr = nil

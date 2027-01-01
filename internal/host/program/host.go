@@ -176,7 +176,7 @@ func hostAdvice(state model.JobState) string {
 	case model.JobStale:
 		return "the job was stopped because its log did not grow for `host.stale_minutes`. Read the log on the host, raise `host.stale_minutes` if the command is slow, then run it again"
 	case model.JobDiskFull:
-		return "the job was stopped because the host ran under its free-space floor `host.disk_floor_gb`. Free disk space on the host, then run it again"
+		return "the job has no result because the host ran under its free-space floor `host.disk_floor_gb`. Free disk space on the host, then run it again"
 	case model.JobTimedOut:
 		return "the job was stopped by the run limit `host.max_run`. Raise `host.max_run` if the command is slow, then run it again"
 	case model.JobPending, model.JobRunning, model.JobCanceled, model.JobUnknown, model.JobLost, model.JobSucceeded, model.JobFailed:

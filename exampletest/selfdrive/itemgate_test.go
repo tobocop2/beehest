@@ -47,6 +47,7 @@ done
 `
 
 // fakeMake is logged with the reports of the eight parts of cmd/beehest. Each holds one test that ran. A word <part>:<test> in SKIPPED_CMD adds a skipped test to a part.
+// FAILED_TESTS is a number of tests that fail in the first part. The other parts then print 40000 bytes.
 const fakeMake = logged + `case "$*" in
 *test-run-cmd-2*)
 	for part in 1 2 3 4 5 6 7 8; do
@@ -57,6 +58,13 @@ const fakeMake = logged + `case "$*" in
 			esac
 		done
 	done
+	if [ -n "$FAILED_TESTS" ]; then
+		awk -v n="$FAILED_TESTS" 'BEGIN { for (i = 1; i <= n; i++) print "=== FAIL: cmd/beehest TestScripts/broken" i " (0.50s)" }'
+		[ -z "$FAILED_NAME" ] || printf '=== FAIL: cmd/beehest %s (0.50s)\n' "$FAILED_NAME"
+		echo 'make: *** [Makefile:274: test-run-cmd-1] Error 1'
+		yes "a line of a part that passed" | head -c 40000
+		exit 2
+	fi
 	;;
 esac
 `
@@ -192,7 +200,7 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 		},
 		"a_heavy_package_runs_the_tests_of_the_changed_test_files": {
 			change: map[string]string{"internal/flow/engine.go": "package flow // new\n", "internal/flow/new_test.go": "package flow\n\nfunc TestNew(t *testing.T) {}\n\nfunc TestNewer(t *testing.T) {}\n\nfunc helper() {}\n"},
-			want:   []string{"-run ^(TestNew|TestNewer)$ ./internal/flow\n", wholeCommand, "ran scripts/flow-shards.sh check test-flow-list.log scripts/flow-test-times.txt\n"},
+			want:   []string{"-run ^(TestNew|TestNewer)$ ./internal/flow\n", wholeCommand, "ran scripts/flow-shards.sh check test-flow-list.log scripts/flow-test-times.txt internal/flow\n"},
 			never:  []string{"TestEngine", "helper"},
 		},
 		"a_module_file_runs_the_command": {
@@ -382,11 +390,11 @@ func TestItemGate_NamesAndCountsTheTestsThatSkipped(t *testing.T) {
 			end:    "item-gate: passed (skipped on this host: 1)\n",
 		},
 		"the_gate_is_red": {
-			change: document,
-			vars:   []string{"SKIPPED=TestScan", "RED=make:lint"},
+			change: map[string]string{"docs/design.md": "new\n", "scripts/check-aur-test.sh": "exit 1\n"},
+			vars:   []string{"SKIPPED=TestScan"},
 			notes:  []string{"note TestScan skipped on this host\n"},
 			code:   1,
-			end:    "item-gate: failed: lint (skipped on this host: 1)\n",
+			end:    "item-gate: failed: check-aur-test (skipped on this host: 1)\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -464,16 +472,91 @@ func TestScanList_EveryRowNamesATest(t *testing.T) {
 	}
 }
 
-func TestItemGate_ARedStepFailsTheGateAndTheLaterStepsStillRun(t *testing.T) {
+// everyTestStep is a head that reaches a named run of internal/flow, a scan row, the changed packages, all tests of cmd/beehest, the flow list and a script test.
+func everyTestStep() map[string]string {
+	return map[string]string{
+		"internal/flow/new_test.go": "package flow\n\nfunc TestNew(t *testing.T) {}\n",
+		"internal/gate/gate.go":     "package gate // new\n",
+		"cmd/beehest/main.go":       "package main // new\n",
+		"scripts/check-aur.sh":      calledScript + "# new\n",
+	}
+}
+
+// A test run takes most of the time of the gate, so the fix agent gets the finding of a short check with no test before it.
+func TestItemGate_ARedCheckEndsTheGateBeforeTheFirstTestStep(t *testing.T) {
 	t.Parallel()
 
-	run := runItemGate(t, map[string]string{"internal/gate/gate.go": "package gate // new\n"}, "RED=make:lint")
+	const (
+		held    = "named-flow scan-internal-readrules packages command flow-list flow-times check-aur-test"
+		skipped = `<testcase classname="p" name="TestOld" time="0.1">` + "\n<skipped></skipped>\n</testcase>\n"
+	)
+
+	// A gate of the same folder can leave reports behind. This run reads none of them.
+	stale := everyTestStep()
+	stale["reports/junit-item-1.xml"], stale["reports/junit-cmd-1.xml"] = skipped, skipped
+
+	secret := everyTestStep()
+	secret["scripts/secret-scan.sh"] = "exit 1\n"
+
+	for name, tc := range map[string]struct {
+		change map[string]string
+		red    string
+		failed string
+		held   string
+	}{
+		"native":       {change: everyTestStep(), red: "make:liter-llm-native", failed: "native", held: held},
+		"vet":          {change: everyTestStep(), red: "go:vet", failed: "vet", held: held},
+		"format":       {change: everyTestStep(), red: "make:format-check", failed: "format", held: held},
+		"lint":         {change: everyTestStep(), red: "make:lint", failed: "lint", held: held},
+		"secrets":      {change: secret, failed: "secrets", held: held},
+		"stale_report": {change: stale, red: "make:lint", failed: "lint", held: held},
+		"a_changed_end_to_end_script": {
+			change: map[string]string{"cmd/beehest/testdata/e2e/serve.txt": "exec beehest serve --new\n"},
+			red:    "make:lint", failed: "lint",
+			held: "scan-cmd-beehest scan-internal-gate scan-internal-readrules e2e",
+		},
+		"a_check_of_the_script_itself_still_reports": {
+			change: map[string]string{"internal/flow/engine.go": "package flow // new\n"},
+			red:    "make:lint", failed: "lint named-flow",
+			held: "scan-internal-gate scan-internal-readrules command flow-list flow-times",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			run := runItemGate(t, tc.change, "RED="+tc.red)
+
+			assert.Equal(t, 1, run.code, run.out)
+
+			for _, check := range []string{"go vet ./...\n", "make format-check\n", "make lint\n"} {
+				assert.Contains(t, run.calls, check, "the other short checks still run")
+			}
+
+			assert.Contains(t, run.out, "STEP_RESULT name=secrets rc=")
+
+			for _, test := range []string{"gotestsum ", "make -k ", "go test ", "ran scripts/check-aur-test.sh", "ran scripts/flow-shards.sh"} {
+				assert.NotContains(t, run.calls, test, "no test step starts")
+			}
+
+			assert.NotContains(t, run.out, " skipped on this host")
+			assert.True(t, strings.HasSuffix(run.out, "note no test ran, because a check before the tests is red. The steps that did not run: "+tc.held+"\nitem-gate: failed: "+tc.failed+"\n"), run.out)
+		})
+	}
+}
+
+func TestItemGate_ARedTestStepLetsTheLaterTestStepsRun(t *testing.T) {
+	t.Parallel()
+
+	run := runItemGate(t, everyTestStep(), "RED=gotestsum:--format", "FAILED_TESTS=1")
 
 	assert.Equal(t, 1, run.code)
-	assert.Contains(t, run.out, "STEP_RESULT name=lint rc=1\n")
-	assert.Contains(t, run.out, "item-gate: failed: lint\n")
-	assert.Contains(t, run.calls, "-timeout 18m ./internal/gate\n")
-	assert.Contains(t, run.calls, wholeCommand)
+
+	for _, test := range []string{"./internal/flow\n", "./internal/readrules\n", "./internal/gate\n", wholeCommand, "go test -race -list", "ran scripts/flow-shards.sh", "ran scripts/check-aur-test.sh"} {
+		assert.Contains(t, run.calls, test)
+	}
+
+	assert.NotContains(t, run.out, "did not run:")
+	assert.True(t, strings.HasSuffix(run.out, "item-gate: failed: named-flow named-flow-ran-no-test scan-internal-readrules packages command\n"), run.out)
 }
 
 func TestItemGate_AHeadWithNoBaseRunsTheFullGate(t *testing.T) {
@@ -498,16 +581,56 @@ func TestItemGate_ARedRunEndsWithTheOutputOfEachFailedStep(t *testing.T) {
 	t.Parallel()
 
 	change := map[string]string{"internal/gate/gate.go": "package gate // new\n"}
-	run := runItemGate(t, change, "RED=make:lint go:vet", "NOISY=make:-k gotestsum:--format")
+	run := runItemGate(t, change, "RED=go:vet make:format-check", "NOISY=make:lint")
 
 	require.Equal(t, 1, run.code, run.out)
 
 	// The engine keeps the last bytes of a step only.
 	end := run.out[max(0, len(run.out)-16000):]
 	assert.Contains(t, end, "== failed: vet ==\nCAUSE-OF-vet\n")
-	assert.Contains(t, end, "== failed: lint ==\nCAUSE-OF-lint\n")
+	assert.Contains(t, end, "== failed: format ==\nCAUSE-OF-format-check\n")
 	assert.NotContains(t, end, "is cut")
-	assert.True(t, strings.HasSuffix(run.out, "item-gate: failed: vet lint\n"), end)
+	assert.True(t, strings.HasSuffix(run.out, "item-gate: failed: vet format\n"), end)
+}
+
+// beehest keeps the last 16384 bytes of the output of a command.
+const keptBytes = 16 * 1024
+
+func TestItemGate_ARedPartOfTheCommandTestsKeepsTheNameOfItsFailedTest(t *testing.T) {
+	t.Parallel()
+
+	run := runItemGate(t, map[string]string{"cmd/beehest/main.go": "package main // new\n"}, "FAILED_TESTS=1")
+
+	require.Equal(t, 1, run.code, run.out)
+	require.Greater(t, len(run.out), keptBytes)
+
+	kept := run.out[len(run.out)-keptBytes:]
+	assert.Contains(t, kept, "\n== failed tests and make targets ==\n=== FAIL: cmd/beehest TestScripts/broken1 (0.50s)\nmake: *** [Makefile:274: test-run-cmd-1] Error 1\n")
+	assert.True(t, strings.HasSuffix(kept, "item-gate: failed: command\n"), kept)
+}
+
+func TestItemGate_ALongListOfFailedTestsIsCutAndStaysInTheKeptOutput(t *testing.T) {
+	t.Parallel()
+
+	run := runItemGate(t, map[string]string{"cmd/beehest/main.go": "package main // new\n"}, "FAILED_TESTS=500")
+
+	require.Equal(t, 1, run.code, run.out)
+
+	kept := run.out[len(run.out)-keptBytes:]
+	assert.Contains(t, kept, "== failed: command ==\n")
+	assert.Contains(t, kept, "=== FAIL: cmd/beehest TestScripts/broken1 (0.50s)\n")
+	assert.NotContains(t, kept, "TestScripts/broken500 ")
+	assert.Contains(t, kept, "The list of failed tests is cut.\n")
+}
+
+// dash with LC_ALL=C adds bytes to such a name when it holds the list in a variable.
+func TestItemGate_AFailedTestNameThatIsNotASCIIKeepsItsBytes(t *testing.T) {
+	t.Parallel()
+
+	run := runItemGate(t, map[string]string{"cmd/beehest/main.go": "package main // new\n"}, "FAILED_TESTS=1", "FAILED_NAME=TestBroken/語_ü", "LC_ALL=C")
+
+	require.Equal(t, 1, run.code, run.out)
+	assert.Contains(t, run.out[len(run.out)-keptBytes:], "=== FAIL: cmd/beehest TestBroken/語_ü (0.50s)\n")
 }
 
 func TestItemGate_AStepWhoseShellIsKilledIsRed(t *testing.T) {

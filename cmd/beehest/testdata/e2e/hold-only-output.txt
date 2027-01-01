@@ -1,11 +1,12 @@
 # The implement agent asks the owner a question and writes only the output hold: no report, no title and no text.
 # The item waits with the question and the options. The answer resumes the run, and the draft opens with the title that the resumed step wrote.
 exec beehest run 7 --workflow flow/workflow.star &
-waitstatus 'choices Drop after a day, Keep them for ever'
+waitstatus 'Drop after a day | 2-'
 
 exec beehest status
 stdout 'Should the cache drop old entries\?'
 stdout '^item-7-r1\trunning\t'
+stdout 'choices 1-[a-z]{4} Drop after a day \| 2-[a-z]{4} Keep them for ever'
 ! exists opened.log
 grep -count=1 '^implement ' calls.log
 ! grep '^answer ' calls.log

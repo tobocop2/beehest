@@ -134,6 +134,19 @@ func TestFlowShards_AssignTakesTheMeanOfTheListedTestsAndIgnoresALineOfAnUnliste
 	assert.Equal(t, "TestA 1\nTestB 2\nTestC 3\nTestU1 2\nTestU2 3\nTestU3 2\n", out, "the mean is 166 s, not the 625 s that the line of TestGone would give, so U3 meets shards of 300, 266 and 266 s")
 }
 
+func TestFlowShards_AssignGivesTheTestsWithATimeOfZeroToTheShardsInTurn(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\nTestC\nTestD\nTestE\n")
+	times := putText(t, filepath.Join(dir, "times"), "9.00 TestA\n0.00 TestB\n0.00 TestC\n0.00 TestD\n0.00 TestE\n")
+
+	out, err := runFlowShards(t, "assign", list, times, "2")
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "TestA 1\nTestB 1\nTestC 2\nTestD 1\nTestE 2\n", out)
+}
+
 func TestFlowShards_AMissingTimesFileSpreadsTheTestsByName(t *testing.T) {
 	t.Parallel()
 
@@ -158,7 +171,7 @@ func TestFlowShards_AssignRefusesAListItCannotRead(t *testing.T) {
 func TestFlowShards_AnUnknownCommandPrintsTheUsage(t *testing.T) {
 	t.Parallel()
 
-	for _, args := range [][]string{{}, {"split"}, {"assign", "one"}, {"times", "a", "b"}, {"check", "a"}, {"check", "a", "b", "c"}} {
+	for _, args := range [][]string{{}, {"split"}, {"assign", "one"}, {"times", "a", "b"}, {"check", "a", "b"}, {"check", "a", "b", "c", "d"}} {
 		out, err := runFlowShards(t, args...)
 
 		require.Error(t, err, args)
@@ -166,12 +179,12 @@ func TestFlowShards_AnUnknownCommandPrintsTheUsage(t *testing.T) {
 	}
 }
 
-func TestFlowShards_TimesWritesTheLargerOfTheOwnTimeAndTheDirectSubtestsSortedByName(t *testing.T) {
+func TestFlowShards_TimesWritesTheLargerOfTheOwnTimeAndTheSumOfTheLowestSubtestsSortedByName(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	report := junitReport(t, filepath.Join(dir, "junit-flow-1.xml"),
-		"TestParallel 0.00", "TestParallel/a 10.50", "TestParallel/b 12.25", "TestParallel/a/deep 99.00",
+		"TestParallel 0.00", "TestParallel/a 10.50", "TestParallel/b 12.25", "TestParallel/a/deep 99.00", "TestParallel/a/deep2 1.00",
 		"TestSerial 7.10", "TestSerial/x 1.00",
 		"ExampleOne 0.04", "", "TestAA 0.001")
 	list := putText(t, filepath.Join(dir, "list"), "TestSerial\nTestParallel\nExampleOne\nTestAA\n")
@@ -183,7 +196,7 @@ func TestFlowShards_TimesWritesTheLargerOfTheOwnTimeAndTheDirectSubtestsSortedBy
 
 	written, err := os.ReadFile(out) //nolint:gosec // G304: the path is in the temporary folder of this test
 	require.NoError(t, err)
-	assert.Equal(t, "0.04 ExampleOne\n0.00 TestAA\n22.75 TestParallel\n7.10 TestSerial\n", string(written), "the nested subtest and the unnamed case add nothing")
+	assert.Equal(t, "0.04 ExampleOne\n0.00 TestAA\n112.25 TestParallel\n7.10 TestSerial\n", string(written), "the lowest subtests add up, their parent and the unnamed case add nothing")
 }
 
 func TestFlowShards_TimesTakesTheLargestTimeOfATestThatTwoReportsHold(t *testing.T) {
@@ -515,7 +528,7 @@ func TestFlowShards_CheckNamesEachListedTestWithNoLineAndPrintsTheStepsOfTheFixI
 	list := putText(t, filepath.Join(dir, "list"), "TestKnown\nTestNewQuick\nTestNewSlow\n")
 	times := putText(t, filepath.Join(dir, "times"), "0.01 TestKnown\n")
 
-	out, err := runFlowShards(t, "check", list, times)
+	out, err := runFlowShards(t, "check", list, times, dir)
 
 	require.Error(t, err)
 	assert.Contains(t, out, "  TestNewQuick\n")
@@ -538,7 +551,7 @@ func TestFlowShards_CheckMatchesWholeTestNamesNotPrefixes(t *testing.T) {
 			list := putText(t, filepath.Join(dir, "list"), "TestA\nTestAB\n")
 			times := putText(t, filepath.Join(dir, "times"), tc.line)
 
-			out, err := runFlowShards(t, "check", list, times)
+			out, err := runFlowShards(t, "check", list, times, dir)
 
 			require.Error(t, err)
 			assert.Contains(t, out, "  "+tc.missing+"\n")
@@ -547,17 +560,46 @@ func TestFlowShards_CheckMatchesWholeTestNamesNotPrefixes(t *testing.T) {
 	}
 }
 
-func TestFlowShards_CheckPassesWhenEveryListedTestHasALineAndIgnoresALineOfAnUnlistedTest(t *testing.T) {
+func TestFlowShards_CheckPassesWhenEveryListedTestHasALineAndTakesALineOfATestThatAFileDeclares(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\n")
-	times := putText(t, filepath.Join(dir, "times"), "1.00 TestA\n2.00 TestB\n3.00 TestGone\n")
+	times := putText(t, filepath.Join(dir, "times"), "1.00 TestA\n2.00 TestB\n3.00 TestElsewhere\n")
+	putText(t, filepath.Join(dir, "elsewhere_test.go"), "//go:build elsewhere\n\npackage p\n\nfunc TestElsewhere(t *testing.T) {}\n")
 
-	out, err := runFlowShards(t, "check", list, times)
+	out, err := runFlowShards(t, "check", list, times, dir)
 
 	require.NoError(t, err, out)
 	assert.Empty(t, out)
+}
+
+func TestFlowShards_CheckRefusesALineThatNamesNoTest(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\n")
+	times := putText(t, filepath.Join(dir, "times"), "1.00 TestA\n2.00 TestGone\n")
+	putText(t, filepath.Join(dir, "a_test.go"), "package p\n\nfunc TestGoneNot(t *testing.T) {}\n")
+
+	out, err := runFlowShards(t, "check", list, times, dir)
+
+	require.Error(t, err, out)
+	assert.Contains(t, out, "name no test of "+dir+":\n  TestGone\n")
+	assert.NotContains(t, out, "  TestA\n")
+}
+
+func TestFlowShards_CheckRefusesAFileThatIsNotSortedByNameAndNamesTheFirstRowOutOfOrder(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\n")
+	times := putText(t, filepath.Join(dir, "times"), "1.00 TestB\n1.00 TestA\n")
+
+	out, err := runFlowShards(t, "check", list, times, dir)
+
+	require.Error(t, err, out)
+	assert.Contains(t, out, "is not sorted by name: TestA comes after a larger name")
 }
 
 func TestFlowShards_CheckNamesEveryListedTestWhenThereIsNoTimesFile(t *testing.T) {
@@ -566,7 +608,7 @@ func TestFlowShards_CheckNamesEveryListedTestWhenThereIsNoTimesFile(t *testing.T
 	dir := t.TempDir()
 	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\n")
 
-	out, err := runFlowShards(t, "check", list, filepath.Join(dir, "missing"))
+	out, err := runFlowShards(t, "check", list, filepath.Join(dir, "missing"), dir)
 
 	require.Error(t, err)
 	assert.Contains(t, out, "  TestA\n")
@@ -578,7 +620,7 @@ func TestFlowShards_CheckRefusesAListItCannotRead(t *testing.T) {
 
 	dir := t.TempDir()
 
-	out, err := runFlowShards(t, "check", filepath.Join(dir, "nolist"), putText(t, filepath.Join(dir, "times"), "1.00 TestA\n"))
+	out, err := runFlowShards(t, "check", filepath.Join(dir, "nolist"), putText(t, filepath.Join(dir, "times"), "1.00 TestA\n"), dir)
 
 	require.Error(t, err)
 	assert.Contains(t, out, "cannot read")
