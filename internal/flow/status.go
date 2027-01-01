@@ -581,8 +581,7 @@ func (c *Client) reopenRun(last run) error {
 		return err
 	}
 
-	// A job of the run can fail after the give-up, and only a rewind reopens a failed job.
-	if last.pastRecoveries() {
+	if last.failedFirst() {
 		return c.reopen(last.Status.ID)
 	}
 
