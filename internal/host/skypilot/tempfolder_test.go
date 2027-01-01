@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -23,5 +24,5 @@ func TestStatus_ReadsTheTemporaryFolderOfTheHeadNodeOnAnotherFileSystem(t *testi
 
 	require.NoError(t, err)
 	assert.Equal(t, model.DiskReading{FreeBytes: 94371840 * 1024, Readable: true, TempFolder: "/tmp"}, got.Disk)
-	assert.True(t, ssh.CalledContaining(`df -P -k "$1" "${TMPDIR:-/tmp}"`), "the read names the temporary folder: %v", ssh.Calls)
+	assert.True(t, ssh.CalledContaining(host.DiskCall+`"$1" "${TMPDIR:-/tmp}"`), "the read names the temporary folder: %v", ssh.Calls)
 }

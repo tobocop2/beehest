@@ -19,7 +19,7 @@ const (
 // The words of the gate program use these paths and never a tool through the PATH, which head code can write.
 func programFirst(tools Tools) string {
 	return `gpabs() { for t in "$@"; do case $t in /*) ;; *) return 1 ;; esac; done; }; ` + tools.words() +
-		`gpabs "$gpbin" "$gpenv" "$gpfind" "$gpsort" "$gpreadlink" "$gpcat" "$gptail" "$gpshasum" && ` +
+		`gpabs "$gpbin" "$gpenv" "$gpfind" "$gpsort" "$gpreadlink" "$gpcat" "$gptail" "$gpshasum" "$gpod" "$gpawk" && ` +
 		`case $gpshasum in */shasum) gpshaarg='-a 256' ;; *) gpshaarg= ;; esac`
 }
 
@@ -57,11 +57,17 @@ func gitWord(program bool, args string) string {
 // in shell variables (a path, a mode and a digest of the content or of the link target for each listed file). The final compare uses no git word
 // and no tool through the PATH: it reads the digest, the execute bit and the kind of each file.
 //
-// The snapshot folder and the link targets are in no shell variable, because dash 0.5.13 in the C locale can change a value with letters outside
-// ASCII. For that reason snapMark stands for the snapshot folder, which programOf writes as one literal word.
+// A path of the repository can hold any byte but NUL, and dash 0.5.13 in the C locale changes a letter such as "Á" in some values that it assigns
+// and in the target of a redirect. So git and find give each path with NUL at its end, and gpenc writes it as the octal escapes of printf, one path
+// on each line. Only that ASCII form is in a variable or a file of the job. A path is decoded where it is an argument of a command, with an "x"
+// behind it that keeps a new line at its end. The snapshot files have numbers for names. The snapshot folder and the link targets are in no shell
+// variable either: snapMark stands for the snapshot folder, which programOf writes as one literal word. sha256sum writes a backslash before the
+// digest of a file whose name holds a backslash or a new line, and gphash takes it off.
 const programShell = `{
-gpfail() { echo "` + programMarker + ` $*"; return 1; }
-gphash() { set -- $("$gpshasum" $gpshaarg "$1"); printf %s "$1"; }
+gpfail() { printf '%s\n' "` + programMarker + ` $*"; return 1; }
+gpenc() { "$gpod" -An -v -to1 | "$gpawk" '{ for (i = 1; i <= NF; i++) if ($i == "000") { print s; s = "" } else s = s "\\" $i }'; }
+gpshow() { set -- "$(printf "${1}x" | "$gpawk" '{ printf "%s%s", s, $0; s = "?" }')"; printf %s "${1%x}"; }
+gphash() { set -- $("$gpshasum" $gpshaarg "$1"); printf %s "${1#\\}"; }
 gplink() { set -- $("$gpreadlink" -n -- "$1" | "$gpshasum" $gpshaarg); printf %s "$1"; }
 gpsnapshot() {
 	mkdir -p @snap@/files && : > @snap@/manifest || return 1
@@ -69,17 +75,19 @@ gpsnapshot() {
 	gpgit -C @snap@/repo.git fetch -q --no-tags -- "$PWD" "$gpsha" || gpsrc -C @snap@/repo.git fetch -q --no-tags -- "$gpurl" "$gpsha" || return 1
 	[ "$(gpgit -C @snap@/repo.git rev-parse --verify -q "$gpsha^{commit}")" = "$gpsha" ] || return 1
 	gpgit -C @snap@/repo.git ls-tree -r "$gpsha" -- $gppaths > @snap@/tree.txt || return 1
-	gpwant=
+	gpgit -C @snap@/repo.git ls-tree -r -z --name-only "$gpsha" -- $gppaths > @snap@/names.z || return 1
+	gpenc < @snap@/names.z > @snap@/names || return 1
+	gpwant= n=0
 	while IFS= read -r line; do
-		meta=${line%%"$gptab"*}; path=${line#*"$gptab"}
-		case $path in \"*) return 1 ;; esac
-		set -- $meta
+		IFS= read -r name <&3 || return 1
+		set -- ${line%%"$gptab"*}
 		[ "$2" = blob ] || return 1
-		mkdir -p "$(dirname -- @snap@"/files/$path")" && gpgit -C @snap@/repo.git cat-file blob "$3" > @snap@"/files/$path" || return 1
-		sum=$(gphash @snap@"/files/$path")
-		gpwant="${gpwant}${gpwant:+$gpnl}$1$gptab$path$gptab$sum"
-		printf '%s\t%s\n' "$1" "$path" >> @snap@/manifest
-	done < @snap@/tree.txt
+		n=$((n+1))
+		gpgit -C @snap@/repo.git cat-file blob "$3" > @snap@"/files/$n" || return 1
+		sum=$(gphash @snap@"/files/$n")
+		gpwant="${gpwant}${gpwant:+$gpnl}$1$gptab$name$gptab$sum"
+		printf '%s\t%s\t%s\n' "$1" "$n" "$name" >> @snap@/manifest
+	done < @snap@/tree.txt 3< @snap@/names
 	gpwantlist=$(printf '%s\n' "$gpwant" | while IFS="$gptab" read -r m p s; do printf '%s\n' "$p"; done | LC_ALL=C "$gpsort")
 }
 gprefuse() {
@@ -88,14 +96,18 @@ gprefuse() {
 	changed=$(gpgit diff-tree -r --no-renames --name-only "$mb" HEAD -- $gppaths) || { gpfail "the gate program of the head cannot be compared with the base commit $gpsha"; return 1; }
 	[ -z "$changed" ] || { gpfail "the head changed the gate program, paths $(printf %s "$changed" | paste -s -d ' ' -). The gate runs the program of the base commit. The owner lands a change of these paths, then the gate runs again"; return 1; }
 }
+gpput() {
+	case $2 in */*) mkdir -p -- "${2%/*}" || return 1 ;; esac
+	case $1 in
+	120000) set -- "$2" "$(cat -- @snap@"/files/$3"; printf x)" && ln -s -- "${2%x}" "$1" ;;
+	100755) cp -- @snap@"/files/$3" "$2" && chmod 755 "./$2" ;;
+	*) cp -- @snap@"/files/$3" "$2" && chmod 644 "./$2" ;;
+	esac
+}
 gprestore() {
-	while IFS="$gptab" read -r mode path; do
-		mkdir -p -- "$(dirname -- "$path")" || return 1
-		case $mode in
-		120000) set -- "$(cat -- @snap@"/files/$path"; printf x)" && ln -s -- "${1%x}" "$path" ;;
-		100755) cp -- @snap@"/files/$path" "$path" && chmod 755 "./$path" ;;
-		*) cp -- @snap@"/files/$path" "$path" && chmod 644 "./$path" ;;
-		esac || return 1
+	while IFS="$gptab" read -r mode n name; do
+		set -- "$(printf "${name}x")"
+		gpput "$mode" "${1%x}" "$n" || return 1
 	done < @snap@/manifest
 }
 gpmode() {
@@ -116,19 +128,19 @@ gplist() {
 		case $q in */*) d=${q%/*}; b=${q##*/} ;; *) d=.; b=$q ;; esac
 		[ -n "$("$gpfind" -P "$d" -maxdepth 1 -name "$b")" ] || continue
 		[ -z "$("$gpfind" -P "$q" ! -type f ! -type l ! -type d)" ] || { gpfail "$p holds a file that is not a regular file, a link or a folder"; return 1; }
-		found=$("$gpfind" -P "$q" ! -type d)
+		found=$("$gpfind" -P "$q" ! -type d -print0 | gpenc)
 		[ -z "$found" ] || gpdisk="${gpdisk}${gpdisk:+$gpnl}$found"
 	done
 	gpdisk=$(printf '%s\n' "$gpdisk" | LC_ALL=C "$gpsort")
 }
 gpdiff() {
-	printf '%s\n' "$1" | while IFS= read -r l; do case "$gpnl$2$gpnl" in *"$gpnl$l$gpnl"*) ;; *) printf '%s ' "$l" ;; esac; done
+	printf '%s\n' "$1" | while IFS= read -r l; do case "$gpnl$2$gpnl" in *"$gpnl$l$gpnl"*) ;; *) printf '%s ' "$(gpshow "$l")" ;; esac; done
 }
 gpcompare() {
 	gplist || return 1
 	[ "$gpdisk" = "$gpwantlist" ] || { gpfail "the gate program changed while the gate ran: $(gpdiff "$gpdisk" "$gpwantlist")$(gpdiff "$gpwantlist" "$gpdisk")"; return 1; }
-	bad=$(printf '%s\n' "$gpwant" | while IFS="$gptab" read -r mode path sum; do gpentry "$mode" "$path" "$sum" || { printf %s "$path"; break; }; done)
-	[ -z "$bad" ] || { gpfail "the gate program changed while the gate ran: $bad"; return 1; }
+	bad=$(printf '%s\n' "$gpwant" | while IFS="$gptab" read -r mode name sum; do set -- "$(printf "${name}x")"; gpentry "$mode" "${1%x}" "$sum" || { printf %s "$name"; break; }; done)
+	[ -z "$bad" ] || { gpfail "the gate program changed while the gate ran: $(gpshow "$bad")"; return 1; }
 }
 }`
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -483,7 +484,7 @@ func decode(line string) string {
 // script answers the scripts of the adapter: the one that makes the drain marker, the one that reads it, and the poll of a unit.
 func (m *Machine) script(words []string) model.CommandResult {
 	switch {
-	case strings.HasPrefix(words[2], "df "):
+	case strings.HasPrefix(words[2], host.DiskCall):
 		return m.diskScript()
 	case strings.Contains(words[2], "echo open"):
 		return m.note(words[len(words)-1])

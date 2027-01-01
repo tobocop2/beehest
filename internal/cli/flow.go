@@ -187,7 +187,7 @@ type flowCommands struct {
 	console Console
 	// interruptIgnored says that SIGINT does not stop run or serve.
 	interruptIgnored bool
-	// hangupStops says that SIGHUP stops serve.
+	// hangupStops says that SIGHUP stops run and serve.
 	hangupStops bool
 }
 
@@ -797,10 +797,24 @@ func (f flowCommands) launchToRun(stderr io.Writer, engine Runner, signals <-cha
 	}
 
 	if err != nil {
-		return errors.Join(err, engine.Shutdown(f.ctx))
+		return f.endFailedLaunch(stderr, engine, err)
 	}
 
 	return nil
+}
+
+// endFailedLaunch stops the engine after a launch that failed for another reason than a stop. The next signal ends that stop at once, and the failure is printed then too.
+func (f flowCommands) endFailedLaunch(stderr io.Writer, engine Runner, failure error) error {
+	down := f.stopListening(engine)
+
+	var exit *ExitError
+	if errors.As(down, &exit) && exit.Code == exitSecondSignal {
+		sayStoppedAtOnce(stderr, "the launch failed: "+failure.Error())
+
+		return down
+	}
+
+	return errors.Join(failure, down)
 }
 
 // takeover returns the options of the start that continues the run with this id, which a join waited for: it joins that run, cancels nothing and holds nothing back.
