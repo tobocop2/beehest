@@ -508,7 +508,7 @@ func (c *Client) reopenClaimed(ctx context.Context, row dbos.WorkflowStatus, opt
 
 // reopenAgain puts one item run back to work. DBOS resumes a canceled run, on queue, the items queue of its depth, so that the parent can start it again by the same id, and rewinds a failed one.
 // A move to this build (opts holds the restamp) rewinds a canceled run too, because only a rewind restamps a run.
-// A canceled run that was given up before its cancel then rewinds like a failed one: only a rewind reopens its failed jobs.
+// A canceled run that failed or was given up before its cancel rewinds like a failed one (see failedFirst).
 func (c *Client) reopenAgain(row dbos.WorkflowStatus, queue string, opts ...dbos.RewindWorkflowOption) error {
 	if row.Status != dbos.WorkflowStatusCancelled {
 		return c.reopen(row.ID, opts...)
@@ -523,7 +523,7 @@ func (c *Client) reopenAgain(row dbos.WorkflowStatus, queue string, opts ...dbos
 		return c.reopen(row.ID, append([]dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue)}, opts...)...)
 	}
 
-	if (run{Status: row}).pastRecoveries() {
+	if (run{Status: row}).failedFirst() {
 		return c.reopen(row.ID)
 	}
 
@@ -548,20 +548,6 @@ func (c *Client) resumeCanceled(id, queue string) error {
 
 	if found {
 		return c.rewindOnQueue(id, queue, at)
-	}
-
-	return c.replayCanceled(id, queue)
-}
-
-// replayCanceled puts a canceled run that waited for no phase back to work on queue: it replays its recorded steps and goes on after the last one.
-func (c *Client) replayCanceled(id, queue string) error {
-	closed, err := c.holdsClosedMark(id)
-	if err != nil {
-		return err
-	}
-
-	if closed {
-		return c.replayClosed(id, queue)
 	}
 
 	return c.resumeOnQueue(id, queue)
@@ -618,32 +604,6 @@ func (c *Client) resumeOnQueue(id, queue string) error {
 	_, err := dbos.ResumeWorkflow[ItemResult](c.flow, id, opts...)
 
 	return err
-}
-
-// holdsClosedMark reports whether the run holds the closed mark that its cancel wrote.
-func (c *Client) holdsClosedMark(id string) (bool, error) {
-	row, err := c.row(id)
-	if err != nil {
-		return false, err
-	}
-
-	return hasClosedMark(row), nil
-}
-
-// replayClosed puts a closed run back to work. The store holds it as failed and DBOS resumes only a canceled run, so it is rewound to its release, or past its last recorded step when it began none: it replays its work as the resume of a canceled run does, and releases the claim of the resume.
-// The run goes to queue. When queue is empty, it goes where that resume sends it: the queue of its row, or the internal queue of DBOS. The rewind names no queue of the kind of the run.
-func (c *Client) replayClosed(id, queue string) error {
-	steps, err := dbos.GetWorkflowSteps(c.flow, id, dbos.WithStepsLoadOutput(true))
-	if err != nil {
-		return fmt.Errorf("read the steps of %s: %w", id, err)
-	}
-
-	from, err := c.keepAgents(id, steps, releaseStart(steps, stepsEnd(steps)))
-	if err != nil {
-		return err
-	}
-
-	return c.rewindOnQueue(id, queue, from)
 }
 
 // stepsEnd is the place after the last recorded step of a run.

@@ -29,7 +29,13 @@ func (e *Engine) commandCall(ctx dbos.Context, in ExclusiveInput) (CommandOutput
 		return runStep(e, ctx, kindCommand, func(c context.Context) (CommandOutput, error) { return e.claimedCommand(c, in) })
 	}
 
-	job, err := runStep(e, ctx, commandJobName, func(c context.Context) (model.JobID, error) { return e.claimedSubmit(c, jobs, in) })
+	job, err := runStep(e, ctx, commandJobName, func(c context.Context) (model.JobID, error) {
+		if err := e.stopLeftJobs(c, workflowOf(ctx), in); err != nil {
+			return "", err
+		}
+
+		return e.claimedSubmit(c, jobs, in)
+	})
 	if err != nil {
 		return CommandOutput{}, err
 	}

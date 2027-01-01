@@ -246,6 +246,12 @@ func TestLostJob_ACanceledWaitReadsTheProofOnceAndNeverCancelsTheJob(t *testing.
 	h.forge.state = review.Standing{Number: testPull, Head: "A"}
 	hosts := &upHosts{started: true}
 	h.hosts, h.lostPoll = hosts, time.Hour
+	// The host proves the end of the job after the last read of the canceled wait, so the gate of the new head reads the proof once and starts.
+	hosts.afterProof = func() {
+		if hosts.proofReads() == 2 {
+			hosts.prove(model.LostProof{Kind: model.LostStopped})
+		}
+	}
 
 	gated := &lostOnceGate{}
 	engine := launchHostEngine(t, h, gated)
@@ -273,12 +279,12 @@ func TestLostJob_ACanceledWaitReadsTheProofOnceAndNeverCancelsTheJob(t *testing.
 	waitOn(t, condition(func() bool {
 		h.tick(t)
 
-		return hosts.proofReads() == 2
+		return hosts.proofReads() >= 2
 	}))
 	require.NoError(t, receive(t, current).err, "the gate of the new head runs once the wait has ended")
 
-	assert.Equal(t, 2, hosts.proofReads(), "the canceled wait reads the proof once more, and never again")
-	assert.Equal(t, []string{"box/job-1", "box/job-1"}, hosts.proved)
+	assert.Equal(t, []string{"box/job-1", "box/job-1", "box/job-1"}, hosts.proved,
+		"the canceled wait reads the proof once more and never again, and the next gate reads it once before it starts")
 	assert.Zero(t, hosts.teardownCount(), "the wait never banks or stops the host")
 	assert.EqualValues(t, 2, gated.submits.Load(), "one job for each gate: the wait submits none")
 	assert.EqualValues(t, 2, gated.runs.Load())
@@ -325,7 +331,7 @@ func TestLostJob_ALossThatACancelEndedStartsNoWaitAndReadsNoProof(t *testing.T) 
 
 	h := newHarness(t)
 	h.forge.state = review.Standing{Number: testPull, Head: "A"}
-	hosts := &upHosts{started: true}
+	hosts := &upHosts{started: true, proofs: []model.LostProof{{Kind: model.LostStopped}}}
 	h.hosts, h.lostPoll = hosts, time.Hour
 
 	gated := &lostOnCancelGate{}
@@ -345,7 +351,7 @@ func TestLostJob_ALossThatACancelEndedStartsNoWaitAndReadsNoProof(t *testing.T) 
 	require.Equal(t, 2, runs, "one host job run for each head")
 	assert.Equal(t, []string{kindGate, gateJobName, gateJobName}, names,
 		"the canceled run keeps only the step that submitted its job: the gate step of a canceled run is not recorded, and no wait starts")
-	assert.Zero(t, hosts.proofReads(), "a loss after a cancel reads no proof")
+	assert.Equal(t, []string{"box/job-1"}, hosts.proved, "a loss after a cancel reads no proof: the one read is of the next gate, before it starts")
 	assert.EqualValues(t, 2, gated.submits.Load(), "one job for each gate")
 }
 

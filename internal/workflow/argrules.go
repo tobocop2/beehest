@@ -188,6 +188,25 @@ func patchNameRule(v starlark.Value) error {
 	return CheckPatchName(name)
 }
 
+// ChainEndedLabel is the name of the host_teardown step that the engine records for its own stop of a host. A resume reads that step as no work of the workflow file, so no call has this name.
+const ChainEndedLabel = "chain-ended"
+
+// CheckTeardownName refuses the name of the step that the engine records for its own stop of a host.
+func CheckTeardownName(name string) error {
+	if name == ChainEndedLabel {
+		return fmt.Errorf("name %q belongs to the engine. Use another name", name)
+	}
+
+	return nil
+}
+
+// teardownNameRule is the rule of the name argument of host_teardown.
+func teardownNameRule(v starlark.Value) error {
+	name, _ := starlark.AsString(v) // the unpack check has refused a value that is not text
+
+	return CheckTeardownName(name)
+}
+
 // leaseKeyword is the keyword of lease_take and lease_release that names the lease.
 const leaseKeyword = "lease"
 

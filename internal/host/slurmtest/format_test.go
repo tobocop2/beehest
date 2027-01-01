@@ -19,6 +19,8 @@ func TestCluster_AnswersInTheOrderOfTheFormatItGets(t *testing.T) {
 
 	assert.Equal(t, id+"|RUNNING\n", byName("squeue", "%i|%T"))
 	assert.Equal(t, "RUNNING|"+id+"\n", byName("squeue", "%T|%i"))
+	assert.Equal(t, "g\n", byName("squeue", "%j"))
+	assert.Equal(t, "g\n", byName("sacct", "JobName"))
 	assert.Equal(t, id+"|RUNNING\n", byName("sacct", "JobID,State"))
 	assert.Equal(t, "RUNNING|"+id+"\n", byName("sacct", "State,JobID"))
 	assert.Equal(t, "0:0|RUNNING|"+id+"\n", byName("sacct", "ExitCode,State,JobID"))
@@ -163,7 +165,7 @@ func TestCluster_ASacctReadOfAnIdNoJobHasPrintsNothingAndSucceeds(t *testing.T) 
 func TestRow_RendersAColumnListWithWhiteSpaceAfterACommaAsSacctReadsIt(t *testing.T) {
 	t.Parallel()
 
-	got, known := newRow("42", "COMPLETED").render("sacct", "JobID, \tState, ExitCode")
+	got, known := (&Job{}).row("42", "COMPLETED").render("sacct", "JobID, \tState, ExitCode")
 
 	assert.True(t, known)
 	assert.Equal(t, "42|COMPLETED|0:0", got)

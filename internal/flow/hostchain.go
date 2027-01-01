@@ -8,6 +8,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/ledger"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // HostRun is what a run did with the build host: whether it launched the host, and the cluster that it used. The engine hands it to the next pass of the round.
@@ -18,9 +19,6 @@ type HostRun struct {
 
 // reasonChainGoesOn is the reason of a stop that does nothing because the round starts its next pass, which uses the host.
 const reasonChainGoesOn = "the round goes on with its next pass, so the host stays up"
-
-// chainEndedLabel is the label of the host_teardown step that the engine records after a finish that failed (see stopRefusedHost).
-const chainEndedLabel = "chain-ended"
 
 // hostRun returns what this run did with the host, or nil when it asked for no host and started none.
 func (s *script) hostRun() *HostRun {
@@ -52,7 +50,7 @@ func (s *script) stopRefusedHost() error {
 
 	s.finishFailed = true
 
-	_, err := s.durable(kindHostTeardown, chainEndedLabel, func(ctx context.Context, _ string) (stepResult, error) { return s.stopOrRefuse(ctx, s.refusedCluster) })
+	_, err := s.durable(kindHostTeardown, workflow.ChainEndedLabel, func(ctx context.Context, _ string) (stepResult, error) { return s.stopOrRefuse(ctx, s.refusedCluster) })
 
 	return err
 }
