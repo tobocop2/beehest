@@ -70,9 +70,9 @@ func (a agents) stepWrites(request flow.AgentRequest, dir string) []string {
 	return a.writePlaces(slices.Concat([]string{dir}, sharedGitDirs(a.repos, dir), outputWrites(request))...)
 }
 
-// writePlaces returns the places where a step of any project writes, and the places of more. An empty place is left out.
+// writePlaces returns the places where a step of any project writes, and the places of more.
 func (a agents) writePlaces(more ...string) []string {
-	return slices.DeleteFunc(append(more, a.clones.Repos, agent.StepTemps()), func(place string) bool { return place == "" })
+	return append(more, a.clones.Repos, agent.StepTemps())
 }
 
 // folderNote says why a sandbox_read folder cannot be closed to writes, or returns "" when each can. places are the places where the step writes.

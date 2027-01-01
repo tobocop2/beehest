@@ -113,6 +113,31 @@ func TestSandboxPlan_ASandboxReadFolderThatTheStepWritesInStopsTheStep(t *testin
 	}
 }
 
+func TestSandboxPlan_ASandboxReadFolderThatHoldsTheOutputFileOrTheGitFolderOfTheWorktreeStopsTheStep(t *testing.T) {
+	t.Parallel()
+
+	r := newFolderRig(t)
+	main, outputs := filepath.Join(filepath.Dir(r.work), "main"), r.folder(t, "outputs")
+	require.NoError(t, os.Mkdir(main, 0o700))
+	runGit(t, main, "init", "-q", "-b", "main")
+	commitIn(t, main, "start")
+	runGit(t, main, "worktree", "add", "-q", "--detach", r.work, "HEAD")
+
+	req := request()
+	req.Sandbox, req.Outputs, req.OutputFile = &model.Sandbox{}, []string{"subject"}, filepath.Join(outputs, "out.json")
+
+	for _, bad := range []string{outputs, main} {
+		r.lists(bad)
+
+		got, err := r.f.agents.Run(t.Context(), req)
+
+		require.NoError(t, err)
+		assert.Nil(t, r.f.spec.Sandbox, bad)
+		assert.Contains(t, got.Note, "The project lists the sandbox_read path "+bad, bad)
+		assert.Contains(t, got.Note, "where a step writes", bad)
+	}
+}
+
 func TestSandboxPlan_ASandboxReadFolderWithAGlobCharacterStopsTheStepAndNamesTheNextStep(t *testing.T) {
 	t.Parallel()
 

@@ -27,7 +27,7 @@ func readCase(t *testing.T, adapter agent.Adapter) (agents, config.Config, strin
 	}
 	cfg := config.Config{
 		Projects: map[string]config.Project{"p": sandboxedProject(model.SandboxOn, config.LocalHost)["p"], "off": sandboxedProject(model.SandboxOff, config.LocalHost)["p"]},
-		Runners:  []model.Runner{{Name: "a", Agent: "own", ConfigDir: filepath.Join(home, "login")}},
+		Runners:  []model.Runner{{Name: "a", Agent: "own", ConfigDir: filepath.Join(home, "login")}, {Name: "b", Agent: "own", ConfigDir: filepath.Join(home, "others", "b")}},
 	}
 
 	steps := table.stepsOf(cfg, nil)
@@ -101,7 +101,7 @@ func TestSandboxRead_TheCheckRefusesThePathsThatStopAStep(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "link")
 	require.NoError(t, os.Symlink(filepath.Join(home, ".ssh"), link))
 
-	for bad, want := range map[string]string{state: "where a step writes", link: "overlaps the credential path"} {
+	for bad, want := range map[string]string{state: "where a step writes", link: "overlaps the credential path", filepath.Join(home, "others"): "overlaps the credential path"} {
 		listed, listedCfg := listing(steps, cfg, bad)
 
 		refused, unread := listed.readReport(listedCfg, home)
