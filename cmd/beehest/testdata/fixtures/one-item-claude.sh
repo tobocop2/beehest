@@ -52,12 +52,12 @@ case $step in
         { printf '\000\n'; private_key; } > pem.bin
         printf '%s%s\n' ghp_ 0123456789abcdefghij0123456789abcdef > 'a token.txt' ;;
       merge | evil | octopus)
-        # In the merge case the branch and a newer base change one file, and the base adds a key of its own to it. The merge diff then shows that line.
+        # In the merge case the branch and a newer base change one file, and the base adds a key of its own to it, twice. The diff of the merge against the branch then shows both lines.
         if [ "$mode" = merge ]; then
           { echo branch; cat notes.txt; } > notes.new
           mv notes.new notes.txt
           git add notes.txt
-          private_key >> "@WORK@/origin/notes.txt"
+          { private_key; private_key; } >> "@WORK@/origin/notes.txt"
           git -C "@WORK@/origin" add notes.txt
         fi
         git add greeting.txt
