@@ -71,7 +71,7 @@ func TestNewEngine_AStopWhileAStepOfTheStartWaitsOnPostgresCarriesTheStopAndTheN
 		"the turn to make the workflow tables": func(t *testing.T, h *harness) (func(), string) {
 			t.Helper()
 
-			turn, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
+			turn, _, err := takeMigrationTurn(t.Context(), poolOf(t, sameDatabase(t, h.opts.Database)), nil)
 			require.NoError(t, err)
 
 			return func() { endMigrationTurn(t.Context(), turn) }, waitingTurns
