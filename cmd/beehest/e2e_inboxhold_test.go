@@ -19,6 +19,8 @@ import (
 const (
 	// e2eForgetInbox takes the version of the inbox out of a store, so that its next open writes the store again.
 	e2eForgetInbox = `DELETE FROM beehest_schema WHERE store = 'inbox'`
+	// e2eForgetHeader takes the version out of the SQLite header too: an open refuses a file that has it there and not in the table.
+	e2eForgetHeader = `PRAGMA user_version = 0`
 	// e2eSchemaLock is the advisory lock that an open of a Postgres store takes before it writes: schemaLockKey of the store package.
 	e2eSchemaLock = 4_131_304
 	// e2eSchemaWaiters counts the sessions that wait for that lock in this database.
@@ -72,9 +74,13 @@ func cmdInboxHold(ts *testscript.TestScript, _ bool, args []string) {
 	_, err = conn.ExecContext(ctx, e2eForgetInbox)
 	ts.Check(err)
 
-	hold := "BEGIN IMMEDIATE"
-	if ts.Getenv(e2eDatabaseVariable) != "" {
-		hold = "SELECT pg_advisory_lock(" + strconv.Itoa(e2eSchemaLock) + ")"
+	hold := "SELECT pg_advisory_lock(" + strconv.Itoa(e2eSchemaLock) + ")"
+
+	if ts.Getenv(e2eDatabaseVariable) == "" {
+		_, err = conn.ExecContext(ctx, e2eForgetHeader)
+		ts.Check(err)
+
+		hold = "BEGIN IMMEDIATE"
 	}
 
 	_, err = conn.ExecContext(ctx, hold)
