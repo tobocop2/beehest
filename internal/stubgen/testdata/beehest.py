@@ -679,7 +679,7 @@ def next_pass(held: str = None, seen: int = None, acked: int = None, posted: lis
 
 
 def now() -> dict:
-    """Return the wall clock as RFC 3339 text in UTC, with whole seconds."""
+    """Return the time as RFC 3339 text in UTC, with whole seconds. A dry run has a clock of its own, which starts on 2030-01-02."""
     pass
 
 
