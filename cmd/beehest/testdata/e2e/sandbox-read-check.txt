@@ -15,19 +15,19 @@ stdout -count=2 '^WARN sandbox_read of p for the agent claude$'
 stdout 'lists the file '$WORK'/home/single/one\.txt\.'
 
 # The folder of the clones is a place where a step writes.
-replace conf/projects/p.star '~/absent' '~/.local'
+mkdir state/repos
+chmod 700 state
+replace conf/projects/p.star '~/absent' $WORK/state
 exitcode 2 beehestreal check config
-stderr 'project p: The project lists the sandbox_read path '$WORK'/home/\.local, which is or holds .*, where a step writes'
+stderr 'project p: The project lists the sandbox_read path '$WORK'/state, which is or holds .*, where a step writes'
 ! stderr 'warning:'
 exec sh -c 'beehestreal doctor || true'
-stdout 'sandbox_read path '$WORK'/home/\.local, which is or holds .*, where a step writes'
+stdout 'sandbox_read path '$WORK'/state, which is or holds .*, where a step writes'
 
 -- home/my sdk/a.txt --
 a
 -- home/single/one.txt --
 one
--- home/.local/bin/tool --
-tool
 -- conf/runners.star --
 runner(name = "c", agent = "claude")
 -- conf/projects/p.star --
