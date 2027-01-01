@@ -79,7 +79,7 @@ func TestStatus_ACommandThatFailsIsAnErrorAndADropIsAbsent(t *testing.T) {
 	}{
 		"the login folder": {command: "pwd", root: "", status: failed},
 		"df":               {command: "df", root: sshtest.Root + "/work", status: failed},
-		"the drain marker": {command: "test -e", root: sshtest.Root + "/work", status: 2},
+		"the drain marker": {command: "sh", root: sshtest.Root + "/work", status: 2},
 	} {
 		cfg := configRoot(tc.root)
 
@@ -97,7 +97,7 @@ func TestStatus_ACommandThatFailsIsAnErrorAndADropIsAbsent(t *testing.T) {
 func TestStatus_ADrainMarkerTestThatExitsWithAnotherStatusIsAnError(t *testing.T) {
 	t.Parallel()
 
-	h, _, _ := newHost(t, machineWith(map[string]int{"test -e": 2}, nil), config())
+	h, _, _ := newHost(t, machineWith(map[string]int{"sh": 2}, nil), config())
 
 	_, err := h.Status(t.Context())
 

@@ -22,7 +22,7 @@ func TestWait_ACommitThatGoesAwayDuringTheBankIsInTheLog(t *testing.T) {
 	sky, ssh := (&proctest.Scripted{}).Strict(refuseCancelWithoutYes), &proctest.Scripted{}
 	sky.Plan(upList, "status")
 	sky.Plan(queuedJob(7, "gate-n1", "SUCCEEDED"), "queue")
-	ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e")
+	ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
 	ssh.Plan("/home/lane\n", "pwd")
 	clock := &stepClock{now: time.Unix(1_000_000, 0)}
 	h, err := New(clusterName, hostConfig(nil), sky, hosttest.Vanishing(ssh, "/home/lane/job"), WithClock(clock.clock()), WithLogger(logger))

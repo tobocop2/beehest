@@ -97,11 +97,13 @@ Every process of the job is killed before the bank, also a process that left the
 
 All hosts are read at the same time. A host that does not answer in 10 seconds shows the verdict `unreadable` and the reason, so N dead hosts cost one timeout. The text and the JSON print one value.
 
+A host cannot say whether it drains when the marker is there and cannot be read, or is a link to nothing. It cannot say it when the state folder cannot be entered, or is no folder. `beehest status` then shows `unreadable` with the cause, and the host takes no new job.
+
 The verdict is the first row that matches:
 
 | Verdict | Rule |
 |---|---|
-| `unreadable` | The read did not answer, its output did not parse, the host is absent, or beehest cannot build the host. |
+| `unreadable` | The read did not answer, its output did not parse, the host is absent, beehest cannot build the host, or the host cannot say whether it drains. |
 | `draining` | The drain marker exists. |
 | `reserved` | A job has the whole host. See [A job that has the host alone](#a-job-that-has-the-host-alone). |
 | `disk_low` | The free space is under `disk_floor_gb`. |
@@ -115,9 +117,9 @@ Under the line of a host, the text shows who keeps jobs off it:
 - `drained by ana@desk since 2026-12-27 09:10 UTC: "kernel update"`, for a drain. A marker with no text shows `drained, with no name on record`. A text that a person wrote by hand is the reason.
 - `<unit> has the whole host`, for a job that runs alone.
 - `<unit> waits for the whole host, so no other job starts`, while earlier jobs still run. This wait changes no verdict.
-- `under the floor of 50G`, for a host under its disk floor. The rest of the line says what the cleanup command does: it runs, it waits until the jobs end, it ended with its exit status, or it was stopped. For a run that ended more than 10 minutes ago, the line gives the date and says that the command starts with the next job. While it runs, the verdict stays `disk_low` and not `reserved`. A project with no command shows `The project sets no cleanup_command`.
+- `under the floor of 50G`, for a host under its disk floor. The rest of the line says what the cleanup command does: it runs, it waits until the jobs end, it ended with its exit status, or it was stopped. For a run that ended more than 10 minutes ago, the line gives the date and says that the command starts with the next job. For a run that is dated after the clock of the host, the line also says that the clock went back. While it runs, the verdict stays `disk_low` and not `reserved`. A project with no command shows `The project sets no cleanup_command`.
 
-In the JSON, `drain` holds `by`, `since` and `reason`, and `whole_host` holds `job` and `waiting`. `waits` holds one object for each job that waits, with `job`, `run` (when the job has a job key) and `text`. `disk_low` holds `floor_gb`, `cleanup_command` (whether the project sets one) and, for the last run, `cleanup`, `recent` (whether it is so short ago that no other one starts now), `started`, `ended` and `exit`. A field that does not apply is missing.
+In the JSON, `drain` holds `by`, `since` and `reason`, and `whole_host` holds `job` and `waiting`. `waits` holds one object for each job that waits, with `job`, `run` (when the job has a job key) and `text`. `disk_low` holds `floor_gb`, `cleanup_command` (whether the project sets one) and, for the last run, `cleanup`, `recent` (whether it is so short ago that no other one starts now), `started`, `ended`, `exit` and `clock_went_back` (the run is dated after the clock of the host). A field that does not apply is missing.
 
 `host/sshtest` is the fake machine, and the adapter runs `host/hosttest` against it.
 
@@ -185,7 +187,7 @@ SkyPilot creates and deletes the cluster, and the job queue of SkyPilot runs the
 - The job runs under `timeout -k 30` with `host.max_run`, rounded up to whole seconds. This ends the whole gate job at the run limit.
 - `Wait` reads `sky queue -o json`, then the launch hash. A cluster that is gone, or that came back with another launch hash, ends the wait as lost, so the job number of a new cluster is never read for an old job. The answer `{}` of a cluster that is not up has no key for the cluster: it is a read with no answer, never a dead job.
 - `Cancel` and the proof of a lost job run `sky cancel <cluster> <number> -y` and then read the queue.
-- `Drain` writes a marker file in the login folder of the head node. SkyPilot has no node drain, so `Submit` reads the marker and refuses a draining host.
+- `Drain` writes a marker file in the login folder of the head node. SkyPilot has no node drain, so `Submit` reads the marker and refuses a draining host. If the folder of the marker cannot be entered, the read is an error.
 - Every parser refuses an answer it does not recognise.
 
 ### Teardown
@@ -484,7 +486,7 @@ A slot class limits the host jobs of one kind. The engine runs at most the state
 - Every engine that uses a host gives the same count for one class. Equal counts are needed. With different counts the lower count does not hold, because each job takes any free lock of its own count.
 - `Up` refuses a host with no `flock` command on `ssh`, `slurm` and `skypilot`, and the refusal says to install `flock`.
 - The `ssh` host decides that a slot is held with a `flock -n` probe of its file. The probe takes the lock for a moment when the slot is free, and gives it back at once. A slot reads as free from the first read after its last holder ends. While a probe or a job holds the file, a free slot reads as held for the length of one probe. This error is on the safe side: the engine waits one poll and never starts an extra job. A job that races a probe fails its own `flock -n`, takes the next file, or waits and tries again.
-- The read does not use `/proc/locks` to decide that a slot is held, because the kernel drops or repeats a line of that file while other locks change. The read uses `/proc/locks` only to name the holder of a held slot. When the holder that the file names is the `flock` program, which ended, the read names a job of beehest that has the file open. The key of a slot file is the device of its mount, from `findmnt`, and its inode, from `stat`. A lock with that key is not the holder only when the holder has a readable descriptor table, every lock of the key shows in it, and no descriptor opens the slot file. A held slot with no named holder has pid 0 and no unit. This includes a failure of `/proc/locks`, `findmnt` or `stat`.
+- The read does not use `/proc/locks` to decide that a slot is held, because the kernel drops or repeats a line of that file while other locks change. The read uses `/proc/locks` only to name the holder of a held slot. When the holder that the file names is the `flock` program, which ended, the read names a job of beehest that holds the lock through that file. The key of a slot file is the device of its mount, from `findmnt`, and its inode, from `stat`. A process of the table is not the holder when its descriptors can be read and none of them opens the slot file. So a program that got the process number of an ended holder is not named, unless its descriptors cannot be read, as for a process of another user. A held slot with no named holder has pid 0 and no unit. This includes a failure of `/proc/locks`, `findmnt` or `stat`.
 - A slot file that the probe cannot open stops the read with an error that names `flock`. The read never reports a slot as free when it cannot decide.
 - The probe asks the kernel about the file, so the read is valid in a child process namespace: held slots read as held, with pid 0. An ssh login in another mount namespace than the jobs reads other files and is not supported.
 - On `slurm` the lock files are in the login folder. A cluster with many nodes and no shared file system that supports `flock` runs the jobs of different nodes with no limit.
@@ -536,8 +538,8 @@ Only the `skypilot` provider starts a machine, so only it has a size. The `ssh` 
 - The first gate that is placed on the cluster starts the host. It takes the count of the gates that already wait or run on the cluster in the gate queue (`slots:gate:<count>`, the partition of the cluster). The count covers every project that shares the cluster. No second counter exists.
 - The start is a recorded step of the gate (`gate:host`). A replay reads the record and starts no second host.
 - A gate makes one read of the state of its host, with no lock. A host that is not absent starts nothing, and the gate takes no lock and waits for none. The read is one more call to the provider for each gate. Each provider reads these commands:
-  - `skypilot`: `sky status -r -o json <cluster>`. If the cluster is listed, it then runs `test -e .beehest/draining` and `df -P -k .` on the head node over ssh.
-  - `ssh`: `pwd -P` for the login folder unless `work_root` is an absolute path, `test -d <work root>` when `work_root` is set, then `df -P -k <work root>` and `test -e <work root>/.beehest/drain`.
+  - `skypilot`: `sky status -r -o json <cluster>`. If the cluster is listed, it then runs a `sh` script that asks whether `.beehest/draining` exists, and `df -P -k .`, on the head node over ssh.
+  - `ssh`: `pwd -P` for the login folder unless `work_root` is an absolute path, `test -d <work root>` when `work_root` is set, then `df -P -k <work root>`, and a `sh` script that reads `<work root>/.beehest/drain`.
   - `slurm`: `sinfo -h -N -o %T` and `df -P -k .` on the head node.
 - Only a host that is absent makes the gate take the placement lock of the engine and read the state a second time. If the host is still absent, the gate starts it. Two gates that are placed at once start one host, because the second gate finds the host up on its second read. The cost: while a slow start runs (`sky launch` can take minutes), the placement of every other gate of the engine waits for it.
 - A read of the state that fails ends the gate with the error `ErrDiskRead`, which is not retried. The refusal of the job at its submit gives the same error.

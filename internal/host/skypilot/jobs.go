@@ -614,7 +614,7 @@ func (h *Host) Resume(ctx context.Context) error {
 
 // draining reports whether the marker file of Drain exists on the head node.
 func (h *Host) draining(ctx context.Context) (bool, error) {
-	result := h.link.Exec(ctx, "test", "-e", drainMarker)
+	result := h.link.Exec(ctx, "sh", "-c", host.ThereScript+`there "$1"`, "sh", drainMarker)
 	if err := h.link.Drop(result); err != nil {
 		return false, err
 	}
@@ -626,7 +626,7 @@ func (h *Host) draining(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 
-	return false, link.Failure("test", result)
+	return false, link.Failure("drain marker", result)
 }
 
 // readings asks the head node whether the host drains and how much disk is free. The cluster is up.
