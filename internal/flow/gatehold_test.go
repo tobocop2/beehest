@@ -161,7 +161,7 @@ func (p waitProbe) lostRow(ctx dbos.Context, job string) (string, error) {
 	}
 
 	if err == nil {
-		err = resumeJob(ctx, job, slotQueueName(model.GateClass, 1))
+		err = p.engine.rewindJob(ctx, job, slotQueueName(model.GateClass, 1))
 	}
 
 	p.lost <- err
