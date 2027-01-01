@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"bytes"
 	"database/sql"
 	"sync/atomic"
 	"testing"
@@ -83,6 +84,28 @@ func TestPriceLost_ALostStartThatCannotBeCountedKeepsItsCap(t *testing.T) {
 	for _, lost := range spendRows(t, engine)[:2] {
 		assert.Equal(t, sql.NullFloat64{Float64: 5, Valid: true}, lost.Cost)
 	}
+}
+
+func TestPriceLost_ALedgerThatRefusesThePriceKeepsTheCapAndSaysSo(t *testing.T) {
+	t.Parallel()
+
+	var launched atomic.Bool
+
+	var logged bytes.Buffer
+
+	harness := lostTwice(t, 50, func(string, time.Time) (float64, bool) { return 0.5, launched.Load() })
+	engine := harness.engineWith(t, func(engine *Engine) {
+		// Only the price of a lost start writes an empty session here.
+		setRows(t, engine, `CREATE TRIGGER refuse_price BEFORE UPDATE ON spend WHEN NEW.session = '' BEGIN SELECT RAISE(ABORT, 'no price'); END`)
+		engine.logger = newLogger(&logged, runRedactor(nil))
+		launched.Store(true)
+	})
+
+	_, err := engine.Run(testItem, testProject)
+	require.NoError(t, err)
+
+	assert.Equal(t, sql.NullFloat64{Float64: 5, Valid: true}, spendRows(t, engine)[1].Cost)
+	assert.Contains(t, logged.String(), "cannot count the tokens of the lost agent step")
 }
 
 func TestPriceLost_ASessionWithNoLostStartInTheLedgerPricesNothing(t *testing.T) {
