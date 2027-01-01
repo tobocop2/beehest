@@ -124,27 +124,21 @@ func CutRedactor(secrets ...string) func(string) string {
 func (r redactor) withoutEnds(text string) string {
 	var out strings.Builder
 
-	done := 0
-
-	for start := 0; ; {
-		if n := r.endAt(text[start:]); n > 0 {
-			out.WriteString(text[done:start])
+	for text != "" {
+		if n := r.endAt(text); n > 0 {
 			out.WriteString(redacted)
 
-			done = start + n
+			text = text[n:]
 		}
 
-		from := max(start, done)
-
-		next := strings.IndexByte(text[from:], '\n')
-		if next < 0 {
-			break
+		next := strings.IndexByte(text, '\n') + 1
+		if next == 0 {
+			next = len(text)
 		}
 
-		start = from + next + 1
+		out.WriteString(text[:next])
+		text = text[next:]
 	}
-
-	out.WriteString(text[done:])
 
 	return out.String()
 }
