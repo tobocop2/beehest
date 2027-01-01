@@ -1,0 +1,50 @@
+# On Postgres, a stop during the start of an engine with open runs: while beehest run opens its stores, and while beehest serve waits before it resumes the runs.
+[!postgres] skip 'BEEHEST_TEST_POSTGRES is not set, so the engine has no wait before it resumes the runs'
+
+pgdatabase
+isolate
+! exec bd version
+! exec gh version
+
+example review-loop/project.star config/projects/orders.star
+exec beehestreal item add orders base-1 --title 'Base' --body-file body.txt
+
+# A first engine makes the stores and leaves the run open.
+! exec sh -c 'exec beehestreal run base-1 orders --workflow flow/wait.star 2>first.err' &first&
+waitstatus 'question of base-1'
+kill -INT first
+wait first
+
+# The interrupt arrives while the engine of beehest run waits to open the inbox. The command prints the text of a stopped run and no error of a store.
+inboxhold
+! exec sh -c 'exec beehestreal run base-1 orders --workflow flow/wait.star 2>held.err' &held&
+inboxwait
+kill -INT held
+wait held
+grep '^beehest: stopped before the item finished: run beehest run again to continue it$' held.err
+! grep 'the start was stopped|open the state folder|inbox|context canceled' held.err
+! exists state/engine.info
+inboxrelease
+
+# The interrupt arrives in the 8 seconds before beehest serve resumes the run. The command ends with code 0 and never says that its engine runs.
+exec sh -c 'exec beehestreal serve 2>wait.err' &wait&
+waitstatus 'engine: serve, pid'
+exec sleep 3
+kill -INT wait
+wait wait
+! grep 'the engine runs|beehest: ' wait.err
+! exists state/engine.info
+
+# The next engine starts at once and continues the open run.
+exec beehestreal run base-1 orders --workflow flow/wait.star &again&
+waitstatus 'engine: run, pid'
+waitstatus 'question of base-1'
+exec beehestreal answer base-1 done
+wait again
+stdout 'item base-1 finished'
+
+-- body.txt --
+Wait.
+-- flow/wait.star --
+def main(item):
+    wait(name = "close", question = "question of " + item.id)

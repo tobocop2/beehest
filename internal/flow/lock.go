@@ -195,7 +195,7 @@ func holdProbe(dir string) (*flock.Flock, error) {
 	return probe, nil
 }
 
-// holdEngine takes the engine lock without waiting, and returns ErrStateBusy when another process holds it. One engine holds the lock from NewEngine until Shutdown. Call it only under probe.lock.
+// holdEngine takes the engine lock without waiting, and returns ErrStateBusy when another process holds it. One engine holds the lock from NewEngine until the last work that it started has ended. Call it only under probe.lock.
 func holdEngine(dir string) (*flock.Flock, error) {
 	held := lockFile(dir, engineLockName)
 

@@ -324,17 +324,30 @@ type agentReturn struct {
 	panicked any
 }
 
+// enterSlot counts the agent step as running and as work that a stop waits for. The function that it returns ends both.
+func (e *Engine) enterSlot(slot *agentSlot) (leave func()) {
+	e.slots.start(slot)
+
+	returned := e.outliving.begin(slot.who())
+
+	return func() {
+		defer returned()
+
+		e.slots.leave(slot)
+	}
+}
+
 // startAgentBody runs body in its own goroutine and sends how it ended. The slot is free when body returns, also with a panic.
 func (e *Engine) startAgentBody(ctx context.Context, slot *agentSlot, body func() (PhaseOutput, error)) <-chan agentReturn {
 	ends := make(chan agentReturn, 1)
 
-	e.slots.start(slot)
+	leave := e.enterSlot(slot)
 
 	go func() {
 		var end agentReturn
 
 		defer func() { ends <- end }()
-		defer e.slots.leave(slot)
+		defer leave()
 		defer func() {
 			if cause := recover(); cause != nil {
 				e.logger.ErrorContext(ctx, "the agent step panicked", "item", slot.item, "run", slot.run, "panic", cause, "stack", string(debug.Stack()))

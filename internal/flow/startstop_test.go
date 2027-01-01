@@ -66,6 +66,29 @@ func TestOnlyStartStopped_AnErrorBesideTheStoppedStepIsNotAStop(t *testing.T) {
 	}
 }
 
+func TestCutStopped_KeepsEachFailureThatIsNoStoppedStep(t *testing.T) {
+	t.Parallel()
+
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+
+	marked := StartFailure(stopped, errFake)
+	cleanup := errors.New("remove engine.info: permission denied")
+
+	cut, rest := CutStopped(errors.Join(fmt.Errorf("open: %w", marked), cleanup))
+	assert.True(t, cut)
+	require.EqualError(t, rest, cleanup.Error())
+
+	cut, rest = CutStopped(fmt.Errorf("open: %w", errors.Join(marked, cleanup)))
+	assert.True(t, cut)
+	require.EqualError(t, rest, cleanup.Error())
+
+	both := errors.Join(errFake, cleanup)
+	cut, rest = CutStopped(both)
+	assert.False(t, cut)
+	assert.Equal(t, both, rest, "an error with no stopped step stays as it is")
+}
+
 func TestGiveUpStores_AStopThatArrivesDuringTheReleaseDoesNotMarkTheFailure(t *testing.T) {
 	t.Parallel()
 
