@@ -116,6 +116,8 @@ func programCases() []programCase {
 		{name: "files_with_any_name_in_a_listed_folder_pass", base: odd, files: map[string]string{"code.sh": programOddRead}, pass: true},
 		{name: "file_with_letters_outside_ascii_changed_during_the_gate_fails", base: odd, files: map[string]string{"code.sh": "printf 'two\\n' > 'scripts/ü dir/á-€-Ł.txt'\n"}, reason: changed + "scripts/ü dir/á-€-Ł.txt"},
 		{name: "file_with_a_new_line_in_its_name_changed_during_the_gate_fails", base: odd, files: map[string]string{"code.sh": "printf 'two\\n' > \"$(printf 'scripts/new\\nline.txt')\"\n"}, reason: changed + "scripts/new?line.txt"},
+		{name: "file_with_a_new_line_at_the_end_of_its_name_changed_during_the_gate_fails", base: odd, files: map[string]string{"code.sh": "printf 'two\\n' > 'scripts/new line at end\n'\n"}, reason: changed + "scripts/new line at end?"},
+		{name: "file_with_two_new_lines_at_the_end_of_its_name_added_during_the_gate_fails", files: map[string]string{"code.sh": "mkdir -p scripts/extra.d; printf 'exit 0\\n' > 'scripts/extra.d/two\n\n'\n"}, reason: changed + "scripts/extra.d/two??"},
 		{name: "file_with_letters_outside_ascii_added_during_the_gate_fails", files: map[string]string{"code.sh": "mkdir -p scripts/extra.d; printf 'exit 0\\n' > scripts/extra.d/späte.sh\n"}, reason: changed + "scripts/extra.d/späte.sh"},
 		{name: "head_that_changes_a_file_with_an_odd_name_is_refused", base: odd, files: map[string]string{"scripts/new\nline.txt": "two\n"}, reason: "gate-program the head changed the gate program, paths "},
 		{name: "base_moved_harmlessly_and_head_untouched_passes", files: map[string]string{"tests_new.txt": "x\n"}, moved: "printf '# a comment\\n' >> scripts/check.sh", pass: true},

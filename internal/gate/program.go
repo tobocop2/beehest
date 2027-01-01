@@ -66,7 +66,7 @@ func gitWord(program bool, args string) string {
 const programShell = `{
 gpfail() { printf '%s\n' "` + programMarker + ` $*"; return 1; }
 gpenc() { "$gpod" -An -v -to1 | "$gpawk" '{ for (i = 1; i <= NF; i++) if ($i == "000") { print s; s = "" } else s = s "\\" $i }'; }
-gpshow() { printf "$1" | "$gpawk" '{ printf "%s%s", s, $0; s = "?" }'; }
+gpshow() { set -- "$(printf "${1}x" | "$gpawk" '{ printf "%s%s", s, $0; s = "?" }')"; printf %s "${1%x}"; }
 gphash() { set -- $("$gpshasum" $gpshaarg "$1"); printf %s "${1#\\}"; }
 gplink() { set -- $("$gpreadlink" -n -- "$1" | "$gpshasum" $gpshaarg); printf %s "$1"; }
 gpsnapshot() {
