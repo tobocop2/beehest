@@ -78,7 +78,7 @@ func TestStatus_ACommandThatFailsIsAnErrorAndADropIsAbsent(t *testing.T) {
 		status  int
 	}{
 		"the login folder": {command: "pwd", root: "", status: failed},
-		"df":               {command: "sh -c df", root: sshtest.Root + "/work", status: failed},
+		"df":               {command: "sh -c beehest_df", root: sshtest.Root + "/work", status: failed},
 		"the drain marker": {command: "sh", root: sshtest.Root + "/work", status: 2},
 	} {
 		cfg := configRoot(tc.root)

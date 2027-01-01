@@ -34,6 +34,8 @@ func reviewedClockReads() map[string]string {
 		"runclock.go script.reading Clock.reading x1": readsRunClock,
 		"runclock.go script.due Clock.reading x1":     readsRunClock,
 
+		"leftjob.go Engine.past Clock.reading x1": readsWaitEnd,
+
 		"agentslot.go Engine.tellWait time.Now x1":   readsRealWait,
 		"agentslot.go Engine.tellWait time.Since x1": readsRealWait,
 
