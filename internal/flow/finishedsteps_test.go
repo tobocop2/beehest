@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -10,6 +11,15 @@ import (
 
 	"github.com/tobocop2/beehest/internal/workflow"
 )
+
+// takenEnds are calls whose end the run takes without a failure, each with the functions that the workflow file needs beside main.
+var takenEnds = map[string]struct{ call, rest string }{
+	"a first_of that ended empty": {call: `    first_of(topics = ["go"], timeout = "1s", name = "w")`},
+	"a recv that ended empty":     {call: `    recv(topic = "go", timeout = "1s", name = "w")`},
+	"a wait with no answer":       {call: `    wait(name = "ask", question = "Go?", timeout = "1s")`},
+	"a gate that passed":          {call: `    gate(name = "g")`},
+	"a command that finished":     {call: slotJob},
+}
 
 // resumeWays are the ways in which a person resumes a run. Each sets up what the next engine needs.
 var resumeWays = map[string]func(r *pastRig) error{
@@ -24,6 +34,89 @@ var resumeWays = map[string]func(r *pastRig) error{
 
 		return r.h.client(r.t, otherBuild).ResumeOnThisBuild(testItem)
 	},
+}
+
+// takenRig is a pastRig whose command "again" also fails once, so the run needs a second resume, and whose command "slow" fails once after late is closed.
+func takenRig(t *testing.T, h *harness, end string) (rig *pastRig, late chan struct{}) {
+	t.Helper()
+
+	rig = newPastRigOn(t, h, end, func(context.Context) error { return nil })
+	late = make(chan struct{})
+	again, slow := brokenOnce([]string{testItem}), brokenOnce([]string{"21"})
+	h.commands.before = func(ctx context.Context, request CommandRequest) error {
+		err := rig.call(ctx, request)
+
+		switch request.Run[0] {
+		case "again":
+			return again(request)
+		case "slow":
+			select {
+			case <-late:
+				return slow(request)
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+
+		return err
+	}
+
+	return rig, late
+}
+
+func TestFinishedSteps_NoResumeRunsAStepAfterATakenEndAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, taken := range takenEnds {
+		for way, resume := range resumeWays {
+			for _, end := range []string{endsFailed, endsCanceled} {
+				t.Run(name+", "+way+", "+end, func(t *testing.T) {
+					t.Parallel()
+
+					onBothStores(t, func(t *testing.T, h *harness) {
+						t.Helper()
+
+						rig, late := takenRig(t, h, end)
+						rig.start(taken.call + `
+    command(name = "local", run = ["local"])
+    command(name = "hold", run = ["hold"])
+    command(name = "again", run = ["again"])
+    command(name = "after", run = ["after"])
+` + taken.rest)
+						receive(t, rig.holding)
+						require.Equal(t, 1, rig.ran()["local"], "control: the run finished a step after the call")
+						close(late)
+
+						if taken.rest != "" {
+							waitOn(t, condition(func() bool { return childStatus(t, rig.engine, "21") == dbos.WorkflowStatusError }))
+						}
+
+						rig.endInHold()
+						expireLease(h)
+						require.NoError(t, resume(rig))
+
+						engine := launchedWith(t, h, rig.change)
+						last := acc933Last(t, engine, run.terminal)
+						require.Equal(t, dbos.WorkflowStatusError, last.Status.Status, "control: the first resume ends in the command again")
+						require.Equal(t, 2, rig.ran()["hold"], "control: the first resume ran the step that ended the run")
+						require.NoError(t, engine.Shutdown(t.Context()))
+
+						require.NoError(t, h.client(t, h.opts.Version).Resume(testItem))
+
+						last = acc933Last(t, launchedWith(t, h, rig.change), run.terminal)
+						require.Equal(t, runDone, stateOf(last.Status.Status), "error: %v", last.Status.Error)
+
+						ran := rig.ran()
+						assert.Equal(t, 1, ran["local"], "the finished step does not run again")
+						assert.Equal(t, 2, ran["hold"])
+						assert.Equal(t, 2, ran["again"])
+						assert.Equal(t, 1, ran["after"])
+						assert.LessOrEqual(t, ran["job"], 1, "the finished job does not run again")
+					})
+				})
+			}
+		}
+	}
 }
 
 func TestFinishedSteps_AResumeRunsARefusedJobWhenFinishRecordedARefusedCommand(t *testing.T) {
@@ -66,6 +159,45 @@ def finish(item):
 				})
 			})
 		}
+	}
+}
+
+func TestFinishedSteps_AResumeAsksAgainWhenAnEmptyWaitEndedTheRunBeforeItsLastSteps(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ before, rest string }{
+		"finish": {rest: `
+def finish(item):
+    command(name = "one", run = ["one"])
+    command(name = "two", run = ["two"])
+`},
+		"undo": {before: `    write(name = "a", run = ["make"], undo = ["drop"])
+    write(name = "b", run = ["make"], undo = ["drop"])
+`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			onBothStores(t, func(t *testing.T, h *harness) {
+				t.Helper()
+
+				rig := newPastRigOn(t, h, endsFailed, nil)
+				done := rig.start(tc.before + `    r = wait(name = "ask", question = "Go?", timeout = "1s")
+    if r.timed_out:
+        fail("TIMED OUT")
+` + tc.rest)
+				require.ErrorContains(t, receive(t, done).err, "TIMED OUT")
+				require.NoError(t, rig.engine.Shutdown(t.Context()))
+
+				asked := waitDeadlineOf(t, rig.steps(), deadlineStep)
+
+				require.NoError(t, rig.client().Resume(testItem))
+
+				last := acc933Last(t, launchedWith(t, h, rig.change), run.terminal)
+				require.ErrorContains(t, last.Status.Error, "TIMED OUT")
+				assert.NotEqual(t, asked, waitDeadlineOf(t, rig.steps(), deadlineStep), "the resumed wait has a new deadline")
+			})
+		})
 	}
 }
 
@@ -218,6 +350,20 @@ func TestPatch_MainFailedIsNoNameOfAPatchInAWorkflowFile(t *testing.T) {
 
 	require.NoError(t, workflow.CheckPatchName("main-failed"), "control: a name with a dash")
 	require.Error(t, workflow.CheckPatchName(mainFailedPatch))
+}
+
+// waitDeadlineOf returns the record of the one step with the name, the deadline step of a wait.
+func waitDeadlineOf(t *testing.T, steps []dbos.StepInfo, name string) any {
+	t.Helper()
+	require.Equal(t, 1, countSteps(steps, name))
+
+	for _, step := range steps {
+		if step.StepName == name {
+			return step.Output
+		}
+	}
+
+	return nil
 }
 
 func TestPastSteps_AJobIsPastOnlyWhenTheRunTookItsEndAndFinishedAStep(t *testing.T) {

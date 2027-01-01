@@ -642,6 +642,7 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 - A dry run takes no real time at a `wait`. A wait with a `timeout` and no entry in the fixture ends at once with `timed_out` true. A wait with no `timeout` and no entry is refused, because a run would wait for ever.
 - DBOS records the deadline of the wait. A run that stops and resumes after the deadline times out at once. A run that resumes before it waits for the time left.
 - If a wait timed out and the run failed, `beehest resume` reopens the wait at its deadline step when only takes that found no message lie between the deadline step and the take that timed out. That means the wait counted nothing. It records a new deadline and waits its whole `timeout` again. This holds for a plain wait, for a wait with people and no voice, and for a wait with choices and no answer.
+- A wait that timed out before a step that finished stays as it is. A resume replays its `timed_out` result, so the finished step does not run again. The undos and `finish` do not count as such a step, so a run that failed because of the timeout asks again.
 - A wait that counted a voice, and a wait with reminders, record a step between the deadline and the take. `beehest resume` reopens such a wait at the take that timed out. The wait keeps its old deadline and times out again at once.
 - An answer that arrives after the deadline and before the engine clears the question is kept for the next `wait` of the same run.
 

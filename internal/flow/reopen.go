@@ -187,8 +187,8 @@ func keepLast(last map[string]string, id string) {
 }
 
 // failedStep returns the first step that failed, that took no message before its time ended, or that started a child that ended without success or that has another end than the run recorded (see movedOn).
-// The steps of a job that the run is past count for none of these (see pastSteps).
-// A run with no such step replays from the end of its history. A take that ended with no message runs again, so a resumed wait can get its answer.
+// The steps of a job or of an empty wait that the run is past count for none of these (see pastSteps).
+// A run with no such step replays from the end of its history. Any other take that ended with no message runs again, so a resumed wait can get its answer.
 // It reopens every such child that is no item run. The run opens its item runs again itself, where it starts them (see childOpener).
 // last holds the last run of each item (lastAttempts). A refusal names the run and the step of the child. The children of earlier steps are already reopened when a later child refuses.
 func (c *Client) failedStep(id string, steps []dbos.StepInfo, last map[string]string, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (int, error) {
