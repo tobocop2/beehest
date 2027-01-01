@@ -197,8 +197,8 @@ func TestHeldGateMove_TheStepsThatOpenAJobAgainCountAsItsWait(t *testing.T) {
 
 	var after []dbos.StepInfo
 	for _, name := range []string{resultStepName, jobStopStepName, rewindStepName, jobOpenStepName, resultStepName, "gate:next"} {
-		after = append(after, dbos.StepInfo{StepName: name})
+		after = append(after, dbos.StepInfo{StepName: name, ChildWorkflowID: map[bool]string{true: "g"}[name == resultStepName]})
 	}
 
-	assert.Equal(t, len(after)-1, waitsOf(after))
+	assert.Equal(t, len(after)-1, waitsOf(after, "g"))
 }

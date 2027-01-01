@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -272,9 +273,15 @@ func (s *script) tryAll(call string, plan commandPlan) (stepResult, error) {
 	}
 }
 
+// askedEvent and the name of a try is the event of the run that says the try passed the question for the default class.
+const askedEvent = "beehest.asked:"
+
 // tryOnHost runs try n of a call with retries. The try takes no slot, so it first asks whether the host takes the default class. A refusal ends the call, because no later try can cure it.
 func (s *script) tryOnHost(ctx context.Context, call string, plan commandPlan, n int) (stepResult, error) {
-	err := s.askDefaultClass(plan.request)
+	err, unknown := s.askTry(ctx, call+tryMark+strconv.Itoa(n), plan.request)
+	if unknown != nil {
+		return stepResult{}, fmt.Errorf("command %q could not run: %w", plan.label, unknown)
+	}
 
 	switch {
 	case err == nil:
@@ -283,6 +290,45 @@ func (s *script) tryOnHost(ctx context.Context, call string, plan commandPlan, n
 		return stepResult{Outputs: s.e.failedOutputs(err, n), At: plan.request.At}, nil
 	default:
 		return stepResult{}, fmt.Errorf("command %q could not run: %w", plan.label, err)
+	}
+}
+
+// askTry asks for the default class once for a try, before its job can start. A try that passed the question has a job or is about to have one, so after
+// a restart it goes to that job and asks nothing, also when the config changed. unknown says that the store did not answer, which is no refusal.
+func (s *script) askTry(ctx context.Context, try string, request CommandRequest) (refusal, unknown error) {
+	if !s.inDefaultClass(request) {
+		return nil, nil
+	}
+
+	if started, err := s.tryStarted(try); started || err != nil {
+		return nil, err
+	}
+
+	if refusal := s.askDefaultClass(request); refusal != nil {
+		return refusal, nil
+	}
+
+	step, _ := ctx.(dbos.Context) //nolint:errcheck // the workflow library runs every step body with a DBOS context
+
+	if err := dbos.SetEvent(step, askedEvent+try, true); err != nil {
+		return nil, fmt.Errorf("record that the try starts: %w", err)
+	}
+
+	return nil, nil
+}
+
+// tryStarted says that the try passed the question of askTry before.
+func (s *script) tryStarted(try string) (bool, error) {
+	// The library answers a read of an event that does not exist with a timeout, so the read waits for no time.
+	_, err := dbos.GetEvent[bool](dbos.WithoutCancel(s.e.ctx), workflowID(s.ctx), askedEvent+try, 0)
+
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, context.DeadlineExceeded):
+		return false, nil
+	default:
+		return false, fmt.Errorf("read whether the try started: %w", err)
 	}
 }
 

@@ -50,7 +50,7 @@ func TestEnsureUnused_MatchesTheGivenAndTheResolvedPathAndEverythingBelow(t *tes
 
 	script, _ := shellCall(t, sh)
 
-	for _, want := range []string{`-lname "$2"`, `-lname "$2/*"`, `-lname "$resolved"`, `-lname "$resolved/*"`} {
+	for _, want := range []string{`-lname "$2"`, `-lname "$2/*"`, `-lname "$3"`, `-lname "$3/*"`} {
 		assert.Contains(t, script, want)
 	}
 }

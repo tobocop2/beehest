@@ -329,7 +329,8 @@ func EnsureUnused(ctx context.Context, sh proc.Runner, dir string) error {
 }
 
 // unusedArgs returns the shell arguments that resolve dir on the host and print a link in /proc that points at dir, at its resolved path, or below either.
-// $1 is the cleaned path and $2 is the same path with the glob characters escaped. The script escapes the resolved path itself.
+// $1 is the cleaned path and $2 is the same path with the glob characters escaped. The script escapes the resolved path itself, and keeps it as an argument,
+// because dash can change a letter such as "ü" of a variable that takes it from a command.
 func unusedArgs(dir string) []string {
 	var paths []string
 
@@ -337,10 +338,10 @@ func unusedArgs(dir string) []string {
 		paths = append(paths, "-path '"+procRoot+"/[0-9]*/"+suffix+"'")
 	}
 
-	script := `resolved=$(readlink -f -- "$1") || exit 2
-resolved=$(printf '%s' "$resolved" | sed 's/[][\\*?]/\\&/g')
+	script := `readlink -f -- "$1" >/dev/null || exit 2
+set -- "$1" "$2" "$(readlink -f -- "$1" | sed 's/[][\\*?]/\\&/g')"
 find ` + procRoot + ` -maxdepth ` + strconv.Itoa(procScanDepth) + ` \( ` + strings.Join(paths, " -o ") + ` \)` +
-		` \( -lname "$2" -o -lname "$2/*" -o -lname "$resolved" -o -lname "$resolved/*" \) -print -quit`
+		` \( -lname "$2" -o -lname "$2/*" -o -lname "$3" -o -lname "$3/*" \) -print -quit`
 
 	cleaned := filepath.Clean(dir)
 

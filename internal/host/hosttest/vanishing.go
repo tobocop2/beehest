@@ -32,6 +32,9 @@ func (v *vanishing) Run(ctx context.Context, args []string) model.CommandResult 
 	words := strings.ReplaceAll(strings.Join(args, " "), "'", "")
 
 	switch {
+	// The question for a commit comes first: its script lists files too.
+	case strings.Contains(words, "cat-file"):
+		return model.CommandResult{ExitCode: holdsNot}
 	case strings.Contains(words, "find -H"):
 		return model.CommandResult{Stdout: v.folder + "/tree/.git\x00"}
 	case strings.Contains(words, "refs/stash"), strings.Contains(words, "worktree list"):
@@ -44,8 +47,6 @@ func (v *vanishing) Run(ctx context.Context, args []string) model.CommandResult 
 		return model.CommandResult{Stdout: "commit\t" + VanishedCommit + "\t\t\trefs/heads/main\n"}
 	case strings.Contains(words, "--get-regexp"):
 		return model.CommandResult{ExitCode: 1}
-	case strings.Contains(words, "cat-file"):
-		return model.CommandResult{ExitCode: holdsNot}
 	}
 
 	return v.inner.Run(ctx, args)
