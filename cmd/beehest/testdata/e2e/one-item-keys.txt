@@ -63,7 +63,7 @@ exec git -C origin branch -q -D 2
 exists state/repos/local.lane.2
 mv state/repos/local.lane.2 removed-lane
 exec beehestreal resume 2
-stderr 'commits of this item add a line with a key'
+stdout 'The run of item 2 is queued'
 exec beehestreal cancel 2
 exec beehestreal run 2 local --workflow one-item/workflow.star
 stdout 'item 2 finished'
