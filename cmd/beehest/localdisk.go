@@ -79,7 +79,7 @@ func (d localDisk) checkTemp(ctx context.Context, floor host.LocalFloor) error {
 	}
 
 	if err := floor.Check(ctx, d.temp); err != nil {
-		return fmt.Errorf("%w: %w", host.ErrTempLow, err)
+		return fmt.Errorf("%w. Free space there, or set TMPDIR to a folder on a larger file system: %w", host.ErrTempLow, err)
 	}
 
 	return nil

@@ -472,6 +472,7 @@ func resumeAfterHalfway(t *testing.T, base *agentRig) {
 
 	rig := newHalfRig(t, base, nil)
 	rig.engine, rig.client = rig.h.engine(t), rig.h.client(t, testVersion)
+	defer dumpWhenStill(t, rig.engine)()
 
 	item, err := rig.client.row(runID("21", 1))
 	require.NoError(t, err)
