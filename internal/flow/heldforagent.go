@@ -41,21 +41,11 @@ func fullStop(err error) string {
 
 // ofRun returns the agent of the item that runs for the run, or one of any run that did not stop, or nil.
 func (p *agentSlots) ofRun(project, item, run string) *agentSlot {
-	return p.find(project, item, func(a *agentSlot) bool { return a.run == run || a.stuck })
-}
-
-// ofItem returns an agent of the item that runs, or nil.
-func (p *agentSlots) ofItem(project, item string) *agentSlot {
-	return p.find(project, item, func(*agentSlot) bool { return true })
-}
-
-// find returns an agent of the item that runs and that match accepts, or nil.
-func (p *agentSlots) find(project, item string, match func(*agentSlot) bool) *agentSlot {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	for a := range p.running {
-		if a.project == project && a.item == item && match(a) {
+		if a.project == project && a.item == item && (a.run == run || a.stuck) {
 			found := *a
 
 			return &found
@@ -63,6 +53,14 @@ func (p *agentSlots) find(project, item string, match func(*agentSlot) bool) *ag
 	}
 
 	return nil
+}
+
+// runningFor is ofItem for a caller that has no slot and does not hold the lock.
+func (p *agentSlots) runningFor(project, item string) *agentSlot {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return p.ofItem(&agentSlot{project: project, item: item})
 }
 
 // leftAgent returns the agent of the item that an earlier engine left and that did not provably end, or nil.
@@ -132,7 +130,7 @@ func (e *Engine) awaitOldAgent(ctx context.Context, project, item, self string) 
 	var wait itemWait
 
 	for {
-		before := cmp.Or(e.procs.leftAgent(ctx, project, item), e.slots.ofItem(project, item))
+		before := cmp.Or(e.procs.leftAgent(ctx, project, item), e.slots.runningFor(project, item))
 		if before == nil || before.stuck || !e.otherMarked(ctx, item, self) {
 			return nil
 		}
