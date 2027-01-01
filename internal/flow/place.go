@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -113,9 +114,38 @@ func (e *Engine) rankHosts(ctx context.Context, in ExclusiveInput, list lister) 
 
 	best := slices.MinFunc(ready, ratedHost.compare)
 	e.logger.InfoContext(ctx, "the gate goes to the best build host that is ready", "project", in.Project, "host", best.Host, "free_slots", best.free,
-		"reserved", best.read.Reserved, "over_limits", best.read.Over, "load_per_core", best.read.Load, "left_out", left)
+		"reserved", best.read.Reserved, "over_limits", best.read.Over, "load_per_core", best.read.Load, "left_out", left, "other_ready", otherReady(ready, best.Host))
 
 	return best.placement, nil
+}
+
+// otherReady is each ready host that did not get the gate, with the figures that ranked it, for the log of a placement.
+func otherReady(ready []ratedHost, chosen string) []string {
+	var others []string
+
+	for _, r := range ready {
+		if r.Host == chosen {
+			continue
+		}
+
+		load := "unknown"
+		if r.read.LoadKnown {
+			load = strconv.FormatFloat(r.read.Load, 'f', 2, 64)
+		}
+
+		text := fmt.Sprintf("%s: free_slots=%d load_per_core=%s", r.Host, r.free, load)
+		if r.read.Reserved {
+			text += " reserved"
+		}
+
+		if r.read.Over {
+			text += " over_limits"
+		}
+
+		others = append(others, text)
+	}
+
+	return others
 }
 
 // gateTakers is the candidates of in that the config lets take gates. An engine that starts on a changed config can find a waiting gate with a candidate whose `gate_slots` is 0.
