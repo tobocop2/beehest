@@ -63,6 +63,43 @@ func (l Lanes) Ensure(ctx context.Context, project, item, start, base string) (s
 	return dir, nil
 }
 
+// Refresh sets the remote ref of the base in the kept worktree of the item to the tip of the remote, so the checks of a run read the base of the time the run starts.
+// An empty base means the base branch of the project. It moves no branch, file, index or commit of the item.
+// An item with no worktree needs none, because Ensure fetches the base when it adds one. Ensure moves a round worktree to the tip of its base, so Refresh leaves it.
+func (l Lanes) Refresh(ctx context.Context, project, item, base string) error {
+	if _, round := model.RoundBase(item); round || l.Finder.Plain(project) {
+		return nil
+	}
+
+	found, err := l.Clones.Project(project)
+	if err != nil {
+		return err
+	}
+
+	return l.Clones.Hold(ctx, project, func(clone string) error { return l.refreshLocked(ctx, found, clone, item, base) })
+}
+
+// refreshLocked is Refresh while it holds the lock of the clone, so two fetches into one clone never race on its ref locks.
+func (l Lanes) refreshLocked(ctx context.Context, project config.Project, clone, item, base string) error {
+	dir, err := l.Finder.Lookup(ctx, project.Name, item)
+	if err != nil || dir == "" {
+		return err
+	}
+
+	if err := refuseSharedLayout(clone, dir, item); err != nil {
+		return err
+	}
+
+	revision, err := l.Clones.refresh(ctx, project, clone, item, "", base)
+	if err != nil {
+		return fmt.Errorf("fetch the base of item %s, so that its checks read no old base. Repair the access to the remote, then run the item again: %w", item, err)
+	}
+
+	ref := "refs/remotes/" + revision
+
+	return l.Clones.Run(ctx, LaneOf(clone, item), "fetch", "-q", "--no-tags", "--no-write-fetch-head", clone, "+"+ref+":"+ref)
+}
+
 // ensureImported finds or adds the worktree of the item, then gives its lane the branches and tags that a push of the engine sent.
 func (l Lanes) ensureImported(ctx context.Context, project config.Project, clone, item, start, base string) (string, error) {
 	dir, err := l.ensureLocked(ctx, project, clone, item, start, base)

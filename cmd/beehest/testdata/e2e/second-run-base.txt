@@ -1,0 +1,79 @@
+# A second run of an item reads the base of the remote as it is then, not as it was when the worktree was made.
+isolate
+env HOME=$WORK/home
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+fixture project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+# The script tests the base of a run, not the sandbox, so its project keeps the sandbox off.
+replace config/projects/local.star 'sandbox = "on"' 'sandbox = "off"'
+subst flow/wf.star
+subst fake/claude
+chmod 755 fake/claude
+
+exec beehestreal item add local 12 --title 'The item' --body-file body.txt
+
+# The first run ends in a refusal, and cancel keeps its worktree.
+! exec beehestreal run 12 local --workflow flow/wf.star
+stderr 'the first run ends here'
+exists state/trees/local/12/src/new.txt
+# The next run is a new attempt: a resume replays the checks of the failed one.
+exec beehestreal cancel 12
+exists state/trees/local/12/src/new.txt
+
+# The base gets a file outside the scope of the item, and the item merges that base. The pull names the path of the remote, so no ref of the worktree moves.
+exec git -C origin add docs/outside.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m outside
+exec git -C state/trees/local/12 pull -q --no-rebase --no-edit $WORK/origin main
+exec git -C origin rev-parse main
+cp stdout tip
+exec git -C state/trees/local/12 rev-parse origin/main
+! cmp stdout tip
+cp body.txt second
+
+exec beehestreal run 12 local --workflow flow/wf.star
+stdout 'item 12 finished'
+exec git -C state/trees/local/12 rev-parse origin/main
+cmp stdout tip
+
+-- body.txt --
+Add a file.
+-- home/.gitconfig --
+[user]
+	name = e2e
+	email = e2e@example.com
+-- origin/readme.txt --
+The source repository.
+-- origin/Makefile --
+check: ; @mkdir -p reports && echo '<testsuite tests="1"/>' > reports/r.xml
+-- origin/.gitignore --
+reports/
+-- origin/docs/outside.txt --
+A file outside the scope.
+-- flow/wf.star --
+load("@beehest//review_fix.star", "before_review")
+
+def main(item):
+    agent(name = "implement", prompt = "prompts/implement.md", model = "m")
+    check = gate(name = "check", at = "")
+    judged = before_review(check, base = "origin/main", allow = ["src/**"], name = "scope")
+    if not judged.ok:
+        fail("REFUSE: " + " | ".join(judged.findings))
+
+    if command(name = "second", run = ["sh", "-c", "[ -e @WORK@/second ]"], at = "").rc != 0:
+        fail("REFUSE: the first run ends here")
+-- flow/prompts/implement.md --
+Add a file below src.
+-- fake/claude --
+#!/bin/sh
+if [ "${1:-}" = "--version" ]; then echo 1.0.0; exit 0; fi
+if [ ! -e src/new.txt ]; then
+	mkdir -p src
+	echo new > src/new.txt
+	git add src/new.txt
+	git commit -q -m 'Add a file'
+fi
+echo '{"type":"result","session_id":"s1","result":"done"}'

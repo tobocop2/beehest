@@ -2435,6 +2435,17 @@ type fakeTrees struct {
 	holdsErr error
 	// heads, when set, is what Heads returns in place of a read of a remote.
 	heads string
+	// refreshed records "<item> <base>" of each Refresh call when a test sets it, and refreshErr fails Refresh.
+	refreshed  *ensureLog
+	refreshErr error
+}
+
+func (f fakeTrees) Refresh(_ context.Context, _, item, base string) error {
+	if f.refreshed != nil {
+		f.refreshed.add(item + " " + base)
+	}
+
+	return f.refreshErr
 }
 
 // gitHold holds each git call of the engine while armed is true, until the context of the call ends. held gets a value when a call waits.

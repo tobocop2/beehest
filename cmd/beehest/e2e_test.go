@@ -378,6 +378,9 @@ func (f e2eFiles) Holds(context.Context, string, string, string, string) (bool, 
 	return false, nil
 }
 
+// Refresh fetches nothing: the folder of the scripts has no remote.
+func (e2eFiles) Refresh(context.Context, string, string, string) error { return nil }
+
 // Ensure gives the git folder that e2eSetup makes. The gate reads the commit of that folder.
 func (f e2eFiles) Ensure(context.Context, string, string, string, string) (string, error) {
 	return filepath.Join(f.dir, "tree"), nil
