@@ -1,8 +1,12 @@
 package store_test
 
 import (
+	"crypto/rand"
 	"database/sql"
+	"errors"
+	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -119,4 +123,44 @@ func TestOpen_APostgresStoreWhoseVersionCannotBeReadIsRefused(t *testing.T) {
 	_, err = store.Open(t.Context(), database, t.TempDir(), testSpec())
 
 	require.ErrorContains(t, err, "converting NULL to int64")
+}
+
+func TestOpen_ARoleThatCannotAddAnIndexIsToldWhoOpensTheStoreAndThenOpensIt(t *testing.T) {
+	t.Parallel()
+
+	owner := storetest.NewPostgres(t)
+	require.NoError(t, openOn(t, owner, t.TempDir()).Close())
+
+	role := "beehest_rows_" + strings.ToLower(rand.Text())
+
+	storetest.Exec(t, owner, `CREATE ROLE `+role+` LOGIN PASSWORD 'hunter2'`)
+	t.Cleanup(func() {
+		storetest.Exec(t, owner, `DROP OWNED BY `+role)
+		storetest.Exec(t, owner, `DROP ROLE `+role)
+	})
+	storetest.Exec(t, owner, `GRANT USAGE ON SCHEMA beehest TO `+role)
+	storetest.Exec(t, owner, `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA beehest TO `+role)
+
+	address, err := url.Parse(owner.URL())
+	require.NoError(t, err)
+
+	address.User = url.UserPassword(role, "hunter2")
+	asRole := postgresAddress(t, address.String())
+	t.Cleanup(asRole.Close)
+
+	_, err = store.Open(t.Context(), asRole, t.TempDir(), indexedSpec())
+
+	require.ErrorContains(t, err, "permission denied")
+	require.ErrorContains(t, err, "Open the store once with a role that owns its tables and can create in the database")
+	assert.NotContains(t, err.Error(), "hunter2")
+
+	require.NoError(t, openWith(t, owner, indexedSpec(), t.TempDir()).Close())
+
+	assert.Equal(t, 1, indexesOf(t, asRole, openWith(t, asRole, indexedSpec(), t.TempDir())))
+}
+
+func TestRightsAdvice_SaysNothingForAnErrorThatIsNoMissingRight(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, store.RightsAdvice(errors.New("another failure")))
 }

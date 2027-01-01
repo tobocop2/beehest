@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tobocop2/beehest/internal/config"
+	trackerstore "github.com/tobocop2/beehest/internal/store"
 )
 
 const (
@@ -103,7 +104,7 @@ func sharedPool(ctx context.Context, database config.Database, logger *slog.Logg
 	}
 
 	if err = migrateInTurn(ctx, pool, database, logger, terminal); err != nil {
-		return nil, fmt.Errorf("cannot make the workflow tables in the database at %s: %s", database.Host(), database.Redact(err.Error()))
+		return nil, fmt.Errorf("cannot make the workflow tables in the database at %s: %s%s", database.Host(), database.Redact(err.Error()), trackerstore.RightsAdvice(err))
 	}
 
 	return pool, nil

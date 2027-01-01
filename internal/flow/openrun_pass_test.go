@@ -26,7 +26,7 @@ func TestOpenRun_AnItemWithRoundsReturnsItsOpenPass(t *testing.T) {
 	open, err := w.client.OpenRun(testRound)
 
 	require.NoError(t, err)
-	assert.Equal(t, OpenRun{Open: true, Run: w.pass, File: open.File, Sandbox: open.Sandbox, Pass: true}, open, "the read names the open pass and not the attempt of the round")
+	assert.Equal(t, OpenRun{Open: true, Run: w.pass, Project: testProject, File: open.File, Sandbox: open.Sandbox, Pass: true}, open, "the read names the open pass and not the attempt of the round")
 	assert.NotEmpty(t, open.File)
 }
 
