@@ -29,7 +29,7 @@ func ParseMergeHolders(text string) (MergeHolders, error) {
 }
 
 // SetsAside is the one rule that says whether a review on the pull request does not hold its merge: the setting is on, the pull request is the owner's, and the forge says that the reviewer has no relation to the repository.
-// A bot and an account that the project lists always hold. An account that is gone and a relation that cannot be read hold too.
+// An account that can push, a bot and an account that the project lists always hold. An account that is gone, and a relation or a push access that cannot be read, hold too.
 func (h MergeHolders) SetsAside(pull Authored, by ThreadNote) bool {
 	return h.sorts(pull) && by.stranger()
 }
@@ -46,9 +46,9 @@ func (h MergeHolders) sorts(pull Authored) bool {
 	return h == HoldersRelated && !foreign(pull.Association, pull.Listed)
 }
 
-// stranger reports whether the forge says that the author is a person with no relation to the repository.
+// stranger reports whether the forge says that the author is a person with no relation to the repository and no push access. The relation alone is not enough: GitHub gives NONE for some accounts that can push.
 func (n ThreadNote) stranger() bool {
 	none := []Association{AssociationNone, AssociationFirstTimeContributor, AssociationFirstTimer}
 
-	return n.Author != "" && !n.Bot && !n.Listed && slices.Contains(none, n.Association)
+	return n.Author != "" && n.NoPush && !n.Bot && !n.Listed && slices.Contains(none, n.Association)
 }

@@ -31,21 +31,22 @@ func TestMergeHolders_SetsAsideTheReviewOfAStrangerOnAPullRequestOfTheOwnerOnly(
 	t.Parallel()
 
 	own := model.Authored{Number: 7, Association: model.AssociationOwner}
-	stranger := model.ThreadNote{Author: "eve", Association: model.AssociationNone}
+	stranger := model.ThreadNote{Author: "eve", NoPush: true, Association: model.AssociationNone}
 
 	assert.True(t, model.HoldersRelated.SetsAside(own, stranger))
 	assert.False(t, model.HoldersAnyone.SetsAside(own, stranger))
 	assert.False(t, model.MergeHolders("").SetsAside(own, stranger))
 	assert.False(t, model.HoldersRelated.SetsAside(model.Authored{Number: 7}, stranger), "a pull request whose author cannot be read is not the owner's")
-	assert.False(t, model.HoldersRelated.SetsAside(own, model.ThreadNote{Author: "eve"}), "a relation that cannot be read holds")
+	assert.False(t, model.HoldersRelated.SetsAside(own, model.ThreadNote{Author: "eve", NoPush: true}), "a relation that cannot be read holds")
+	assert.False(t, model.HoldersRelated.SetsAside(own, model.ThreadNote{Author: "eve", Association: model.AssociationNone}), "an account that is not known to have no push access holds")
 }
 
 func TestMergeHolders_SetsAThreadAsideWhenEveryCommentIsOfAStranger(t *testing.T) {
 	t.Parallel()
 
 	own := model.Authored{Number: 7, Association: model.AssociationOwner}
-	stranger := model.ThreadNote{Author: "eve", Association: model.AssociationNone}
-	contributor := model.ThreadNote{Author: "cora", Association: model.AssociationContributor}
+	stranger := model.ThreadNote{Author: "eve", NoPush: true, Association: model.AssociationNone}
+	contributor := model.ThreadNote{Author: "cora", NoPush: true, Association: model.AssociationContributor}
 
 	for name, test := range map[string]struct {
 		thread model.Thread

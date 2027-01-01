@@ -1,6 +1,9 @@
 package github_test
 
 import (
+	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,14 +14,25 @@ import (
 	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
 
-// writer is an author as a GraphQL answer gives it: the account, which is nil for one that is gone, and the association.
+const pushField = "authorCanPushToRepository"
+
+// writer is an author as a GraphQL answer gives it: the account, which is nil for one that is gone, the association, and the push access, which is nil when the answer has null.
 type writer struct {
 	account     any
 	association any
+	push        any
 }
 
+// person is an account that the forge says cannot push.
 func person(login string, number int, association any) writer {
-	return writer{fields{"login": login, "type": "User", "databaseId": number}, association}
+	return writer{fields{"login": login, "type": "User", "databaseId": number}, association, false}
+}
+
+// pushing is the writer with the push access.
+func (w writer) pushing(push any) writer {
+	w.push = push
+
+	return w
 }
 
 // listedAuthors is the list of a project that trusts ana.
@@ -38,20 +52,23 @@ func reviewers() map[string]struct {
 		"collaborator":                    {person("cole", 3, "COLLABORATOR"), true},
 		"contributor":                     {person("cora", 4, "CONTRIBUTOR"), true},
 		"none":                            {person("eve", 5, "NONE"), false},
+		"none, and can push":              {person("pat", 6, "NONE").pushing(true), true},
+		"first timer that can push":       {person("pat", 6, "FIRST_TIMER").pushing(true), true},
+		"unreadable: push access is null": {person("pat", 6, "NONE").pushing(nil), true},
 		"first-time contributor":          {person("eve", 5, "FIRST_TIME_CONTRIBUTOR"), false},
 		"first timer":                     {person("eve", 5, "FIRST_TIMER"), false},
 		"listed by the project":           {person("ana", 7, "NONE"), true},
 		"the login of a listed account":   {person("ana", 8, "NONE"), false},
-		"bot":                             {writer{fields{"login": "coderabbitai", "type": "Bot", "databaseId": 9}, "NONE"}, true},
+		"bot":                             {writer{fields{"login": "coderabbitai", "type": "Bot", "databaseId": 9}, "NONE", false}, true},
 		"unreadable: no association":      {person("eve", 5, nil), true},
 		"unreadable: an unknown word":     {person("eve", 5, "FRIEND"), true},
-		"unreadable: a gone account":      {writer{nil, "NONE"}, true},
+		"unreadable: a gone account":      {writer{nil, "NONE", false}, true},
 		"an account of an import tool":    {person("eve", 5, "MANNEQUIN"), true},
-		"a login of a bot with no type":   {writer{fields{"login": "renovate[bot]"}, "NONE"}, true},
-		"a person with no account type":   {writer{fields{"login": "eve"}, "NONE"}, false},
-		"unreadable: an empty account":    {writer{fields{}, "NONE"}, true},
-		"unreadable: nothing was given":   {writer{nil, nil}, true},
-		"a listed account with no number": {writer{fields{"login": "ana", "type": "User"}, "NONE"}, false},
+		"a login of a bot with no type":   {writer{fields{"login": "renovate[bot]"}, "NONE", false}, true},
+		"a person with no account type":   {writer{fields{"login": "eve"}, "NONE", false}, false},
+		"unreadable: an empty account":    {writer{fields{}, "NONE", false}, true},
+		"unreadable: nothing was given":   {writer{nil, nil, nil}, true},
+		"a listed account with no number": {writer{fields{"login": "ana", "type": "User"}, "NONE", false}, false},
 	}
 }
 
@@ -69,7 +86,7 @@ func authors() map[string]struct {
 		"of a member":             {person("mel", 2, "MEMBER"), false},
 		"of a contributor":        {person("cora", 4, "CONTRIBUTOR"), false},
 		"of a stranger":           {person("eve", 5, "NONE"), false},
-		"of an unreadable author": {writer{nil, nil}, false},
+		"of an unreadable author": {writer{nil, nil, nil}, false},
 	}
 }
 
@@ -81,13 +98,16 @@ func pullBy(pull fields, by writer) fields {
 }
 
 func commentBy(by writer) fields {
-	return fields{"author": by.account, "authorAssociation": by.association, "body": "text", "url": "https://x/c/1"}
+	return fields{
+		"author": by.account, "authorAssociation": by.association, "body": "text", "url": "https://x/c/1",
+		"pullRequestReview": fields{pushField: by.push, "author": by.account},
+	}
 }
 
 // requestBy is the part of a pull request that holds one standing change request of the author.
 func requestBy(by writer) fields {
 	return fields{"latestOpinionatedReviews": fields{"totalCount": 1, "nodes": []fields{
-		{"author": by.account, "authorAssociation": by.association, "state": "CHANGES_REQUESTED", "commit": fields{"oid": "0123456789"}},
+		{"author": by.account, "authorAssociation": by.association, pushField: by.push, "state": "CHANGES_REQUESTED", "commit": fields{"oid": "0123456789"}},
 	}}}
 }
 
@@ -170,12 +190,13 @@ func TestMergeHolders_TheDefaultCountsEveryAccount(t *testing.T) {
 				t.Parallel()
 
 				owner := person("boss", 1, "OWNER")
-				f := newForge(t, repo, heldRun(t, pullBy(requestBy(reviewer.by), owner), pullBy(threadsBy(reviewer.by), owner)))
+				run := heldRun(t, pullBy(requestBy(reviewer.by), owner), pullBy(threadsBy(reviewer.by), owner))
 
-				requests, threads := held(t, f.Trusting(listedAuthors).HeldBy(holders))
+				requests, threads := held(t, newForge(t, repo, run).Trusting(listedAuthors).HeldBy(holders))
 
 				assert.Equal(t, 1, requests)
 				assert.Equal(t, 1, threads)
+				assert.False(t, run.CalledContaining(pushField), "the default asks for no push access")
 			})
 		}
 	}
@@ -202,6 +223,74 @@ func TestMergeHolders_AThreadThatWasNotReadInFullHolds(t *testing.T) {
 			assert.Equal(t, 1, open)
 		})
 	}
+}
+
+func TestMergeHolders_ACommentHoldsWhenItsReviewDoesNotSayThatItsAuthorCannotPush(t *testing.T) {
+	t.Parallel()
+
+	stranger, owner := person("eve", 5, "NONE"), person("boss", 1, "OWNER")
+
+	for name, review := range map[string]any{
+		"no review":                       nil,
+		"a review of another account":     fields{pushField: false, "author": person("mel", 2, "MEMBER").account},
+		"a review with no author":         fields{pushField: false, "author": nil},
+		"a review of the login of before": fields{pushField: false, "author": person("eve", 6, "NONE").account},
+		"a review that does not say it":   fields{"author": stranger.account},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			comment := commentBy(stranger)
+			comment["pullRequestReview"] = review
+
+			threads := fields{"reviewThreads": fields{"totalCount": 1, "nodes": []fields{threadNode("T1", false, "a.go", 1, 1, comment)}}}
+			_, open := held(t, newForge(t, repo, heldRun(t, pullBy(requestBy(stranger), owner), pullBy(threads, owner))).HeldBy(model.HoldersRelated))
+
+			assert.Equal(t, 1, open)
+		})
+	}
+}
+
+// oldServer is the gh of a server that does not know the push access of a review: it refuses each query that asks for it.
+type oldServer struct{ *proctest.Scripted }
+
+func (o oldServer) Run(ctx context.Context, args []string) model.CommandResult {
+	done := o.Scripted.Run(ctx, args)
+	if slices.ContainsFunc(args, func(arg string) bool { return strings.Contains(arg, pushField) }) {
+		return model.CommandResult{ExitCode: 1, Stderr: "gh: Field '" + pushField + "' doesn't exist on type 'PullRequestReview'"}
+	}
+
+	return done
+}
+
+func TestMergeHolders_AServerThatDoesNotKnowThePushAccessIsReadAndEachAccountHolds(t *testing.T) {
+	t.Parallel()
+
+	stranger, owner := person("eve", 5, "NONE"), person("boss", 1, "OWNER")
+	run := approvals(t, owner, []writer{stranger}, approvalBy("eve", 5, "NONE", "APPROVED"))
+	f := newForge(t, repo, oldServer{run}).HeldBy(model.HoldersRelated)
+
+	reviews, err := f.Reviews(t.Context(), 7)
+	require.NoError(t, err)
+	require.Len(t, reviews, 1)
+	assert.False(t, reviews[0].Aside)
+
+	run = heldRun(t, pullBy(requestBy(stranger), owner), pullBy(threadsBy(stranger), owner))
+	requests, threads := held(t, newForge(t, repo, oldServer{run}).HeldBy(model.HoldersRelated))
+
+	assert.Equal(t, 1, requests)
+	assert.Equal(t, 1, threads)
+	assert.Len(t, run.Calls, 4, "each read runs again without the field")
+}
+
+func TestMergeHolders_AnotherFailureOfTheReadIsAnErrorAndIsNotReadAgain(t *testing.T) {
+	t.Parallel()
+
+	f, run := failing(t, "gh: HTTP 502")
+	_, err := f.HeldBy(model.HoldersRelated).OpenChangeRequests(t.Context(), 7)
+
+	require.ErrorContains(t, err, "could not read the reviews of pull request 7")
+	assert.Len(t, run.Calls, 1)
 }
 
 func TestMergeHolders_AThreadThatIsSetAsideStaysInTheListOfTheThreads(t *testing.T) {
@@ -279,13 +368,19 @@ func TestMergeHolders_APullRequestThatNothingHoldsIsNotReadAgain(t *testing.T) {
 	assert.Len(t, run.Calls, 1)
 }
 
-// approvals answers the list of the reviews with one approval of each account, and the read of the author of the pull request.
-func approvals(t *testing.T, pull writer, rows ...fields) *proctest.Scripted {
+// approvals answers the list of the reviews with the rows, and the read of the last review of each account with one approval of each writer.
+func approvals(t *testing.T, pull writer, latest []writer, rows ...fields) *proctest.Scripted {
 	t.Helper()
 
 	run := &proctest.Scripted{}
 	run.Plan(toJSON(t, [][]fields{rows}), "api", "--paginate", "--slurp", "repos/"+repo+"/pulls/7/reviews")
-	run.PlanContaining(toJSON(t, fields{"data": fields{"repository": fields{"issueOrPullRequest": pullBy(fields{}, pull)}}}), "issueOrPullRequest")
+
+	nodes := make([]fields, len(latest))
+	for i, by := range latest {
+		nodes[i] = fields{"author": by.account, "authorAssociation": by.association, pushField: by.push, "state": "APPROVED", "commit": fields{"oid": "abc"}}
+	}
+
+	run.PlanContaining(graph(t, pullBy(fields{"latestOpinionatedReviews": fields{"totalCount": len(nodes), "nodes": nodes}}, pull)), changesMark)
 
 	return run
 }
@@ -300,6 +395,12 @@ func TestMergeHolders_AnApprovalOfAStrangerIsSetAsideOnAPullRequestOfTheOwner(t 
 	rows := []fields{
 		approvalBy("eve", 5, "NONE", "APPROVED"), approvalBy("mel", 2, "MEMBER", "APPROVED"), approvalBy("ana", 7, "NONE", "APPROVED"),
 		approvalBy("helper[bot]", 9, "NONE", "APPROVED"), approvalBy("eve", 5, "NONE", "COMMENTED"),
+		approvalBy("pat", 6, "NONE", "APPROVED"), approvalBy("gus", 10, "NONE", "APPROVED"),
+	}
+	// The read of the last reviews does not show gus.
+	latest := []writer{
+		person("eve", 5, "NONE"), person("mel", 2, "MEMBER"), person("ana", 7, "NONE"),
+		{fields{"login": "helper", "type": "Bot", "databaseId": 9}, "NONE", false}, person("pat", 6, "NONE").pushing(true),
 	}
 
 	for name, test := range map[string]struct {
@@ -308,14 +409,14 @@ func TestMergeHolders_AnApprovalOfAStrangerIsSetAsideOnAPullRequestOfTheOwner(t 
 		want    []bool
 		calls   int
 	}{
-		"own":             {model.HoldersRelated, person("boss", 1, "OWNER"), []bool{true, false, false, false, false}, 2},
-		"another account": {model.HoldersRelated, person("cora", 4, "CONTRIBUTOR"), make([]bool, 5), 2},
-		"the default":     {"", person("boss", 1, "OWNER"), make([]bool, 5), 1},
+		"own":             {model.HoldersRelated, person("boss", 1, "OWNER"), []bool{true, false, false, false, false, false, false}, 2},
+		"another account": {model.HoldersRelated, person("cora", 4, "CONTRIBUTOR"), make([]bool, 7), 2},
+		"the default":     {"", person("boss", 1, "OWNER"), make([]bool, 7), 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			run := approvals(t, test.pull, rows...)
+			run := approvals(t, test.pull, latest, rows...)
 			reviews, err := newForge(t, repo, run).Trusting(listedAuthors).HeldBy(test.holders).Reviews(t.Context(), 7)
 			require.NoError(t, err)
 
@@ -330,15 +431,15 @@ func TestMergeHolders_AnApprovalOfAStrangerIsSetAsideOnAPullRequestOfTheOwner(t 
 	}
 }
 
-func TestMergeHolders_TheReviewsAreAnErrorWhenTheAuthorOfThePullRequestCannotBeRead(t *testing.T) {
+func TestMergeHolders_TheReviewsAreAnErrorWhenTheLastReviewsCannotBeRead(t *testing.T) {
 	t.Parallel()
 
-	run := approvals(t, person("boss", 1, "OWNER"), approvalBy("eve", 5, "NONE", "APPROVED"))
-	run.PlanContainingFail("issueOrPullRequest")
+	run := approvals(t, person("boss", 1, "OWNER"), nil, approvalBy("eve", 5, "NONE", "APPROVED"))
+	run.PlanContainingFail(changesMark)
 
 	_, err := newForge(t, repo, run).HeldBy(model.HoldersRelated).Reviews(t.Context(), 7)
 
-	require.ErrorContains(t, err, "cannot read who wrote issue or pull request #7")
+	require.ErrorContains(t, err, "could not read the reviews of pull request 7")
 }
 
 func TestMergeHolders_TheForgeKeepsTheSettingAndTheList(t *testing.T) {

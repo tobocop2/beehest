@@ -263,18 +263,21 @@ Each entry is a login and the number of that account. Both must agree with what 
 
 ### Whose reviews hold a merge
 
-On a public repository, each account can ask for changes or open a review thread. By default each of them holds the merge until you act. `merge_holders = "related"` in the project file sets aside what an account with no relation to the repository wrote on your own pull request.
+On a public repository, each account can ask for changes or open a review thread. By default each of them holds the merge until you act. `merge_holders = "related"` in the project file sets aside what an account with no relation to the repository and no push access wrote on your own pull request.
 
 | Author of the review or the comment | Your own pull request | A pull request of another account |
 |---|---|---|
 | owner, member, collaborator, contributor | holds | holds |
 | an account in `trusted_authors` | holds | holds |
 | a bot | holds | holds |
-| none, first-time contributor, first timer | set aside | holds |
-| an account that is gone, or a relation that cannot be read | holds | holds |
+| an account that can push, whatever its relation | holds | holds |
+| none, first-time contributor, first timer, with no push access | set aside | holds |
+| an account that is gone, or a relation or a push access that cannot be read | holds | holds |
 
 - The table is the same for a change request and for an open thread. A thread holds as soon as one of its comments is of an account that holds. So your own reply in the thread of a stranger makes the thread hold.
 - A thread with more than 100 comments or with no comment holds.
+- GitHub reports no relation for some accounts that can push, so beehest reads the push access too. GitHub gives it for the author of a review. A comment holds when its review has another author, or when the comment has no review.
+- A GitHub Enterprise Server that does not know the push access of a reviewer sets nothing aside: each account holds.
 - A stale approval of a stranger does not hold the merge, and an approval of the head by a stranger does not stand in for the review of a maintainer.
 - Your own pull request is one whose author the forge reports as `OWNER`, or whose author `trusted_authors` lists. In the repository of an organization, and for a pull request that a bot account opens for beehest, list that account. A pull request whose author cannot be read is not your own.
 - A bot holds because an app reviews only where the owner of the repository installed it.

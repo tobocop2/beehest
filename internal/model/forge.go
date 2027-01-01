@@ -523,12 +523,13 @@ type ReviewThread struct {
 }
 
 // ThreadNote is one comment of a review thread, with its text. Bot is true for a bot account. Association is how the author stands to the repository, and empty counts as foreign.
-// Listed is true when the project lists the author.
+// Listed is true when the project lists the author. NoPush is true only when the forge says that the author cannot push to the repository.
 type ThreadNote struct {
 	Author      string
 	Bot         bool
 	Association Association
 	Listed      bool
+	NoPush      bool
 	Text        string
 	URL         string
 	CreatedAt   string

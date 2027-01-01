@@ -20,12 +20,13 @@ func strandedRun() *proctest.Scripted {
 	const (
 		owner    = `"author":{"login":"boss","databaseId":1},"authorAssociation":"OWNER"`
 		stranger = `"author":{"type":"User","login":"eve","databaseId":5},"authorAssociation":"NONE"`
+		noPush   = `"authorCanPushToRepository":false`
 	)
 
 	run := &proctest.Scripted{}
 	run.Plan(`{"state":"OPEN","mergeable":"MERGEABLE","headRefOid":"abc","isDraft":false}`, "pr", "view")
-	run.PlanContaining(`{"data":{"repository":{"pullRequest":{`+owner+`,"latestOpinionatedReviews":{"totalCount":1,"nodes":[{`+stranger+`,"state":"CHANGES_REQUESTED","commit":{"oid":"abc"}}]}}}}}`, "latestOpinionatedReviews")
-	run.PlanContaining(`{"data":{"repository":{"pullRequest":{`+owner+`,"reviewThreads":{"totalCount":1,"nodes":[{"id":"T1","isResolved":false,"comments":{"totalCount":1,"nodes":[{`+stranger+`}]}}]}}}}}`, "reviewThreads")
+	run.PlanContaining(`{"data":{"repository":{"pullRequest":{`+owner+`,"latestOpinionatedReviews":{"totalCount":1,"nodes":[{`+stranger+`,`+noPush+`,"state":"CHANGES_REQUESTED","commit":{"oid":"abc"}}]}}}}}`, "latestOpinionatedReviews")
+	run.PlanContaining(`{"data":{"repository":{"pullRequest":{`+owner+`,"reviewThreads":{"totalCount":1,"nodes":[{"id":"T1","isResolved":false,"comments":{"totalCount":1,"nodes":[{`+stranger+`,"pullRequestReview":{`+noPush+`,"author":{"login":"eve","databaseId":5}}}]}}]}}}}}`, "reviewThreads")
 
 	return run
 }
