@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/check/shell"
@@ -129,12 +130,24 @@ func workLinkNote(folders []string, dir string) string {
 	return ""
 }
 
-// unreadPaths says of each sandbox_read path that is no folder why an agent that has a sandbox of its own cannot read it.
-func unreadPaths(read []string) []string {
+// belowLink reports whether a folder above a name of the path (linkNames) is a link in the home folder. The sandbox closes the home folder, so the shell
+// cannot follow that link.
+func belowLink(path, home string) bool {
+	return slices.ContainsFunc(linkNames(path), func(name string) bool {
+		above, in := strings.CutPrefix(filepath.Dir(name), home+string(filepath.Separator))
+
+		return in && shell.RealPath(filepath.Dir(name)) != filepath.Join(shell.RealPath(home), above)
+	})
+}
+
+// unreadPaths says of each sandbox_read path that an agent with a sandbox of its own cannot read in full why that is so.
+func unreadPaths(read []string, home string) []string {
 	var texts []string
 
 	for _, path := range read {
 		switch {
+		case isFolder(path) && belowLink(path, home):
+			texts = append(texts, fmt.Sprintf("sandbox_read lists %s, which lies below a link. The shell of the agent cannot read the folder by that path. List its real path %s.", path, shell.RealPath(path)))
 		case isFolder(path):
 		case isFile(path):
 			texts = append(texts, fmt.Sprintf("sandbox_read lists the file %s. A gate and a command can read it, and the tools of the agent cannot. "+
@@ -158,7 +171,7 @@ func (a agents) unread(name, home string, runner model.Runner) []string {
 		return nil
 	}
 
-	return unreadPaths(expandAll(a.projects[name].SandboxRead, home))
+	return unreadPaths(expandAll(a.projects[name].SandboxRead, home), home)
 }
 
 // readRefusal says why no sandboxed step of the project starts on the runner for its sandbox_read paths, or returns "".

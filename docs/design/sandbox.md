@@ -58,10 +58,11 @@ A Claude step reads each folder of the list, with the shell and with the Read to
 - **A listed folder opens everything in it for reading.** This includes a `.env` file in it, because the `.env*` patterns cover only the work folder. List a folder that holds no private file. The credential paths stay closed.
 - **The tools of the agent cannot read a single file of the list.** Claude Code opens a path outside the work folder only as a folder. A gate and a `command` step can read the file. To let the agent read it, list its folder.
 - A link in a listed folder opens nothing outside the list. When the listed path is a link to a folder, the step reads the folder through the link, through each other link of a chain and through its real path.
+- If a folder above the listed path is a link in the home folder, the shell cannot read the folder by that path, and the Read tool can. List the real path.
 - The files of a listed folder are data. The step does not load the settings, hooks, skills, commands, subagents, MCP servers or memory files (`CLAUDE.md`) of the folder. The agent can read these files as text.
 - A path that does not exist opens nothing, and the step starts without it.
 
-`beehest check config` and `beehest doctor` print a warning for a single file and for a path that does not exist, when the project has the sandbox on and a runner of Claude. They apply the rules of [Refused paths](#refused-paths) as the step does.
+`beehest check config` and `beehest doctor` print a warning for a single file, for a folder below a link of the home folder and for a path that does not exist, when the project has the sandbox on and a runner of Claude. They apply the rules of [Refused paths](#refused-paths) as the step does.
 
 ### The record
 

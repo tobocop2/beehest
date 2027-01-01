@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/check/shell"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/readiness"
@@ -75,6 +76,36 @@ func TestSandboxRead_TheCheckAndTheDoctorWarnOfEachPathThatTheAgentCannotRead(t 
 		require.ErrorIs(t, finding.Err, readiness.ErrUnread)
 		assert.False(t, finding.Stops())
 		assert.Equal(t, unread[i], "project p: "+strings.TrimPrefix(finding.Err.Error(), readiness.ErrUnread.Error()+": "), "the check and the doctor say the same")
+	}
+}
+
+func TestSandboxRead_AFolderBelowALinkOfTheHomeFolderGetsAWarningThatNamesItsRealPath(t *testing.T) {
+	t.Parallel()
+
+	steps, cfg, _ := readCase(t, ownAdapter{})
+	home, err := steps.home()
+	require.NoError(t, err)
+
+	real, outside := filepath.Join(home, "upreal", "in"), t.TempDir()
+	require.NoError(t, os.MkdirAll(real, 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(outside, "in"), 0o700))
+
+	up, direct, chain, far := filepath.Join(home, "up"), filepath.Join(home, "direct"), filepath.Join(home, "chain"), filepath.Join(outside, "far")
+	for link, target := range map[string]string{up: filepath.Dir(real), direct: real, chain: filepath.Join(up, "in"), far: outside} {
+		require.NoError(t, os.Symlink(target, link))
+	}
+
+	steps, _ = listing(steps, cfg, real, direct, filepath.Join(far, "in"))
+	assert.Empty(t, steps.unread("p", home, cfg.Runners[0]), "the shell reads a folder by its real path, by its own link and outside the home folder")
+
+	steps, _ = listing(steps, cfg, filepath.Join(up, "in"), chain)
+	unread := steps.unread("p", home, cfg.Runners[0])
+
+	require.Len(t, unread, 2)
+
+	for i, path := range []string{filepath.Join(up, "in"), chain} {
+		assert.Contains(t, unread[i], "sandbox_read lists "+path+", which lies below a link")
+		assert.Contains(t, unread[i], "List its real path "+shell.RealPath(real)+".")
 	}
 }
 

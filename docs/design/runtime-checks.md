@@ -223,7 +223,7 @@ The shell is `SHELL` when that is `bash`, `zsh` or `sh`, else `sh`. Gemini alway
 
 ### The `sandbox_read` paths of an agent
 
-This check runs for a project with the sandbox on and a runner of Claude. `beehest doctor` prints one `WARN` line for each `sandbox_read` path that the agent cannot read: a single file, or a path that is not on this machine. The line names the path and the step to take. A warning does not change the exit code. A path that stops a step fails the git check of the same agent, because that check takes the plan of the step (see [Refused paths](sandbox.md#refused-paths)).
+This check runs for a project with the sandbox on and a runner of Claude. `beehest doctor` prints one `WARN` line for each `sandbox_read` path that the agent cannot read: a single file, a folder below a link of the home folder, or a path that is not on this machine. The line names the path and the step to take. A warning does not change the exit code. A path that stops a step fails the git check of the same agent, because that check takes the plan of the step (see [Refused paths](sandbox.md#refused-paths)).
 
 ### In a run
 
