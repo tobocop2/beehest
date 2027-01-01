@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -286,6 +287,37 @@ func TestLeftJob_AHostThatRefusesTheIDOfTheOldJobTakesTheNextGate(t *testing.T) 
 
 	require.NoError(t, receive(t, queueHostGate(engine, "project-two", "2", "A", "box")).err)
 	assert.Equal(t, []string{"project-one", "project-two"}, gate.ran())
+}
+
+func TestLeftJob_ARefusedIDDoesNotEndTheStopOfTheNextJobOfTheSameRun(t *testing.T) {
+	t.Parallel()
+
+	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
+		afterTheLimit(h)
+		hosts, gate, engine := leaveJob(t, h, noAnswer())
+		steps := libraryTable(h.opts.Database, "operation_outputs")
+
+		for _, step := range []string{kindGate, gateJobName} {
+			execOnStore(t, h, fmt.Sprintf("INSERT INTO %[1]s (workflow_uuid, function_id, function_name, output, serialization)"+
+				" SELECT workflow_uuid, function_id + 100 + %[2]d, '%[3]s', output, serialization FROM %[1]s WHERE function_name = '%[4]s'", steps, len(step), step, gateJobName))
+		}
+
+		hosts.mu.Lock()
+		hosts.proofErr = errors.New("not a job id of this host")
+		hosts.afterProof = func() {
+			hosts.mu.Lock()
+			defer hosts.mu.Unlock()
+
+			hosts.proofErr = nil
+		}
+		hosts.mu.Unlock()
+
+		requireHeld(t, receive(t, queueHostGate(engine, "project-two", "2", "A", "box")).err)
+		assert.Equal(t, []string{"project-one"}, gate.ran(), "the second job of the run may still run")
+		assert.Len(t, hosts.stopsAgain(), 2, "the host refused the id of the first job, and only a step that submits names a job")
+	})
 }
 
 func TestLeftJob_AJobOfAProjectThatLeftTheConfigIsStoppedThroughTheProjectOfTheNextJob(t *testing.T) {

@@ -83,15 +83,8 @@ func (e *Engine) leftJobs(hostKey string) ([]dbos.WorkflowStatus, error) {
 
 // stopLeftRun stops the gate jobs that the canceled run row submitted and marks the row when each has ended. A run that submitted none has nothing to stop.
 func (e *Engine) stopLeftRun(ctx context.Context, run string, in ExclusiveInput, row dbos.WorkflowStatus) error {
-	jobs, err := e.gateJobsOf(row.ID)
-	if err != nil {
+	if ended, err := e.endLeftJobs(ctx, run, in, row); err != nil || !ended {
 		return err
-	}
-
-	for _, job := range jobs {
-		if ended, err := e.endLeftJob(ctx, run, in, row, job); err != nil || !ended {
-			return err
-		}
 	}
 
 	if err := dbos.SetWorkflowAttributes(e.ctx, row.ID, map[string]any{stoppedAttribute: stopMark(row)}, dbos.WithMergeAttributes()); err != nil {
@@ -99,6 +92,28 @@ func (e *Engine) stopLeftRun(ctx context.Context, run string, in ExclusiveInput,
 	}
 
 	return nil
+}
+
+// endLeftJobs stops each gate job of the canceled run row and reports whether all of them ended. A run that was held or resumed submitted more than one,
+// so a job whose id the host refuses does not end the stops of the others.
+func (e *Engine) endLeftJobs(ctx context.Context, run string, in ExclusiveInput, row dbos.WorkflowStatus) (bool, error) {
+	jobs, err := e.gateJobsOf(row.ID)
+	if err != nil {
+		return false, err
+	}
+
+	all := true
+
+	for _, job := range jobs {
+		ended, err := e.endLeftJob(ctx, run, in, row, job)
+		if err != nil {
+			return false, err
+		}
+
+		all = all && ended
+	}
+
+	return all, nil
 }
 
 // endLeftJob stops the job of the canceled run row and reports whether it ended. A job that may still run refuses the job of run.
