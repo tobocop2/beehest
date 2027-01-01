@@ -57,7 +57,7 @@ A Claude step reads each folder of the list, with the shell and with the Read to
 
 - **A listed folder opens everything in it for reading.** This includes a `.env` file in it, because the `.env*` patterns cover only the work folder. List a folder that holds no private file. The credential paths stay closed.
 - **The tools of the agent cannot read a single file of the list.** Claude Code opens a path outside the work folder only as a folder. A gate and a `command` step can read the file. To let the agent read it, list its folder.
-- A link in a listed folder opens nothing outside the list. When the listed path is a link to a folder, the step reads the folder through the link and through its real path.
+- A link in a listed folder opens nothing outside the list. When the listed path is a link to a folder, the step reads the folder through the link, through each other link of a chain and through its real path.
 - The files of a listed folder are data. The step does not load the settings, hooks, skills, commands, subagents, MCP servers or memory files (`CLAUDE.md`) of the folder. The agent can read these files as text.
 - A path that does not exist opens nothing, and the step starts without it.
 
@@ -160,7 +160,8 @@ A project whose `gate_allow_write` overlaps a credential path does not start its
 A `sandbox_read` path is refused, when the project loads and when the step starts, if it:
 
 - is `/`, the home folder or a folder above it;
-- equals, holds or lies inside a credential path or a `.env` file.
+- equals, holds or lies inside a credential path or a `.env` file;
+- is a link that leads through such a path, when the step starts.
 
 An agent step also does not start when a `sandbox_read` folder:
 

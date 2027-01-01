@@ -16,19 +16,41 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// readFolders returns each folder among the sandbox_read paths, by the path that the project lists and by the path that its links lead to, once each.
+// readFolders returns each folder among the sandbox_read paths by each of its names (linkNames), once each.
 func readFolders(read []string) []string {
 	var folders []string
 
 	for _, path := range read {
 		if isFolder(path) {
-			folders = append(folders, path, shell.RealPath(path))
+			folders = append(folders, linkNames(path)...)
 		}
 	}
 
 	slices.Sort(folders)
 
 	return slices.Compact(folders)
+}
+
+// linkNames returns the path, the path that each link of a chain leads to, and the real path. A loop of links ends at its first repeated name.
+func linkNames(path string) []string {
+	var names []string
+
+	for !slices.Contains(names, path) {
+		names = append(names, path)
+
+		target, err := os.Readlink(path)
+		if err != nil {
+			break
+		}
+
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(shell.RealPath(filepath.Dir(path)), target)
+		}
+
+		path = filepath.Clean(target)
+	}
+
+	return append(names, shell.RealPath(path))
 }
 
 func isFolder(path string) bool {

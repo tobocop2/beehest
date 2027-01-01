@@ -57,13 +57,17 @@ func TestSandboxPlan_EachFolderOfSandboxReadIsNamedByItsPathAndByTheEndOfItsLink
 	link, file := filepath.Join(r.home, "link"), filepath.Join(r.home, "one.txt")
 	require.NoError(t, os.Symlink(target, link))
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
-	r.lists("~/sdk", "~/my tools", "~/link", "~/one.txt", "~/absent")
+	chain, loop := filepath.Join(r.home, "chain"), filepath.Join(r.home, "loop")
+	require.NoError(t, os.Symlink("middle", chain))
+	require.NoError(t, os.Symlink(link, filepath.Join(r.home, "middle")))
+	require.NoError(t, os.Symlink(loop, loop))
+	r.lists("~/sdk", "~/my tools", "~/chain", "~/one.txt", "~/absent", "~/loop")
 
 	plan, note := r.planOf(t)
 
 	require.NotNil(t, plan, note)
 
-	want := []string{link}
+	want := []string{chain, filepath.Join(shell.RealPath(r.home), "middle"), link}
 	for _, folder := range []string{sdk, spaced, target} {
 		want = append(want, shell.RealPath(folder))
 	}
@@ -72,6 +76,7 @@ func TestSandboxPlan_EachFolderOfSandboxReadIsNamedByItsPathAndByTheEndOfItsLink
 	assert.NotContains(t, plan.ReadFolders, file, "a file is no folder")
 	assert.NotContains(t, plan.ReadFolders, r.home, "the folder of a file stays closed")
 	assert.NotContains(t, plan.ReadFolders, filepath.Join(r.home, "absent"))
+	assert.NotContains(t, plan.ReadFolders, loop)
 	assert.Contains(t, plan.Read, file, "the sandbox still lists the file")
 	assert.NotContains(t, plan.DenyWrite, shell.RealPath(sdk), "a folder outside the work folder is no write path of any agent")
 }
@@ -159,10 +164,12 @@ func TestSandboxPlan_ASandboxReadFolderThatHoldsOrLeadsToALoginStopsTheStep(t *t
 	holder := r.folder(t, "holder")
 	require.NoError(t, os.Symlink(r.folder(t, ".ssh"), filepath.Join(r.home, "link")))
 	require.NoError(t, os.Symlink(r.home, filepath.Join(r.work, "home")))
+	require.NoError(t, os.Symlink(r.folder(t, "sdk"), filepath.Join(r.home, ".ssh", "sdk")))
+	require.NoError(t, os.Symlink(filepath.Join(r.home, ".ssh", "sdk"), filepath.Join(r.home, "through")))
 
 	r.f.agents.runners = append(r.f.agents.runners, model.Runner{Name: "other", Agent: "fake", ConfigDir: r.folder(t, "holder/login")})
 
-	for _, bad := range []string{holder, filepath.Join(r.home, "link"), filepath.Join(r.work, "home")} {
+	for _, bad := range []string{holder, filepath.Join(r.home, "link"), filepath.Join(r.work, "home"), filepath.Join(r.home, "through")} {
 		r.lists(bad)
 
 		plan, note := r.planOf(t)

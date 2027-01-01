@@ -232,8 +232,19 @@ func (l loginPlaces) readNote(read []string, home string, deny []string) string 
 	deny = slices.Concat(deny, l.folders(home))
 
 	for _, path := range read {
-		if fault := readFault(path, home, deny); fault != "" {
+		if fault := listedFault(path, home, deny); fault != "" {
 			return fmt.Sprintf("The project lists the sandbox_read path %s, which %s%s. The step did not start. Remove the path.", path, fault, l.cause(home, strings.TrimPrefix(fault, overlapFault)))
+		}
+	}
+
+	return ""
+}
+
+// listedFault says why no sandbox may read the path or a path that its links lead through, or returns "" when one may.
+func listedFault(path, home string, deny []string) string {
+	for _, name := range linkNames(path) {
+		if fault := readFault(name, home, deny); fault != "" {
+			return fault
 		}
 	}
 
