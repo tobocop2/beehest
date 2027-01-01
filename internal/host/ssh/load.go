@@ -79,6 +79,9 @@ const (
 // /proc/locks names the process that took a lock. For a job of beehest that is the flock program, which ended at once, so openers names each process of a job that has the lock through a descriptor. A job that waits opens the file too, and has no lock.
 // A job writes its marker again at each try, so a marker that is old is left by a job that no signal could end with its trap, and it names no wait.
 // A slot file that cannot be probed stops the read with a line that names flock.
+// The record of the cleanup is read before the probe of the whole host, because a run takes the lock first and writes its start second: a read after
+// a free probe can see the start of a run that holds the lock by then. It is read again when the lock is held, and when it held only a start, which
+// a run that ended during the probe has completed by then.
 const loadScript = host.MarkedScript + `proc=/proc
 die() { echo "beehest-load: $1: $2" >&2; exit 3; }
 root=$1
@@ -133,9 +136,13 @@ test $rc -eq 200 || die flock "exit $rc"
 by=$(head -c ` + unitBytes + ` "$1" | tr -cd 'A-Za-z0-9._-')
 echo "` + wholeTag + ` $2 $by $(canceled "$by")"
 }
-taken "$d/` + host.SlotsFolder + `/` + host.WholeLock + `" ` + wholeHeld + ` || taken "$d/` + host.SlotsFolder + `/` + host.TurnLock + `" ` + wholeWaiting + `
-` + cleanupFolder + cleanupRecent + `now=$(date +%s)
-if recent; then echo "` + cleanupTag + ` ` + cleanupTagRecent + ` $s $e $rc"; elif plain; then echo "` + cleanupTag + ` ` + cleanupTagOld + ` $s $e $rc"; fi
+` + cleanupFolder + cleanupRecent + `last() {
+now=$(date +%s); record=
+if recent; then record="` + cleanupTag + ` ` + cleanupTagRecent + ` $s $e $rc"; elif plain; then record="` + cleanupTag + ` ` + cleanupTagOld + ` $s $e $rc"; fi
+}
+last
+if taken "$d/` + host.SlotsFolder + `/` + host.WholeLock + `" ` + wholeHeld + `; then last; else taken "$d/` + host.SlotsFolder + `/` + host.TurnLock + `" ` + wholeWaiting + `; test -z "$s" || test -n "$e" || last; fi
+test -z "$record" || echo "$record"
 awk '$1 == "some" { print "` + pressureTag + `", $2 }' /proc/pressure/memory 2>/dev/null
 n=0; for f in "$d"/*.waiting; do if test -e "$f"; then n=$((n+1)); fi; done; echo "` + waitingTag + ` $n"
 locks=$(cat /proc/locks 2>/dev/null)
@@ -249,7 +256,13 @@ func parseLoad(out string) (model.HostLoad, error) {
 func cleanupOf(load model.HostLoad) model.Cleanup {
 	unnamed := load.Whole.Unit == "" && load.Cleanup.Recent && load.Cleanup.State == model.CleanupStopped
 	if load.Whole.Held && (unnamed || load.Whole.Unit == cleanupUnit) {
-		return model.Cleanup{State: model.CleanupRunning, Started: load.Cleanup.Started}
+		run := model.Cleanup{State: model.CleanupRunning}
+		// A run that holds the lock and has not written its start yet leaves the record of the run before it, which gives no start.
+		if load.Cleanup.Recent && load.Cleanup.State == model.CleanupStopped {
+			run.Started = load.Cleanup.Started
+		}
+
+		return run
 	}
 
 	return load.Cleanup

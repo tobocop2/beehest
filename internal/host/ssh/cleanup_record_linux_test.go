@@ -3,6 +3,7 @@ package ssh_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -36,6 +37,42 @@ func TestCleanup_ADrainBetweenTheCheckAndTheLockStopsTheCommand(t *testing.T) {
 	assert.Equal(t, 1, tools.starts(t))
 	assert.Equal(t, model.CleanupDrained, run.State)
 	assert.False(t, exists(filepath.Join(tools.root, "ran")))
+}
+
+// During the probe of the whole host, a run of the cleanup can take the lock, write its start, or end.
+func TestReadLoad_ARunThatStartsOrEndsDuringTheProbeLeavesNoFalseRecord(t *testing.T) {
+	t.Parallel()
+
+	requireFlock(t)
+
+	flock, err := exec.LookPath("flock")
+	require.NoError(t, err)
+
+	started := time.Now().Unix() - 5
+
+	for name, tc := range map[string]struct {
+		before, during string
+		want           model.CleanupState
+	}{
+		"a run starts": {"", fmt.Sprintf("printf %%s %d > ", started), ""},
+		"a run ends":   {strconv.FormatInt(started, 10), fmt.Sprintf("echo ' %d 3' >> ", started+1), model.CleanupEnded},
+	} {
+		tools := newCleanupTools(t)
+		record := filepath.Join(tools.runtime, "beehest-cleanup")
+
+		if tc.before != "" {
+			tools.record(t, tc.before)
+		}
+
+		require.NoError(t, os.Mkdir(filepath.Join(tools.root, ".beehest", "slots"), 0o700))
+		tools.state(t, filepath.Join("slots", ".host.lock"), "")
+		// The step runs once, after the probe, as the run of another engine does.
+		writeFake(t, tools.folder, "flock", flock+` "$@"; rc=$?; test -e "`+tools.folder+`/done" || { `+tc.during+record+`; : > "`+tools.folder+`/done"; }; exit $rc`)
+
+		load, err := tools.host(t, "true").ReadLoad(t.Context())
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, load.Cleanup.State, name)
+	}
 }
 
 func TestCleanup_ARunOfAnotherEngineBetweenTheCheckAndTheLockIsTheAnswer(t *testing.T) {
