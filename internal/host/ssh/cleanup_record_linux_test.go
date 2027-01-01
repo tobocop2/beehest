@@ -44,7 +44,7 @@ func TestCleanup_ADrainBetweenTheCheckAndTheLockStopsTheCommand(t *testing.T) {
 func TestReadLoad_ARunThatStartsOrEndsDuringTheProbeLeavesNoFalseRecord(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	flock, err := exec.LookPath("flock")
 	require.NoError(t, err)
@@ -79,7 +79,7 @@ func TestReadLoad_ARunThatStartsOrEndsDuringTheProbeLeavesNoFalseRecord(t *testi
 func TestCleanup_AMarkThatCannotBeChangedIsNoRunningJobInEachShell(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	if os.Geteuid() == 0 {
 		t.Skip("root writes every file")
@@ -118,7 +118,7 @@ func TestCleanup_AMarkThatCannotBeChangedIsNoRunningJobInEachShell(t *testing.T)
 func TestReadLoad_ARunDatedAfterTheClockOfTheHostSaysSo(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	later := time.Now().Unix() + 3600
 
@@ -282,7 +282,7 @@ func TestReadLoad_WithNoRuntimeVariableTheFolderIsThatOfTheUserID(t *testing.T) 
 func TestCleanup_AMarkerThatIsALinkToNothingStartsNoCommand(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	between(t, tools, "ln -s "+tools.root+"/nowhere "+tools.root+"/.beehest/drain")
