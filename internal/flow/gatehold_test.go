@@ -72,7 +72,7 @@ func newHoldRig(t *testing.T, gated stopGate) holdRig {
 	return newStoppedHoldRig(t, gated, nil)
 }
 
-// newStoppedHoldRig is a hold rig whose engine calls stopped in a gate run between the recorded stop of the build job and its resume. A nil stopped calls nothing.
+// newStoppedHoldRig is a hold rig whose engine calls stopped in a gate run between the recorded stop of the build job and its rewind. A nil stopped calls nothing.
 func newStoppedHoldRig(t *testing.T, gated stopGate, stopped func(engine *Engine, ctx dbos.Context)) holdRig {
 	t.Helper()
 
@@ -161,7 +161,7 @@ func (p waitProbe) lostRow(ctx dbos.Context, job string) (string, error) {
 	}
 
 	if err == nil {
-		err = resumeJob(ctx, job, slotQueueName(model.GateClass, 1))
+		err = p.engine.rewindJob(ctx, job, slotQueueName(model.GateClass, 1))
 	}
 
 	p.lost <- err
@@ -923,7 +923,7 @@ func TestGateHold_AMoveWhileTheGateWaitsForTheStopOfItsJobRunsTheJobOnce(t *test
 
 	steps, err := dbos.GetWorkflowSteps(rig.engine.ctx, gate.row.ID)
 	require.NoError(t, err)
-	assert.Zero(t, countSteps(steps, "DBOS.resumeWorkflow"), "the moved gate waits for the job that the move reopened and does not resume it")
+	assert.Zero(t, countSteps(steps, rewindStepName), "the moved gate waits for the job that the move reopened and does not resume it")
 }
 
 func TestGateHold_ARestartAfterTheReopenOfTheJobReplaysTheReopenAndRunsTheJobOnce(t *testing.T) {
@@ -974,7 +974,7 @@ func TestGateHold_ARestartAfterTheReopenOfTheJobReplaysTheReopenAndRunsTheJobOnc
 
 	steps, err := dbos.GetWorkflowSteps(second.ctx, gate.row.ID)
 	require.NoError(t, err)
-	assert.Equal(t, 1, countSteps(steps, "DBOS.resumeWorkflow"), "the gate reopened its job once")
+	assert.Equal(t, 1, countSteps(steps, rewindStepName), "the gate reopened its job once")
 	assert.Equal(t, 1, countSteps(steps, jobStopStepName), "the gate waited for the stop of its job once")
 }
 
@@ -1039,7 +1039,7 @@ func TestGateHold_ARestartInTheSecondReopenOfAGateReplaysBothReopensAndRunsTheJo
 		}
 
 		steps, err := dbos.GetWorkflowSteps(engine.ctx, id)
-		if err == nil && countSteps(steps, jobStopStepName) == 2 && countSteps(steps, "DBOS.resumeWorkflow") == 1 {
+		if err == nil && countSteps(steps, jobStopStepName) == 2 && countSteps(steps, rewindStepName) == 1 {
 			reached <- struct{}{}
 			<-ctx.Done()
 		}
@@ -1070,7 +1070,7 @@ func TestGateHold_ARestartInTheSecondReopenOfAGateReplaysBothReopensAndRunsTheJo
 	steps, err := dbos.GetWorkflowSteps(rig.engine.ctx, gate.row.ID)
 	require.NoError(t, err)
 	require.Equal(t, 2, countSteps(steps, jobStopStepName), "the second stop step is recorded under the same name as the first")
-	require.Equal(t, 1, countSteps(steps, "DBOS.resumeWorkflow"), "the engine stops before the second resume")
+	require.Equal(t, 1, countSteps(steps, rewindStepName), "the engine stops before the second resume")
 
 	require.NoError(t, rig.engine.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended).err)
@@ -1099,7 +1099,7 @@ func TestGateHold_ARestartInTheSecondReopenOfAGateReplaysBothReopensAndRunsTheJo
 	steps, err = dbos.GetWorkflowSteps(second.ctx, gate.row.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 2, countSteps(steps, jobStopStepName), "the replay records no third stop step")
-	assert.Equal(t, 2, countSteps(steps, "DBOS.resumeWorkflow"), "each cycle resumes the job once")
+	assert.Equal(t, 2, countSteps(steps, rewindStepName), "each cycle resumes the job once")
 }
 
 func TestGateHold_AHoldRefusesAGateWhoseJobWasCanceledAndReportsAGateThatTheStoreDoesNotHold(t *testing.T) {

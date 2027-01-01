@@ -11,8 +11,8 @@ import (
 const (
 	// resultStepName is the name that DBOS gives to the recorded read of the result of a child.
 	resultStepName = "DBOS.getResult"
-	// resumeStepName is the name that DBOS gives to the recorded resume of another run.
-	resumeStepName = "DBOS.resumeWorkflow"
+	// rewindStepName is the name that DBOS gives to the recorded rewind of another run.
+	rewindStepName = "DBOS.rewindWorkflow"
 )
 
 // pastJobs returns the ids of the steps that start and await each job that the run is past: the run took the end of the job and finished other work after it.
@@ -58,7 +58,7 @@ func startsJob(step dbos.StepInfo) bool {
 
 // waitsOf counts the steps at the start of after that await the job which the step before them started (see awaitHeld).
 func waitsOf(after []dbos.StepInfo) int {
-	waits := []string{resultStepName, jobStopStepName, resumeStepName}
+	waits := []string{resultStepName, jobStopStepName, rewindStepName, jobOpenStepName}
 
 	at := slices.IndexFunc(after, func(step dbos.StepInfo) bool { return !slices.Contains(waits, step.StepName) })
 	if at < 0 {
