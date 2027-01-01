@@ -81,9 +81,8 @@ const (
 // A program that holds the lock has the file open. So a process of the table whose descriptors can be read and do not open it is not named: the holder
 // ended, and another program got its number.
 // A job writes its marker again at each try, so a marker that is old is left by a job that no signal could end with its trap, and it names no wait.
-// The script changes into the work root and names each path from there, and it opens a lock file by its own name from inside its folder. So no variable
-// holds the work root and no redirect names it: dash 0.5.13 in the C locale can change a letter such as "ü" in the value of a variable that it sets from
-// an argument, and in the target of a redirect.
+// The script changes into the work root and names each path from there, in ASCII. So no variable holds the work root and no redirect names it: dash 0.5.13
+// in the C locale can change a letter such as "ü" in the value of a variable that it sets from an argument, and in the target of a redirect.
 // A slot file that cannot be probed stops the read with a line that names flock.
 // The record of the cleanup is read before the probe of the whole host, because a run takes the lock first and writes its start second: a read after
 // a free probe can see the start of a run that holds the lock by then. It is read again when the lock is held, and when it held only a start, which
@@ -133,7 +132,7 @@ head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" >/dev/null || ! the
 echo "` + drainingTag + ` $(head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" 2>/dev/null | base64 | tr -d '\n')"; fi
 taken() {
 test -e "$1" || return 1
-(cd "${1%/*}" && { flock -s -n -E 200 7; } 7<"${1##*/}"); rc=$?
+{ flock -s -n -E 200 7; } 7<"$1"; rc=$?
 test $rc -eq 0 && return 1
 test $rc -eq 200 || die flock "exit $rc"
 by=$(head -c ` + unitBytes + ` "$1" | tr -cd 'A-Za-z0-9._-')
@@ -156,7 +155,7 @@ test -d "$dir" || continue
 class=$(basename "$dir")
 for f in "$dir"*.lock; do
 test -e "$f" || continue
-(cd "$dir" && { flock -n -E 200 7; } 7<"${f##*/}"); rc=$?
+{ flock -n -E 200 7; } 7<"$f"; rc=$?
 test $rc -eq 0 && continue
 test $rc -eq 200 || die flock "exit $rc"
 who=$(holder "$f")
