@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -269,6 +270,25 @@ func TestLeftJob_AGateReleasedAndHeldAgainDuringTheStopIsAskedAgain(t *testing.T
 		hosts.prove("project-two")
 		require.Equal(t, "project-two-job1", receive(t, gate.started), "the gate starts after the job of the second cancel ended")
 		close(gate.finish)
+	})
+}
+
+func TestLeftJob_ARunThatWasCanceledAgainIsNotTheCanceledRunOfTheList(t *testing.T) {
+	t.Parallel()
+
+	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
+		_, _, engine := leaveJob(t, h, noAnswer())
+
+		rows, err := engine.leftJobs(hostKeyPrefix + "box")
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.NoError(t, engine.stillLeft(rows[0]), "the cancel of the list is the last one")
+
+		earlier := rows[0]
+		earlier.CompletedAt = earlier.CompletedAt.Add(-time.Second)
+		require.ErrorIs(t, engine.stillLeft(earlier), errLeftRunGoesOn, "the store holds a later cancel than the list")
 	})
 }
 
