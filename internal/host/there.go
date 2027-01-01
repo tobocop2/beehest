@@ -6,7 +6,7 @@ package host
 // The path stays in the positional arguments, because dash can change a letter such as "ü" in the value of an assignment.
 const ThereScript = `there() {
 ! test -e "$1" && ! test -L "$1" || return 0
-while case $1 in */*) set -- "${1%/*}" ;; *) set -- . ;; esac; set -- "${1:-/}"; ! test -e "$1" && ! test -L "$1"; do :; done
+while case $1 in */*) set -- "${1%/*}" ;; *) set -- . ;; esac; set -- "${1:-/}"; test "$1" != . && ! test -e "$1" && ! test -L "$1"; do :; done
 test -d "$1" && test -x "$1" && return 1
 echo "$1 is not a folder that this user can enter, so nothing is known about a file in it" >&2; exit 3
 }
