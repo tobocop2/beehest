@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -414,6 +416,7 @@ func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec,
 	}
 
 	spend = a.countAnswers(spec, tap, modelName, spend, started)
+	spend.Partial = spend.Partial || tap.cut()
 	result.Spend = stopMarks(spend, result.Closing, tap.reported())
 
 	return result
@@ -438,13 +441,23 @@ func (a agents) countAnswers(spec agent.Spec, tap *sessionTap, modelName string,
 
 	out := agent.Spend{Tokens: answers.Tokens, Counted: true}
 	// The CLI can take another model than the one that it named, also before its first answer.
-	if dollars, priced := a.prices.Estimate(modelName, answers.Priced()); priced && answers.Whole && (named == "" || named == answers.Model) {
+	if dollars, priced := a.prices.Estimate(modelName, answers.Priced()); priced && answers.Whole && (named == "" || sameModel(named, answers.Model)) {
 		out.Cost, out.Estimated = dollars, true
 	} else {
 		out.Partial = true
 	}
 
 	return out
+}
+
+// dateSuffix is what a provider adds to an alias of a model to name one release of it.
+var dateSuffix = regexp.MustCompile(`^-\d{8}$`)
+
+// sameModel says whether the model of the answers is the named model, or the named model with the date of a release.
+func sameModel(named, answered string) bool {
+	rest, found := strings.CutPrefix(answered, named)
+
+	return found && (rest == "" || dateSuffix.MatchString(rest))
 }
 
 // CountLost prices a lost start of the session from the answers that its CLI wrote on disk since the start. ok is false unless the count holds every
@@ -809,7 +822,9 @@ type sessionTap struct {
 	// denials are the tool calls that the permission check of the CLI refused, from the result line.
 	denials []agent.Denial
 	// ended is true after the line that ends the run.
-	ended  bool
+	ended bool
+	// open is true while a turn that started after that line has no result line of its own.
+	open   bool
 	stop   agent.Stop
 	failed string
 	// first is the last message at the first result line.
@@ -939,6 +954,9 @@ func (t *sessionTap) addEnd(seen agent.Seen) {
 		t.ended, t.first = true, t.text
 	}
 
+	// The CLI names its model on the line that starts each turn.
+	t.open = !seen.Result && (t.open || t.ended && seen.Model != "")
+
 	for _, denial := range seen.Denials {
 		denial.Target = t.clean(denial.Target)
 		t.denials = append(t.denials, denial)
@@ -1030,6 +1048,14 @@ func (t *sessionTap) ending() (session, named string, ended bool) {
 	defer t.mu.Unlock()
 
 	return t.session, t.model, t.ended
+}
+
+// cut says whether a later turn of the run ended with no result line, so the cost of the earlier result lines is only a part.
+func (t *sessionTap) cut() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.open
 }
 
 // reported says whether a result line of the run gave its cost.

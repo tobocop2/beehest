@@ -576,3 +576,67 @@ func TestGivenUp_ARunThatFailedKeepsItsOwnError(t *testing.T) {
 	assert.Contains(t, view.Error, "the disk is full")
 	assert.NotContains(t, view.Error, givenUpNoteText)
 }
+
+// canceledAfterGiveUp leaves a run that the library gave up, whose agent job then failed, and that a person canceled.
+func canceledAfterGiveUp(t *testing.T, c *storeCase) *Client {
+	t.Helper()
+
+	c.open(t, testItem)
+	c.outOfAttempts(t, testRun)
+	c.agents.hangAt = 0
+	c.agents.err = errFake
+
+	engine := c.start(t)
+	soon(t, func() bool {
+		return c.status(t, testRun) == dbos.WorkflowStatusMaxRecoveryAttemptsExceeded &&
+			c.count(t, "SELECT COUNT(*) FROM %sworkflow_status WHERE parent_workflow_id = '"+testRun+"' AND status = 'ERROR'") > 0
+	}, "the run is given up and its agent job failed")
+	require.NoError(t, engine.Shutdown(t.Context()))
+
+	c.next(t)
+	client := c.client(t, testVersion)
+	require.NoError(t, client.Cancel(testItem))
+
+	c.agents.err = nil
+
+	return client
+}
+
+// endsAfterRestart starts an engine and waits for the run to end with success.
+func endsAfterRestart(t *testing.T, c *storeCase) {
+	t.Helper()
+
+	engine := c.start(t)
+	soon(t, func() bool { return c.status(t, testRun) == dbos.WorkflowStatusSuccess }, "the resumed run ends")
+	require.NoError(t, engine.Shutdown(t.Context()))
+}
+
+// reopenAsParent reopens the run as the parent that started it does.
+func reopenAsParent(t *testing.T, client *Client, opts ...dbos.RewindWorkflowOption) {
+	t.Helper()
+
+	rows, err := client.store().Exact(dbos.WithFilterWorkflowIDs(testRun), dbos.WithFilterLoadInput(true))
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.NoError(t, client.reopenClaimed(t.Context(), rows[0], opts...))
+}
+
+func TestGivenUp_ACanceledRunWhoseAgentJobFailedResumesAndEnds(t *testing.T) {
+	t.Parallel()
+
+	onNoticeStores(t, func(t *testing.T, c *storeCase) {
+		t.Helper()
+		require.NoError(t, canceledAfterGiveUp(t, c).Resume(testItem))
+		endsAfterRestart(t, c)
+	})
+}
+
+func TestGivenUp_ACanceledChildRunThatAParentReopensRunsItsFailedAgentJobAgain(t *testing.T) {
+	t.Parallel()
+
+	onNoticeStores(t, func(t *testing.T, c *storeCase) {
+		t.Helper()
+		reopenAsParent(t, canceledAfterGiveUp(t, c))
+		endsAfterRestart(t, c)
+	})
+}

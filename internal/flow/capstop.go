@@ -360,8 +360,8 @@ func unknownCost(name string, held []capLimit, ended unreported, next, advice st
 	}
 
 	return fmt.Errorf("the agent step %s does not start: %s, but the cost is unknown for an earlier agent step "+
-		"(its model has no price), so the cap cannot be checked. "+
-		"Declare the price of the model with price() in runners.star and restart beehest, or set %s to 0 for no cap. "+
+		"(its model has no price, or the step ended before it reported its whole cost), so the cap cannot be checked. "+
+		"If the model has no price, declare it with price() in runners.star and restart beehest. To go on past a step that ended early, set %s to 0 for no cap and restart beehest. "+
 		"A price of 0 also covers earlier steps of that model; any other price covers steps that start after the restart", name, limits, settings)
 }
 

@@ -103,11 +103,11 @@ The engine log has one line at the start of a wait. A further look that finds th
 
 `beehest status` shows the wait in place of the name of the step: a note in the text, `usage_wait` in the JSON output of the run. `beehest status <run id>` shows `usage_wait` on the line of the step. A call with a fallback records the wait as `<call>/usage-wait` before its sleep.
 
-The start of a round prints one warning for each login that is at or over a limit, or whose usage cannot be read. A warning stops nothing. The command has no ledger, so for a runner with a counted window it says that it cannot read the usage.
+Each command that starts a round prints one warning for each login that is at or over a limit, or whose usage cannot be read: `beehest run`, `beehest round continue`, `beehest round restart`, `beehest resume` and `beehest fork` of a round. `beehest serve` prints them when it starts, because its engine goes on with each open round. A warning stops nothing. The command has no ledger, so for a runner with a counted window it says that it cannot read the usage.
 
 ### The caps and `beehest run`
 
-`beehest run` never refuses a run because of the caps, and it exits with no code for them. The run starts. A run with no agent step never reads the usage. The command itself reads it once at the start of a round, for the warning.
+`beehest run` never refuses a run because of the caps, and it exits with no code for them. The run starts. A run with no agent step never reads the usage. The command itself reads it once at the start of a round, for the warning. `beehest resume` and `beehest fork` of a round, and `beehest serve`, read it once for the same warning.
 
 The first `agent` step that names no `runner` picks the login, as a recorded step named `login#<n>`.
 

@@ -251,6 +251,8 @@ For try `t` and run `k` (from 0) inside the try, the call records these steps:
 
 `wait_until` is fixed inside the limit step, so a restart during the wait sleeps only the time that is left and starts the agent once after the reset.
 
+The limit step writes one `WARN` line in the engine log when the call waits. It names the item, the run, the login, the limit and `wait_until`, and for a backoff the number of tries. A restart of the engine writes no second line, and the later waits of one backoff write none.
+
 | Case | What the step does |
 |---|---|
 | The limit has a reset time in the future | Sleeps until the reset time, then runs again. |
@@ -316,10 +318,11 @@ The total counts in full, or in a larger part, when a cost of the session is in 
 | The CLI reports tokens and no dollars | beehest multiplies the tokens by the price of the model: the `price(...)` of `runners.star` ([configuration](configuration.md#price)), or else the row of the table `internal/agent/prices.json`. `cost_estimated` is true. A CLI that reports 0 dollars reports no dollars. |
 | A run of Claude Code ended with no cost, and the count of the answers in its transcript is whole | The tokens of the answers count at the price of the model, and `cost_estimated` is true (see [the tokens of the answers](#the-tokens-of-the-answers)). The three rows below then do not apply. |
 | A stop or a crash of the engine ended the run before it reported a cost | The run counts at its cost cap: the lower of `max_budget_usd` of the call and `agents.max_budget_usd`. `cost_estimated` is true. With no cap, `cost_unknown` is true. |
-| A timeout or a cancel ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_usd` is 0. |
+| A timeout or a cancel ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_usd` is 0. For a Claude Code run that named its session, `cost_unknown` is then true. |
 | The context cap ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_unknown` is true. |
 | A timeout, an idle timeout or the context cap stopped a Claude Code from 2.1.346, which wrote its cost after the stop | The run counts that cost, and `cost_estimated` is true (see [the cost of a stopped step](#the-cost-of-a-stopped-step)). |
-| A stopped run wrote a cost only before the stop | The run counts the higher of that cost and its cost cap, and `cost_estimated` is true. With no cap, the run counts that cost, and this rule adds no estimate mark. When the engine stops before the step is on record, the sums show no estimate mark for this run. |
+| A stopped run wrote a cost only before the stop | The run counts the higher of that cost and its cost cap, and `cost_estimated` is true. With no cap, the run counts that cost, and `cost_estimated` is true. When the engine stops before the step is on record, the sums show no estimate mark for this run. |
+| A Claude Code run wrote the cost of a turn, started a later turn and ended with no cost for it | The same as the row above. |
 | The model has no declared price and no row in the table | No estimate. `cost_unknown` is true, which is not the same as a cost of 0. |
 
 The three outputs `cost_usd`, `cost_estimated` and `cost_unknown` form one cost. Every place that shows, records or sums a cost carries all three: the step lines, the cost record of a failed run and the sum of the run. A sum that holds an estimate shows `(estimate)`. A sum that holds an unknown cost shows `(some cost unknown)`.
@@ -328,7 +331,7 @@ Every agent call also returns `input_tokens`, `cached_input_tokens`, `output_tok
 
 The stored spend of a run, which is the cost record of a failed run and the sum of the run, carries the four counts beside `cost_usd` and one more field, `tokens_counted`. `tokens_counted` is true when the CLI reported at least one count, even when every count is 0. It is left out when false. A reader tells a run with no report from a run with counts of 0 by this field, or by null counts in the step outputs.
 
-When a run has a cost cap and its CLI does not cap dollars itself, the run does not start if its model has no price. A run cap and a tree cap stop the next step after a cost that is unknown, because the cap cannot be checked. A cost is unknown when its model has no price, when its recorded cost cannot be read, or when the engine or the context cap stopped a step with no cost cap. The stop message names which.
+When a run has a cost cap and its CLI does not cap dollars itself, the run does not start if its model has no price. A run cap and a tree cap stop the next step after a cost that is unknown, because the cap cannot be checked. A cost is unknown when its model has no price, when its recorded cost cannot be read, when the engine or the context cap stopped a step with no cost cap, or when a step with no cost cap ended with a count of its answers that is not whole. The stop message names which.
 
 All three caps count an unknown cost as free when the config declares its model free. The check does this only when every execution with no cost in the sum of the cap ran a free model. The model comes from the render step of the call, which must have ended before the execution started. A cost that cannot be read stays unknown. The check writes nothing.
 
@@ -340,7 +343,7 @@ The cost is recorded in the phase and in the read step of the agent call, and in
 
 The output of a Claude Code step holds a placeholder for the output tokens of an answer. The transcript of the session holds the count of each answer, one line for each content block, all with the id of the answer. When a run ends with no result line, beehest counts the answers that the transcript holds from the start of the run, each id once, at the price of the model of the step. A write to the cache costs 1.25 times an input token when it lives 5 minutes, and 2 times when it lives 1 hour or names no lifetime. A run that a timeout, a cancel, the context cap, a stop of the engine or a crash of the CLI ended is such a run.
 
-The count serves only when it is whole: each answer has a stop reason, no answer is to come, every answer comes from one model, which is the one that the CLI named at the start, no subagent wrote and the session was not summarized. A run that named its session and left no answer on disk has no whole count either. A count that is not whole, or a model with no price, counts the cost cap when the run has one, also after a crash of the CLI. So a stop while the model writes an answer counts the cap, and a stop while a tool runs can count the tokens. The four token outputs of such a run hold the counts of the answers that the transcript holds.
+The count serves only when it is whole: each answer has a stop reason, no answer is to come, every answer comes from one model, which is the one that the CLI named at the start (the answers can add the date of a release to that name), no subagent wrote and the session was not summarized. A run that named its session and left no answer on disk has no whole count either. A count that is not whole, or a model with no price, counts the cost cap when the run has one, also after a crash of the CLI. With no cap, `cost_unknown` is true. So a stop while the model writes an answer counts the cap, and a stop while a tool runs can count the tokens. The four token outputs of such a run hold the counts of the answers that the transcript holds.
 
 The count sees only the transcript as it is when the run ends. It does not see the fee of a web search, a call that the CLI does not write there, or an answer that the CLI had not written yet when the run was killed.
 
@@ -361,7 +364,7 @@ A stop of the engine kills every agent as soon as it cancels their runs, and a c
 - A cap can stop early after a restart, because a lost run seldom spent its whole cap. It can stop late by the error of an estimate (see above).
 - The message of a cap names the dollars of its sum that are in steps with an estimate or a cost cap. The tree cap and the week cap know this only for lost runs, so the message says "at least".
 - An agent that never started, because the engine stopped just before, also counts at its cap.
-- Set `agents.max_budget_usd` when you set any of the caps on a sum. Without it, one crash or one stop at the context cap makes the cost unknown, and the next step under a cap does not start. Codex and Gemini have no option to cap the cost, so with them a step under this cap does not start: leave it at 0.
+- Set `agents.max_budget_usd` when you set any of the caps on a sum. Without it, one crash, one stop at the context cap or one Claude Code run with a count that is not whole makes the cost unknown, and the next step under a cap does not start. Codex and Gemini have no option to cap the cost, so with them a step under this cap does not start: leave it at 0.
 - To go on after such a step, set each cap that the message names to 0, restart beehest and run `beehest resume <item>`. While one of these caps is on, the check refuses each later step under it.
 
 #### The three caps
@@ -1330,7 +1333,7 @@ No engine renews the fresh claim between `beehest resume` and the next `beehest 
 
 After an outage, `beehest resume --failed` reopens each run that failed, with no item. It reads the store through the one store view and keeps no state of its own. A run that a move has canceled is not failed, so the list never meets it.
 
-A run is picked when it is the newest attempt of its item and its status is `ERROR` or `MAX_RECOVERY_ATTEMPTS_EXCEEDED`. A cancelled run is not picked: resume it by its item. The end time of a run is the time that `beehest status` shows: the completion time, or the last update when the run has no completion time. The command filters on that time, because a run that ended before the store recorded completion times has none.
+A run is picked when it is the newest run of its item (a later pass of a round counts) and its status is `ERROR` or `MAX_RECOVERY_ATTEMPTS_EXCEEDED`. A cancelled run is not picked: resume it by its item. The end time of a run is the time that `beehest status` shows: the completion time, or the last update when the run has no completion time. The command filters on that time, because a run that ended before the store recorded completion times has none.
 
 These flags narrow the list. A run must fit every flag that is set.
 

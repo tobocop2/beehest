@@ -106,6 +106,20 @@ func (f flowCommands) stopSignals() chan os.Signal {
 	return signals
 }
 
+// stopContext is a context of the command that the first signal that stops serve ends.
+func (f flowCommands) stopContext() (context.Context, context.CancelFunc) {
+	stops := []os.Signal{syscall.SIGTERM}
+	if !f.interruptIgnored {
+		stops = append(stops, os.Interrupt)
+	}
+
+	if f.hangupStops {
+		stops = append(stops, syscall.SIGHUP)
+	}
+
+	return signal.NotifyContext(f.ctx, stops...)
+}
+
 // hangups returns a channel that gets each hangup that stops serve. A hangup is no second signal: a terminal that closes can send it twice.
 func (f flowCommands) hangups() chan os.Signal {
 	hangups := make(chan os.Signal, 1)
@@ -119,13 +133,16 @@ func (f flowCommands) hangups() chan os.Signal {
 // launchServing opens the engine in serve mode and launches it. A failed launch shuts the engine down.
 // The release function closes the pool of the database, and the command calls it when it ends. A failed launch has released it already.
 func (f flowCommands) launchServing(cmd *cobra.Command, flag string) (Runner, func(), error) { //nolint:ireturn // the engine factory returns the Runner interface
+	// Taken before the start, so that a stop during the start also ends the usage reads below.
+	stopped, done := f.stopContext()
+	defer done()
+
 	cfg, opts, release, err := f.ownedOptions(cmd.ErrOrStderr(), flag)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	opts.Mode = flow.ModeServe
-	opts.Progress = cmd.ErrOrStderr()
+	opts.Mode, opts.Progress = flow.ModeServe, cmd.ErrOrStderr()
 
 	engine, err := f.startEngine(cmd.ErrOrStderr(), cfg, opts)
 	if err != nil {
@@ -133,6 +150,9 @@ func (f flowCommands) launchServing(cmd *cobra.Command, flag string) (Runner, fu
 
 		return nil, nil, err
 	}
+
+	// The engine goes on with each open round.
+	f.sayStartLimits(stopped, cmd.ErrOrStderr(), cfg, opts)
 
 	return engine, release, nil
 }

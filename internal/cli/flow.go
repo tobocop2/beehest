@@ -164,7 +164,7 @@ type Canceling interface {
 type Flow struct {
 	Engine func(context.Context, config.Config, flow.Options) (Runner, error)
 	Client func(context.Context, config.Config, flow.Options) (Steering, error)
-	// Logins gives the usage read of each agent that reports one, for the warning at the start of a round. A nil value reads none.
+	// Logins gives the usage read of each agent that reports one, for the warning at the start of a round or of serve. A nil value reads none.
 	Logins func(flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading
 	// Now is the clock that status counts the time left to a deadline against. A nil value reads the system clock.
 	Now func() time.Time
@@ -444,9 +444,7 @@ func (f flowCommands) runOptions(stderr io.Writer, flag string, start startOptio
 
 // startItem says at the start of a round which login is at or over a limit now, then takes the item to the end of its run.
 func (f flowCommands) startItem(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
-	if model.IsRoundItem(item) && f.factory.Logins != nil {
-		sayLimits(f.ctx, stderr, cfg, f.factory.Logins(opts))
-	}
+	f.sayRoundLimits(stderr, cfg, opts, item)
 
 	return f.runItem(stdout, stderr, cfg, opts, item, project, file)
 }
@@ -1381,6 +1379,11 @@ func stoppedNote(stopped *flow.Stopped) string {
 
 // withClient opens the client over the validated config, runs fn and closes the client.
 func (f flowCommands) withClient(cmd *cobra.Command, flag string, fn func(Steering) error) error {
+	return f.withConfig(cmd, flag, func(client Steering, _ config.Config, _ flow.Options) error { return fn(client) })
+}
+
+// withConfig is withClient for a command that also reads the config and the options of the client.
+func (f flowCommands) withConfig(cmd *cobra.Command, flag string, fn func(Steering, config.Config, flow.Options) error) error {
 	cfg, opts, release, err := f.ownedOptions(cmd.ErrOrStderr(), flag)
 	if err != nil {
 		return err
@@ -1395,7 +1398,7 @@ func (f flowCommands) withClient(cmd *cobra.Command, flag string, fn func(Steeri
 		return err
 	}
 
-	return errors.Join(fn(client), client.Close())
+	return errors.Join(fn(client, cfg, opts), client.Close())
 }
 
 // manyAnswer holds the flags that make beehest answer reply to many waiting runs.
@@ -1643,10 +1646,12 @@ func (f flowCommands) resumeCommand() *cobra.Command {
 // resume runs beehest resume: one item, or with --failed every failed run that the filter picks.
 func (f flowCommands) resume(cmd *cobra.Command, flag string, many *manyResume, args []string) error {
 	if !many.failed {
-		return f.withClient(cmd, flag, func(client Steering) error {
+		return f.withConfig(cmd, flag, func(client Steering, cfg config.Config, opts flow.Options) error {
 			if err := resumeItem(client, args[0], many.onThisBuild, many.onThisFile); err != nil {
 				return err
 			}
+
+			f.sayRoundLimits(cmd.ErrOrStderr(), cfg, opts, args[0])
 
 			_, err := fmt.Fprintf(cmd.OutOrStdout(), "The run of item %s is queued. Run %s to continue it.\n", args[0], client.RunCommand(args[0]))
 
@@ -1654,8 +1659,11 @@ func (f flowCommands) resume(cmd *cobra.Command, flag string, many *manyResume, 
 		})
 	}
 
-	return f.withClient(cmd, flag, func(client Steering) error {
-		return many.resumeMany(cmd.OutOrStdout(), cmd.ErrOrStderr(), client, many.picked)
+	return f.withConfig(cmd, flag, func(client Steering, cfg config.Config, opts flow.Options) error {
+		resumed, err := many.resumeMany(cmd.OutOrStdout(), cmd.ErrOrStderr(), client, many.picked)
+		f.sayRoundLimits(cmd.ErrOrStderr(), cfg, opts, resumed...)
+
+		return err
 	})
 }
 
@@ -1666,21 +1674,21 @@ const forkLong = "Start a new run of an item from a step of a run that ended, wi
 	"The run uses the workflow file that the source run pinned. A fork takes a fresh claim on the item, and refuses an item that has an open run: run beehest cancel first.\n" +
 	"The new run waits in the queue. Run beehest run for the item next: it continues the new run."
 
-// forkRun starts the fork that the flags ask for and prints the id of the new run. varsFile is empty when the owner gave no --vars.
-func forkRun(out io.Writer, client Steering, run, step, varsFile string) error {
+// forkRun starts the fork that the flags ask for and prints the id of the new run, which it returns. varsFile is empty when the owner gave no --vars.
+func forkRun(out io.Writer, client Steering, run, step, varsFile string) (string, error) {
 	vars, err := readForkVars(varsFile)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	id, err := client.Fork(flow.ForkRequest{Run: run, Step: step, Vars: vars})
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	_, err = fmt.Fprintf(out, "Forked %s from %s as %s. Run %s to continue it.\n", run, step, id, client.RunCommand(id))
 
-	return err
+	return id, err
 }
 
 // readForkVars reads and decodes the vars file of a fork. An empty name holds no vars.
@@ -1697,6 +1705,18 @@ func readForkVars(path string) (map[string]any, error) {
 	return flow.ParseForkVars(text)
 }
 
+// fork forks the run. A new run of a round item gets the login warnings.
+func (f flowCommands) fork(cmd *cobra.Command, flag, run, step, varsFile string) error {
+	return f.withConfig(cmd, flag, func(client Steering, cfg config.Config, opts flow.Options) error {
+		id, err := forkRun(cmd.OutOrStdout(), client, run, step, varsFile)
+		if flow.IsRoundRun(id) {
+			f.sayStartLimits(f.ctx, cmd.ErrOrStderr(), cfg, opts)
+		}
+
+		return err
+	})
+}
+
 func (f flowCommands) forkCommand() *cobra.Command {
 	var flag, step, varsFile string
 
@@ -1706,7 +1726,7 @@ func (f flowCommands) forkCommand() *cobra.Command {
 		Long:  forkLong,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return f.withClient(cmd, flag, func(client Steering) error { return forkRun(cmd.OutOrStdout(), client, args[0], step, varsFile) })
+			return f.fork(cmd, flag, args[0], step, varsFile)
 		},
 	}
 	addConfigFlag(command, &flag)

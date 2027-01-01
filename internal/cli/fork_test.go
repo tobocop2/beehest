@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,7 +20,7 @@ func (s *fakeSteering) Fork(req flow.ForkRequest) (string, error) {
 		return "", s.forkErr
 	}
 
-	return "item-12-r2", s.err
+	return cmp.Or(s.forked, "item-12-r2"), s.err
 }
 
 func varsFile(t *testing.T, text string) string {
