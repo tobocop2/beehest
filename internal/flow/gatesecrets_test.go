@@ -178,20 +178,20 @@ func TestGateSecrets_ASecretInTheLogOfAGreenHostGateDoesNotReachTheRecord(t *tes
 
 	end := plantedAWS[len(plantedAWS)-18:]
 
-	for name, output := range map[string]string{
-		"on one long line":      "key " + plantedAWS + strings.Repeat(" pad", 500),
-		"across the cut of log": end + " after",
+	for name, test := range map[string]struct{ output, kept string }{
+		"on one long line":      {output: "key " + plantedAWS + strings.Repeat(" pad", 500), kept: "key [redacted] pad"},
+		"across the cut of log": {output: end + " after", kept: "[redacted] after"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			h := newHarness(t)
 			withRunSecrets(h)
-			h.gate.results = []GateResult{greenHostResult(t, output+"\nbeehest-gate-step gate rc=0\n")}
+			h.gate.results = []GateResult{greenHostResult(t, test.output+"\nbeehest-gate-step command rc=0\n")}
 
 			raw := gateRecords(t, h, "def main(item):\n    gate(name = \"g\")\n")
 
-			assert.Contains(t, raw, "[redacted]")
+			assert.Contains(t, raw, test.kept)
 			assert.NotContains(t, raw, end)
 		})
 	}
