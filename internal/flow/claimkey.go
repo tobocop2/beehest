@@ -24,7 +24,7 @@ func (in ItemInput) claimKey(run string) string {
 	return cmp.Or(in.ClaimKey, rand.Text()) + "/" + run
 }
 
-// forkKey names the take of the claim by a fork into the run with this id from the state folder dir. A fork that stopped after its take made no run, so the same command gets the same id and the same key, and takes its own claim again.
+// forkKey names the take of the claim by a fork into the run with this id from the state folder dir. A fork that stopped after its take made no run, so the next fork of the same run from the same folder gets the same id and the same key, and takes that claim again.
 func (in ItemInput) forkKey(run, dir string) string {
 	return strings.Join([]string{cmp.Or(in.ClaimKey, rand.Text()), "fork", stateIDOf(dir), run}, "/")
 }
