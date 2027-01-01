@@ -185,6 +185,7 @@ func TestRun_AClaimThatIsLostDuringTheWaitForAnAgentEndsTheRunWithThatError(t *t
 	require.ErrorIs(t, receive(t, rig.done).err, errClaimLost)
 	assert.Empty(t, rig.h.life.releasedBy())
 	assert.True(t, alive(rig.pid), "the run does not wait for the agent without its claim")
+	assert.Nil(t, shownHeld(t, rig.client), "an ended run holds no item")
 	stopAgent(t, rig.pid)
 }
 
@@ -278,6 +279,10 @@ func TestStatus_AnAgentThatKeepsItsItemAndCannotBeReadIsAnError(t *testing.T) {
 	require.ErrorContains(t, err, "read the agent process file")
 
 	rig.client.dir = path
+
+	// The note of an earlier wait stays on a run that is resumed, and its item can have another agent then.
+	require.NoError(t, dbos.SetWorkflowAttributes(rig.engine.ctx, testRun, map[string]any{awaitedAttribute: rig.pid + 1}, dbos.WithMergeAttributes()))
+	assert.Nil(t, shownHeld(t, rig.client), "only the noted process holds the item")
 
 	require.NoError(t, dbos.SetWorkflowAttributes(rig.engine.ctx, testRun, map[string]any{awaitedAttribute: "no number"}, dbos.WithMergeAttributes()))
 	_, err = rig.client.Status()
