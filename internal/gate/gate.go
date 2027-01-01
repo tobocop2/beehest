@@ -958,7 +958,7 @@ func cloneWords(src jobSource, head, clone string, program bool) []string {
 
 	if program {
 		from = `gpsrc clone --template="$gpempty" `
-		words = append(words, `mkdir gpempty && gpempty="$PWD/gpempty"`)
+		words = append(words, `mkdir gpempty && gpempty=`+model.ShellQuote(clone+"/gpempty"))
 	}
 
 	words = append(words, from+src.copyFlag()+"-- "+model.ShellQuote(src.from)+" tree", "cd tree")
