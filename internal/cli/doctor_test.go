@@ -149,11 +149,13 @@ func TestDoctor_PrintsEachFindingAndFailsOnlyForACheckThatFailed(t *testing.T) {
 		}}
 	}
 
-	code, out := runDoctor(t, m, finds(skipped, readiness.Finding{Name: "git in the sandbox of p"}), m.env())
+	unread := readiness.Finding{Name: "sandbox_read of p", Err: fmt.Errorf("%w: one.txt", readiness.ErrUnread)}
+	code, out := runDoctor(t, m, finds(skipped, readiness.Finding{Name: "git in the sandbox of p"}, unread), m.env())
 
 	assert.Equal(t, 0, code, out)
 	assert.Contains(t, out, "skip programs of the gate of p on b\n     beehest cannot check this here: no way\n")
 	assert.Contains(t, out, "ok   git in the sandbox of p\n")
+	assert.Contains(t, out, "WARN sandbox_read of p\n     the agent cannot read the path: one.txt\n")
 
 	code, out = runDoctor(t, m, finds(readiness.Finding{Name: "programs", Err: fmt.Errorf("%w: yq", readiness.ErrMissing)}), m.env())
 

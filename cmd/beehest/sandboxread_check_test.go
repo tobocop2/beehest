@@ -1,0 +1,135 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/readiness"
+)
+
+// readCase is a config of one sandboxed project on a runner whose CLI makes its own sandbox, with the home folder and the state folder of the case.
+func readCase(t *testing.T, adapter agent.Adapter) (agents, config.Config, string) {
+	t.Helper()
+
+	home, state := t.TempDir(), t.TempDir()
+	table := adapters{
+		agents: map[model.Agent]agentAdapter{"own": {build: func() agent.Adapter { return adapter }}},
+		state:  func() (string, error) { return state, nil },
+	}
+	cfg := config.Config{
+		Projects: map[string]config.Project{"p": sandboxedProject(model.SandboxOn, config.LocalHost)["p"], "off": sandboxedProject(model.SandboxOff, config.LocalHost)["p"]},
+		Runners:  []model.Runner{{Name: "a", Agent: "own", ConfigDir: filepath.Join(home, "login")}},
+	}
+
+	steps := table.stepsOf(cfg, nil)
+	steps.home = func() (string, error) { return home, nil }
+
+	return steps, cfg, state
+}
+
+// listing returns the config with the sandbox_read paths in both projects.
+func listing(steps agents, cfg config.Config, paths ...string) (agents, config.Config) {
+	for name, project := range cfg.Projects {
+		project.SandboxRead = paths
+		cfg.Projects[name] = project
+	}
+
+	steps.projects = cfg.Projects
+
+	return steps, cfg
+}
+
+func TestSandboxRead_TheCheckAndTheDoctorWarnOfEachPathThatTheAgentCannotRead(t *testing.T) {
+	t.Parallel()
+
+	steps, cfg, _ := readCase(t, ownAdapter{})
+	folder := t.TempDir()
+	file, absent := filepath.Join(folder, "one.txt"), filepath.Join(folder, "absent")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	steps, cfg = listing(steps, cfg, folder, file, absent)
+	home, err := steps.home()
+	require.NoError(t, err)
+
+	refused, unread := steps.readReport(cfg, home)
+
+	assert.Empty(t, refused)
+	require.Len(t, unread, 2, "the project with the sandbox off has no line, and the folder has none")
+	assert.Contains(t, unread[0], "project p: sandbox_read lists the file "+file)
+	assert.Contains(t, unread[0], "list its folder "+folder)
+	assert.Contains(t, unread[1], "sandbox_read lists "+absent+", which beehest cannot find")
+
+	found := steps.doctorRead("p", cfg.Runners[0])
+	require.Len(t, found, 2)
+	assert.Equal(t, "sandbox_read of p for the agent own", found[0].Name)
+
+	for i, finding := range found {
+		require.ErrorIs(t, finding.Err, readiness.ErrUnread)
+		assert.False(t, finding.Stops())
+		assert.Equal(t, unread[i], "project p: "+strings.TrimPrefix(finding.Err.Error(), readiness.ErrUnread.Error()+": "), "the check and the doctor say the same")
+	}
+}
+
+func TestSandboxRead_AnAgentThatBeehestConfinesGetsNoWarning(t *testing.T) {
+	t.Parallel()
+
+	steps, cfg, _ := readCase(t, launchingAdapter{})
+	steps, cfg = listing(steps, cfg, filepath.Join(t.TempDir(), "absent"))
+
+	refused, unread := steps.readReport(cfg, t.TempDir())
+
+	assert.Empty(t, refused)
+	assert.Empty(t, unread)
+	assert.Empty(t, steps.doctorRead("p", cfg.Runners[0]))
+}
+
+func TestSandboxRead_TheCheckRefusesThePathsThatStopAStep(t *testing.T) {
+	t.Parallel()
+
+	steps, cfg, state := readCase(t, ownAdapter{})
+	home, err := steps.home()
+	require.NoError(t, err)
+	require.NoError(t, os.Mkdir(filepath.Join(home, ".ssh"), 0o700))
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(filepath.Join(home, ".ssh"), link))
+
+	for bad, want := range map[string]string{state: "where a step writes", link: "overlaps the credential path"} {
+		listed, listedCfg := listing(steps, cfg, bad)
+
+		refused, unread := listed.readReport(listedCfg, home)
+
+		require.Len(t, refused, 1, bad)
+		require.ErrorContains(t, refused[0], "project p: The project lists the sandbox_read path "+bad)
+		require.ErrorContains(t, refused[0], want)
+		assert.Empty(t, unread)
+		require.ErrorContains(t, listed.gitIn(t.Context(), "p", listedCfg.Runners[0], t.TempDir()), want, "the doctor says the same")
+	}
+}
+
+func TestSandboxRead_TheCheckOfTheBuildReadsTheConfigAndNeedsAHomeFolder(t *testing.T) {
+	table := adapters{
+		agents: map[model.Agent]agentAdapter{"own": {build: func() agent.Adapter { return ownAdapter{} }}},
+		state:  func() (string, error) { return "", errors.New("no state folder") },
+	}
+	_, cfg, _ := readCase(t, ownAdapter{})
+	_, cfg = listing(agents{}, cfg, "~/absent")
+
+	t.Setenv("HOME", t.TempDir())
+	refused, unread := sandboxRead(table, nil)(cfg)
+	assert.Empty(t, refused)
+	assert.Len(t, unread, 1)
+
+	t.Setenv("HOME", "")
+	refused, unread = sandboxRead(table, nil)(cfg)
+	assert.Empty(t, refused)
+	assert.Empty(t, unread)
+	assert.Empty(t, table.stepsOf(cfg, nil).doctorRead("p", cfg.Runners[0]))
+}

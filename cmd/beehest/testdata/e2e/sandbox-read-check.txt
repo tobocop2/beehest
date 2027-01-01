@@ -1,0 +1,41 @@
+# beehest check config and doctor judge the sandbox_read paths of a project on this machine. A path that the agent cannot read is a warning that names the
+# path and the next step, and a path that stops each step is a problem.
+isolate
+env HOME=$WORK/home
+env BEEHEST_CONFIG=$WORK/conf
+
+exec beehestreal check config
+stderr -count=2 '^warning: project p: sandbox_read lists '
+stderr 'lists the file '$WORK'/home/single/one\.txt\. .* list its folder '$WORK'/home/single\.'
+stderr 'lists '$WORK'/home/absent, which beehest cannot find on this machine'
+! stderr 'home/my sdk'
+
+exec sh -c 'beehestreal doctor || true'
+stdout -count=2 '^WARN sandbox_read of p for the agent claude$'
+stdout 'lists the file '$WORK'/home/single/one\.txt\.'
+
+# The folder of the clones is a place where a step writes.
+replace conf/projects/p.star '~/absent' '~/.local'
+exitcode 2 beehestreal check config
+stderr 'project p: The project lists the sandbox_read path '$WORK'/home/\.local, which is or holds .*, where a step writes'
+! stderr 'warning:'
+exec sh -c 'beehestreal doctor || true'
+stdout 'sandbox_read path '$WORK'/home/\.local, which is or holds .*, where a step writes'
+
+-- home/my sdk/a.txt --
+a
+-- home/single/one.txt --
+one
+-- home/.local/bin/tool --
+tool
+-- conf/runners.star --
+runner(name = "c", agent = "claude")
+-- conf/projects/p.star --
+project(
+    repo         = "o/r",
+    base_branch  = "main",
+    gate         = "true",
+    test_report  = "r/*.xml",
+    sandbox      = "on",
+    sandbox_read = ["~/my sdk", "~/single/one.txt", "~/absent"],
+)
