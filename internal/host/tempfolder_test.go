@@ -234,7 +234,7 @@ func TestUnitDiskScript_DashKeepsANameWithLettersOutsideASCII(t *testing.T) {
 		t.Skip("no dash on this machine")
 	}
 
-	temp := filepath.Join(t.TempDir(), "t-ü ÿ")
+	temp := filepath.Join(t.TempDir(), "t-ü ÿ Á-€-Ł")
 	require.NoError(t, os.Mkdir(temp, 0o700))
 
 	script := `df() { [ "$2" = -i ] || printf '%s\n' "$4"; }; systemctl() { ` + managerSays("TMPDIR=$'"+temp+"'") + `; }; ` + host.UnitDiskScript
