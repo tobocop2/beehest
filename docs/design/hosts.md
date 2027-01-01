@@ -538,8 +538,8 @@ Only the `skypilot` provider starts a machine, so only it has a size. The `ssh` 
 - The first gate that is placed on the cluster starts the host. It takes the count of the gates that already wait or run on the cluster in the gate queue (`slots:gate:<count>`, the partition of the cluster). The count covers every project that shares the cluster. No second counter exists.
 - The start is a recorded step of the gate (`gate:host`). A replay reads the record and starts no second host.
 - A gate makes one read of the state of its host, with no lock. A host that is not absent starts nothing, and the gate takes no lock and waits for none. The read is one more call to the provider for each gate. Each provider reads these commands:
-  - `skypilot`: `sky status -r -o json <cluster>`. If the cluster is listed, it then runs `test -e .beehest/draining` and `df -P -k .` on the head node over ssh.
-  - `ssh`: `pwd -P` for the login folder unless `work_root` is an absolute path, `test -d <work root>` when `work_root` is set, then `df -P -k <work root>` and `test -e <work root>/.beehest/drain`.
+  - `skypilot`: `sky status -r -o json <cluster>`. If the cluster is listed, it then runs a `sh` script that asks whether `.beehest/draining` exists, and `df -P -k .`, on the head node over ssh.
+  - `ssh`: `pwd -P` for the login folder unless `work_root` is an absolute path, `test -d <work root>` when `work_root` is set, then `df -P -k <work root>`, and a `sh` script that reads `<work root>/.beehest/drain`.
   - `slurm`: `sinfo -h -N -o %T` and `df -P -k .` on the head node.
 - Only a host that is absent makes the gate take the placement lock of the engine and read the state a second time. If the host is still absent, the gate starts it. Two gates that are placed at once start one host, because the second gate finds the host up on its second read. The cost: while a slow start runs (`sky launch` can take minutes), the placement of every other gate of the engine waits for it.
 - A read of the state that fails ends the gate with the error `ErrDiskRead`, which is not retried. The refusal of the job at its submit gives the same error.
