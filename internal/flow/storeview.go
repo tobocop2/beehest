@@ -188,6 +188,35 @@ func (v storeView) settled(rows []dbos.WorkflowStatus) ([]dbos.WorkflowStatus, e
 	return out, nil
 }
 
+// underMove reports whether a live mover has canceled the run of raw, a row as the store holds it, and not yet rewound it.
+// A run that is open again is not under a move, and neither is one that ended.
+func (v storeView) underMove(raw dbos.WorkflowStatus) (bool, error) {
+	if closedRead(raw).Status != dbos.WorkflowStatusCancelled {
+		return false, nil
+	}
+
+	read, err := v.settled([]dbos.WorkflowStatus{raw})
+	if err != nil {
+		return false, err
+	}
+
+	_, marked := moveMarkOf(read[0])
+
+	return marked && !(run{Status: read[0]}).terminal(), nil
+}
+
+// allUnderMove reports whether a live mover holds each of ids in rows. A call can name one run twice, so each id looks for its row.
+func (v storeView) allUnderMove(rows []dbos.WorkflowStatus, ids []string) (bool, error) {
+	for _, id := range ids {
+		moving, err := v.underMove(rowWithID(rows, id))
+		if err != nil || !moving {
+			return false, err
+		}
+	}
+
+	return true, nil
+}
+
 // moving reads a canceled row with a mark. A held move.lock means the mover lives, and the row reads as the run that the rewind makes of it.
 // A free lock means the mover ended or died: the view reads the row again under the lock, so a finished move shows its open row and a dead mover shows the cancel.
 func (v storeView) moving(row dbos.WorkflowStatus, mark moveMark) (dbos.WorkflowStatus, error) {
