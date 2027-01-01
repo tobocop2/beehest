@@ -336,7 +336,7 @@ def finish(item):
 		"an undo": {`    write(name = "a", run = ["make"], undo = ["drop"])
     fail("broke")
 `, testRun, 1},
-		"an item run, which has no finish": {`    gather(spawn(items = ["21"], entry = "w").runs)
+		"an item run, which has no finish": {`    gather(spawn(items = ["21"], entry = "w").runs, fail = "raise")
 
 def w(item):
     fail("broke")
