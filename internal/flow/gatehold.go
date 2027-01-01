@@ -257,13 +257,7 @@ func (e *Engine) reopenJob(ctx dbos.Context, job, queue string) error {
 
 // rewindJob opens the canceled job on queue and on the build of this engine, in a recorded step of the run of ctx. The job keeps each step that it recorded.
 func (e *Engine) rewindJob(ctx dbos.Context, job, queue string) error {
-	steps, err := dbos.GetWorkflowSteps(e.ctx, job)
-	if err == nil {
-		_, err = dbos.RewindWorkflow[ExclusiveOutput](ctx, job, dbos.WithRewindStartStep(uint(stepsEnd(steps))), dbos.WithRewindQueue(queue),
-			dbos.WithRewindApplicationVersion(e.version))
-	}
-
-	err = ownedGate(err)
+	err := ownedGate(e.rewindAtEnd(ctx, job, queue))
 	if err == nil || errors.Is(err, errGateLeft) {
 		return err
 	}
@@ -278,6 +272,19 @@ func (e *Engine) rewindJob(ctx dbos.Context, job, queue string) error {
 	}
 
 	return failed("reopen the canceled job "+job, err)
+}
+
+// rewindAtEnd rewinds the job after its last recorded step, onto queue and the build of this engine.
+func (e *Engine) rewindAtEnd(ctx dbos.Context, job, queue string) error {
+	steps, err := dbos.GetWorkflowSteps(e.ctx, job)
+	if err != nil {
+		return err //nolint:wrapcheck // rewindJob names the job
+	}
+
+	_, err = dbos.RewindWorkflow[ExclusiveOutput](ctx, job, dbos.WithRewindStartStep(uint(stepsEnd(steps))), dbos.WithRewindQueue(queue),
+		dbos.WithRewindApplicationVersion(e.version))
+
+	return err //nolint:wrapcheck // rewindJob names the job
 }
 
 // openHere reports whether the store holds the job as not canceled and on the build of this engine. A read that fails says no.
