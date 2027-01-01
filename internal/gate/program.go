@@ -39,7 +39,7 @@ func programGit(local bool) string {
 
 // gitAllowed is the whole environment of a git call of the job: no system or global config file, an empty XDG_CONFIG_HOME (gpempty, so no
 // attributes or ignore file of the user), no replace refs and no prompt on a terminal.
-const gitAllowed = `PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null XDG_CONFIG_HOME="$gpempty" ` +
+const gitAllowed = `PATH="$PATH" HOME="$HOME" TMPDIR=` + model.TempExpr + ` GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null XDG_CONFIG_HOME="$gpempty" ` +
 	`GIT_NO_REPLACE_OBJECTS=1 GIT_TERMINAL_PROMPT=0`
 
 // gitWord is the one constructor of a git call in the words of a job. A job with a gate program calls gpgit (see programGit); a job with none
@@ -54,28 +54,32 @@ func gitWord(program bool, args string) string {
 
 // programShell defines the shell functions of the gate program. Git reads the private repository of the snapshot through gpgit (see programGit).
 // The snapshot folder only feeds the overlay: the final compare never reads it. It reads the values that the job kept
-// in shell variables (a path, a mode and a digest or a link target for each listed file). The final compare uses no git word and no tool through
-// the PATH: it reads the digest, the execute bit and the kind of each file.
+// in shell variables (a path, a mode and a digest of the content or of the link target for each listed file). The final compare uses no git word
+// and no tool through the PATH: it reads the digest, the execute bit and the kind of each file.
+//
+// The snapshot folder and the link targets are in no shell variable, because dash 0.5.13 in the C locale can change a value with letters outside
+// ASCII. For that reason snapMark stands for the snapshot folder, which programOf writes as one literal word.
 const programShell = `{
 gpfail() { echo "` + programMarker + ` $*"; return 1; }
 gphash() { set -- $("$gpshasum" $gpshaarg "$1"); printf %s "$1"; }
+gplink() { set -- $("$gpreadlink" -n -- "$1" | "$gpshasum" $gpshaarg); printf %s "$1"; }
 gpsnapshot() {
-	mkdir -p "$gpsnap/files" && : > "$gpsnap/manifest" || return 1
-	gpgit init -q --bare --template="$gpempty" "$gpsnap/repo.git" || return 1
-	gpgit -C "$gpsnap/repo.git" fetch -q --no-tags -- "$PWD" "$gpsha" || gpsrc -C "$gpsnap/repo.git" fetch -q --no-tags -- "$gpurl" "$gpsha" || return 1
-	[ "$(gpgit -C "$gpsnap/repo.git" rev-parse --verify -q "$gpsha^{commit}")" = "$gpsha" ] || return 1
-	gpgit -C "$gpsnap/repo.git" ls-tree -r "$gpsha" -- $gppaths > "$gpsnap/tree.txt" || return 1
+	mkdir -p @snap@/files && : > @snap@/manifest || return 1
+	gpgit init -q --bare --template="$gpempty" @snap@/repo.git || return 1
+	gpgit -C @snap@/repo.git fetch -q --no-tags -- "$PWD" "$gpsha" || gpsrc -C @snap@/repo.git fetch -q --no-tags -- "$gpurl" "$gpsha" || return 1
+	[ "$(gpgit -C @snap@/repo.git rev-parse --verify -q "$gpsha^{commit}")" = "$gpsha" ] || return 1
+	gpgit -C @snap@/repo.git ls-tree -r "$gpsha" -- $gppaths > @snap@/tree.txt || return 1
 	gpwant=
 	while IFS= read -r line; do
 		meta=${line%%"$gptab"*}; path=${line#*"$gptab"}
 		case $path in \"*) return 1 ;; esac
 		set -- $meta
 		[ "$2" = blob ] || return 1
-		mkdir -p "$(dirname -- "$gpsnap/files/$path")" && gpgit -C "$gpsnap/repo.git" cat-file blob "$3" > "$gpsnap/files/$path" || return 1
-		case $1 in 120000) sum=$(cat -- "$gpsnap/files/$path") ;; *) sum=$(gphash "$gpsnap/files/$path") ;; esac
+		mkdir -p "$(dirname -- @snap@"/files/$path")" && gpgit -C @snap@/repo.git cat-file blob "$3" > @snap@"/files/$path" || return 1
+		sum=$(gphash @snap@"/files/$path")
 		gpwant="${gpwant}${gpwant:+$gpnl}$1$gptab$path$gptab$sum"
-		printf '%s\t%s\n' "$1" "$path" >> "$gpsnap/manifest"
-	done < "$gpsnap/tree.txt"
+		printf '%s\t%s\n' "$1" "$path" >> @snap@/manifest
+	done < @snap@/tree.txt
 	gpwantlist=$(printf '%s\n' "$gpwant" | while IFS="$gptab" read -r m p s; do printf '%s\n' "$p"; done | LC_ALL=C "$gpsort")
 }
 gprefuse() {
@@ -88,11 +92,11 @@ gprestore() {
 	while IFS="$gptab" read -r mode path; do
 		mkdir -p -- "$(dirname -- "$path")" || return 1
 		case $mode in
-		120000) ln -s -- "$(cat -- "$gpsnap/files/$path")" "$path" ;;
-		100755) cp -- "$gpsnap/files/$path" "$path" && chmod 755 "./$path" ;;
-		*) cp -- "$gpsnap/files/$path" "$path" && chmod 644 "./$path" ;;
+		120000) set -- "$(cat -- @snap@"/files/$path"; printf x)" && ln -s -- "${1%x}" "$path" ;;
+		100755) cp -- @snap@"/files/$path" "$path" && chmod 755 "./$path" ;;
+		*) cp -- @snap@"/files/$path" "$path" && chmod 644 "./$path" ;;
 		esac || return 1
-	done < "$gpsnap/manifest"
+	done < @snap@/manifest
 }
 gpmode() {
 	has=0; [ -n "$("$gpfind" -P "$2" -maxdepth 0 -perm -100)" ] && has=1
@@ -101,7 +105,7 @@ gpmode() {
 }
 gpentry() {
 	case $1 in
-	120000) [ -L "$2" ] && [ "$("$gpreadlink" -- "$2")" = "$3" ] ;;
+	120000) [ -L "$2" ] && [ "$(gplink "$2")" = "$3" ] ;;
 	*) [ -f "$2" ] && [ ! -L "$2" ] && [ "$(gphash "$2")" = "$3" ] && gpmode "$1" "$2" ;;
 	esac
 }
@@ -128,14 +132,21 @@ gpcompare() {
 }
 }`
 
+// snapMark is the place of the snapshot folder in programShell.
+const snapMark = "@snap@"
+
+// programOf is programShell for the clone folder of one job.
+func programOf(clone string) string {
+	return strings.ReplaceAll(programShell, snapMark, model.ShellQuote(clone+"/snap"))
+}
+
 // programBefore are the words after the checkout and before any head command: the values of the gate program, the functions, the snapshot of the
 // listed paths at the base commit, the refusal of a head that changed them, the overlay that puts the base files in the copy, and the deletion of the snapshot.
 func programBefore(project model.Project, cloneURL, clone, baseSHA string) []string {
-	snap := model.ShellQuote(clone + "/snap")
 	words := []string{
-		"gpsnap=" + snap + "; gpsha=" + model.ShellQuote(baseSHA) + "; gpurl=" + model.ShellQuote(cloneURL) +
+		"gpurl=" + model.ShellQuote(cloneURL) + "; gpsha=" + model.ShellQuote(baseSHA) +
 			"; gppaths=" + model.ShellQuote(strings.Join(project.GateProgram, " ")) + `; gptab=$(printf '\t'); gpnl=$(printf '\nx'); gpnl=${gpnl%x}`,
-		programShell,
+		programOf(clone),
 		`{ gpsnapshot || gpfail "the base commit ` + baseSHA + ` cannot be read, so the gate program cannot be copied from it"; }`,
 		`gprefuse`,
 	}

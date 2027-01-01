@@ -128,7 +128,7 @@ func TestReadLoad_ARunDatedAfterTheClockOfTheHostSaysSo(t *testing.T) {
 	}{
 		"an end after now":  {fmt.Sprintf("%d %d 0", later-60, later), true},
 		"a start after now": {strconv.FormatInt(later, 10), true},
-		"an end before now": {"100 200 0", false},
+		"an end before now": {"1000000100 1000000200 0", false},
 	} {
 		tools := newCleanupTools(t)
 		tools.record(t, tc.record+"\n")
@@ -247,7 +247,7 @@ func TestReadLoad_TheAgeOfTheCleanupIsThatOfTheClockOfTheHost(t *testing.T) {
 	}{
 		"a minute ago":     {fmt.Sprintf("%d %d 3", now-90, now-60), model.Cleanup{State: model.CleanupEnded, Recent: true, Started: time.Unix(now-90, 0).UTC(), Ended: time.Unix(now-60, 0).UTC(), Exit: 3}},
 		"three days ago":   {fmt.Sprintf("%d %d 0", now-259260, now-259200), model.Cleanup{State: model.CleanupEnded, Started: time.Unix(now-259260, 0).UTC(), Ended: time.Unix(now-259200, 0).UTC()}},
-		"no plain numbers": {fmt.Sprintf(`%d \nbeehest-load 0`, now-259260), model.Cleanup{}},
+		"no plain numbers": {fmt.Sprintf(`%d \nbeehest-load 0`, now-259260), model.Cleanup{State: model.CleanupUnreadable}},
 	} {
 		tools := newCleanupTools(t)
 		tools.record(t, tc.record+"\n")
@@ -268,7 +268,7 @@ func TestReadLoad_WithNoRuntimeVariableTheFolderIsThatOfTheUserID(t *testing.T) 
 	}
 
 	tools := newCleanupTools(t)
-	tools.record(t, "100 200 0\n")
+	tools.record(t, "1000000100 1000000200 0\n")
 	writeFake(t, tools.folder, "id", "echo ../.."+tools.runtime)
 
 	runner := tools.runner()

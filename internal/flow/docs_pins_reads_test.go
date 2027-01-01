@@ -143,6 +143,9 @@ func readPins() []docPin {
 		{"builtin round_pass", "For a project with a writer entry in credentials, the first pass fails on a base branch that does not require a pull request and the statuses beehest/gate and beehest/review.", []string{
 			"TestRoundPass_TheFirstPassRefusesABaseThatLacksARuleAndTheAdviceStartsTheRound", "TestRoundWrites_BaseRulesAreThoseOfAProjectWithCredentialsOnly",
 		}},
+		{"builtin round_pass", "The first pass also fails on a base branch that does not accept a merge commit.", []string{
+			"TestRoundPass_TheFirstPassRefusesABaseThatLacksARuleAndTheAdviceStartsTheRound", "TestRoundWrites_ABaseThatAcceptsNoMergeCommitIsRefusedWithTheRuleAndTheFix",
+		}},
 		{"builtin stream", "The call waits up to the timeout for a new entry.", []string{"TestAcceptance853_WithNoNewEntryTheStepWaitsTheTimeoutAndReturnsNothingWhileTheChildWorks"}},
 		{"keyword item_create.operator", "true marks the item as one that only the operator resolves.", []string{
 			"TestExampleFiling_AParkedFindingIsFiledOnceWithTheKeyOfItsIdTheTemplateHowItWasFoundAndNoAssignee", "TestCreate_FilesTheOperatorFlagAsTheOperatorLabelBesideTheSeverity",

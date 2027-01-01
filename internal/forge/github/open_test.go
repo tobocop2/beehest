@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -175,7 +176,7 @@ func TestCreatePR_ARepositoryWithoutTheLabelGetsItBeforeThePullRequest(t *testin
 	t.Parallel()
 
 	run := &proctest.Scripted{}
-	run.Plan(toJSON(t, []fields{{"name": "made-by-beehest-old"}}), "label", "list")
+	run.Plan("", "label", "list")
 	run.Plan("", "label", "create")
 	run.Plan(prAddress, "pr", "create")
 	f := newForge(t, repo, run)
@@ -206,11 +207,89 @@ func TestCreatePR_AFailedLabelStepOpensNoPullRequest(t *testing.T) {
 	assert.Len(t, odd.Calls, 1)
 
 	createDown := &proctest.Scripted{}
-	createDown.Plan("[]", "label", "list")
+	createDown.Plan("", "label", "list")
 	_, err = newForge(t, repo, createDown).CreatePR(context.Background(), req)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `cannot create the label "made-by-beehest"`)
-	assert.Len(t, createDown.Calls, 2)
+	assert.Len(t, createDown.Calls, 3, "the list is read again after a failed create")
+}
+
+func TestCreatePR_ASimilarLabelIsNotTheLabel(t *testing.T) {
+	t.Parallel()
+
+	run := &proctest.Scripted{}
+	run.Plan(toJSON(t, []fields{{"name": "made-by-beehest-old"}}), "label", "list")
+	run.Plan("", "label", "create")
+	run.Plan(prAddress, "pr", "create")
+
+	_, err := newForge(t, repo, run).CreatePR(context.Background(), model.NewPull{Head: "bb-1", Base: "round-1", Label: "made-by-beehest"})
+	require.NoError(t, err)
+	assert.True(t, run.Called("label", "create", "made-by-beehest"))
+}
+
+// sharedLabels is the gh of a repository that two runs use at once. As gh does, it prints nothing for a search with no match, and refuses to create a label
+// that exists. The first list of each run waits for that of the other, so both find no label and both create it.
+type sharedLabels struct {
+	mu      sync.Mutex
+	arrived sync.WaitGroup
+	lists   int
+	creates int
+	made    bool
+}
+
+func (s *sharedLabels) Run(_ context.Context, args []string) model.CommandResult {
+	switch {
+	case args[0] == "pr":
+		return model.CommandResult{Stdout: prAddress}
+	case args[1] == "list":
+		s.mu.Lock()
+		s.lists++
+		first, made := s.lists <= 2, s.made
+		s.mu.Unlock()
+
+		if first {
+			s.arrived.Done()
+			s.arrived.Wait()
+		}
+
+		if !made {
+			return model.CommandResult{}
+		}
+
+		return model.CommandResult{Stdout: `[{"name":"made-by-beehest"}]`}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.creates++
+	if s.made {
+		return model.CommandResult{ExitCode: 1, Stderr: "label already exists"}
+	}
+
+	s.made = true
+
+	return model.CommandResult{}
+}
+
+func TestCreatePR_TwoRunsThatCreateTheLabelAtOnceBothOpenTheirPullRequest(t *testing.T) {
+	t.Parallel()
+
+	gh := &sharedLabels{}
+	gh.arrived.Add(2)
+	f := newForge(t, repo, gh)
+	errs := make(chan error, 2)
+
+	for _, head := range []string{"bb-1", "bb-2"} {
+		go func() {
+			_, err := f.CreatePR(context.Background(), model.NewPull{Head: head, Base: "main", Label: "made-by-beehest"})
+			errs <- err
+		}()
+	}
+
+	require.NoError(t, <-errs)
+	require.NoError(t, <-errs)
+	assert.Equal(t, 2, gh.creates, "both runs found no label and created it")
 }
 
 func TestClosePR_ClosesWithTheCommentAsOneArgument(t *testing.T) {

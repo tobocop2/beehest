@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -102,10 +103,11 @@ func stopScope(ctx context.Context, unit string) string {
 	return ""
 }
 
-// commandEnv returns the environment of the command: the one of envOf without the SSH agent, its temporary folder, and for a command call the git variables
-// of the engine.
+// commandEnv returns the environment of the command: the one of envOf without the SSH agent, its temporary folder under each name that a shell uses, and for a
+// command call the git variables of the engine.
 func (g Sandbox) commandEnv(ctx context.Context, project config.Project, env []string, tmp string, git gitexec.Runner) []string {
-	run := append(g.Policy.WithoutSocket(g.envOf(project, env)), "TMPDIR="+tmp)
+	// zsh keeps a here-document in a file that TMPPREFIX names, in /tmp unless it is set.
+	run := append(g.Policy.WithoutSocket(g.envOf(project, env)), "TMPDIR="+tmp, "TMPPREFIX="+filepath.Join(tmp, "zsh"))
 	if g.ownGit {
 		run = append(run, gitVariables(g.Policy.GitIdentity(ctx, git))...)
 	}

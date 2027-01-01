@@ -31,13 +31,14 @@ const (
 	AbilityThreadResolve Ability = "resolving review threads"
 	AbilityTags          Ability = "labels and milestones"
 	AbilityRuns          Ability = "workflow runs"
+	AbilityHolders       Ability = "setting the reviews of strangers aside"
 )
 
 // Abilities returns every ability, in the order of the list above.
 func Abilities() []Ability {
 	return []Ability{
 		AbilityStatuses, AbilityOpener, AbilityStacks, AbilitySyncer, AbilityAssignees, AbilityAssociation, AbilityReadyMarks,
-		AbilityQueue, AbilityAncestry, AbilityTrees, AbilityLogs, AbilityAlerts, AbilityReviews, AbilityMerged, AbilityThreadResolve, AbilityTags, AbilityRuns,
+		AbilityQueue, AbilityAncestry, AbilityTrees, AbilityLogs, AbilityAlerts, AbilityReviews, AbilityMerged, AbilityThreadResolve, AbilityTags, AbilityRuns, AbilityHolders,
 	}
 }
 
@@ -89,6 +90,12 @@ type Runs interface {
 	ActiveWorkflows(ctx context.Context) (int, error)
 }
 
+// HolderReads is the optional side of a forge that knows how each reviewer stands to the repository, so that its reads can set the reviews and the threads of strangers aside.
+// MergeHolders returns the setting that OpenChangeRequests, ReviewThreads, UnresolvedThreads, Reviews and OwnPulls apply. It needs no call to the forge.
+type HolderReads interface {
+	MergeHolders() model.MergeHolders
+}
+
 // Prober is the optional side of a forge whose ability depends on the instance, such as a plan tier or a feature that the owner switched off.
 // Probe returns nil when the ability works, and an error with the cause ErrNoCapability when it does not. Any other error is a failed read.
 // A caller calls Probe only for an ability that Has reports.
@@ -106,24 +113,24 @@ func implements[T any](f any) bool {
 // holders gives, for each ability, the test of the interface that the ability names.
 func holders() map[Ability]func(any) bool {
 	return map[Ability]func(any) bool{
-		AbilityStatuses:    implements[Statuses],
-		AbilityOpener:      implements[Opener],
-		AbilityStacks:      implements[Stacker],
-		AbilitySyncer:      implements[Syncer],
-		AbilityAssignees:   implements[AssigneeReads],
-		AbilityAssociation: implements[AssociationReads],
-		AbilityReadyMarks:  implements[ReadyReads],
-		AbilityQueue:       implements[Queuer],
-		AbilityAncestry:    implements[Ancestry],
-		AbilityTrees:       implements[Trees],
-		AbilityLogs:        implements[Logs],
-		AbilityAlerts:      implements[AlertReads],
-		AbilityReviews:     implements[Reviewer],
-		AbilityMerged:      implements[MergedPullsRead],
-
+		AbilityStatuses:      implements[Statuses],
+		AbilityOpener:        implements[Opener],
+		AbilityStacks:        implements[Stacker],
+		AbilitySyncer:        implements[Syncer],
+		AbilityAssignees:     implements[AssigneeReads],
+		AbilityAssociation:   implements[AssociationReads],
+		AbilityReadyMarks:    implements[ReadyReads],
+		AbilityQueue:         implements[Queuer],
+		AbilityAncestry:      implements[Ancestry],
+		AbilityTrees:         implements[Trees],
+		AbilityLogs:          implements[Logs],
+		AbilityAlerts:        implements[AlertReads],
+		AbilityReviews:       implements[Reviewer],
+		AbilityMerged:        implements[MergedPullsRead],
 		AbilityThreadResolve: implements[ThreadResolver],
 		AbilityTags:          implements[Tagger],
 		AbilityRuns:          implements[Runs],
+		AbilityHolders:       implements[HolderReads],
 	}
 }
 

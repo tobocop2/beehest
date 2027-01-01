@@ -44,6 +44,15 @@ func Decode[T any](command, text string) (T, error) { //nolint:ireturn // the de
 	return out, nil
 }
 
+// DecodeList reads the list of a command that prints nothing, and not [], when it has no row. The caller has seen exit code 0.
+func DecodeList[T any](command, text string) ([]T, error) {
+	if strings.TrimSpace(text) == "" {
+		return []T{}, nil
+	}
+
+	return Decode[[]T](command, text)
+}
+
 var errNullInPages = errors.New("a page or an item is null")
 
 // DecodePages reads the output of `gh api --paginate --slurp`, a list of pages, as one list. A null page or a null item is an answer of the wrong shape, not an empty one.

@@ -1311,7 +1311,7 @@ func answerTail(asked *flow.Asked) []string {
 	var parts []string
 
 	if len(asked.Choices) > 0 {
-		parts = append(parts, "choices "+strings.Join(asked.Choices, ", "))
+		parts = append(parts, "choices "+choiceList(asked))
 	}
 
 	if len(asked.Schema) > 0 {
@@ -1319,6 +1319,20 @@ func answerTail(asked *flow.Asked) []string {
 	}
 
 	return parts
+}
+
+// choiceList lists the choices, each after its code. A wait that takes its answers as comments shows the choices alone, because a comment holds the text of a choice.
+func choiceList(asked *flow.Asked) string {
+	if asked.Via != 0 || len(asked.Codes) != len(asked.Choices) {
+		return strings.Join(asked.Choices, ", ")
+	}
+
+	listed := make([]string, len(asked.Choices))
+	for i, code := range asked.Codes {
+		listed[i] = code + " " + asked.Choices[i]
+	}
+
+	return strings.Join(listed, " | ")
 }
 
 // notesTail is the tab-separated progress notes of a run: its cost, step, wait deadline, gate and rounds. It is empty for a run with none.
@@ -1442,7 +1456,7 @@ func (m *manyAnswer) answerArgs(cmd *cobra.Command, args []string) error {
 	switch {
 	case m.all && len(args) == 0:
 		return fmt.Errorf("%w: the text is missing", errAnswerShape)
-	case m.all && len(args) > 1 && itemID(args[0]) == nil:
+	case m.all && len(args) > 1 && !flow.IsCode(args[0]) && itemID(args[0]) == nil:
 		return fmt.Errorf("%w: %q looks like an item, and --all sends the text to every run. Use --items %s to pick the item, or quote the text as one argument", errAnswerShape, args[0], args[0])
 	case m.all:
 		return errors.Join(m.emptySelector(names), m.checkItems())
@@ -1547,7 +1561,8 @@ const answerLong = "Answer the question of a paused item.\n" +
 	"A wait that sets via takes no answer from this command: the people answer with a comment on the pull request or issue that via names.\n" +
 	"A wait that sets choices takes only those texts. A wait that sets a schema takes only a text that fits it, read as a JSON document or as plain text, so 500 fits an integer and a string. " +
 	"beehest status shows the people, the choices, the schema and who answered.\n" +
-	"For a wait with choices, the number of a choice works too, counted from 1 in the order of the list: beehest answer 7 2. A text that is a choice stands for itself, also when it is a number. The command prints the choice that it sent.\n" +
+	"For a wait with choices, beehest status shows a code for each choice, such as 2-kfmt. Answer with the code, and give a reason after it if you want: beehest answer 7 2-kfmt only after the release. While the open question has choices, a code of another question is refused. A question with no choices reads a code as plain text. " +
+	"The number of a choice works too, counted from 1 in the order of the list: beehest answer 7 2. A text that is a choice stands for itself, also when it is a number. The command prints the choice that it sent.\n" +
 	"Add --note <text> to give the agent a condition or a reason with the answer. The next agent step of the run that may edit gets the answer and the note, as with beehest say. A run that takes no message refuses the note and the answer.\n" +
 	"Add --key <key> to make a retry safe: an answer with a key that the run already got is not sent again.\n" +
 	"For a wait with no via, beehest does not prove the name: anyone who can run beehest answer on the run can give any name that the wait asks.\n\n" +

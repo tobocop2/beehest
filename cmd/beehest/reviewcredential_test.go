@@ -38,6 +38,7 @@ func standInGh(t *testing.T) (ghLog, string) {
 	bin := t.TempDir()
 	record := filepath.Join(t.TempDir(), "calls")
 	script := "#!/bin/sh\n" +
+		"[ \"$1\" = --version ] && echo 'gh version 2.101.0' && exit 0\n" +
 		"printf '%s|%s|%s\\n' \"$GH_TOKEN\" \"$GH_CONFIG_DIR\" \"$(printf '%s' \"$*\" | tr '\\n' ' ')\" >> " + record + "\n" +
 		"case \"$*\" in\n" +
 		"  'pr view'*) printf '%s' '" + reviewPullJSON + "' ;;\n" +

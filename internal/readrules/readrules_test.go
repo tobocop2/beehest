@@ -72,6 +72,7 @@ var rules = map[string]rule{
 	"cmd/beehest.approvalReads.Committers":    {Proof: landProof, Needle: "Committers"},
 	"cmd/beehest.approvalReads.Reviews":       {Proof: landProof, Needle: "Reviews"},
 	"internal/merge.Protections.Protection":   {Proof: "TestRun_AFailedReadOfTheProtectionDefersAProjectWithCredentials", Needle: "err"},
+	"internal/merge.BanReads.MergeBans":       {Exempt: "a failed read refuses nothing: the round logs it and goes on, and the forge still enforces its rules at the merge (TestRoundWrites_AFailedReadOfTheMergeRulesIsInTheLogAndRefusesNothing)"},
 	"internal/merge.Ancestry.Compare":         {Proof: "TestRun_AnAncestryThatCannotBeReadFailsTheItem", Needle: "ancestryErr"},
 	"internal/forge.Ancestry.Compare":         {NotHeld: ancestryHeld},
 	"internal/landing.ProofReads.Compare":     {Proof: batchProof, Needle: "compareErr"},

@@ -165,7 +165,7 @@ func (f *Forge) ActiveWorkflows(ctx context.Context) (int, error) {
 		return 0, refused(done, "%s", base)
 	}
 
-	rows, err := model.Decode[[]workflowRow](cmdWorkflowList, done.Stdout)
+	rows, err := model.DecodeList[workflowRow](cmdWorkflowList, done.Stdout)
 	if err != nil {
 		return 0, forge.Refusal(base, err)
 	}

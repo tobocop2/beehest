@@ -71,6 +71,18 @@ func TestAnswerAll_AnswersEveryWaitingRunAndPrintsOneLineForEach(t *testing.T) {
 	assert.Equal(t, "12\tanswered\n13\tanswered\n14\tanswered\n", stdout)
 }
 
+func TestAnswerAll_ACodeAndItsReasonAreTheTextAndNotAnItem(t *testing.T) {
+	t.Parallel()
+
+	rig := manyRig(t)
+
+	code, _, stderr := rig.execute(t.Context(), "answer", "--all", "2-kfmt", "after", "the release")
+	require.Equal(t, 0, code, stderr)
+
+	calls, _ := oneKey(t, rig.steering.calls)
+	assert.Equal(t, []string{"answer 12 2-kfmt after the release", "answer 13 2-kfmt after the release", "answer 14 2-kfmt after the release"}, calls)
+}
+
 func TestAnswerAll_TheSelectorsNarrowTheRuns(t *testing.T) {
 	t.Parallel()
 

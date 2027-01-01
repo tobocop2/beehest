@@ -36,6 +36,8 @@ type diskHost struct {
 	jobs         map[model.JobID]chan model.JobState
 	canceled     []model.JobID
 	entered      chan model.JobID
+	// after, when set, is the status that the host reports from then on.
+	after *model.HostStatus
 }
 
 func newDiskHost(free uint64) *diskHost {
@@ -50,6 +52,10 @@ func (d *diskHost) Status(context.Context) (model.HostStatus, error) {
 
 	if d.statusErr != nil {
 		return model.HostStatus{}, d.statusErr
+	}
+
+	if d.after != nil {
+		return *d.after, nil
 	}
 
 	return model.HostStatus{State: model.HostUp, Disk: model.DiskReading{FreeBytes: d.free, Readable: d.readable}}, nil

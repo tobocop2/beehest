@@ -4,6 +4,7 @@
 # Each read of the comments adds a line to comments.reads, so a script can wait for reads instead of for time.
 # Any other call fails, so `gh version` stays a refusal.
 case "$1 $2" in
+  "--version ") echo "gh version 2.101.0 (2026-09-15)"; exit 0 ;;
   "pr list") echo '[]'; exit 0 ;;
   "api graphql") echo '[{"data":{"repository":{"list":{"totalCount":0,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}]'; exit 0 ;;
   "api user") echo runner; exit 0 ;;
