@@ -419,7 +419,8 @@ func TestCI_EachFlowShardRunsWithTwoProcsAndEachPartWithFour(t *testing.T) {
 
 	require.NoError(t, yaml.Unmarshal([]byte(mustReadFlow(t, flowRepoPath(t, ".github", "workflows", "ci.yaml"))), &workflow))
 
-	_, _, slices := readCIFlow(t)
+	shards, _, slices := readCIFlow(t)
+	workflow.Env["FLOW_SHARD_COUNT"] = strconv.Itoa(shards)
 	flowRuns, partRuns := 0, 0
 
 	for job := 1; job <= len(slices); job++ {
