@@ -112,6 +112,38 @@ func TestShutdown_TheStateFolderStaysLockedUntilTheWorkThatTheStopLeftHasEnded(t
 	}
 }
 
+// A step that is no agent, command, gate or merge keeps its run open, and no list of left calls names it.
+func TestShutdown_TheStateFolderStaysLockedUntilARunThatOutlivedTheStopHasEnded(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	held := &heldComment{forge: f, entered: make(chan struct{}, 1), hold: make(chan struct{})}
+	free := sync.OnceFunc(func() { close(held.hold) })
+	t.Cleanup(free)
+
+	engine := launchedWith(t, h, func(deps *Deps) { deps.Forge = held })
+	runInBackground2(engine, writeFlow(t, bodyFlow(`pr_comment(text = "x", key = "k", name = "c")`)))
+	receive(t, held.entered)
+
+	err := engine.Shutdown(t.Context())
+	// The cleanup of the harness stops the engine again, and gets the result of the first stop.
+	engine.downErr = nil
+
+	require.ErrorIs(t, err, errLeft)
+	require.EqualError(t, engine.outliving.left(), errLeft.Error(), "only the run goes on")
+
+	_, err = NewEngine(t.Context(), h.opts, h.deps())
+	require.ErrorIs(t, err, ErrStateBusy, "the run can still write into the state folder")
+
+	free()
+
+	soon(t, func() bool {
+		running, err := engineRuns(engine.dir)
+
+		return err == nil && !running
+	}, "the folder is free when the run has ended")
+}
+
 func TestOutliving_TheErrorNamesOnlyTheCallsThatGoOn(t *testing.T) {
 	t.Parallel()
 
