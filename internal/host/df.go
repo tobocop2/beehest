@@ -36,16 +36,20 @@ const DiskScript = DiskCall + `"$1" ` + model.TempExpr
 
 // UnitTempExpr is the shell word for the temporary folder of a job that is a unit of the user manager: TMPDIR of the manager, which can differ
 // from the one of the shell, or /tmp when the manager has none. On a host with no user manager it is the value of the shell.
-// systemctl quotes a value with a space as $'...'. The word keeps the name in no shell variable, and writes a line for a folder that is not there.
-const UnitTempExpr = `"$(set -- "$({ systemctl --user show-environment 2>/dev/null || printf 'TMPDIR=%s\n' "$TMPDIR"; } | sed -n '/^TMPDIR=/{
+// systemctl quotes a value with a space or a control character as $'...', with the escapes of C. printf reads each of them but \', so sed makes the
+// value a format of printf. The word keeps the name in no shell variable, and writes a line for a folder that is not there.
+const UnitTempExpr = `"$(set -- "$(printf -- "$({ systemctl --user show-environment 2>/dev/null || printf 'TMPDIR=%s\n' "$TMPDIR"; } | sed -n '/^TMPDIR=/{
 s/^TMPDIR=//
+/^\$/!s/\\/\\134/g
 /^\$/{
 s/^..//
 s/.$//
-s/\\\(.\)/\1/g
+s/\\\\/\\134/g
+s/\\\([^abfnrtv01234567]\)/\1/g
 }
+s/%/%%/g
 p
-}' | grep . || echo /tmp)"; test -d "$1" || echo "beehest: TMPDIR of a job on this host names $1, which is not a folder. Make that folder on the host" >&2; printf %s "$1")"`
+}' | grep . || echo /tmp)")"; test -d "$1" || echo "beehest: TMPDIR of a job on this host names $1, which is not a folder. Make that folder on the host" >&2; printf %s "$1")"`
 
 // UnitDiskScript is DiskScript for a host whose jobs are units of the user manager.
 const UnitDiskScript = DiskCall + `"$1" ` + UnitTempExpr
