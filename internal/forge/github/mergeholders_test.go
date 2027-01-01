@@ -266,7 +266,8 @@ func (o oldServer) Run(ctx context.Context, args []string) model.CommandResult {
 func TestMergeHolders_AServerThatDoesNotKnowThePushAccessIsReadAndEachAccountHolds(t *testing.T) {
 	t.Parallel()
 
-	stranger, owner := person("eve", 5, "NONE"), person("boss", 1, "OWNER")
+	// The answer of such a server holds no push access.
+	stranger, owner := person("eve", 5, "NONE").pushing(nil), person("boss", 1, "OWNER")
 	run := approvals(t, owner, []writer{stranger}, approvalBy("eve", 5, "NONE", "APPROVED"))
 	f := newForge(t, repo, oldServer{run}).HeldBy(model.HoldersRelated)
 
@@ -400,7 +401,8 @@ func TestMergeHolders_AnApprovalOfAStrangerIsSetAsideOnAPullRequestOfTheOwner(t 
 	// The read of the last reviews does not show gus.
 	latest := []writer{
 		person("eve", 5, "NONE"), person("mel", 2, "MEMBER"), person("ana", 7, "NONE"),
-		{fields{"login": "helper", "type": "Bot", "databaseId": 9}, "NONE", false}, person("pat", 6, "NONE").pushing(true),
+		{fields{"login": "helper", "type": "Bot", "databaseId": 9}, "NONE", false},
+		person("pat", 6, "NONE").pushing(true),
 	}
 
 	for name, test := range map[string]struct {
