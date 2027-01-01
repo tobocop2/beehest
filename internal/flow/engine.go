@@ -316,6 +316,8 @@ type Engine struct {
 	tickRun sync.WaitGroup
 	// outliving holds the calls that a stop waits for besides the runs.
 	outliving outliving
+	// startStop closes when the caller stops the start. Launch resumes no run after that. It is nil for an engine that no start opened.
+	startStop <-chan struct{}
 	// slots holds the agents that this engine runs. maxReviewConcurrent is Options.MaxReviewConcurrent, and adaptiveLimit is the limit that the adaptive agents queue holds.
 	slots               agentSlots
 	maxReviewConcurrent int
@@ -538,6 +540,7 @@ func (e *Engine) open(ctx context.Context, opts Options, state store) error {
 
 	e.ledger, e.inbox, e.holder = own.ledger, own.inbox, own.holder
 	e.places = newPlaceStore(opts.Database, state.dir)
+	e.startStop = ctx.Done()
 
 	return nil
 }
@@ -750,8 +753,9 @@ func (e *Engine) sayResumedOff() error {
 }
 
 // launchAndSchedule waits for the takeover of the database, launches the workflow engine, then sets the schedule of the review poll. A schedule that fails does not fail the launch.
+// A start that was stopped launches nothing.
 func (e *Engine) launchAndSchedule() error {
-	if err := e.awaitTakeover(); err != nil {
+	if err := e.mayResume(); err != nil {
 		return err
 	}
 

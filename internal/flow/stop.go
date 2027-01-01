@@ -36,7 +36,7 @@ var errLostAtLaunch = errors.New("the engine did not resume the open runs")
 func (e *Engine) Lost() <-chan struct{} { return e.holder.Lost() }
 
 // awaitTakeover waits before the first resume when the Postgres database holds open runs, because the engine that ran them can still live: it lost the lock a moment ago and ends its agents now.
-// SQLite needs no wait: the lock of the state folder goes only when its engine ends.
+// SQLite needs no wait: the lock of the state folder goes only when its engine ends. A stop of the start ends the wait.
 func (e *Engine) awaitTakeover() error {
 	if e.holder == nil || len(e.openAtLaunch) == 0 {
 		return nil
@@ -45,10 +45,24 @@ func (e *Engine) awaitTakeover() error {
 	select {
 	case <-time.After(cmp.Or(e.deps.Clock.Takeover, takeoverWait)):
 	case <-e.Lost():
+	case <-e.startStop:
 	}
 
 	if e.holder.reason() != nil {
 		return errLostAtLaunch
+	}
+
+	return nil
+}
+
+// mayResume waits for the takeover and returns an error when this engine must not resume the runs: it lost the database, or its caller stopped the start.
+func (e *Engine) mayResume() error {
+	if err := e.awaitTakeover(); err != nil {
+		return err
+	}
+
+	if isClosed(e.startStop) {
+		return &stoppedStep{failure: errLostAtLaunch}
 	}
 
 	return nil

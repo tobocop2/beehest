@@ -150,11 +150,25 @@ func (f flowCommands) startEngine(stderr io.Writer, cfg config.Config, opts flow
 
 	refreshStubs(stderr, f.modules, cfg.Dir)
 
-	if err := engine.Launch(); err != nil {
-		return nil, errors.Join(err, engine.Shutdown(f.ctx))
+	if err := f.launchToServe(engine); err != nil {
+		return nil, err
 	}
 
 	return engine, nil
+}
+
+// launchToServe launches the engine, and stops it when the launch ends with an error. The first signal has stopped a stopped launch, so the next one ends that stop.
+func (f flowCommands) launchToServe(engine Runner) error {
+	err := engine.Launch()
+	if flow.OnlyStartStopped(err) {
+		return errors.Join(err, f.stopListening(engine))
+	}
+
+	if err != nil {
+		return errors.Join(err, engine.Shutdown(f.ctx))
+	}
+
+	return nil
 }
 
 // stopEngine shuts the engine down once. A signal that arrives before the shutdown ends makes the command exit at once with code 130.
