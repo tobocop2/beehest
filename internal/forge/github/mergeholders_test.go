@@ -397,8 +397,9 @@ func TestMergeHolders_AnApprovalOfAStrangerIsSetAsideOnAPullRequestOfTheOwner(t 
 		approvalBy("eve", 5, "NONE", "APPROVED"), approvalBy("mel", 2, "MEMBER", "APPROVED"), approvalBy("ana", 7, "NONE", "APPROVED"),
 		approvalBy("helper[bot]", 9, "NONE", "APPROVED"), approvalBy("eve", 5, "NONE", "COMMENTED"),
 		approvalBy("pat", 6, "NONE", "APPROVED"), approvalBy("gus", 10, "NONE", "APPROVED"),
+		approvalBy("eve", 11, "NONE", "APPROVED"),
 	}
-	// The read of the last reviews does not show gus.
+	// The read of the last reviews does not show gus, nor the other account with the login eve.
 	latest := []writer{
 		person("eve", 5, "NONE"), person("mel", 2, "MEMBER"), person("ana", 7, "NONE"),
 		{fields{"login": "helper", "type": "Bot", "databaseId": 9}, "NONE", false},
@@ -411,9 +412,9 @@ func TestMergeHolders_AnApprovalOfAStrangerIsSetAsideOnAPullRequestOfTheOwner(t 
 		want    []bool
 		calls   int
 	}{
-		"own":             {model.HoldersRelated, person("boss", 1, "OWNER"), []bool{true, false, false, false, false, false, false}, 2},
-		"another account": {model.HoldersRelated, person("cora", 4, "CONTRIBUTOR"), make([]bool, 7), 2},
-		"the default":     {"", person("boss", 1, "OWNER"), make([]bool, 7), 1},
+		"own":             {model.HoldersRelated, person("boss", 1, "OWNER"), []bool{true, false, false, false, false, false, false, false}, 2},
+		"another account": {model.HoldersRelated, person("cora", 4, "CONTRIBUTOR"), make([]bool, 8), 2},
+		"the default":     {"", person("boss", 1, "OWNER"), make([]bool, 8), 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
