@@ -66,7 +66,7 @@ func (Adapter) Calls(line string) agent.Seen {
 	return agent.Seen{
 		Cost: costOf(value), Turn: turn, TurnPriced: turnPriced, Usage: usage, Total: total, Counted: hasUsage(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
 		Shell: toolCalls(value, bashTool, bashKey, false), Skills: skillCalls(value), Succeeded: succeededIDs(value), Refused: refusedIDs(value), Denials: denialsOf(value),
-		Limit: limit, Denied: denied, Said: saidOf(value), Told: toldOf(value), ReportsOnInterrupt: reportsOnInterrupt(value),
+		Limit: limit, Denied: denied, Said: saidOf(value), Told: toldOf(value), ReportsOnInterrupt: reportsOnInterrupt(value), Model: initModel(value),
 	}
 }
 
@@ -85,6 +85,19 @@ func reportsOnInterrupt(value any) bool {
 
 	// A pre-release of the first version does not count as that version.
 	return line["subtype"] == initSubtype && reaches && !strings.HasPrefix(version, interruptReportsFrom+"-")
+}
+
+// initModel is the model that the init line names, without the mark of its context window, such as "[1m]". The answers name the model with no mark.
+func initModel(value any) string {
+	line, _ := value.(map[string]any) //nolint:errcheck // any other value names no model
+	if lineType(value) != systemType || line["subtype"] != initSubtype {
+		return ""
+	}
+
+	name, _ := line["model"].(string) //nolint:errcheck // a missing model reads as ""
+	name, _, _ = strings.Cut(name, "[")
+
+	return name
 }
 
 // editTools are the file tools that write their target.
