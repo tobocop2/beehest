@@ -322,8 +322,12 @@ func TestStatus_ReportsTheFailureOfSkyStatusAndOfEachReadOfTheHeadNode(t *testin
 	require.ErrorIs(t, err, link.ErrCommand)
 
 	for name, plan := range map[string]func(ssh *proctest.Scripted){
-		"the marker read drops": func(ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 255}, "sh", ".beehest/draining") },
-		"the marker read fails": func(ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 2}, "sh", ".beehest/draining") },
+		"the marker read drops": func(ssh *proctest.Scripted) {
+			ssh.PlanResult(model.CommandResult{ExitCode: 255}, "sh", ".beehest/draining")
+		},
+		"the marker read fails": func(ssh *proctest.Scripted) {
+			ssh.PlanResult(model.CommandResult{ExitCode: 2}, "sh", ".beehest/draining")
+		},
 		"the disk read fails": func(ssh *proctest.Scripted) {
 			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
 			ssh.PlanFail("df: boom", "df")

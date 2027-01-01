@@ -125,9 +125,9 @@ func TestReadLoad_ARunDatedAfterTheClockOfTheHostSaysSo(t *testing.T) {
 		record string
 		ahead  bool
 	}{
-		"an end after now":   {fmt.Sprintf("%d %d 0", later-60, later), true},
-		"a start after now":  {strconv.FormatInt(later, 10), true},
-		"an end before now":  {"100 200 0", false},
+		"an end after now":  {fmt.Sprintf("%d %d 0", later-60, later), true},
+		"a start after now": {strconv.FormatInt(later, 10), true},
+		"an end before now": {"100 200 0", false},
 	} {
 		tools := newCleanupTools(t)
 		tools.record(t, tc.record+"\n")

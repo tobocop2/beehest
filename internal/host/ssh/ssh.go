@@ -84,7 +84,8 @@ type Host struct {
 
 	readTimeout time.Duration
 	// log gets a line when a job starts to wait and when the job that has its place changes, and the warnings of the bank.
-	log *slog.Logger
+	// lostLog gets the warning for a commit that goes away, and is nil for a host with no logger, which asks no question.
+	log, lostLog *slog.Logger
 
 	mu   sync.Mutex
 	root string // the work root, once read

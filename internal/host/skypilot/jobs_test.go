@@ -66,7 +66,7 @@ func newJobHost(t *testing.T) (*Host, *proctest.Scripted, *proctest.Scripted) {
 	require.NoError(t, err)
 
 	sky.Plan(upList, "status")
-	ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e")
+	ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
 
 	return h, sky, ssh
 }
@@ -175,9 +175,9 @@ func TestSubmit_StartsNothingOnAClusterThatCannotTakeAJob(t *testing.T) {
 		"sky lists no launch hash": {func(sky, _ *proctest.Scripted) { sky.Plan(`[{"name": "lane-host", "status": "UP"}]`, "status") }, errClusterHash},
 		"sky status fails":         {func(sky, _ *proctest.Scripted) { sky.PlanFail("boom", "status") }, link.ErrCommand},
 		"sky status is no list":    {func(sky, _ *proctest.Scripted) { sky.Plan("null", "status") }, errClusterList},
-		"the host drains":          {func(_, ssh *proctest.Scripted) { ssh.Plan("", "test", "-e") }, errDraining},
-		"the marker read fails":    {func(_, ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 2}, "test", "-e") }, link.ErrCommand},
-		"the marker read drops":    {func(_, ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 255}, "test", "-e") }, link.ErrDropped},
+		"the host drains":          {func(_, ssh *proctest.Scripted) { ssh.Plan("", "sh", ".beehest/draining") }, errDraining},
+		"the marker read fails":    {func(_, ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 2}, "sh", ".beehest/draining") }, link.ErrCommand},
+		"the marker read drops":    {func(_, ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 255}, "sh", ".beehest/draining") }, link.ErrDropped},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -310,7 +310,7 @@ func TestSubmit_ARunLimitWithAPartOfASecondGivesTheSkyJobTheNextWholeSecond(t *t
 	sky.Plan(upList, "status")
 	sky.Plan("", "exec")
 	sky.Plan(queuedJob(3, "gate-n1", "RUNNING"), "queue")
-	ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e")
+	ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
 
 	_, err = h.Submit(t.Context(), model.JobSpec{Name: "gate", Command: "true"})
 

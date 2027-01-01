@@ -198,7 +198,7 @@ func TestCommandRetries_ATryWithAJobWaitsForItAfterTheConfigStopsTheDefaultClass
 		wantErr bool
 		wantLog string
 	}{
-		"the job of the try passes":                          {wantLog: "log 0 1"},
+		"the job of the try passes":                            {wantLog: "log 0 1"},
 		"the job of the try fails and the next try is refused": {failing: 1, wantErr: true},
 	} {
 		t.Run(name, func(t *testing.T) {

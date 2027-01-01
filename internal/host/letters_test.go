@@ -102,10 +102,14 @@ func TestBankAfterJob_LeavesOutTheRunningJobUnderAWorkRootWithLettersInDash(t *t
 	parent, _ := workRoot(t)
 	root := lettersFolder(t, parent)
 	folder, _ := jobFolderIn(t, root, "beehest-gate-a-1")
+	look := func() error { return host.BankAfterJob(t.Context(), tool("git"), tool("find"), tool("dash"), root, "") }
+
+	require.ErrorIs(t, look(), host.ErrUnbanked, "control: no job holds the folder")
 
 	hold(t, folder)
 
-	require.NoError(t, host.BankAfterJob(t.Context(), tool("git"), tool("find"), tool("dash"), root, ""), "the job of the folder answers for its commit")
+	// The folder of the running job is the only one with a repository, so a look that leaves it out finds none.
+	require.ErrorIs(t, look(), host.ErrNoRepos, "the job of the folder answers for its commit")
 }
 
 func TestEnsureUnused_SeesAUserOfAFolderWithLettersInDash(t *testing.T) { //nolint:paralleltest // sets the locale

@@ -81,8 +81,9 @@ const (
 // A program that holds the lock has the file open. So a process of the table whose descriptors can be read and do not open it is not named: the holder
 // ended, and another program got its number.
 // A job writes its marker again at each try, so a marker that is old is left by a job that no signal could end with its trap, and it names no wait.
-// Each path from the work root is an argument or an exported value, and a lock file is opened by its own name from inside its folder: dash can change
-// a letter such as "ü" in a plain assignment and in the target of a redirect.
+// Each path from the work root is an argument or an exported copy of one, and a lock file is opened by its own name from inside its folder: dash can change
+// a letter such as "ü" in a plain assignment, in the target of a redirect and in all that it takes from a command or from PWD. So a work root under the
+// login folder stays a relative path.
 // A slot file that cannot be probed stops the read with a line that names flock.
 // The record of the cleanup is read before the probe of the whole host, because a run takes the lock first and writes its start second: a read after
 // a free probe can see the start of a run that holds the lock by then. It is read again when the lock is held, and when it held only a start, which
@@ -92,8 +93,7 @@ die() { echo "beehest-load: $1: $2" >&2; exit 3; }
 export root="$1"
 case $root in /*) ;; *)
 pwd -P >/dev/null || die login "exit $?"
-export login="$(pwd -P)"
-case $root in '') export root="$login" ;; *) export root="$login/${root#\~/}" ;; esac ;;
+case $root in '') export root=. ;; *) export root="./${root#\~/}" ;; esac ;;
 esac
 test -d "$root" || die root "$root is not a folder"
 export d="$root/` + stateFolder + `"
