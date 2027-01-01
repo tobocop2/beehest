@@ -92,25 +92,29 @@ func (e *Engine) playScript(s *script, sources *workflow.Sources, fields map[str
 		return ItemResult{Item: s.in.Item, Stopped: s.stopped, Value: s.value}, err
 	}
 
-	// A failed run undoes its finished writes. A stop, a cancel and a success undo nothing.
-	switch {
-	case s.ctx.Err() != nil:
-	case err == nil:
-		err = s.passMark()
-	default:
-		markErr := s.markFailed(sources)
-
-		undone, undoErr := s.undoAll()
-		if len(undone) > 0 {
-			err = fmt.Errorf("%w (undone: %s)", err, strings.Join(undone, ", "))
-		}
-
-		err = errors.Join(err, markErr, undoErr)
-	}
-
+	err = s.afterMain(sources, err)
 	err = errors.Join(err, s.endFinish(e.thread(s.in.Item), sources, fields))
 
 	return ItemResult{Item: s.in.Item, Stopped: s.stopped, Value: s.value, NextPass: s.nextRun, Host: s.hostRun()}, err
+}
+
+// afterMain marks the failure of main and undoes the finished writes of the run, and returns the error of main with what the undos came to. A stop, a cancel and a success undo nothing.
+func (s *script) afterMain(sources *workflow.Sources, err error) error {
+	switch {
+	case s.ctx.Err() != nil:
+		return err
+	case err == nil:
+		return s.passMark()
+	}
+
+	markErr := s.markFailed(sources)
+
+	undone, undoErr := s.undoAll()
+	if len(undone) > 0 {
+		err = fmt.Errorf("%w (undone: %s)", err, strings.Join(undone, ", "))
+	}
+
+	return errors.Join(err, markErr, undoErr)
 }
 
 // markFailed records the end of a main that failed, so a resume tells the work of main from the steps of the undos and of finish. A run with neither records nothing.
