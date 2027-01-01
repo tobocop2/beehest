@@ -19,6 +19,14 @@ import (
 	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
+// agentCalls counts the agent requests that the fake agents received.
+func agentCalls(h *harness) int {
+	h.agents.mu.Lock()
+	defer h.agents.mu.Unlock()
+
+	return len(h.agents.requests)
+}
+
 // waitForFailed waits until the run with this id reads as failed.
 func waitForFailed(t *testing.T, c *Client, id string) {
 	t.Helper()
@@ -561,6 +569,87 @@ command(run = ["two"])`)), modeOff())
 	}
 }
 
+func TestResume_AClosedRunKeepsItsFinishedStepsAndRunsItsFailedAgentAgain(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	harness.agents.err = errFake
+	engine := harness.engine(t)
+	client := harness.client(t, testVersion)
+
+	_, err := engine.Run(testItem, testProject)
+	require.ErrorContains(t, err, "fake failure")
+	require.NoError(t, client.Cancel(testItem))
+
+	calls := agentCalls(harness)
+	require.Positive(t, calls, "control: the run failed in an agent")
+
+	before, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+	require.NoError(t, err)
+
+	require.NoError(t, client.Resume(testItem))
+	waitForFailed(t, client, testRun)
+
+	assert.Equal(t, 2*calls, agentCalls(harness), "the resume runs the failed agent again")
+	require.ErrorContains(t, storedRun(t, client, testRun).Error, "fake failure")
+	assert.Equal(t, itemsQueueOf(0), storedRun(t, client, testRun).QueueName, "the run goes to the queue of its depth")
+
+	after, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+	require.NoError(t, err)
+	requireRanAgainFromTheFailure(t, before, after)
+}
+
+// requireRanAgainFromTheFailure asserts that the steps before the failed one kept their records, and that the failed step and each step after it ran again.
+// A step that ran again has a new time.
+func requireRanAgainFromTheFailure(t *testing.T, before, after []dbos.StepInfo) {
+	t.Helper()
+
+	require.Len(t, after, len(before), "the second try records the same steps")
+
+	failed := slices.IndexFunc(before, func(step dbos.StepInfo) bool { return step.Error != nil })
+	require.Positive(t, failed, "control: a step failed after a finished one")
+
+	again := 0
+	for again < len(before) && before[again].StartedAt.Equal(after[again].StartedAt) {
+		again++
+	}
+
+	require.Positive(t, again, "the finished steps keep their records")
+	assert.LessOrEqual(t, again, failed, "the failed step runs again")
+
+	for i, step := range before {
+		assert.Equal(t, step.StepName, after[i].StepName)
+		assert.Equal(t, i >= again, !step.StartedAt.Equal(after[i].StartedAt), "step %d (%s)", step.StepID, step.StepName)
+	}
+}
+
+func TestReopenAgain_AClosedRunGoesToTheQueueOfItsDepth(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	harness.agents.err = errFake
+	engine := harness.engine(t)
+	client := harness.client(t, testVersion)
+
+	_, err := engine.Run(testItem, testProject)
+	require.ErrorContains(t, err, "fake failure")
+	require.NoError(t, client.Cancel(testItem))
+
+	before, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+	require.NoError(t, err)
+
+	row, err := client.row(testRun)
+	require.NoError(t, err)
+	require.NoError(t, client.reopenAgain(row, itemsQueueOf(0)))
+	waitForFailed(t, client, testRun)
+
+	assert.Equal(t, itemsQueueOf(0), storedRun(t, client, testRun).QueueName)
+
+	after, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+	require.NoError(t, err)
+	requireRanAgainFromTheFailure(t, before, after)
+}
+
 func TestResumeOnThisBuild_AClosedRunMovesLikeTheCanceledRunOfTheBase(t *testing.T) {
 	t.Parallel()
 
@@ -601,6 +690,57 @@ func TestResume_AClosedRunThatFailsAgainReadsFailed(t *testing.T) {
 
 	require.NoError(t, client.Cancel(testItem), "the new failure can be canceled again")
 	requireClosedWithItsError(t, client, testRun)
+}
+
+func TestResume_AClosedRunStaysCanceledWhenAnyReadOfItsResumeFails(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	harness.agents.err = errFake
+	engine := harness.engine(t)
+	client := harness.client(t, testVersion)
+
+	_, err := engine.Run(testItem, testProject)
+	require.ErrorContains(t, err, "fake failure")
+	require.NoError(t, client.Cancel(testItem))
+
+	last := mustNewest(t, client)
+	broken := harness.client(t, testVersion)
+	failures := 0
+
+	// Each round fails one read later. The round whose resume ends before its failing read reopens the run.
+	for {
+		store := &failingRead{Context: engine.ctx, at: failures + 1}
+		broken.flow = store
+
+		err = broken.reopenRun(last)
+		if store.seen < store.at {
+			break
+		}
+
+		require.ErrorContains(t, err, "the store failed", "read %d", store.at)
+		require.Equal(t, runCancelled, stateOfRun(t, client, testRun), "the run did not move after the failure of read %d", store.at)
+
+		failures++
+	}
+
+	require.NoError(t, err, "control: the resume with no failed read reopens the run")
+	require.Greater(t, failures, 1, "control: the resume reads the steps and the row")
+	waitForFailed(t, client, testRun)
+}
+
+func TestReopen_ReportsTheStepsItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	harness.agents.err = errFake
+	engine := harness.engine(t)
+
+	_, err := engine.Run(testItem, testProject)
+	require.ErrorContains(t, err, "fake failure")
+
+	err = (&Client{flow: &failingRead{Context: engine.ctx, at: 1}}).reopen(testRun)
+	require.ErrorContains(t, err, "read the steps of "+testRun)
 }
 
 func TestReopenChild_APlainResumeLeavesAClosedItemRunCanceled(t *testing.T) {
