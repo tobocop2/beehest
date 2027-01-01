@@ -29,7 +29,7 @@ const (
 	leftWait = 100 * 365 * 24 * time.Hour
 )
 
-// errLostAtLaunch ends a launch whose engine lost the database before it resumed the runs. Shutdown returns the reason.
+// errLostAtLaunch ends a launch whose engine lost the database before it resumed the runs. The error of the launch holds the reason too.
 var errLostAtLaunch = errors.New("the engine did not resume the open runs")
 
 // errStoppedAtLaunch ends a launch that its caller stopped.
@@ -51,8 +51,10 @@ func (e *Engine) awaitTakeover() error {
 	case <-e.startStop:
 	}
 
-	if e.holder.reason() != nil {
-		return errLostAtLaunch
+	if reason := e.holder.reason(); reason != nil {
+		e.reasonSaid.Store(true)
+
+		return errors.Join(errLostAtLaunch, reason)
 	}
 
 	return nil
@@ -73,7 +75,7 @@ func (e *Engine) mayResume() error {
 
 // Shutdown stops the workers and closes the log. Runs that are not finished resume at the next Launch.
 // The stops of the agent scopes run even when ctx is canceled. A second call returns the result of the first.
-// An engine that lost its database returns the reason. When the database does not answer, the stop leaves the workers that wait for it after a short limit.
+// An engine that lost its database returns the reason, unless its failed launch returned it. When the database does not answer, the stop leaves the workers that wait for it after a short limit.
 // A stop that left work returns an error, and the state folder and the database stay locked until that work has ended or the process ends.
 func (e *Engine) Shutdown(ctx context.Context) error {
 	e.down.Do(func() { e.downErr = e.shutdown(ctx) })
@@ -96,7 +98,12 @@ func (e *Engine) shutdown(ctx context.Context) error {
 	freed := e.freeLocks(quiet)
 
 	// An engine that lost the lock of its database has its reason for sure only after the release in freeLocks.
-	return errors.Join(e.holder.reason(), closed, ended, logged, freed)
+	reason := e.holder.reason()
+	if e.reasonSaid.Load() {
+		reason = nil
+	}
+
+	return errors.Join(reason, closed, ended, logged, freed)
 }
 
 // freeLocks gives up the lock of the database and then the one of the state folder once quiet is closed, because work that goes on can still write to both. It does not wait for that.
