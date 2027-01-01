@@ -280,13 +280,15 @@ type busyLife struct {
 	// asked is closed at the first refusal.
 	asked chan struct{}
 	once  sync.Once
+	// spare is the number of claims of the item that it takes before the first refusal.
+	spare atomic.Int32
 }
 
 func (l *busyLife) Claim(ctx context.Context, project, item, key string) (string, error) {
 	select {
 	case <-l.free:
 	default:
-		if item == l.item {
+		if item == l.item && l.spare.Add(-1) < 0 {
 			l.once.Do(func() { close(l.asked) })
 
 			return "", &claim.Error{Code: claim.CodeHeld, Message: "item " + item + " is held by another run"}
@@ -336,6 +338,94 @@ func TestOpenChild_AClaimThatAnotherRunHoldsIsWaitedFor(t *testing.T) {
 		require.NoError(t, rig.ends(t, testRun))
 		require.Equal(t, 2, rig.childStarts("21", 1))
 	})
+}
+
+// reading is a clock that goes one hour ahead at the first refusal.
+func (l *busyLife) reading() time.Time {
+	select {
+	case <-l.asked:
+		return time.Now().Add(time.Hour)
+	default:
+		return time.Now()
+	}
+}
+
+// heldChild runs the commands of heldChildFlow. The first "go" fails when the child works, and the second one lets the work of the child fail.
+type heldChild struct {
+	works, goes      atomic.Int32
+	started, release chan struct{}
+}
+
+func (c *heldChild) run(ctx context.Context, request CommandRequest) error {
+	if request.Run[0] == "go" {
+		return c.goOn()
+	}
+
+	if c.works.Add(1) == 1 {
+		close(c.started)
+	}
+
+	select {
+	case <-c.release:
+	case <-ctx.Done():
+	}
+
+	return errFake
+}
+
+func (c *heldChild) goOn() error {
+	if c.goes.Add(1) == 1 {
+		<-c.started
+
+		return errFake
+	}
+
+	close(c.release)
+
+	return nil
+}
+
+// heldChildFlow spawns the child 21, runs the command "go", and waits for the child with call, which has a timeout.
+func heldChildFlow(call string) string {
+	return bodyFlow("runs = spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"go\"])\n"+call) + "\ndef w(item):\n    command(run = [\"work\"])\n"
+}
+
+// TestOpenChild_TheWaitForAClaimEndsAtTheDeadlineOfTheCall resumes a run while its child still works. The child fails after the spawn of the resumed run, so the call that waits for it opens it again.
+// Another run holds the claim of the child, and the first refusal moves the clock past the deadline of the call.
+func TestOpenChild_TheWaitForAClaimEndsAtTheDeadlineOfTheCall(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct{ call, want string }{
+		"gather":   {call: "fail(\"ended \" + gather(runs, timeout = \"10m\", on_timeout = \"return\").results[0].error)", want: "ended " + deadlineError},
+		"first_of": {call: "fail(\"ended \" + first_of(runs, timeout = \"10m\").kind)", want: "ended timer"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			onBothStores(t, func(t *testing.T, h *harness) {
+				t.Helper()
+
+				life := &busyLife{fakeLifecycle: h.life, item: "21", free: make(chan struct{}), asked: make(chan struct{})}
+				life.spare.Store(1)
+
+				child := &heldChild{started: make(chan struct{}), release: make(chan struct{})}
+				h.commands.before = child.run
+
+				engine := h.engineWith(t, func(e *Engine) {
+					e.deps.Lifecycle = life
+					e.deps.Clock.Release = 10 * time.Second
+					e.deps.Clock.Reading = life.reading
+				})
+
+				_, err := engine.RunFile(testItem, testProject, writeFlow(t, heldChildFlow(test.call)), modeOff())
+				require.ErrorIs(t, err, errFake)
+
+				_, err = resumeAndJoin(t, engine, h.client(t, testVersion))
+				require.ErrorContains(t, err, test.want, "the claim is still held")
+				receive(t, life.asked)
+				require.EqualValues(t, 1, child.works.Load(), "no start without the claim")
+			})
+		})
+	}
 }
 
 func TestOpenChild_AClaimThatStaysHeldFailsTheRunAndTheNextResumeGoesOn(t *testing.T) {
@@ -428,7 +518,7 @@ func TestOpenChild_ARunThatIsCanceledOpensNoChild(t *testing.T) {
 		cancel()
 
 		opener := &childOpener{client: rig.engine.asClient(), note: resumeNote{Run: testRun, Number: 1}}
-		opened, err := opener.open(ctx, childOne)
+		opened, err := opener.open(ctx, childOne, time.Time{})
 		require.ErrorIs(t, err, context.Canceled)
 		require.False(t, opened)
 		require.Equal(t, dbos.WorkflowStatusError, rig.status(t, childOne))

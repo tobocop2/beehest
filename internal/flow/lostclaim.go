@@ -121,7 +121,21 @@ func (e *Engine) strandedJobs(run string) ([]string, error) {
 	return ids, nil
 }
 
-// gateCut returns the id of the first step that canceled the gates of the run for a lost claim, or limit when there is none.
+// cutReason says what an earlier process did to the gates of a run that lost its claim. It is empty when the run recorded no cancel of them.
+// The step of a cancel that the store refused holds the error. Its gates are still open, and stopLostGates cancels them when this execution ends.
+func cutReason(steps []dbos.StepInfo) string {
+	if gateCut(steps, -1) < 0 {
+		return ""
+	}
+
+	if slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return step.StepName == gateCutStepName && step.Error == nil }) {
+		return "the engine that lost it canceled the gates of the run and stopped before the run ended"
+	}
+
+	return "the engine that lost it tried to cancel the gates of the run, but the state database refused the cancel, and the engine stopped before the run ended"
+}
+
+// gateCut returns the id of the first step that canceled the gates of the run for a lost claim, or that tried to, or limit when there is none.
 func gateCut(steps []dbos.StepInfo, limit int) int {
 	at := slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return step.StepName == gateCutStepName })
 	if at < 0 {
