@@ -311,7 +311,7 @@ func TestRun_ARedLocalGateWithAGateProgramKeepsWhatItsJobPrinted(t *testing.T) {
 
 	item, request := localItem(t, programCase{files: map[string]string{"tests_new.txt": "x\n"}})
 	g := localProgramGate(t, item).WithProgramShell(func(ctx context.Context, _, _, _ string) (string, int) {
-		model.SetPrinted(ctx, "boom\n")
+		model.SetPrinted(ctx, "Cloning into '/home/owner/hidden'...\nbeehest-gate-outputs\n\nboom\nbeehest-gate-step command rc=1\n")
 
 		return "sandbox plan: {read: /home/owner/hidden}\nboom\n", 1
 	})
@@ -320,5 +320,5 @@ func TestRun_ARedLocalGateWithAGateProgramKeepsWhatItsJobPrinted(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, result.Passed)
 	assert.Contains(t, result.Report, "/home/owner/hidden", "control: the report holds the line of beehest")
-	assert.Equal(t, "boom\n", strings.TrimLeft(result.Printed, "\n"))
+	assert.Equal(t, "boom", result.Printed)
 }

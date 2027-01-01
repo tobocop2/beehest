@@ -61,7 +61,7 @@ func TestPrinted_ARedLocalGateKeepsWhatItsFailedStepsPrintedAndNoLineOfBeehest(t
 	}
 }
 
-func TestPrinted_AGreenGateKeepsNoneAndARedHostGateKeepsItsReport(t *testing.T) {
+func TestPrinted_AGreenGateKeepsNone(t *testing.T) {
 	t.Parallel()
 
 	green := gate.New(boxedShell(nil), (&fakeTree{states: []gate.State{clean(headA)}}).read, nil)
@@ -69,12 +69,4 @@ func TestPrinted_AGreenGateKeepsNoneAndARedHostGateKeepsItsReport(t *testing.T) 
 	got, err := green.Run(context.Background(), gate.Request{Project: project("local"), Dir: "/w"})
 	require.NoError(t, err)
 	assert.Empty(t, got.Printed)
-
-	red := build(&fakeShell{}, &fakeTree{states: []gate.State{clean(headA)}}, &fakeRemote{state: model.JobFailed})
-
-	got, err = red.Run(context.Background(), hostRequest(project("gpu-a")))
-	require.NoError(t, err)
-	require.False(t, got.Passed)
-	assert.NotEmpty(t, got.Printed)
-	assert.Equal(t, got.Report, got.Printed, "the job ran on the build host, so its report holds no line about this machine")
 }

@@ -103,6 +103,17 @@ func printedReport(ran specRun) string {
 	return localReport(ran)
 }
 
+// printedInLog is what the commands of the failed steps printed, as the log of a job holds it above the marker line of each step. The rest of a log holds the
+// lines of the job itself, which name folders of a machine, so a log with no failed step gives nothing.
+func printedInLog(log string, project model.Project) string {
+	parts := failedOutputs(stepMarkerResults(log, project))
+	if len(parts) == 1 && len(Specs(project)) == 1 {
+		return endOf(parts[0].output)
+	}
+
+	return strings.TrimPrefix(joined(parts, reportLimit), "\n")
+}
+
 // headRoom is the part of reportLimit for the sentence about the failed job, which comes before jobReport.
 const headRoom = 512
 

@@ -28,7 +28,7 @@ func (g Gate) localProgram(ctx context.Context, request Request, head string) (R
 	out, printed, code := g.runJob(ctx, request.Dir, root, command)
 
 	result, err := localVerdict(ctx, request, head, out, code)
-	result.Printed = jobPrinted(result.Passed, request.Project, head, printed)
+	result.Printed = printedInLog(printed, request.Project)
 
 	return result, err
 }
@@ -43,15 +43,6 @@ func (g Gate) runJob(ctx context.Context, from, root, command string) (out, prin
 	}
 
 	return out, kept.Text(), code
-}
-
-// jobPrinted is the end of what the command of a gate_program job printed, read as the log of a failed job. A job that passed gives none.
-func jobPrinted(passed bool, project model.Project, head, printed string) string {
-	if passed {
-		return ""
-	}
-
-	return failedJob(project, head, printed).Report
 }
 
 // localVerdict reads the result of a gate_program job from its exit code and its log, as the host gate reads the log of a failed job.

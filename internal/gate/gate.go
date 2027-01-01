@@ -649,8 +649,6 @@ func wait(ctx context.Context, host Remote, project model.Project, id model.JobI
 	}
 
 	result, err := verdict(ctx, project, head, state)
-	// The job ran on the build host, so its report holds no line about this machine.
-	result.Printed = result.Report
 	result.Report += waited
 
 	if err == nil {
@@ -773,6 +771,7 @@ func explainFailure(ctx context.Context, host Remote, project model.Project, id 
 
 	result.Steps = stepMarkerResults(log, project)
 	result.Report += jobReport(log, project, result.Steps)
+	result.Printed = printedInLog(log, project)
 
 	return result
 }
