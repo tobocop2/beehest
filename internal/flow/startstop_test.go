@@ -3,6 +3,10 @@ package flow
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"net"
 	"path/filepath"
 	"testing"
 
@@ -31,6 +35,61 @@ func TestStartFailure_OnlyAStepThatFailsAfterTheStopCarriesTheStop(t *testing.T)
 	assert.ErrorIs(t, marked, errFake, "the failure of the step stays in the error")
 }
 
+func TestOnlyStartStopped_AnErrorBesideTheStoppedStepIsNotAStop(t *testing.T) {
+	t.Parallel()
+
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+
+	marked := StartFailure(stopped, errFake)
+	cleanup := errors.New("remove engine.info: permission denied")
+
+	cases := map[string]struct {
+		err  error
+		only bool
+	}{
+		"no error":                           {nil, false},
+		"a failure with no stop":             {errFake, false},
+		"a stopped step":                     {marked, true},
+		"a stopped step in a wrapper":        {fmt.Errorf("open the state folder: %w", marked), true},
+		"two stopped steps":                  {errors.Join(marked, marked), true},
+		"a stopped step and a cleanup":       {errors.Join(marked, cleanup), false},
+		"a wrapped stopped step and cleanup": {errors.Join(fmt.Errorf("open: %w", errors.Join(marked, cleanup)), nil), false},
+	}
+
+	for name, one := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, one.only, OnlyStartStopped(one.err))
+		})
+	}
+}
+
+func TestGiveUpStores_AStopThatArrivesDuringTheReleaseDoesNotMarkTheFailure(t *testing.T) {
+	t.Parallel()
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	ours, theirs := net.Pipe()
+	defer func() { require.NoError(t, theirs.Close()) }()
+
+	go func() { _, _ = io.Copy(io.Discard, theirs) }()
+
+	ended := make(chan struct{})
+	close(ended)
+
+	// The release of this lock stops the start.
+	lock := &engineLock{stop: stop, done: ended, hold: &heldSession{conn: ours, ended: ended}}
+
+	err := giveUpStores(ctx, lock, errFake)
+
+	require.Error(t, ctx.Err(), "the stop arrived during the release")
+	require.ErrorIs(t, err, errFake)
+	assert.NotErrorIs(t, err, ErrStartStopped)
+}
+
 func TestNewEngine_AStartThatWasStoppedCarriesTheStopAndTheNextStartGoesOn(t *testing.T) {
 	t.Parallel()
 
@@ -45,6 +104,7 @@ func TestNewEngine_AStartThatWasStoppedCarriesTheStopAndTheNextStartGoesOn(t *te
 
 		_, err := NewEngine(stopped, h.opts, h.deps())
 		require.ErrorIs(t, err, ErrStartStopped)
+		assert.True(t, OnlyStartStopped(err), "the cleanup did not fail: %v", err)
 
 		idleEngine(t, h)
 	})
@@ -104,7 +164,9 @@ func TestNewEngine_AStopWhileAStepOfTheStartWaitsOnPostgresCarriesTheStopAndTheN
 
 			soon(t, func() bool { return counted(t, watch, waiting) == 1 }, "the start waits at "+name)
 			stop()
-			require.ErrorIs(t, <-ended, ErrStartStopped)
+			failure := <-ended
+			require.ErrorIs(t, failure, ErrStartStopped)
+			assert.True(t, OnlyStartStopped(failure), "the cleanup did not fail: %v", failure)
 
 			release()
 			idleEngine(t, h)

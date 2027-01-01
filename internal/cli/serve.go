@@ -55,7 +55,7 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 
 	engine, release, err := f.launchServing(cmd, flag)
 	// A stop of the start is a stop as any other: the start has closed what it opened.
-	if errors.Is(err, flow.ErrStartStopped) {
+	if flow.OnlyStartStopped(err) {
 		return nil
 	}
 

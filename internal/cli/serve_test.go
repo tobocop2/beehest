@@ -542,6 +542,25 @@ func TestServe_AStartThatWasStoppedExitsZeroAndPrintsNothing(t *testing.T) {
 	assert.Empty(t, stderr)
 }
 
+func TestServe_AStartThatWasStoppedWithAFailedCleanupExitsOneAndNamesIt(t *testing.T) {
+	t.Parallel()
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	rig := newRig(t)
+	rig.onEngine = func(starting context.Context, _ flow.Options) error {
+		stop()
+
+		return errors.Join(flow.StartFailure(starting, errFake), errors.New("remove engine.info: permission denied"))
+	}
+
+	code, _, stderr := rig.execute(ctx, "serve")
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "remove engine.info: permission denied")
+}
+
 func TestServe_AStartThatFailedBeforeTheStopExitsOne(t *testing.T) {
 	t.Parallel()
 
