@@ -36,8 +36,8 @@ func reviewedClockReads() map[string]string {
 
 		"leftjob.go Engine.past Clock.reading x1": readsWaitEnd,
 
-		"agentslot.go Engine.waitForItem time.Now x1":   readsRealWait,
-		"agentslot.go Engine.waitForItem time.Since x1": readsRealWait,
+		"agentslot.go Engine.tellWait time.Now x1":   readsRealWait,
+		"agentslot.go Engine.tellWait time.Since x1": readsRealWait,
 
 		"stream.go Engine.streamWait Clock.reading x1": readsRealWait,
 		"swarm.go Engine.gatherOnce Clock.reading x1":  readsRealWait,

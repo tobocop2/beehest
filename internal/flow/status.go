@@ -950,7 +950,29 @@ func (c *Client) releaseUnowned(ctx context.Context, a *attempt) error {
 	ctx = context.WithoutCancel(ctx)
 	off := disarmCanceled(ctx, c.store().List, c.give.Merge, a.id)
 
-	return errors.Join(off, c.giveBack(ctx, a), held.Unlock())
+	return errors.Join(off, c.giveBackUnlessHeld(ctx, a), held.Unlock())
+}
+
+// giveBackUnlessHeld is giveBack, unless an agent that an earlier engine left still runs. The claim then gets one more lease, the cancel mark stays,
+// and progress says which process holds the item. The next engine ends the process and gives the item back.
+func (c *Client) giveBackUnlessHeld(ctx context.Context, a *attempt) error {
+	agent, err := recordedAgent(ctx, c.dir, a.in.Project, a.in.Item)
+	if err != nil {
+		return err
+	}
+
+	if agent == nil {
+		return c.giveBack(ctx, a)
+	}
+
+	_, noted := noteHeld(c.store(), c.dir, a.id, a.owner)
+
+	var said error
+	if c.progress != nil {
+		_, said = fmt.Fprintf(c.progress, "%s. The next beehest run stops that process if it can, and gives them back\n", heldText(a.id, agent))
+	}
+
+	return errors.Join(c.renewHeld(ctx, a), noted, said)
 }
 
 // giveBack releases the worktree and the claim of a canceled attempt with its token, then removes the files of the run that hold that token.
