@@ -71,6 +71,7 @@ const (
 	// cleanupTag is printed only when a cleanup wrote its record. The word for its age and the figures of the record follow it.
 	cleanupTag       = "beehest-cleanup-record"
 	cleanupTagRecent = "recent"
+	cleanupTagAhead  = "ahead"
 	cleanupTagOld    = "old"
 )
 
@@ -138,7 +139,9 @@ echo "` + wholeTag + ` $2 $by $(canceled "$by")"
 }
 ` + cleanupFolder + cleanupRecent + `last() {
 now=$(date +%s); record=
-if recent; then record="` + cleanupTag + ` ` + cleanupTagRecent + ` $s $e $rc"; elif plain; then record="` + cleanupTag + ` ` + cleanupTagOld + ` $s $e $rc"; fi
+if recent; then record="` + cleanupTag + ` ` + cleanupTagRecent + ` $s $e $rc"; elif plain; then
+if test "$now" -lt "${e:-$s}"; then record="` + cleanupTag + ` ` + cleanupTagAhead + ` $s $e $rc"; else record="` + cleanupTag + ` ` + cleanupTagOld + ` $s $e $rc"; fi
+fi
 }
 last
 if taken "$d/` + host.SlotsFolder + `/` + host.WholeLock + `" ` + wholeHeld + `; then last; else taken "$d/` + host.SlotsFolder + `/` + host.TurnLock + `" ` + wholeWaiting + `; test -z "$s" || test -n "$e" || last; fi
@@ -357,7 +360,7 @@ func readRecord(fields []string) model.Cleanup {
 		return model.Cleanup{}
 	}
 
-	run.Recent = fields[0] == cleanupTagRecent
+	run.Recent, run.Ahead = fields[0] == cleanupTagRecent, fields[0] == cleanupTagAhead
 
 	return run
 }

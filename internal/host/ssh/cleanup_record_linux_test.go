@@ -114,6 +114,31 @@ func TestCleanup_AMarkThatCannotBeChangedIsNoRunningJobInEachShell(t *testing.T)
 	}
 }
 
+func TestReadLoad_ARunDatedAfterTheClockOfTheHostSaysSo(t *testing.T) {
+	t.Parallel()
+
+	requireFlock(t)
+
+	later := time.Now().Unix() + 3600
+
+	for name, tc := range map[string]struct {
+		record string
+		ahead  bool
+	}{
+		"an end after now":   {fmt.Sprintf("%d %d 0", later-60, later), true},
+		"a start after now":  {strconv.FormatInt(later, 10), true},
+		"an end before now":  {"100 200 0", false},
+	} {
+		tools := newCleanupTools(t)
+		tools.record(t, tc.record+"\n")
+
+		load, err := tools.host(t, "true").ReadLoad(t.Context())
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.ahead, load.Cleanup.Ahead, name)
+		assert.False(t, load.Cleanup.Recent, name)
+	}
+}
+
 func TestCleanup_ARunOfAnotherEngineBetweenTheCheckAndTheLockIsTheAnswer(t *testing.T) {
 	t.Parallel()
 
