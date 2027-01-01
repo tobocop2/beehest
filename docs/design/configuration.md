@@ -261,6 +261,7 @@ For a project with credentials, `beehest check config` reads each token file wit
 - The `BEEHEST_*` variables override the file values.
 - `BEEHEST_CONFIG` names the config folder. `BEEHEST_STATE_DIR` names the state folder.
 - `BEEHEST_DATABASE_URL` names a Postgres database for the state. Unset, the state is in the SQLite files of the state folder. The variable is an environment variable only, with no config key, so the password is never in a file. A `postgres://` or `postgresql://` address selects Postgres. Any other scheme, or an address that does not parse, is refused. An unreachable server is refused with its host and never its password. No step gets the variable. Postgres 16 is the version that the tests use.
+- The role that makes the tables, and that opens the store first after an upgrade, owns the tables of beehest and can create in the database (`CREATE` on the database). A role that only works on an up-to-date store needs `USAGE` on the schemas `beehest` and `dbos`, `SELECT`, `INSERT`, `UPDATE` and `DELETE` on their tables, and `USAGE` on their sequences.
 - The state folder must be absolute, owned by the user and mode 0700. On Postgres the engine still makes the state folder, because it holds the files of this machine, such as the engine lock.
 - `cmd/beehest` sets `umask 077`.
 - `cli.Execute` refuses to start when a `DBOS__*` variable is set.

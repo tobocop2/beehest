@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/tobocop2/beehest/internal/config"
 )
 
 const (
+	// insufficientPrivilege is the Postgres error code of a statement that the role has no right to run.
+	insufficientPrivilege = "42501"
 	// schemaLockKey is the key of the advisory lock that lets one opener at a time run the schema.
 	schemaLockKey = 4_131_304
 	// lockSchema takes the advisory lock until the transaction ends.
@@ -44,10 +47,21 @@ func openPostgres(ctx context.Context, database config.Database, file SQLiteFile
 	}
 
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("cannot open the %s store in the database at %s: %s", file.Store, database.Host(), database.Redact(err.Error())), db.Close())
+		return nil, errors.Join(fmt.Errorf("cannot open the %s store in the database at %s: %s%s", file.Store, database.Host(), database.Redact(err.Error()), RightsAdvice(err)), db.Close())
 	}
 
 	return db, nil
+}
+
+// RightsAdvice is the sentence that follows the error of a failed open when Postgres refused it for a missing right, and nothing for any other error.
+func RightsAdvice(err error) string {
+	var pgErr *pgconn.PgError
+
+	if errors.As(err, &pgErr) && pgErr.Code == insufficientPrivilege {
+		return ". Open the store once with a role that owns its tables and can create in the database"
+	}
+
+	return ""
 }
 
 // beginPostgres opens the connections to the database, with the schema beehest first in the search path of each, and begins the transaction that reaches the server.
