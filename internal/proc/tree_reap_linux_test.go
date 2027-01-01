@@ -558,7 +558,7 @@ func TestStopScope_AFolderThatCannotBeReadStaysAFailure(t *testing.T) {
 	manager := managerFolder(t)
 	closed := filepath.Join(manager, "closed.slice")
 	require.NoError(t, os.Mkdir(closed, 0o000))
-	t.Cleanup(func() { require.NoError(t, os.Chmod(closed, 0o700)) }) //nolint:gosec // the folder of this test, which its removal reads
+	t.Cleanup(func() { require.NoError(t, exectest.ChmodFolder(closed, 0o700)) })
 
 	fakes := newScopeFakes(t)
 	fakes.failingCtl(t, "")
