@@ -162,38 +162,86 @@ func TestServe_ALaunchThatWasStoppedWithAFailedCleanupExitsOneAndNamesIt(t *test
 	assert.Contains(t, stderr, "remove engine.info: permission denied")
 }
 
-func TestStart_ASecondInterruptDuringTheStopOfAStoppedLaunchExits130(t *testing.T) { //nolint:paralleltest // a signal reaches every running command
-	for _, args := range [][]string{{"serve"}, {"run", "12"}} { //nolint:paralleltest // a signal reaches every running command
-		t.Run(args[0], func(t *testing.T) {
-			rig := newRig(t)
-			rig.runner.launchErr = stoppedFailure(t)
-			rig.runner.started = make(chan struct{})
-			rig.runner.slow = make(chan struct{})
+// slowStopOfAStoppedLaunch runs the command until the stop of its engine hangs. The signals arrive while the launch works, and the first one stops the launch.
+func slowStopOfAStoppedLaunch(t *testing.T, command []string, signals ...syscall.Signal) (*flowRig, <-chan serveResult) {
+	t.Helper()
+	takeHangup(t)
 
-			t.Cleanup(func() { close(rig.runner.slow) })
+	rig := newRig(t)
+	rig.hangupStops = true
+	rig.runner.launchErr = stoppedFailure(t)
+	rig.runner.started = make(chan struct{})
+	rig.runner.slow = make(chan struct{})
 
-			// main gives the command a context that the signal cancels, so the signal does not end the process.
-			ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt)
-			defer stop()
+	// main gives the command a context that the signal cancels, so the signal does not end the process.
+	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	t.Cleanup(stop)
 
-			done := make(chan serveResult, 1)
+	rig.runner.onLaunch = func() {
+		for _, sig := range signals {
+			signalSelf(t, sig)
+			<-ctx.Done()
+			// A signal that the process has not taken yet hides the next one of its kind.
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
 
-			go func() {
-				code, stdout, stderr := rig.execute(ctx, args...)
-				done <- serveResult{code, stdout, stderr}
-			}()
+	done := make(chan serveResult, 1)
 
-			waitFor(t, rig.runner.started, "Shutdown")
-			signalSelf(t, syscall.SIGINT)
+	go func() {
+		code, stdout, stderr := rig.execute(ctx, command...)
+		done <- serveResult{code, stdout, stderr}
+	}()
 
-			select {
-			case got := <-done:
-				require.Equal(t, 130, got.code, got.stderr)
-			case <-time.After(serveWait):
-				t.Fatal("a second interrupt did not end the command")
-			}
+	waitFor(t, rig.runner.started, "Shutdown")
 
-			assert.Equal(t, 1, rig.runner.count(), "the second interrupt does not call Shutdown again")
-		})
+	return rig, done
+}
+
+func requireExit130(t *testing.T, done <-chan serveResult) {
+	t.Helper()
+
+	select {
+	case got := <-done:
+		require.Equal(t, 130, got.code, got.stderr)
+	case <-time.After(serveWait):
+		t.Fatal("the second signal did not end the command")
+	}
+}
+
+func TestStart_ASecondSignalDuringTheLaunchEndsTheStop(t *testing.T) { //nolint:paralleltest // a signal reaches every running command
+	for name, signals := range map[string][]syscall.Signal{ //nolint:paralleltest // a signal reaches every running command
+		"two interrupts":            {syscall.SIGINT, syscall.SIGINT},
+		"two terminations":          {syscall.SIGTERM, syscall.SIGTERM},
+		"a hangup and an interrupt": {syscall.SIGHUP, syscall.SIGINT},
+	} {
+		for _, command := range [][]string{{"serve"}, {"run", "12"}} { //nolint:paralleltest // a signal reaches every running command
+			t.Run(command[0]+" "+name, func(t *testing.T) {
+				rig, done := slowStopOfAStoppedLaunch(t, command, signals...)
+				t.Cleanup(func() { close(rig.runner.slow) })
+
+				requireExit130(t, done)
+				assert.Equal(t, 1, rig.runner.count(), "the second signal does not call Shutdown again")
+			})
+		}
+	}
+}
+
+func TestStart_TheSignalThatStoppedTheLaunchDoesNotEndTheStop(t *testing.T) { //nolint:paralleltest // a signal reaches every running command
+	for name, signals := range map[string][]syscall.Signal{ //nolint:paralleltest // a signal reaches every running command
+		"an interrupt":              {syscall.SIGINT},
+		"two hangups":               {syscall.SIGHUP, syscall.SIGHUP},
+		"an interrupt and a hangup": {syscall.SIGINT, syscall.SIGHUP},
+	} {
+		for _, command := range [][]string{{"serve"}, {"run", "12"}} { //nolint:paralleltest // a signal reaches every running command
+			t.Run(command[0]+" "+name, func(t *testing.T) {
+				rig, done := slowStopOfAStoppedLaunch(t, command, signals...)
+				t.Cleanup(func() { close(rig.runner.slow) })
+
+				requireRunning(t, done)
+				signalSelf(t, syscall.SIGINT)
+				requireExit130(t, done)
+			})
+		}
 	}
 }
