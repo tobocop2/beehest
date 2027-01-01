@@ -191,3 +191,14 @@ func TestHeldGateMove_AJobThatIsOpenOnAnotherBuildFailsTheGate(t *testing.T) {
 
 	require.ErrorContains(t, receive(t, ended).err, "reopen the canceled job", "no engine of this build takes the job, so the gate does not wait for it")
 }
+
+func TestHeldGateMove_TheStepsThatOpenAJobAgainCountAsItsWait(t *testing.T) {
+	t.Parallel()
+
+	var after []dbos.StepInfo
+	for _, name := range []string{resultStepName, jobStopStepName, rewindStepName, jobOpenStepName, resultStepName, "gate:next"} {
+		after = append(after, dbos.StepInfo{StepName: name})
+	}
+
+	assert.Equal(t, len(after)-1, waitsOf(after))
+}
