@@ -2608,6 +2608,7 @@ def round_work(item, project, round_settings, p):
     # The record lists each item that an earlier pass spawned, ended or not. Only the runs that are still open are gathered. The host losses of a run that ended in the meantime still count.
     # An open lane holds a place of lane_cap until it gives its place back while it waits for an answer.
     runs = []
+    waiting = []
     busy = 0
     if len(p.runs) > 0:
         read = run_read(items = [r.item for r in p.runs], name = "round-open-%d" % n)
@@ -2618,6 +2619,8 @@ def round_work(item, project, round_settings, p):
                 # A recorded run_read of an older build has neither field.
                 if not last.get("gave_place", False):
                     busy += 1
+                if last.get("waiting", False):
+                    waiting.append(struct(item = r.item, kept = not last.get("gave_place", False)))
             elif last["state"] == "done" and type(last["value"]) == "dict":
                 seen = max(seen, last["value"].get("host_losses", 0))
             elif last["state"] in ["failed", "cancelled"]:
@@ -2676,6 +2679,12 @@ def round_work(item, project, round_settings, p):
         if len(take) > 0:
             runs = runs + spawn(items = take, entry = "pipeline", base = base, again = True, name = "round-spawn-%d" % n).runs
 
+        # The round says that it waits when it starts no item and either an answer is all that can move it, or a waiting item keeps its place: the limit of agents.max_waiting is reached.
+        elif len(waiting) > 0 and (len(waiting) == len(runs) or any([w.kept for w in waiting])):
+            items = [w.item for w in waiting]
+            print(waiting_message(items))
+            publish("waiting", items, name = "round-waiting-%d" % n)
+
     gathered = len(runs) > 0
     if gathered:
         ended = [e.outcome for e in first_of(runs = runs, timeout = "%dm" % requeue if requeue > 0 else "", name = "round-gather-%d" % n).runs]
@@ -2707,6 +2716,10 @@ def round_work(item, project, round_settings, p):
     print(message)
 
     return {"state": "waiting", "base": base, "pr": integration.pr, "reason": held, "message": message}
+
+def waiting_message(items):
+    """The line of a pass that starts nothing while the items `items` wait for an answer."""
+    return "The round waits for answers: item %s. Run beehest status to read each question." % ", item ".join(items)
 
 def swept_once(project, posted, item, n):
     """Sweeps the lane of a child that ended not ok, as the step sweep-failed-<item>-<n>, once for the whole chain: `posted` carries the key of each swept child to the later passes, which list the ended child too."""
