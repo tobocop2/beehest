@@ -273,9 +273,14 @@ func readRole(ctx context.Context, project model.Project, opts flow.Options) (wr
 		return writerRole{}, fmt.Errorf("the writer credential: %w", err)
 	}
 
-	dir, err := emptyFolder(filepath.Join(opts.StateDir, "roles", model.SafeName(project.Name), "gh"))
+	dir, err := emptyFolder(roleFolder(opts.StateDir, project))
 
 	return writerRole{token: token, configDir: dir}, err
+}
+
+// roleFolder is the gh config folder of the writer of a project in the state folder state.
+func roleFolder(state string, project model.Project) string {
+	return filepath.Join(state, "roles", model.SafeName(project.Name), "gh")
 }
 
 // emptyFolder makes the folder dir with mode 0700, and empties it when it exists.

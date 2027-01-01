@@ -80,7 +80,7 @@ func declaresNone(token func(context.Context, string) bool) cli.Doctor {
 func noWriterFault(context.Context, config.Config, map[string]string) error { return nil }
 
 // runOnly is the last line of every report.
-const runOnly = "doctor does not check the item or the workflow file, does not take the lock of an engine, and does not read what the database holds. A run checks these."
+const runOnly = "doctor does not check the item or the workflow file, does not take the lock of an engine, does not read what the database holds, and does not check the rights of the database role. A run checks these."
 
 func scopeStarts() error { return nil }
 
@@ -179,7 +179,7 @@ func TestDoctor_EveryCheckPassesOnAGoodMachine(t *testing.T) {
 	code, out := runDoctor(t, m, cli.Doctor{TokenReadable: readableTokens, ToolVersions: bdVersion(currentBd)}, m.env())
 
 	require.Equal(t, 0, code)
-	require.Equal(t, "ok   config readable\nok   state folder outside the sources\nok   temporary folder outside the sources\nok   database address\nok   state folder\nok   log file\nok   database\nok   git on the path\nok   bd on the path\nok   gh on the path\nok   bd version\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\nok   tokens and forge abilities\nskip checks that only a run makes\n     "+runOnly+"\n", out)
+	require.Equal(t, "ok   config readable\nok   state folder outside the sources\nok   temporary folder outside the sources\nok   database address\nok   state folder\nok   log file\nwait database\nok   database\nok   git on the path\nok   bd on the path\nok   gh on the path\nok   bd version\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\nwait tokens and forge abilities\nok   tokens and forge abilities\nskip checks that only a run makes\n     "+runOnly+"\n", out)
 }
 
 func TestDoctor_NoUserScopeIsAWarningWithItsEffectAndNotAFailure(t *testing.T) {
@@ -216,7 +216,7 @@ func TestDoctor_AProjectWithNoBeadsAndNoGithubNeedsOnlyGit(t *testing.T) {
 	code, out := runDoctor(t, m, cli.Doctor{ToolVersions: bdVersion(func(context.Context) error { return errors.New("never asked") })}, m.env())
 
 	require.Equal(t, 0, code)
-	require.Equal(t, "ok   config readable\nok   state folder outside the sources\nok   temporary folder outside the sources\nok   database address\nok   state folder\nok   log file\nok   database\nok   git on the path\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\nok   tokens and forge abilities\nskip checks that only a run makes\n     "+runOnly+"\n", out)
+	require.Equal(t, "ok   config readable\nok   state folder outside the sources\nok   temporary folder outside the sources\nok   database address\nok   state folder\nok   log file\nwait database\nok   database\nok   git on the path\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\nwait tokens and forge abilities\nok   tokens and forge abilities\nskip checks that only a run makes\n     "+runOnly+"\n", out)
 }
 
 func TestDoctor_GitIsRequiredEvenWhenTheConfigHasNoProject(t *testing.T) {

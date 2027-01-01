@@ -10,6 +10,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/flow"
 )
 
 // The test sets TMPDIR for the process, so it does not run beside others.
@@ -45,7 +46,27 @@ func TestDoctorWriters_NeedsNoTemporaryFolderWithoutAWriter(t *testing.T) {
 	require.NoError(t, doctorWriters(t.Context(), config.Config{}, map[string]string{}))
 
 	cfg, opts := writerHome(t)
-	require.ErrorContains(t, doctorWriters(t.Context(), cfg, opts.Env), "make a temporary folder for the gh config of a writer")
+	require.ErrorContains(t, doctorWriters(t.Context(), cfg, opts.Env), "set TMPDIR to a folder that you can write")
+}
+
+// A file where a run makes the gh config folder stops a run, so doctor refuses it.
+func TestDoctorWriters_RefusesAFileWhereARunMakesTheGhConfigFolder(t *testing.T) {
+	t.Parallel()
+
+	for name, file := range map[string]string{"the folder of all roles": "roles", "the folder of the role": filepath.Join("roles", "p")} {
+		cfg, opts := writerHome(t)
+		state := t.TempDir()
+		opts.Env["BEEHEST_STATE_DIR"] = state
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(state, file)), 0o700), name)
+		require.NoError(t, os.WriteFile(filepath.Join(state, file), nil, 0o600), name)
+
+		require.ErrorContains(t, doctorWriters(t.Context(), cfg, opts.Env), "project p: make the gh config folder: ", name)
+		require.Error(t, (&writers{}).start(t.Context(), cfg, flow.Options{StateDir: state, Env: opts.Env}), name)
+	}
+
+	cfg, opts := writerHome(t)
+	opts.Env["BEEHEST_STATE_DIR"] = "relative"
+	require.NoError(t, doctorWriters(t.Context(), cfg, opts.Env), "the check of the state folder reports the path")
 }
 
 // A gh run of doctor carries the variable that keeps gh from writing its ID file, and a gh run of the engine does not.

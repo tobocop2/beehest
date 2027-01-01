@@ -30,6 +30,8 @@ cmp left nothing
 
 exec beehestreal serve &serve&
 waitstatus 'engine: serve, pid'
+# The launch writes this file after status names the engine.
+waitfile state/poll-schedule-error
 
 exec sh -c 'ls -AR state > before'
 exec beehestreal doctor

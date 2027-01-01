@@ -664,7 +664,7 @@ func TestSetStatus_ARefusedLabelNamesTheCommandThatMakesIt(t *testing.T) {
 	gh, err := github.New(ghRepo, strict(run))
 	require.NoError(t, err)
 
-	require.ErrorContains(t, gh.SetStatus(t.Context(), "1", store.StatusHold), "Run `gh label create hold --repo "+ghRepo+"` with a login that can make labels")
+	require.ErrorContains(t, gh.SetStatus(t.Context(), "1", store.StatusHold), "Run `gh label create --repo "+ghRepo+" -- hold` with a login that can make labels")
 }
 
 func TestSetStatus_AHoldThatCannotReadTheLabelsDoesNotCreateTheLabel(t *testing.T) {

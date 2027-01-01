@@ -84,7 +84,13 @@ func (n notMade) Error() string { return string(n) }
 func (notMade) Is(target error) bool { return target == readiness.ErrUnsupported }
 
 // checksOfARunOnly names what the start of a run checks and doctor does not.
-const checksOfARunOnly notMade = "doctor does not check the item or the workflow file, does not take the lock of an engine, and does not read what the database holds. A run checks these."
+const checksOfARunOnly notMade = "doctor does not check the item or the workflow file, does not take the lock of an engine, does not read what the database holds, and does not check the rights of the database role. A run checks these."
+
+// The checks that ask a server can wait long, so the report names each before it runs.
+const (
+	databaseName = "database"
+	tokensName   = "tokens and forge abilities"
+)
 
 // check is one line of the report: a name and a run that returns nil when the check passes, and the fix when it fails.
 type check struct {
@@ -134,6 +140,10 @@ func runDoctor(ctx context.Context, stdout io.Writer, env map[string]string, doc
 
 // report prints the line of one check and says whether it failed.
 func report(stdout io.Writer, item check) bool {
+	if item.name == databaseName || item.name == tokensName {
+		_, _ = fmt.Fprintf(stdout, "wait %s\n", item.name)
+	}
+
 	err := item.run()
 
 	var known warning
@@ -161,7 +171,8 @@ func doctorChecks(ctx context.Context, env map[string]string, doctor Doctor, reg
 	cfg, problems := config.LoadFolder(dir, env, registry)
 
 	checks := []check{configCheck(problems)}
-	checks = append(checks, folderChecks(cfg.Projects, env)...)
+	folders := folderChecks(cfg.Projects, env)
+	checks = append(checks, folders...)
 	checks = append(checks, stateChecks(ctx, env)...)
 	checks = append(checks, toolChecks(ctx, env, doctor, requiredTools(cfg))...)
 	checks = append(checks, scopeChecks(cfg, doctor.UserScope)...)
@@ -170,12 +181,18 @@ func doctorChecks(ctx context.Context, env map[string]string, doctor Doctor, reg
 		checks = append(checks, runnerChecks(ctx, doctor, cfg, runner)...)
 	}
 
-	// A run refuses a config with a problem before it reads a token.
-	if len(problems) == 0 {
-		checks = append(checks, check{"tokens and forge abilities", func() error { return doctor.Writers(ctx, cfg, env) }})
+	// A run refuses a config with a problem, and a folder inside a source, before it reads a token.
+	// The check of the tokens makes a temporary folder, so it must not run with one inside a source.
+	if len(problems) == 0 && pass(folders) {
+		checks = append(checks, check{tokensName, func() error { return doctor.Writers(ctx, cfg, env) }})
 	}
 
 	return append(checks, lastChecks(ctx, doctor, cfg)...)
+}
+
+// pass says whether no check of checks fails.
+func pass(checks []check) bool {
+	return !slices.ContainsFunc(checks, func(item check) bool { return item.run() != nil })
 }
 
 // lastChecks returns the readiness checks of the projects and the line that names what only a run checks.
@@ -234,7 +251,7 @@ func checkStateMode(state string, noPath error) error {
 
 // databaseCheck returns the check of the database. It closes the connections that it opens.
 func databaseCheck(ctx context.Context, database config.Database, state string) check {
-	return check{"database", func() error {
+	return check{databaseName, func() error {
 		defer closeDatabase(database)
 
 		return flow.CheckDatabase(ctx, database, state)

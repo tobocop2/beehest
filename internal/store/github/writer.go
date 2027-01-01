@@ -258,7 +258,7 @@ func (s *Store) ensureLabel(ctx context.Context, name string) error {
 		return nil
 	}
 
-	return store.Refuse("REFUSE: cannot create the label %q in %s. Run `gh label create %s --repo %s` with a login that can make labels", name, s.repo, model.ShellQuote(name), model.ShellQuote(s.repo))
+	return store.Refuse("REFUSE: cannot create the label %q in %s. Run `gh label create --repo %s -- %s` with a login that can make labels", name, s.repo, model.ShellQuote(s.repo), model.ShellQuote(name))
 }
 
 // hasLabel reports whether the repository has a label of that name. GitHub compares label names without case.

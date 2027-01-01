@@ -5,11 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/cli"
@@ -72,7 +75,7 @@ func doctorWriters(ctx context.Context, cfg config.Config, env map[string]string
 
 	if slices.ContainsFunc(slices.Collect(maps.Values(cfg.Projects)), config.Project.HasWriter) {
 		if folder, err = os.MkdirTemp("", "beehest-doctor-"); err != nil {
-			return fmt.Errorf("make a temporary folder for the gh config of a writer: %w", err)
+			return fmt.Errorf("make a temporary folder for the gh config of a writer: %w. Make the folder that TMPDIR names, or set TMPDIR to a folder that you can write", err)
 		}
 
 		defer func() { err = errors.Join(err, os.RemoveAll(folder)) }()
@@ -82,7 +85,46 @@ func doctorWriters(ctx context.Context, cfg config.Config, env map[string]string
 	table := newAdapters(proc.NewExecRunner("bd", ""), nil, env)
 	table.writers.owner.quiet = []string{quietGh}
 
-	return table.startWriters(ctx, cfg, flow.Options{StateDir: folder, Env: env})
+	if err = table.startWriters(ctx, cfg, flow.Options{StateDir: folder, Env: env}); err != nil {
+		return err
+	}
+
+	return checkRoleFolders(cfg, env)
+}
+
+// checkRoleFolders refuses a state folder that holds a file where a run makes the gh config folder of a writer. The check of the state folder
+// names a state folder that has no path.
+func checkRoleFolders(cfg config.Config, env map[string]string) error {
+	state, err := config.StateDir(env)
+	if err != nil {
+		return nil //nolint:nilerr // The check of the state folder reports it.
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(cfg.Projects)) {
+		if project := cfg.Projects[name]; project.HasWriter() {
+			if err = checkRoleFolder(roleFolder(state, project.Project)); err != nil {
+				return fmt.Errorf("project %s: %w", project.Name, err)
+			}
+		}
+	}
+
+	return nil
+}
+
+// checkRoleFolder refuses the folder dir when a name above it is no folder, so a run cannot make it. It writes nothing.
+func checkRoleFolder(dir string) error {
+	parent := filepath.Dir(dir)
+
+	info, err := os.Stat(parent)
+	if err == nil && !info.IsDir() {
+		err = &fs.PathError{Op: "mkdir in", Path: parent, Err: syscall.ENOTDIR}
+	}
+
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	return fmt.Errorf("make the gh config folder: %w. Move the file away, and a run makes the folder", err)
 }
 
 // newDoctor composes the doctor from the adapter table: the Keychain through `security`, the tool versions, the logins and the fix texts that the table declares, and the test scope of the steps.

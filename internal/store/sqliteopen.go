@@ -223,7 +223,8 @@ func linkAt(name string) error {
 // companions returns the endings of the names of a database file and of the files that SQLite keeps beside it.
 func companions() []string { return []string{"", "-wal", "-shm"} }
 
-// CheckSQLiteFile refuses what OpenSQLite refuses by the names in dir: a folder at the path of the file, and a symbolic link at the file or beside it.
+// CheckSQLiteFile refuses what OpenSQLite refuses by the names in dir: a folder at the path of the file, a symbolic link at the file or beside it,
+// and a name beside it that is no file.
 // It opens no file and writes nothing, so it says nothing about what the file holds. A file that is not there passes.
 func CheckSQLiteFile(dir, name string) error {
 	for _, suffix := range companions() {
@@ -237,10 +238,17 @@ func CheckSQLiteFile(dir, name string) error {
 			return folderAt(name)
 		case info.Mode()&fs.ModeSymlink != 0:
 			return linkAt(name + suffix)
+		case suffix != "" && !info.Mode().IsRegular():
+			return NotAFile(name+suffix, Away(name))
 		}
 	}
 
 	return nil
+}
+
+// NotAFile refuses a name beside a database file that is no file. away names the files that a user moves away.
+func NotAFile(name, away string) error {
+	return fmt.Errorf("%s is not a file. Move %s, and beehest makes new files", name, away)
 }
 
 // makeWalFile makes the file in WAL mode with its tables under a private name, and links it to its name. A file that another opener linked first is kept.
