@@ -425,6 +425,8 @@ func stoppedGate(ctx context.Context, request Request, head string, ran specRun,
 	switch {
 	case ran.void != "":
 		return true, voided(request, head, ran.void), nil
+	case abort == model.ExitDiskFull:
+		return true, aborted(request.Project, head, ran.output), nil
 	case abort > signalBase:
 		result, err := signaled(ctx, request.Project, head, ran.output, abort)
 
@@ -1228,7 +1230,7 @@ func abortNote(cluster string, state model.JobState) string {
 	}
 
 	if state == model.JobDiskFull {
-		return "the gate on " + cluster + " was stopped because the host ran under its free-space floor `host.disk_floor_gb`. This is a problem of the host, not a failed gate. Free disk space on the host, then run the gate again.\n"
+		return "the gate on " + cluster + " has no result because the host ran under its free-space floor `host.disk_floor_gb`. This is a problem of the host, not a failed gate. Free disk space on the host, then run the gate again.\n"
 	}
 
 	if state == model.JobTimedOut {

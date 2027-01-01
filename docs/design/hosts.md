@@ -119,7 +119,7 @@ Under the line of a host, the text shows who keeps jobs off it:
 - `<unit> waits for the whole host, so no other job starts`, while earlier jobs still run. This wait changes no verdict.
 - `under the floor of 50G`, for a host under its disk floor. The rest of the line says what the cleanup command does: it runs, it waits until the jobs end, it ended with its exit status, or it was stopped. For a run that ended more than 10 minutes ago, the line gives the date and says that the command starts with the next job. For a run that is dated after the clock of the host, the line also says that the clock went back. While it runs, the verdict stays `disk_low` and not `reserved`. A project with no command shows `The project sets no cleanup_command`.
 
-In the JSON, `drain` holds `by`, `since` and `reason`, and `whole_host` holds `job` and `waiting`. `waits` holds one object for each job that waits, with `job`, `run` (when the job has a job key) and `text`. `disk_low` holds `floor_gb`, `cleanup_command` (whether the project sets one) and, for the last run, `cleanup`, `recent` (whether it is so short ago that no other one starts now), `started`, `ended`, `exit` and `clock_went_back` (the run is dated after the clock of the host). A field that does not apply is missing.
+In the JSON, `drain` holds `by`, `since` and `reason`, and `whole_host` holds `job` and `waiting`. `waits` holds one object for each job that waits, with `job`, `run` (when the job has a job key) and `text`. `disk_low` holds `floor_gb`, `cleanup_command` (whether the project sets one) and, for the last run, `cleanup`, `recent` (whether it is so short ago that no other one starts now), `started`, `ended`, `exit` and `clock_went_back` (the run is dated after the clock of the host). When the temporary folder is under the floor, `temp_folder` holds the mount point of its file system and `temp_free_bytes` its free space, and the line names both. A field that does not apply is missing.
 
 `host/sshtest` is the fake machine, and the adapter runs `host/hosttest` against it.
 
@@ -280,6 +280,18 @@ The stop of a host leaves nothing out: it reads the whole work root once, with t
 
 When `host.disk_wait_minutes` is above zero, a job under the floor reads the disk again every 30 seconds for that many minutes. It starts when the space is back. A reading that cannot be read is still refused at once.
 
+##### The temporary folder
+
+A job writes its temporary files below `TMPDIR`, or `/tmp` when it is empty or unset. That folder can be on a file system of its own, and it meets the same floor.
+
+- **One read.** The read of the disk of an `ssh` or `skypilot` host measures the work root (`skypilot`: the login folder) and the temporary folder in one call. When both are on one file system, nothing changes.
+- **Which folder, on `ssh`.** A job is a unit of the user manager, so the read takes `TMPDIR` from `systemctl --user show-environment`, and `/tmp` when the manager has none. The value of the SSH shell does not count. On a host with no user manager the read takes the value of the shell. A value that names no folder refuses the host, and the error names `TMPDIR`.
+- **Which folder, on `skypilot`.** The read takes `TMPDIR` of the SSH shell on the head node. A job starts through `sky exec`, and its environment is not measured.
+- **Before a job.** No job starts while the temporary folder is under the floor. The refusal names its file system and the free space. Free space there, or lower `host.disk_floor_gb`. A memory-backed `/tmp` that is smaller than the floor closes the host.
+- **After a job.** A job that fails while that file system is under the floor ends as stopped for the disk, so its gate is void.
+- **This machine.** The same two rules apply to the starts below. A gate that fails or does not start for this reason is void.
+- **Not covered.** A `slurm` job runs on a compute node that beehest does not read. A job that frees its temporary files before it ends is seen only by the watch of the disk.
+
 ##### The cleanup command
 
 `host.cleanup_command` is a command of the project that frees disk space on an `ssh` host, for example `go clean -cache`. Without the key, a host under its floor stays closed until a person cleans it.
@@ -297,7 +309,7 @@ When `host.disk_wait_minutes` is above zero, a job under the floor reads the dis
 
 A job that already runs is not covered: the watch of the disk below stops it as before, and no command runs for it.
 
-The local machine meets the same floor. A project with a `host` block checks the disk of this machine before each of these starts: a new worktree, a new plain folder, an agent step, a command step that runs here, a gate that runs here (with or without the sandbox), the clone and the worktree of the owner gate, and the new worktree that a fork places. A refused gate step fails with exit code 1 and the refusal text. The check measures the worktree root and the state folder, and both must hold `host.disk_floor_gb`. A folder that does not exist yet is measured at its nearest parent that exists. The check waits for `host.disk_wait_minutes`, reads `df -P -k` every 30 seconds, and then refuses with the same error as a host. Each refusal names the folder. A project with no `host` block is not checked. A resume that finds its worktree reads no disk until its next step starts.
+The local machine meets the same floor. A project with a `host` block checks the disk of this machine before each of these starts: a new worktree, a new plain folder, an agent step, a command step that runs here, a gate that runs here (with or without the sandbox), the clone and the worktree of the owner gate, and the new worktree that a fork places. A refused gate step fails with exit code 1 and the refusal text; a refusal for the temporary folder alone gives a void gate. The check measures the worktree root and the state folder, and both must hold `host.disk_floor_gb`. A folder that does not exist yet is measured at its nearest parent that exists. The check waits for `host.disk_wait_minutes`, reads `df -P -k` every 30 seconds, and then refuses with the same error as a host. Each refusal names the folder. A project with no `host` block is not checked. A resume that finds its worktree reads no disk until its next step starts.
 
 #### 4. In-use directories
 

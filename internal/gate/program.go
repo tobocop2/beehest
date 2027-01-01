@@ -39,7 +39,7 @@ func programGit(local bool) string {
 
 // gitAllowed is the whole environment of a git call of the job: no system or global config file, an empty XDG_CONFIG_HOME (gpempty, so no
 // attributes or ignore file of the user), no replace refs and no prompt on a terminal.
-const gitAllowed = `PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null XDG_CONFIG_HOME="$gpempty" ` +
+const gitAllowed = `PATH="$PATH" HOME="$HOME" TMPDIR=` + model.TempExpr + ` GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null XDG_CONFIG_HOME="$gpempty" ` +
 	`GIT_NO_REPLACE_OBJECTS=1 GIT_TERMINAL_PROMPT=0`
 
 // gitWord is the one constructor of a git call in the words of a job. A job with a gate program calls gpgit (see programGit); a job with none

@@ -71,8 +71,8 @@ func TestStatus_ReadsAListOfTheClusterAfterNotes(t *testing.T) {
 
 			h, sky, ssh := newHost(t, hostConfig(nil))
 			sky.Plan(answer, "status")
-			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e")
-			ssh.Plan(hosttest.DF, "df")
+			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
+			ssh.PlanContaining(hosttest.DFBoth, "df -P")
 
 			got, err := h.Status(context.Background())
 

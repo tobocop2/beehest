@@ -173,7 +173,7 @@ unit=${f#./}
 echo "` + waitsTag + ` ${unit%` + host.WaitingSuffix + `} $(head -c ` + unitBytes + ` "$d/$f" 2>/dev/null | tr -cd '[:alnum:][:punct:] ')"
 done
 echo ` + diskTag + `
-df -P -k .
+df -P -k . ` + host.UnitTempExpr + `
 `
 
 // ReadLoad reads the load, the cores, the memory pressure, the disk, the waiting jobs and the held slots in one read-only call that ends within the read timeout.
@@ -239,12 +239,12 @@ func parseLoad(out string) (model.HostLoad, error) {
 		return model.HostLoad{}, fmt.Errorf("%w: no disk part", ErrLoadText)
 	}
 
-	free, err := host.ParseFreeBytes(df)
+	disk, err := host.ParseDisk(df)
 	if err != nil {
 		return model.HostLoad{}, fmt.Errorf("%w: %w", ErrLoadText, err)
 	}
 
-	load := model.HostLoad{Disk: model.DiskReading{FreeBytes: free, Readable: true}}
+	load := model.HostLoad{Disk: disk}
 
 	if err = parseLines(&load, head); err != nil {
 		return model.HostLoad{}, err

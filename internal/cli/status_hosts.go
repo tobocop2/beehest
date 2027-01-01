@@ -89,7 +89,16 @@ func cleans(low *host.DiskLow) bool { return low != nil && low.Cleanup == model.
 
 // lowLine says that the host is under its floor and what its cleanup does or did.
 func lowLine(low *host.DiskLow) string {
-	return fmt.Sprintf("under the floor of %dG. %s", low.FloorGB, cleanupText(low))
+	return fmt.Sprintf("under the floor of %dG. %s%s", low.FloorGB, tempText(low), cleanupText(low))
+}
+
+// tempText names the file system of the temporary folder when it is under the floor, and is empty otherwise.
+func tempText(low *host.DiskLow) string {
+	if low.TempFreeBytes == nil {
+		return ""
+	}
+
+	return fmt.Sprintf("The temporary folder is on %s with %dG free. Free space there, or lower `host.disk_floor_gb`. ", low.TempFolder, *low.TempFreeBytes>>gibShift)
 }
 
 // cleanupText says what the cleanup of a host under its floor does or did. Only a recent run is the reason that the host is low now.

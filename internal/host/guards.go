@@ -178,7 +178,16 @@ func belowFloor(disk model.DiskReading, floorGB int) error {
 		return fmt.Errorf("%d GB free, floor %d GB: %w", free/bytesPerGB, floorGB, ErrDiskLow)
 	}
 
-	return nil
+	return tempBelowFloor(disk, floorGB)
+}
+
+// tempBelowFloor is nil when the reading has no temporary folder, or when its file system holds at least floorGB of free space.
+func tempBelowFloor(disk model.DiskReading, floorGB int) error {
+	if disk.TempFolder == "" || disk.TempFreeBytes >= uint64(floorGB)*bytesPerGB { //nolint:gosec // config keeps the floor between 1 and MaxDiskFloorGB, so the product cannot wrap
+		return nil
+	}
+
+	return fmt.Errorf("%d GB free on the file system %s of the temporary folder, floor %d GB: %w", disk.TempFreeBytes/bytesPerGB, disk.TempFolder, floorGB, ErrDiskLow)
 }
 
 // floored is a Host that checks the disk floor before it starts a job.

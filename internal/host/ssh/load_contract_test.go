@@ -36,7 +36,7 @@ func cannedPIDRows() map[string]slotRow {
 
 	for name, pid := range map[string]string{"zero": "0", "negative": "-1", "not_a_number": "abc", "overflow": "99999999999999999999"} {
 		row := slotRow{kind: kindCanned, wantVerdict: host.VerdictBusy}
-		row.answer = loadHead + "beehest-held default 1 " + pid + "\nbeehest-held default 2 4243\nbeehest-df\n" + hosttest.DF
+		row.answer = loadHead + "beehest-held default 1 " + pid + "\nbeehest-held default 2 4243\nbeehest-df\n" + hosttest.DFBoth
 		row.wantHeld = []model.SlotHolder{{Class: model.DefaultClass, Lock: 1}, {Class: model.DefaultClass, Lock: 2, PID: 4243}}
 
 		rows["a_held_slot_with_a_pid_that_is_"+name+"_names_pid_0"] = row

@@ -285,7 +285,7 @@ func TestStatus_AcceptsThePrefixedStatusAndReadsTheDiskAndTheDrainOfTheHeadNode(
 	h, sky, ssh := newHost(t, hostConfig(nil))
 	sky.Plan(`[{"name": "lane-host", "status": "ClusterStatus.UP"}]`, "status")
 	ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
-	ssh.Plan(hosttest.DF, "df")
+	ssh.PlanContaining(hosttest.DFBoth, "df -P")
 
 	got, err := h.Status(context.Background())
 
@@ -299,7 +299,7 @@ func TestStatus_AMarkerOnTheHeadNodeReadsAsDraining(t *testing.T) {
 	h, sky, ssh := newHost(t, hostConfig(nil))
 	sky.Plan(upCluster, "status")
 	ssh.Plan("", "sh", ".beehest/draining")
-	ssh.Plan(hosttest.DF, "df")
+	ssh.PlanContaining(hosttest.DFBoth, "df -P")
 
 	got, err := h.Status(context.Background())
 
@@ -325,11 +325,11 @@ func TestStatus_ReportsTheFailureOfSkyStatusAndOfEachReadOfTheHeadNode(t *testin
 		},
 		"the disk read fails": func(ssh *proctest.Scripted) {
 			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
-			ssh.PlanFail("df: boom", "df")
+			ssh.PlanContainingFail("df -P")
 		},
 		"the disk answer is no table": func(ssh *proctest.Scripted) {
 			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
-			ssh.Plan("no disk", "df")
+			ssh.PlanContaining("no disk", "df -P")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
