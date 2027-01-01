@@ -77,7 +77,7 @@ func TestDiskScript_GivesDFTheFolderOfItsArgumentAndThenTheOneOfTMPDIR(t *testin
 	out := proc.NewExecRunner("sh", "").Run(t.Context(), []string{"-c", script, "sh", "/stand/work"})
 
 	require.Zero(t, out.ExitCode, out.Stderr)
-	assert.Equal(t, "-P\n-k\n/stand/work\n/stand/temp\n", out.Stdout)
+	assert.Equal(t, "-P\n-k\n/stand/work\n/stand/temp\n-P\n-i\n/stand/work\n/stand/temp\n", out.Stdout)
 }
 
 func tempReading(workGB, tempGB uint64) model.HostStatus {
@@ -184,19 +184,31 @@ func TestUnitDiskScript_GivesDFTheTMPDIRThatAJobGets(t *testing.T) {
 	spaced := filepath.Join(t.TempDir(), "a folder")
 	require.NoError(t, os.Mkdir(spaced, 0o700))
 
+	odd := filepath.Join(t.TempDir(), "a\tb\nc\x01d'e\\f%sg\\th")
+	require.NoError(t, os.Mkdir(odd, 0o700))
+
+	// A shell value is read one line at a time, so the name for a host with no user manager has no new line.
+	oddShell := filepath.Join(t.TempDir(), "a\tb\x01d'e\\f%sg\\th")
+	require.NoError(t, os.Mkdir(oddShell, 0o700))
+
+	// systemctl of systemd 257 writes the name of odd this way.
+	escaped := filepath.Dir(odd) + `/a\tb\nc\001d\'e\\f%sg\\th`
+
 	for name, tc := range map[string]struct{ shell, manager, want string }{
 		"the manager has another value": {shell, managerSays("PATH=/bin", "TMPDIR="+unit), unit},
 		"the manager has none":          {shell, managerSays("PATH=/bin", "NOT_TMPDIR=/x"), "/tmp"},
 		"a value that systemctl quotes": {shell, managerSays("TMPDIR=$'" + spaced + "'"), spaced},
 		"a missing folder in the shell": {shell + "/missing", managerSays("PATH=/bin"), "/tmp"},
 		"a host with no user manager":   {shell, "return 1", shell},
+		"control characters":            {shell, managerSays("TMPDIR=$'" + escaped + "'"), odd},
+		"no manager and an odd name":    {oddShell, "return 1", oddShell},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			got, said := unitRead(t, tc.shell, tc.manager)
 
-			assert.Equal(t, "-P\n-k\n/stand/work\n"+tc.want+"\n", got)
+			assert.Equal(t, "-P\n-k\n/stand/work\n"+tc.want+"\n-P\n-i\n/stand/work\n"+tc.want+"\n", got)
 			assert.Empty(t, said)
 		})
 	}
@@ -222,10 +234,10 @@ func TestUnitDiskScript_DashKeepsANameWithLettersOutsideASCII(t *testing.T) {
 		t.Skip("no dash on this machine")
 	}
 
-	temp := filepath.Join(t.TempDir(), "t-ü ÿ")
+	temp := filepath.Join(t.TempDir(), "t-ü ÿ Á-€-Ł")
 	require.NoError(t, os.Mkdir(temp, 0o700))
 
-	script := `df() { printf '%s\n' "$4"; }; systemctl() { ` + managerSays("TMPDIR=$'"+temp+"'") + `; }; ` + host.UnitDiskScript
+	script := `df() { [ "$2" = -i ] || printf '%s\n' "$4"; }; systemctl() { ` + managerSays("TMPDIR=$'"+temp+"'") + `; }; ` + host.UnitDiskScript
 	cmd := exec.CommandContext(t.Context(), dash, "-c", script, "sh", "/stand/work") //nolint:gosec // the script under test
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
 
@@ -233,4 +245,67 @@ func TestUnitDiskScript_DashKeepsANameWithLettersOutsideASCII(t *testing.T) {
 
 	require.NoError(t, err, string(out))
 	assert.Equal(t, temp+"\n", string(out))
+}
+
+const (
+	inodeHead = "Filesystem Inodes IUsed IFree IUse% Mounted on\n"
+	inodeWork = "/dev/a 6553600 1000 6552600 1% /home\n"
+	inodeTemp = "tmpfs 1048576 1048576 0 100% /tmp\n"
+)
+
+func TestParseDisk_AFileSystemWithNoFreeInodeSaysSo(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		inodes     string
+		work, temp bool
+	}{
+		"the temporary folder": {inodeHead + inodeWork + inodeTemp, false, true},
+		"the work folder":      {inodeHead + "/dev/a 100 100 0 100% /home\n" + inodeWork, true, false},
+		"no inode table":       {"", false, false},
+		"no inode limit":       {inodeHead + "/dev/a 0 0 0 - /home\n/dev/b - - - - /tmp\n", false, false},
+		"another table":        {"Filesystem 512-blocks Used Available Capacity Mounted on\n" + inodeWork + inodeTemp, false, false},
+		"one row only":         {inodeHead + inodeTemp, false, false},
+	} {
+		got, err := host.ParseDisk(dfHead + dfWork + dfTemp + tc.inodes)
+
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.work, got.NoInodes, name)
+		assert.Equal(t, tc.temp, got.TempNoInodes, name)
+	}
+}
+
+func TestDiskFloor_RefusesAFileSystemWithNoFreeInodeAndSaysToDeleteFiles(t *testing.T) {
+	t.Parallel()
+
+	work := tempReading(900, 900)
+	work.Disk.NoInodes = true
+	temp := tempReading(900, 900)
+	temp.Disk.TempNoInodes = true
+
+	for want, status := range map[string]model.HostStatus{
+		"work folder: the file system has no free inode":                                  work,
+		"the file system /tmp of the temporary folder: the file system has no free inode": temp,
+	} {
+		err := host.DiskFloor(t.Context(), &stubHost{status: status}, 50)
+
+		require.ErrorIs(t, err, host.ErrDiskLow, want)
+		require.ErrorContains(t, err, want)
+		require.ErrorContains(t, err, "Delete files there")
+	}
+}
+
+func TestHostStatus_AFileSystemWithNoFreeInodeIsUnderTheFloor(t *testing.T) {
+	t.Parallel()
+
+	load := reading(0.1, 0)
+	load.Disk = tempReading(900, 900).Disk
+	load.Disk.TempNoInodes = true
+	one := declared("h", &fakeReader{status: model.HostStatus{State: model.HostUp}, load: load})
+	one.FloorGB = 50
+
+	got := readOne(t, one)
+
+	require.NotNil(t, got.DiskLow)
+	assert.Equal(t, host.DiskLow{FloorGB: 50, TempFolder: "/tmp", TempFreeBytes: new(uint64(900) * gb), TempNoInodes: true}, *got.DiskLow)
 }
