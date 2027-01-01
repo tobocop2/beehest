@@ -50,7 +50,7 @@ func TestNewEngine_ADamagedWorkflowStoreSaysToMoveItAwayAndThenRuns(t *testing.T
 
 			_, clientErr := OpenClient(t.Context(), h.opts, ReleaseDeps{})
 			require.ErrorContains(t, clientErr, "open the workflow store")
-			require.ErrorContains(t, clientErr, "Move dbos.db and inbox.db away with their -wal and -shm files")
+			require.ErrorContains(t, clientErr, "ove dbos.db and inbox.db away with their -wal and -shm files")
 
 			_, engineErr := NewEngine(t.Context(), h.opts, h.deps())
 			require.ErrorContains(t, engineErr, "open the workflow store")

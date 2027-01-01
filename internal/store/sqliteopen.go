@@ -132,19 +132,23 @@ func AdviseWorkflowFile(ctx context.Context, database config.Database, dir strin
 		return fmt.Errorf("%w. %s is a folder. Move %s, and beehest makes new files", cause, WorkflowFile, away)
 	}
 
-	// The read of the table list reads the schema of the file, which a file that is not a database does not have.
-	var tables int
-
-	db, err := sql.Open("sqlite", SQLiteDSN(path, 0, nil))
-	if err == nil {
-		err = errors.Join(db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master`).Scan(&tables), db.Close())
-	}
-
-	if damaged(err) {
+	if damaged(readTables(ctx, path)) {
 		return fmt.Errorf("%w. If the file is damaged, move %s and start again", cause, away)
 	}
 
 	return cause
+}
+
+// readTables reads the table list of the SQLite file at path, which reads its schema: a file that is not a database has none.
+func readTables(ctx context.Context, path string) error {
+	db, err := sql.Open("sqlite", SQLiteDSN(path, 0, nil))
+	if err != nil {
+		return fmt.Errorf("open %s: %w", path, err)
+	}
+
+	var tables int
+
+	return errors.Join(db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master`).Scan(&tables), db.Close())
 }
 
 // Away names the files that a user moves away, each with its -wal and -shm files: a process that was killed leaves them, and a new file of the same name takes their rows.
