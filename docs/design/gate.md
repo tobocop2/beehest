@@ -167,7 +167,7 @@ With `gate_steps`, the gate runs each command in the dict order and gives one re
 - A step that has a `timeout` gets the default handling of INT and QUIT, as a step without one does. GNU `env` sets it. On a host whose `env` cannot, such as macOS, perl sets it. The job first lets perl start a test command, for at most 5 seconds. The test command reads a number from its stdin and ends with that number as its status. If the status is wrong or the time runs out, the step starts without perl and can ignore INT and QUIT. The check then ends each process that perl left in its process group. `PERL5OPT` and `PERL5LIB` do not apply to this perl, because they can change what it runs. The step still gets them.
 - The gate key holds the `timeout` of a step only when the step has one, so a gate list with no timeouts keeps its key.
 
-A job on a build host runs each command in the same way and writes the line `beehest-gate-step <name> rc=<code>` after it. The gate reads these lines from the log of a failed job:
+A job on a build host runs each command in the same way and writes the line `beehest-gate-step <name> rc=<code>` after it. The gate reads these lines from the log of the job. A job that succeeded passes every step, and its lines give only the output and the test counts of each step. A job that failed takes each result from them:
 
 - A step with no line is `unknown`.
 - A step line that the log holds twice makes the step `unknown`.
@@ -175,6 +175,8 @@ A job on a build host runs each command in the same way and writes the line `bee
 - A host that cannot give the log gives every step `unknown`, never a pass.
 
 The report of a red gate list holds the output of each failed step, under its name and its exit code, wherever the step stands in the log. This holds for a gate on this machine and for a gate on a build host. The failed steps share the limit of the report, and a short output leaves its room to the longer ones. When the limit cuts an output, its first line says so. The report of a job also names the steps that gave no result, and it gives the end of the log when a failed step has no output. A gate with one command on this machine, and a log whose step lines name no failed step, give the end of the output.
+
+The record of a green gate holds what each step printed, and its report holds the same outputs under the names of the steps, on this machine and on a build host. A host that cannot give the log leaves both empty, and the gate stays green.
 
 The step commands also write to the log, so a step line is a reading and not proof.
 

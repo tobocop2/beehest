@@ -128,6 +128,8 @@ type Resuming interface {
 	// FailedRuns lists the runs that beehest resume can reopen because they failed, and changes nothing.
 	// It returns apart the failed runs of the range whose input cannot be read.
 	FailedRuns(filter flow.FailedFilter) ([]flow.FailedRun, []flow.UnreadableRun, error)
+	// ServeContinues reports whether a beehest serve that runs now takes up a resumed run by itself.
+	ServeContinues() bool
 }
 
 // Forking starts a new run from a step of a run that ended.
@@ -1598,7 +1600,7 @@ func (f flowCommands) answerCommand() *cobra.Command {
 const resumeLong = "Reopen the cancelled or failed run of an item. The run restarts from its last finished step.\n" + //nolint:misspell // user-facing state word, same as the cancelled run state
 	"Resume takes a fresh claim on the item first, and refuses if another holder has it.\n" +
 	"A canceled run that left its claim gives it back at the next beehest run.\n" +
-	"Run beehest run for the item next: it continues the reopened run and renews the claim.\n" +
+	"Run beehest run for the item next: it continues the reopened run and renews the claim. A beehest serve of this build that runs continues it by itself, and beehest run then waits for its result.\n" +
 	"A run that another build of beehest started is refused. Add --on-this-build to move it to this build, from its last finished step.\n" +
 	"The move is refused when the workflow file or a file the run pinned changed since the run started. A script that a command call names by a path is pinned, in the repository or outside it. A run that an older build started did not pin scripts outside the repository.\n" +
 	"A run replays the workflow file that it pinned when it started, and a changed file refuses the run. Add --on-this-file to run the file as it is now: the run keeps its finished steps and replays them over the new file, but an agent call whose line or column moved runs again and costs again. A child that failed runs again on the new file. A run that ended is refused while a run below it still runs.\n" +
@@ -1623,6 +1625,15 @@ func resumeItem(client Steering, item string, onThisBuild, onThisFile bool) erro
 	}
 
 	return client.Resume(item)
+}
+
+// queuedLine says that the resumed run of item is queued, and what continues it.
+func queuedLine(client Steering, item string) string {
+	if client.ServeContinues() {
+		return fmt.Sprintf("The run of item %s is queued and beehest serve continues it. Run %s to wait for its result.", item, client.RunCommand(item))
+	}
+
+	return fmt.Sprintf("The run of item %s is queued. Run %s to continue it.", item, client.RunCommand(item))
 }
 
 func (f flowCommands) resumeCommand() *cobra.Command {
@@ -1653,7 +1664,7 @@ func (f flowCommands) resume(cmd *cobra.Command, flag string, many *manyResume, 
 
 			f.sayRoundLimits(cmd.ErrOrStderr(), cfg, opts, args[0])
 
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "The run of item %s is queued. Run %s to continue it.\n", args[0], client.RunCommand(args[0]))
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), queuedLine(client, args[0]))
 
 			return err
 		})

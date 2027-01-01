@@ -666,14 +666,14 @@ func waitEnd(ctx context.Context, host Remote, project model.Project, id model.J
 	return state, "", fmt.Errorf("wait for the gate on %s: %w", project.BuildHost, err)
 }
 
-// fromLog adds to the result of an ended job what its log says: why a failed job failed, and the test counts of a job that passed.
+// fromLog adds to the result of an ended job what its log says: why a failed job failed, and what the steps of a job that passed printed.
 func fromLog(ctx context.Context, host Remote, project model.Project, id model.JobID, state model.JobState, result Result) (Result, error) {
 	if state == model.JobFailed {
 		return explainFailure(ctx, host, project, id, result), logCut(ctx, project)
 	}
 
 	if state == model.JobSucceeded {
-		countedSteps(ctx, host, project, id, result.Steps)
+		return passedSteps(ctx, host, project, id, result), logCut(ctx, project)
 	}
 
 	return result, nil
@@ -699,27 +699,36 @@ func logPath(ctx context.Context, host Remote, id model.JobID) string {
 	return path
 }
 
-// countedSteps gives each step of a job that succeeded the test counts of its marker line. The job state alone decides the result: a log that cannot be read
-// only leaves the steps with no count.
-func countedSteps(ctx context.Context, host Remote, project model.Project, id model.JobID, steps []Step) {
+// passedSteps adds to the result of a succeeded job what its log says of each step. A log that cannot be read leaves the steps with no output and no count.
+func passedSteps(ctx context.Context, host Remote, project model.Project, id model.JobID, result Result) Result {
 	reader, ok := host.(LogReader)
-	if !ok || !hasReport(project) {
-		return
+	if !ok {
+		return result
 	}
 
 	log, err := reader.Log(ctx, id)
 	if err != nil {
-		return
+		return result
 	}
 
-	giveCounts(steps, log, project)
+	// The report can hold the note of a wait that `host.max_run` ended, which the log does not.
+	result.Report = passedReport(log, project, result.Steps) + result.Report
+
+	return result
 }
 
-// giveCounts gives each step the test counts of its marker line in the log.
-func giveCounts(steps []Step, log string, project model.Project) {
-	for i, step := range stepMarkerResults(log, project) {
-		steps[i].Tests = step.Tests
+// passedReport gives each step of a passed gate the output and test counts that the log holds, and returns the report that a local gate writes.
+func passedReport(log string, project model.Project, steps []Step) string {
+	specs := Specs(project)
+
+	var report strings.Builder
+
+	for i, read := range stepMarkerResults(log, project) {
+		steps[i].Output, steps[i].Tests = read.Output, read.Tests
+		report.WriteString(labeled(specs[i], len(specs), read.Output))
 	}
+
+	return tail(report.String())
 }
 
 // logCut is the error of a log read whose context ended. The end can cut the log, so the next wait reads it again.

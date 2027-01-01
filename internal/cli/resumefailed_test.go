@@ -26,6 +26,18 @@ func failedRig(t *testing.T) *flowRig {
 	return rig
 }
 
+func TestResumeFailed_UnderAServeSaysThatTheServeContinuesEachRun(t *testing.T) {
+	t.Parallel()
+
+	rig := failedRig(t)
+	rig.steering.serving = true
+
+	code, stdout, stderr := rig.execute(t.Context(), "resume", "--failed")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, "3 resumed, 0 skipped, 0 refused\nEach resumed run is queued and beehest serve continues it. Run beehest run <item> <project> to wait for the result of one.\n")
+}
+
 func TestResumeFailed_ResumesEachPickedRunThroughTheSingleResume(t *testing.T) {
 	t.Parallel()
 
