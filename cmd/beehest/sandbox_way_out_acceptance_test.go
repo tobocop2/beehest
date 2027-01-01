@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -54,53 +56,68 @@ func wayOutOracle(c wayOutCell, p agent.Profile) string {
 	return ""
 }
 
-// wayOutCheck says why the text does not match the kind for the agent, or returns "" when it matches. with lists the agents that have a sandbox.
-func wayOutCheck(kind, name, text string, with, without []string) string {
-	switch kind {
-	case "":
-		if text != "" {
-			return "want no refusal, got " + text
-		}
-	case "windows":
-		if text != name+wayOutWindows {
-			return "want the Windows refusal unchanged, got " + text
-		}
-	case "no-enforcer":
-		if text != name+wayOutNoEnf {
-			return "want the no-enforcer refusal unchanged, got " + text
-		}
-	case "no-sandbox":
-		prefix := name + " has no sandbox, so a step with the sandbox on does not start. " + wayOutStem
-		if !strings.HasPrefix(text, prefix) {
-			return "want the prefix " + prefix + ", got " + text
-		}
+// wayOutNames says whether the text names the agent as a whole word.
+func wayOutNames(text, name string) bool {
+	return regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`).MatchString(text)
+}
 
-		if strings.Contains(text, "Claude runner") {
-			return "still names only a Claude runner: " + text
-		}
+// wayOutSame says why the text is not the wanted text, or returns "" when it is.
+func wayOutSame(text, want, what string) string {
+	if text != want {
+		return "want the " + what + " refusal unchanged, got " + text
+	}
 
-		rest := text[len(prefix):]
-		for _, a := range with {
-			if !regexp.MustCompile(`\b` + regexp.QuoteMeta(a) + `\b`).MatchString(rest) {
-				return "does not name " + a + ": " + text
-			}
-		}
+	return ""
+}
 
-		for _, a := range without {
-			if regexp.MustCompile(`\b` + regexp.QuoteMeta(a) + `\b`).MatchString(rest) {
-				return "names " + a + ", which has no sandbox: " + text
-			}
+// wayOutCheckNoSandbox says why the text does not match the refusal of an agent with no sandbox. with lists the agents that have a sandbox.
+func wayOutCheckNoSandbox(name, text string, with, without []string) string {
+	prefix := name + " has no sandbox, so a step with the sandbox on does not start. " + wayOutStem
+	if !strings.HasPrefix(text, prefix) {
+		return "want the prefix " + prefix + ", got " + text
+	}
+
+	if strings.Contains(text, "Claude runner") {
+		return "still names only a Claude runner: " + text
+	}
+
+	rest := text[len(prefix):]
+
+	for _, a := range with {
+		if !wayOutNames(rest, a) {
+			return "does not name " + a + ": " + text
+		}
+	}
+
+	for _, a := range without {
+		if wayOutNames(rest, a) {
+			return "names " + a + ", which has no sandbox: " + text
 		}
 	}
 
 	return ""
 }
 
-func TestAcceptance_SandboxRefusalNamesEveryAgentWithASandbox(t *testing.T) {
-	t.Parallel()
+// wayOutCheck says why the text does not match the kind for the agent, or returns "" when it matches. with lists the agents that have a sandbox.
+func wayOutCheck(kind, name, text string, with, without []string) string {
+	switch kind {
+	case "windows":
+		return wayOutSame(text, name+wayOutWindows, "Windows")
+	case "no-enforcer":
+		return wayOutSame(text, name+wayOutNoEnf, "no-enforcer")
+	case "no-sandbox":
+		return wayOutCheckNoSandbox(name, text, with, without)
+	}
 
-	entries := agentEntries(nil)
+	if text != "" {
+		return "want no refusal, got " + text
+	}
 
+	return ""
+}
+
+// wayOutRegistry splits the agents of the registry into those with a sandbox and those without, each list sorted.
+func wayOutRegistry(entries map[model.Agent]agentAdapter) ([]string, []string) {
 	var with, without []string
 
 	for name, entry := range entries {
@@ -114,10 +131,11 @@ func TestAcceptance_SandboxRefusalNamesEveryAgentWithASandbox(t *testing.T) {
 	slices.Sort(with)
 	slices.Sort(without)
 
-	// Positive control of the generator: the registry at the tip has three agents with a sandbox and one without, so the no-sandbox rows are not empty.
-	require.Equal(t, []string{"claude", "gemini", "opencode"}, with)
-	require.Equal(t, []string{"codex"}, without)
+	return with, without
+}
 
+// wayOutCells lists every cell of the table for the agents of the registry, in a fixed order.
+func wayOutCells(entries map[model.Agent]agentAdapter) []wayOutCell {
 	var cells []wayOutCell
 
 	for name := range entries {
@@ -134,54 +152,76 @@ func TestAcceptance_SandboxRefusalNamesEveryAgentWithASandbox(t *testing.T) {
 
 	slices.SortFunc(cells, func(a, b wayOutCell) int { return strings.Compare(fmt.Sprint(a), fmt.Sprint(b)) })
 
-	red := 0
+	return cells
+}
+
+// wayOutRow runs one cell through its route and judges the text. It returns whether the cell is red and whether the route does not apply to the cell.
+func wayOutRow(t *testing.T, entries map[model.Agent]agentAdapter, c wayOutCell, with, without []string) (red, skip bool) {
+	t.Helper()
+
+	adapter := entries[c.agent].build()
+	kind := wayOutOracle(c, adapter.Profile())
+
+	got, skip := wayOutRoute(t, c, adapter)
+	if skip {
+		return false, true
+	}
+
+	if c.route == "dry-keyword" && kind != "" && got != "" {
+		if !strings.HasSuffix(got, wayOutAdvice) {
+			t.Errorf("ROW %v kind=%s: want the keyword advice, got %s", c, kind, got)
+		}
+
+		got = strings.TrimSuffix(got, wayOutAdvice)
+	}
+
+	verdict := wayOutCheck(kind, string(c.agent), got, with, without)
+	state := "green"
+
+	if verdict != "" {
+		state = "RED"
+	}
+
+	t.Logf("ROW agent=%s goos=%s boxed=%t enforcer=%t route=%s expect=%s %s", c.agent, c.goos, c.boxed, c.enforcer, c.route, cmp.Or(kind, "none"), state)
+
+	if verdict != "" {
+		t.Errorf("ROW %v: %s", c, verdict)
+	}
+
+	return verdict != "", false
+}
+
+func TestAcceptance_SandboxRefusalNamesEveryAgentWithASandbox(t *testing.T) {
+	t.Parallel()
+
+	entries := agentEntries(nil)
+	with, without := wayOutRegistry(entries)
+
+	// Positive control of the generator: the registry at the tip has three agents with a sandbox and one without, so the no-sandbox rows are not empty.
+	require.Equal(t, []string{"claude", "gemini", "opencode"}, with)
+	require.Equal(t, []string{"codex"}, without)
+
+	cells := wayOutCells(entries)
+	var red atomic.Int32
+
+	// The cleanup of the test runs after every parallel subtest has ended.
+	t.Cleanup(func() { t.Logf("cells=%d red=%d", len(cells), red.Load()) })
 
 	for _, c := range cells {
-		adapter := entries[c.agent].build()
-		p := adapter.Profile()
-		kind := wayOutOracle(c, p)
-		got, skip := wayOutRoute(t, c, adapter)
+		name := fmt.Sprintf("%s/%s/boxed=%t/enforcer=%t/%s", c.agent, c.goos, c.boxed, c.enforcer, c.route)
 
-		if skip {
-			continue
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-		if c.route == "dry-keyword" && kind != "" && got != "" {
-			if !strings.HasSuffix(got, wayOutAdvice) {
-				t.Errorf("ROW %v kind=%s: want the keyword advice, got %s", c, kind, got)
+			if isRed, _ := wayOutRow(t, entries, c, with, without); isRed {
+				red.Add(1)
 			}
-
-			got = strings.TrimSuffix(got, wayOutAdvice)
-		}
-
-		verdict := wayOutCheck(kind, string(c.agent), got, with, without)
-		state := "green"
-
-		if verdict != "" {
-			state = "RED"
-			red++
-		}
-
-		t.Logf("ROW agent=%s goos=%s boxed=%t enforcer=%t route=%s expect=%s %s", c.agent, c.goos, c.boxed, c.enforcer, c.route, cmpOr(kind, "none"), state)
-
-		if verdict != "" {
-			t.Errorf("ROW %v: %s", c, verdict)
-		}
+		})
 	}
-
-	t.Logf("cells=%d red=%d", len(cells), red)
 }
 
-func cmpOr(a, b string) string {
-	if a == "" {
-		return b
-	}
-
-	return a
-}
-
-// wayOutRoute returns the refusal text that the route of the cell prints, without the dry-run frame, and whether the route does not apply to the cell.
-func wayOutRoute(t *testing.T, c wayOutCell, adapter agent.Adapter) (string, bool) {
+// wayOutSpec builds the spec of a cell: a sandbox plan when the sandbox is on, and a fake enforcer when the cell has one.
+func wayOutSpec(t *testing.T, c wayOutCell, adapter agent.Adapter) agent.Spec {
 	t.Helper()
 
 	var plan *agent.SandboxPlan
@@ -194,29 +234,48 @@ func wayOutRoute(t *testing.T, c wayOutCell, adapter agent.Adapter) (string, boo
 		enforcer = &fakeEnforcer{}
 	}
 
-	spec := agent.Spec{Adapter: adapter, Sandbox: plan, Enforcer: enforcer}
+	return agent.Spec{Adapter: adapter, Sandbox: plan, Enforcer: enforcer}
+}
+
+// wayOutRoute returns the refusal text that the route of the cell prints, without the dry-run frame, and whether the route does not apply to the cell.
+func wayOutRoute(t *testing.T, c wayOutCell, adapter agent.Adapter) (string, bool) {
+	t.Helper()
+
+	spec := wayOutSpec(t, c, adapter)
 
 	switch c.route {
 	case "refusal":
 		return agent.SandboxRefusal(spec, adapter.Profile(), c.goos), false
 	case "runner":
-		// A runner that passes the sandbox check goes on to start the CLI, so the route applies only to a cell where the check refuses.
-		if agent.SandboxRefusal(spec, adapter.Profile(), c.goos) == "" {
-			return "", true
-		}
-
-		got := agent.Runner{OS: c.goos}.Run(context.Background(), spec)
-		if got.Outcome != agent.OutcomeNotStarted {
-			t.Errorf("ROW %v: want not started, got %v", c, got.Outcome)
-		}
-
-		return got.Note, false
+		return wayOutRunner(t, c, spec)
 	}
 
-	// The dry run: dry-plain is a call with no keyword under the project mode, dry-keyword a call with the sandbox keyword under sandbox off.
-	runner := model.Runner{Name: "main", Agent: c.agent, ConfigDir: t.TempDir()}
+	return wayOutDry(t, c)
+}
+
+// wayOutRunner runs the runner on the spec. A runner that passes the sandbox check goes on to start the CLI, so the route applies only to a cell where the check refuses.
+func wayOutRunner(t *testing.T, c wayOutCell, spec agent.Spec) (string, bool) {
+	t.Helper()
+
+	if agent.SandboxRefusal(spec, spec.Adapter.Profile(), c.goos) == "" {
+		return "", true
+	}
+
+	got := agent.Runner{OS: c.goos}.Run(context.Background(), spec)
+	if got.Outcome != agent.OutcomeNotStarted {
+		t.Errorf("ROW %v: want not started, got %v", c, got.Outcome)
+	}
+
+	return got.Note, false
+}
+
+// wayOutAgents builds the agents of the host that a dry run of the cell asks: a fake enforcer for the outer sandbox, and the build of the cell for the enforcer of the step.
+func wayOutAgents(t *testing.T, c wayOutCell) agents {
+	t.Helper()
+
 	home := t.TempDir()
-	a := agents{
+
+	return agents{
 		adapter: func(name model.Agent) agent.Adapter { return agentEntries(nil)[name].build() },
 		goos:    c.goos,
 		outer:   &fakeEnforcer{},
@@ -229,26 +288,30 @@ func wayOutRoute(t *testing.T, c wayOutCell, adapter agent.Adapter) (string, boo
 			return &fakeEnforcer{}, nil
 		},
 	}
-	check := func(_ string, boxed bool) string { return a.sandboxRefusalOf(config.Project{}, runner, boxed) }
+}
 
-	mode, more := model.SandboxOff, ""
-
+// wayOutDryShape says how the dry run of the cell is set up: dry-plain is a call with no keyword under the project mode, dry-keyword a call with the sandbox keyword under sandbox off.
+// It returns the mode, the extra text of the call and whether the route does not apply to the cell.
+func wayOutDryShape(c wayOutCell) (model.SandboxMode, string, bool) {
 	switch {
 	case c.route == "dry-keyword" && !c.boxed:
-		return "", true
+		return model.SandboxOff, "", true
 	case c.route == "dry-keyword":
-		more = ", sandbox = sandbox(network = [])"
+		return model.SandboxOff, ", sandbox = sandbox(network = [])", false
 	case c.boxed:
-		mode = model.SandboxOn
+		return model.SandboxOn, "", false
 	}
 
-	out := dryOutput(t, more, mode, check)
+	return model.SandboxOff, "", false
+}
 
+// wayOutFrameLine returns the refusal line that follows the frame of the dry run, or "" when the output holds no frame.
+func wayOutFrameLine(out string) string {
 	const frame = "the runner main cannot run this step: "
 
 	i := strings.Index(out, frame)
 	if i < 0 {
-		return "", false
+		return ""
 	}
 
 	line := out[i+len(frame):]
@@ -256,7 +319,28 @@ func wayOutRoute(t *testing.T, c wayOutCell, adapter agent.Adapter) (string, boo
 		line = line[:j]
 	}
 
-	assert.NotEmpty(t, line)
+	return line
+}
+
+// wayOutDry runs the dry run of the cell and returns the refusal line of it, and whether the route does not apply to the cell.
+func wayOutDry(t *testing.T, c wayOutCell) (string, bool) {
+	t.Helper()
+
+	mode, more, skip := wayOutDryShape(c)
+	if skip {
+		return "", true
+	}
+
+	runner := model.Runner{Name: "main", Agent: c.agent, ConfigDir: t.TempDir()}
+	a := wayOutAgents(t, c)
+	check := func(_ string, boxed bool) string { return a.sandboxRefusalOf(config.Project{}, runner, boxed) }
+
+	out := dryOutput(t, more, mode, check)
+
+	line := wayOutFrameLine(out)
+	if strings.Contains(out, "the runner main cannot run this step: ") {
+		assert.NotEmpty(t, line)
+	}
 
 	return line, false
 }
