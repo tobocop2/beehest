@@ -88,6 +88,8 @@ func outcomeOf(run model.Cleanup) string {
 // DiskLow says why a host under its disk floor stays closed. Command is false when the project sets no cleanup command.
 // Cleanup is the state of the command: running, waiting for the jobs of the host, ended or stopped. It is empty when the host has no record of a run.
 // TempFolder is set when the file system of the temporary folder is under the floor: it is its mount point, and TempFreeBytes is its free space.
+// NoInodes and TempNoInodes are true for the file system of the work folder or of the temporary folder with no free inode, which is a reason to stay
+// closed whatever its free space.
 // Recent is false for a run that is so long ago that the next job starts another one. ClockBack is true for a run that is dated after the clock of the host.
 type DiskLow struct {
 	FloorGB   int                `json:"floor_gb"`
@@ -101,6 +103,9 @@ type DiskLow struct {
 
 	TempFolder    string  `json:"temp_folder,omitempty"`
 	TempFreeBytes *uint64 `json:"temp_free_bytes,omitempty"`
+
+	NoInodes     bool `json:"no_inodes,omitempty"`
+	TempNoInodes bool `json:"temp_no_inodes,omitempty"`
 }
 
 // diskLowOf is the floor of the host and the last run of its cleanup, and nil for a host that has its floor.
@@ -109,7 +114,7 @@ func diskLowOf(in VerdictInput, declared Declared) *DiskLow {
 		return nil
 	}
 
-	low := &DiskLow{FloorGB: declared.FloorGB, Command: declared.Cleanup}
+	low := &DiskLow{FloorGB: declared.FloorGB, Command: declared.Cleanup, NoInodes: in.Load.Disk.NoInodes, TempNoInodes: in.Load.Disk.TempNoInodes}
 	if disk := in.Load.Disk; tempBelowFloor(disk, declared.FloorGB) != nil {
 		low.TempFolder, low.TempFreeBytes = disk.TempFolder, &disk.TempFreeBytes
 	}

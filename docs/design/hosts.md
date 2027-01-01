@@ -119,7 +119,7 @@ Under the line of a host, the text shows who keeps jobs off it:
 - `<unit> waits for the whole host, so no other job starts`, while earlier jobs still run. This wait changes no verdict.
 - `under the floor of 50G`, for a host under its disk floor. The rest of the line says what the cleanup command does: it runs, it waits until the jobs end, it ended with its exit status, or it was stopped. For a run that ended more than 10 minutes ago, the line gives the date and says that the command starts with the next job. For a run that is dated after the clock of the host, the line also says that the clock went back. While it runs, the verdict stays `disk_low` and not `reserved`. A project with no command shows `The project sets no cleanup_command`.
 
-In the JSON, `drain` holds `by`, `since` and `reason`, and `whole_host` holds `job` and `waiting`. `waits` holds one object for each job that waits, with `job`, `run` (when the job has a job key) and `text`. `disk_low` holds `floor_gb`, `cleanup_command` (whether the project sets one) and, for the last run, `cleanup`, `recent` (whether it is so short ago that no other one starts now), `started`, `ended`, `exit` and `clock_went_back` (the run is dated after the clock of the host). When the temporary folder is under the floor, `temp_folder` holds the mount point of its file system and `temp_free_bytes` its free space, and the line names both. A field that does not apply is missing.
+In the JSON, `drain` holds `by`, `since` and `reason`, and `whole_host` holds `job` and `waiting`. `waits` holds one object for each job that waits, with `job`, `run` (when the job has a job key) and `text`. `disk_low` holds `floor_gb`, `cleanup_command` (whether the project sets one) and, for the last run, `cleanup`, `recent` (whether it is so short ago that no other one starts now), `started`, `ended`, `exit` and `clock_went_back` (the run is dated after the clock of the host). When the temporary folder is under the floor, `temp_folder` holds the mount point of its file system and `temp_free_bytes` its free space, and the line names both. `no_inodes` and `temp_no_inodes` say that the file system of the work folder or of the temporary folder has no free inode, and the line says so. A field that does not apply is missing.
 
 `host/sshtest` is the fake machine, and the adapter runs `host/hosttest` against it.
 
@@ -280,6 +280,10 @@ The stop of a host leaves nothing out: it reads the whole work root once, with t
 
 When `host.disk_wait_minutes` is above zero, a job under the floor reads the disk again every 30 seconds for that many minutes. It starts when the space is back. A reading that cannot be read is still refused at once.
 
+##### Free inodes
+
+A file system can have free space and no free inode, and then no new file can be made there. The read of the disk runs `df -P -i` after `df -P -k` in the same call, and a file system with no free inode counts as under the floor. The refusal says to delete files, because a lower floor changes nothing. A file system that reports no inodes, as btrfs does, sets no limit. A `df` with no inode table, as on macOS, sets none either.
+
 ##### The temporary folder
 
 A job writes its temporary files below `TMPDIR`, or `/tmp` when it is empty or unset. That folder can be on a file system of its own, and it meets the same floor.
@@ -295,6 +299,8 @@ A job writes its temporary files below `TMPDIR`, or `/tmp` when it is empty or u
 ##### The cleanup command
 
 `host.cleanup_command` is a command of the project that frees disk space on an `ssh` host, for example `go clean -cache`. Without the key, a host under its floor stays closed until a person cleans it.
+
+The command runs for each file system under the floor, the one of the temporary folder included, and for a file system with no free inode. It can free nothing on a temporary folder in memory that is smaller than the floor: it then runs again at each try, at most each 10 minutes. Lower the floor for such a host, or set `TMPDIR` of the user manager to a folder on a larger file system.
 
 **beehest runs the command on the host as the user of the host (`host.ssh.user`, or the login user of your ssh config). It can delete everything that this user can delete, and it can delete a cache that a running job of another program uses.** beehest itself deletes nothing. It has no list of folders and gives no default command.
 

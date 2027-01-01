@@ -188,7 +188,7 @@ unit=${f#./}
 echo "` + waitsTag + ` ${unit%` + host.WaitingSuffix + `} $(head -c ` + unitBytes + ` "$d/$f" 2>/dev/null | tr -cd '[:alnum:][:punct:] ')"
 done
 echo ` + diskTag + `
-df -P -k . ` + host.UnitTempExpr + `
+` + host.DiskCall + `. ` + host.UnitTempExpr + `
 `
 
 // ReadLoad reads the load, the cores, the memory pressure, the disk, the waiting jobs and the held slots in one read-only call that ends within the read timeout.

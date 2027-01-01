@@ -178,11 +178,19 @@ func belowFloor(disk model.DiskReading, floorGB int) error {
 		return fmt.Errorf("%d GB free, floor %d GB: %w", free/bytesPerGB, floorGB, ErrDiskLow)
 	}
 
+	if disk.NoInodes {
+		return fmt.Errorf("work folder: %w", errNoInodes)
+	}
+
 	return tempBelowFloor(disk, floorGB)
 }
 
-// tempBelowFloor is nil when the reading has no temporary folder, or when its file system holds at least floorGB of free space.
+// tempBelowFloor is nil when the reading has no temporary folder, or when its file system holds at least floorGB of free space and a free inode.
 func tempBelowFloor(disk model.DiskReading, floorGB int) error {
+	if disk.TempFolder != "" && disk.TempNoInodes {
+		return fmt.Errorf("the file system %s of the temporary folder: %w", disk.TempFolder, errNoInodes)
+	}
+
 	if disk.TempFolder == "" || disk.TempFreeBytes >= uint64(floorGB)*bytesPerGB { //nolint:gosec // config keeps the floor between 1 and MaxDiskFloorGB, so the product cannot wrap
 		return nil
 	}

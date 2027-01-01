@@ -278,6 +278,9 @@ type DiskReading struct {
 	// TempFolder is empty when both folders are on one file system, and when the provider does not read it.
 	TempFolder    string
 	TempFreeBytes uint64
+	// NoInodes and TempNoInodes are true for a file system of the work folder or of the temporary folder with no free inode.
+	NoInodes     bool
+	TempNoInodes bool
 }
 
 // HostStatus is what a build host reports about itself.
