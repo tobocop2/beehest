@@ -89,7 +89,16 @@ func cleans(low *host.DiskLow) bool { return low != nil && low.Cleanup == model.
 
 // lowLine says that the host is under its floor and what its cleanup does or did.
 func lowLine(low *host.DiskLow) string {
-	return fmt.Sprintf("under the floor of %dG. %s", low.FloorGB, cleanupText(low))
+	return fmt.Sprintf("under the floor of %dG. %s%s", low.FloorGB, tempText(low), cleanupText(low))
+}
+
+// tempText names the file system of the temporary folder when it is under the floor, and is empty otherwise.
+func tempText(low *host.DiskLow) string {
+	if low.TempFreeBytes == nil {
+		return ""
+	}
+
+	return fmt.Sprintf("The temporary folder is on %s with %dG free. Free space there, or lower `host.disk_floor_gb`. ", low.TempFolder, *low.TempFreeBytes>>gibShift)
 }
 
 // cleanupText says what the cleanup of a host under its floor does or did. Only a recent run is the reason that the host is low now.
@@ -99,8 +108,8 @@ func cleanupText(low *host.DiskLow) string {
 		return "The project sets no cleanup_command"
 	case low.Cleanup == model.CleanupRunning:
 		return "The cleanup runs since " + clockOf(low.Started)
-	case low.Cleanup == model.CleanupBusy:
-		return "The cleanup waits until the jobs end"
+	case waitText(low.Cleanup) != "":
+		return waitText(low.Cleanup)
 	case low.Started == nil:
 		return "No run of the cleanup is on record. The next job starts it"
 	case !low.Recent:
@@ -110,6 +119,19 @@ func cleanupText(low *host.DiskLow) string {
 	default:
 		return fmt.Sprintf("The cleanup ended at %s with exit %d and did not free enough", clockOf(low.Ended), *low.Exit)
 	}
+}
+
+// waitText is the text of a state of the cleanup that has no times, and empty for each other state.
+func waitText(state model.CleanupState) string {
+	switch state {
+	case model.CleanupBusy:
+		return "The cleanup waits until the jobs end"
+	case model.CleanupUnreadable:
+		return "The record of the last cleanup cannot be read. The next job starts the cleanup"
+	case "", model.CleanupRunning, model.CleanupEnded, model.CleanupStopped, model.CleanupDrained, model.CleanupUnrecorded:
+	}
+
+	return ""
 }
 
 // nextRun says when the cleanup starts again after a run that is no longer the reason that the host is low.

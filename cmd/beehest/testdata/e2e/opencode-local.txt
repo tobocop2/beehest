@@ -101,6 +101,7 @@ Add a file with a greeting.
 	email = e2e@example.com
 -- fake/gh --
 #!/bin/sh
+[ "$1" = --version ] && echo 'gh version 2.101.0' && exit 0
 # The stand-in for gh. Every call is logged. A paged GraphQL list read gets one empty page, as gh --paginate --slurp prints.
 case "$*" in
   "auth token"*) echo fake-token; exit 0 ;;

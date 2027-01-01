@@ -18,6 +18,9 @@ import (
 // exitSecondSignal is the exit code of beehest serve and beehest run when a second signal ends a slow shutdown: 128 plus SIGINT.
 const exitSecondSignal = 130
 
+// signalRoom is how many signals wait while the command does not read them, as during a launch.
+const signalRoom = 8
+
 // errServeBusy is the refusal of beehest serve when another engine holds the state folder.
 var errServeBusy = errors.New("another beehest engine owns this state folder; see beehest status")
 
@@ -49,11 +52,10 @@ func (f flowCommands) serveCommand() *cobra.Command {
 // serve opens the engine, launches it and waits for a signal or for the loss of the database, then shuts the engine down.
 // The command takes the signals itself: the first one stops the engine, and a second one ends a stop that takes too long.
 func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
-	signals, hangups := f.stopSignals(), f.hangups()
+	signals := f.stopSignals()
 	defer signal.Stop(signals)
-	defer signal.Stop(hangups)
 
-	engine, release, err := f.launchServing(cmd, flag)
+	engine, release, err := f.launchServing(cmd, flag, signals)
 	// A stop of the start is a stop as any other: the start has closed what it opened.
 	if flow.OnlyStartStopped(err) {
 		return nil
@@ -67,18 +69,17 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 
 	f.sayServing(cmd.ErrOrStderr())
 
-	f.awaitStop(cmd.ErrOrStderr(), engine, signals, hangups)
+	f.awaitStop(cmd.ErrOrStderr(), engine, signals)
 
-	return stopEngine(f.ctx, engine, signals)
+	return stopEngine(f.ctx, engine, signals, 0)
 }
 
 // awaitStop waits for a signal or for the loss of the database, and keeps the machine awake while a run is active.
-func (f flowCommands) awaitStop(stderr io.Writer, engine Runner, signals, hangups <-chan os.Signal) {
+func (f flowCommands) awaitStop(stderr io.Writer, engine Runner, signals <-chan os.Signal) {
 	defer f.keepAwake(stderr, engine)()
 
 	select {
 	case <-signals:
-	case <-hangups:
 	case <-engine.Lost():
 	}
 }
@@ -94,20 +95,16 @@ func (f flowCommands) sayServing(stderr io.Writer) {
 	_, _ = fmt.Fprintln(stderr, "beehest serve: the engine runs; stop it with "+how)
 }
 
-// stopSignals returns a channel that gets each signal that stops run or serve.
+// stopSignals returns a channel that gets each signal that stops run or serve, in the order of their arrival.
 func (f flowCommands) stopSignals() chan os.Signal {
-	signals := make(chan os.Signal, 2) //nolint:mnd // one for the stop and one for the second signal that ends it
-	signal.Notify(signals, syscall.SIGTERM)
-
-	if !f.interruptIgnored {
-		signal.Notify(signals, os.Interrupt)
-	}
+	signals := make(chan os.Signal, signalRoom)
+	signal.Notify(signals, f.stops()...)
 
 	return signals
 }
 
-// stopContext is a context of the command that the first signal that stops serve ends.
-func (f flowCommands) stopContext() (context.Context, context.CancelFunc) {
+// stops are the signals that stop run or serve.
+func (f flowCommands) stops() []os.Signal {
 	stops := []os.Signal{syscall.SIGTERM}
 	if !f.interruptIgnored {
 		stops = append(stops, os.Interrupt)
@@ -117,24 +114,14 @@ func (f flowCommands) stopContext() (context.Context, context.CancelFunc) {
 		stops = append(stops, syscall.SIGHUP)
 	}
 
-	return signal.NotifyContext(f.ctx, stops...)
-}
-
-// hangups returns a channel that gets each hangup that stops serve. A hangup is no second signal: a terminal that closes can send it twice.
-func (f flowCommands) hangups() chan os.Signal {
-	hangups := make(chan os.Signal, 1)
-	if f.hangupStops {
-		signal.Notify(hangups, syscall.SIGHUP)
-	}
-
-	return hangups
+	return stops
 }
 
 // launchServing opens the engine in serve mode and launches it. A failed launch shuts the engine down.
 // The release function closes the pool of the database, and the command calls it when it ends. A failed launch has released it already.
-func (f flowCommands) launchServing(cmd *cobra.Command, flag string) (Runner, func(), error) { //nolint:ireturn // the engine factory returns the Runner interface
+func (f flowCommands) launchServing(cmd *cobra.Command, flag string, signals <-chan os.Signal) (Runner, func(), error) { //nolint:ireturn // the engine factory returns the Runner interface
 	// Taken before the start, so that a stop during the start also ends the usage reads below.
-	stopped, done := f.stopContext()
+	stopped, done := signal.NotifyContext(f.ctx, f.stops()...)
 	defer done()
 
 	cfg, opts, release, err := f.ownedOptions(cmd.ErrOrStderr(), flag)
@@ -144,7 +131,7 @@ func (f flowCommands) launchServing(cmd *cobra.Command, flag string) (Runner, fu
 
 	opts.Mode, opts.Progress = flow.ModeServe, cmd.ErrOrStderr()
 
-	engine, err := f.startEngine(cmd.ErrOrStderr(), cfg, opts)
+	engine, err := f.startEngine(cmd.ErrOrStderr(), cfg, opts, signals)
 	if err != nil {
 		release()
 
@@ -158,7 +145,7 @@ func (f flowCommands) launchServing(cmd *cobra.Command, flag string) (Runner, fu
 }
 
 // startEngine opens the engine and launches it. A lock held by another engine gets the text for serve.
-func (f flowCommands) startEngine(stderr io.Writer, cfg config.Config, opts flow.Options) (Runner, error) { //nolint:ireturn // the engine factory returns the Runner interface
+func (f flowCommands) startEngine(stderr io.Writer, cfg config.Config, opts flow.Options, signals <-chan os.Signal) (Runner, error) { //nolint:ireturn // the engine factory returns the Runner interface
 	engine, err := f.factory.Engine(f.ctx, cfg, opts)
 	if errors.Is(err, flow.ErrStateBusy) {
 		return nil, errServeBusy
@@ -170,23 +157,43 @@ func (f flowCommands) startEngine(stderr io.Writer, cfg config.Config, opts flow
 
 	refreshStubs(stderr, f.modules, cfg.Dir)
 
-	if err := engine.Launch(); err != nil {
-		return nil, errors.Join(err, engine.Shutdown(f.ctx))
+	if err := f.launchToServe(engine, signals); err != nil {
+		return nil, err
 	}
 
 	return engine, nil
 }
 
+// launchToServe launches the engine, and stops it when the launch ends with an error. The first signal has stopped a stopped launch, so the next one ends that stop.
+func (f flowCommands) launchToServe(engine Runner, signals <-chan os.Signal) error {
+	err := engine.Launch()
+	if flow.OnlyStartStopped(err) {
+		return errors.Join(err, stopEngine(f.ctx, engine, signals, 1))
+	}
+
+	if err != nil {
+		return errors.Join(err, engine.Shutdown(f.ctx))
+	}
+
+	return nil
+}
+
 // stopEngine shuts the engine down once. A signal that arrives before the shutdown ends makes the command exit at once with code 130.
-func stopEngine(ctx context.Context, engine Runner, signals <-chan os.Signal) error {
+// The first signals of the channel, as many as caused, are the ones that caused the stop, and they do not end it.
+// A hangup does not end it either, because a terminal that closes can send it twice.
+func stopEngine(ctx context.Context, engine Runner, signals <-chan os.Signal, caused int) error {
 	done := make(chan error, 1)
 
 	go func() { done <- engine.Shutdown(ctx) }()
 
-	select {
-	case err := <-done:
-		return err
-	case <-signals:
-		return &ExitError{Code: exitSecondSignal}
+	for {
+		select {
+		case err := <-done:
+			return err
+		case sig := <-signals:
+			if caused--; caused < 0 && sig != syscall.SIGHUP {
+				return &ExitError{Code: exitSecondSignal}
+			}
+		}
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 const stateDirMode os.FileMode = 0o700
@@ -45,20 +47,65 @@ func EnsureStateDir(dir string) error {
 	return ensureStateDir(dir, os.Getuid())
 }
 
+// CheckStateDir refuses the state folder that EnsureStateDir refuses, and writes nothing. A folder that is not there passes when a run can make it.
+func CheckStateDir(dir string) error {
+	missing, err := lookAtStateDir(dir, os.Getuid())
+	if !missing {
+		return err
+	}
+
+	return canMake(dir)
+}
+
+// canMake refuses the folder dir, which is not there, when a run cannot make it. It writes nothing.
+func canMake(dir string) error {
+	// The nearest name that is there decides. The root folder is there, so the walk ends.
+	path := dir
+	for {
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+
+		path = filepath.Dir(path)
+	}
+
+	if _, err := os.Stat(path); err != nil {
+		return refuse("cannot create the state folder %s: %s is a link to nothing. Remove the link or create its target, or set %s.", dir, path, stateDirVar)
+	}
+
+	if err := unix.Access(path, unix.W_OK|unix.X_OK); err != nil {
+		denied := &fs.PathError{Op: "mkdir in", Path: path, Err: err}
+
+		return refuse("cannot create the state folder %s: %w. Check the parent folder, or set %s.", dir, denied, stateDirVar)
+	}
+
+	return nil
+}
+
 func ensureStateDir(dir string, uid int) error {
+	missing, err := lookAtStateDir(dir, uid)
+	if !missing {
+		return err
+	}
+
+	if err = os.MkdirAll(dir, stateDirMode); err != nil {
+		return refuse("cannot create the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar)
+	}
+
+	return nil
+}
+
+// lookAtStateDir says whether the state folder is missing, or why what is there cannot be the state folder.
+func lookAtStateDir(dir string, uid int) (missing bool, err error) {
 	info, err := os.Stat(dir)
 
 	switch {
 	case err == nil:
-		return checkStateDir(dir, info, uid)
+		return false, checkStateDir(dir, info, uid)
 	case errors.Is(err, fs.ErrNotExist):
-		if err = os.MkdirAll(dir, stateDirMode); err != nil {
-			return refuse("cannot create the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar)
-		}
-
-		return nil
+		return true, nil
 	default:
-		return refuse("cannot read the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar)
+		return false, refuse("cannot read the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar)
 	}
 }
 

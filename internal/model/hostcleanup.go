@@ -18,6 +18,8 @@ const (
 	CleanupDrained CleanupState = "drained"
 	// CleanupUnrecorded means that the host has no usable record of the command that was to start, so its result is not known. A command whose start cannot be kept does not run.
 	CleanupUnrecorded CleanupState = "unrecorded"
+	// CleanupUnreadable means that the host has a record of a run that beehest cannot read.
+	CleanupUnreadable CleanupState = "unreadable"
 )
 
 // Cleanup is one run of host.cleanup_command. The times are those of the clock of the host. A time that is not known is zero.

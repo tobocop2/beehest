@@ -94,6 +94,7 @@ func (f *Fleet) wasStopped(id model.JobID) bool {
 // Wait is the Wait of the host. At each poll the wait of the job that the fleet stops first reads the free space with DiskFloor.
 // When the host is under its floor, that wait stops its job, and the state of the job is JobDiskFull: a problem of the host, not a result of the job.
 // A job joins the fleet when its wait starts, with the place that the context of the wait carries, and leaves it when the wait returns, with its place.
+// A job that failed while the temporary folder, on a file system of its own, is under the floor is JobDiskFull too.
 // A job that is submitted and never waited is not in the fleet and keeps no entry. A job that a restarted beehest waits for again joins with the place
 // that the engine restores, so the restart does not make every job unplaced. A disk that cannot be read stops no job. A guard with no poll does not watch the disk.
 func (f floored) Wait(ctx context.Context, id model.JobID) (model.JobState, error) {
@@ -115,7 +116,28 @@ func (f floored) Wait(ctx context.Context, id model.JobID) (model.JobState, erro
 
 	end()
 
-	return f.afterStop(id, state, err, <-stop)
+	return f.ended(ctx, id, state, err, <-stop)
+}
+
+// ended gives the end of a wait: that of afterStop, and then that of the temporary folder.
+func (f floored) ended(ctx context.Context, id model.JobID, state model.JobState, err, stopErr error) (model.JobState, error) {
+	state, err = f.afterStop(id, state, err, stopErr)
+
+	return f.afterTemp(ctx, state), err
+}
+
+// afterTemp makes a failed job one that the disk stopped when the temporary folder of the host, on a file system of its own, is under the floor.
+func (f floored) afterTemp(ctx context.Context, state model.JobState) model.JobState {
+	if state != model.JobFailed {
+		return state
+	}
+
+	status, err := f.Status(ctx)
+	if err != nil || tempBelowFloor(status.Disk, f.floorGB) == nil {
+		return state
+	}
+
+	return model.JobDiskFull
 }
 
 // afterStop gives the end of a wait that the disk watch may have stopped. A job that the watch canceled ends as JobDiskFull.

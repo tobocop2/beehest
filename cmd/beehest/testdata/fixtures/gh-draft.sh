@@ -3,6 +3,7 @@
 # As the real gh does, it ends each text that --jq prints with one line break that is not in the text.
 # When the file person exists, a person replaces the body with that file right after the pull request opens.
 # When the file one-more exists, a body gets a second line break: the adapter then returns the body as v0.1.0-alpha.11 did.
+if [ "$1" = "--version" ]; then echo "gh version 2.101.0 (2026-09-15)"; exit 0; fi
 pull="@WORK@/pull"
 echo "$1 $2 $3" >> "@WORK@/gh.log"
 store() {
@@ -34,5 +35,6 @@ case "$*" in
     printf %s "[{\"data\":{\"repository\":{\"list\":{\"totalCount\":$total,\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":null},\"nodes\":[$rows]}}}}]" ;;
   "api graphql "*authorAssociation*) printf %s '{"data":{"repository":{"issueOrPullRequest":{"authorAssociation":"OWNER"}}}}' ;;
   "auth token"*) echo fake-token ;;
+  "label list "* | "workflow list "*) ;; # gh prints nothing when a list is empty
   *) echo '[]' ;;
 esac

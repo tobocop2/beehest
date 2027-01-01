@@ -15,7 +15,7 @@
       forAllSystems = nixpkgs.lib.genAttrs systems;
 
       # The newest release tag without its "v". The release commit of each release sets it. scripts/check-flake-tag.sh checks it in two modes. A tag push needs the exact newest tag. A pull request accepts the newest tag or a version above it.
-      tag = "0.1.0-alpha.18";
+      tag = "0.1.0-alpha.19";
       version = "${tag}-${self.shortRev or self.dirtyShortRev or "dirty"}";
 
       mkBeehest =
@@ -26,7 +26,8 @@
           src = self;
 
           # The hash of the vendored modules.
-          # Run "nix build" after a change to go.mod or go.sum: Nix prints the new hash in its "got:" line.
+          # They are the packages that the code imports, so a new or removed import changes the hash too, with no change of go.mod or go.sum.
+          # Run "nix build" after a change of go.mod, go.sum or an import: Nix prints the new hash in its "got:" line.
           vendorHash = "sha256-A5WgB/8aTV9fXTpO1qWmTpWx1vbuwohorp+Gx8xleow=";
 
           subPackages = [ "cmd/beehest" ];

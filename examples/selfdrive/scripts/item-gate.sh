@@ -13,9 +13,12 @@
 # The full suite and the coverage gate run once for the batch: vars.round.union_gate of the project file.
 #
 # A head that changes a non-test Go file of a HEAVY package and no test file of it fails: the script cannot name the tests that judge it.
-# Every step runs, also after a red one. Each step prints the line "STEP_RESULT name=<step> rc=<code>". A line that starts with "note " names a test that did not run here.
+# make liter-llm-native, go vet, make format-check, make lint and the secret scan are the checks before the tests. Each of them runs, also after a red one.
+# When one is red, the gate ends as failed before the first test step, and a line names the steps that did not run. A red test step lets the later test steps run.
+# Each step prints the line "STEP_RESULT name=<step> rc=<code>". A line that starts with "note " names a test or a step that did not run here.
 # go test passes a test that skips, so the last line also counts the skipped tests.
 # The output of a red run ends with the last bytes of each failed step again: beehest keeps only the end of a long output, and the fix agent reads that.
+# It ends with the names of the failed tests and make targets, which the output of a later part can push out of those last bytes.
 #
 # Environment:
 #   BEEHEST_BASE_SHA   the base commit. Empty for a head with no single base, such as a sync with the trunk: the script then runs make check.
@@ -35,6 +38,8 @@ E2E=cmd/beehest/testdata/e2e
 REPORTS=reports
 # FAILED_BYTES is the output of the failed steps that a red run prints again, shared between them. It stays under the bytes that beehest keeps of a step.
 FAILED_BYTES=12000
+# FAILED_NAMES_BYTES is the list of the failed tests after it, with the same bound in view.
+FAILED_NAMES_BYTES=2000
 
 cd "$(git rev-parse --show-toplevel)"
 
@@ -49,12 +54,19 @@ mkdir -p "$REPORTS"
 failed=
 runs=0
 skipped=0
+# red holds the checks before the tests that failed. While it holds a name, no step runs, and held keeps the name of each step.
+red=
+held=
 
 # step <name> <command>...: run the command, keep a copy of its output, and record its result. A pipe has the exit code of tee, so the code goes through a file.
 # The file starts as a failure: a shell that is killed before it writes the code leaves no code of an earlier step.
 step() {
 	name=$1
 	shift
+	if [ -n "$red" ]; then
+		held="$held $name"
+		return 0
+	fi
 	echo "== $name: $*"
 	echo 1 >"$REPORTS/step.rc"
 	{
@@ -85,8 +97,17 @@ print_failed() {
 	done
 }
 
+# failed_names <name>...: print the line of each failed test and failed make target of the failed steps, up to FAILED_NAMES_BYTES.
+failed_names() {
+	for name in "$@"; do
+		grep -a -E '^(=== FAIL: |make(\[[0-9]+\])?: \*\*\* )' "$REPORTS/step-$name.log" || true
+	done | awk -v max="$FAILED_NAMES_BYTES" 'NR == 1 { print "== failed tests and make targets ==" } { size += length($0) + 1 } size <= max { print } END { if (size > max) print "The list of failed tests is cut." }'
+}
+
 # skips <report>...: name and count each test that the JUnit reports show as skipped. absent holds the names of the last report.
 skips() {
+	# A report of an earlier gate in this folder says nothing about this run.
+	[ -z "$red" ] || return 0
 	absent=
 	for report in "$@"; do
 		[ -e "$report" ] || continue
@@ -113,6 +134,7 @@ named() {
 	name=$1
 	shift 2
 	tests "$name" "$@"
+	[ -z "$red" ] || return 0
 	ran=
 	for test in $wanted; do
 		if ! grep -qs " name=\"$test\"" "$REPORTS/junit-item-$runs.xml"; then
@@ -236,6 +258,8 @@ step vet go vet ./...
 step format make format-check
 step lint make lint
 step secrets sh scripts/secret-scan.sh
+# The tests take most of the time of the gate, so a red check ends it before them.
+red=$failed
 
 light=
 command=
@@ -294,7 +318,7 @@ case " $(lines $packages | tr '\n' ' ') " in
 *' internal/flow '*)
 	# A new flow test needs its recorded time, or make test of the batch fails.
 	step flow-list sh -c 'go test -race -list ".*" ./internal/flow | grep -E "^(Test|Example|Fuzz)" > test-flow-list.log'
-	step flow-times sh scripts/flow-shards.sh check test-flow-list.log scripts/flow-test-times.txt
+	step flow-times sh scripts/flow-shards.sh check test-flow-list.log scripts/flow-test-times.txt internal/flow
 	;;
 esac
 
@@ -311,6 +335,8 @@ count=
 
 if [ -n "$failed" ]; then
 	print_failed $failed
+	failed_names $failed
+	[ -z "$held" ] || echo "note no test ran, because a check before the tests is red. The steps that did not run:$held"
 	echo "item-gate: failed:$failed$count"
 	exit 1
 fi
