@@ -274,8 +274,8 @@ func (e *Engine) takeAgentSlot(ctx context.Context, in PhaseInput) (*agentSlot, 
 
 // tryAgentSlot is take with the limits of now. An agent of the item that an earlier engine left counts as an agent of the item.
 func (e *Engine) tryAgentSlot(ctx context.Context, slot *agentSlot) (taken bool, before *agentSlot) {
-	if pid, state := e.procs.leftOf(ctx, slot.project, slot.item); state != leaderGone {
-		return false, &agentSlot{project: slot.project, item: slot.item, pid: pid, unproved: state == leaderUnknown}
+	if left := e.procs.leftAgent(ctx, slot.project, slot.item); left != nil {
+		return false, left
 	}
 
 	return e.slots.take(slot, e.perLogin, e.limitInAll(slot.queue), e.ceilingInAll(slot.queue))
@@ -295,9 +295,17 @@ func (e *Engine) waitBehind(slot, before *agentSlot, wait *itemWait) error {
 	}
 }
 
-// waitForItem says on the terminal what the step of slot waits for, a part of the stop limit after the start of the wait (stopNoticePart), and returns the
-// error of the wait at the stop limit.
+// waitForItem says on the terminal what the step of slot waits for, and returns the error of the wait at the stop limit.
 func (e *Engine) waitForItem(slot, before *agentSlot, wait *itemWait) error {
+	if e.tellWait(before, wait, "The next agent step of the item, in run "+slot.run+", waits for its end") < e.stopLimit() {
+		return nil
+	}
+
+	return e.programRuns(slot.run, "%s after a wait of %s, so this agent step does not start beside it. %s", before.state(), e.stopLimit(), before.named())
+}
+
+// tellWait returns how long the wait for the agent before lasts. It says on the terminal once what waits for the agent, a part of the stop limit after the start of the wait (stopNoticePart).
+func (e *Engine) tellWait(before *agentSlot, wait *itemWait, who string) time.Duration {
 	if wait.since.IsZero() {
 		wait.since = time.Now()
 	}
@@ -307,14 +315,10 @@ func (e *Engine) waitForItem(slot, before *agentSlot, wait *itemWait) error {
 	if !wait.told && waited >= limit/stopNoticePart {
 		wait.told = true
 
-		e.progress.say("%s. The next agent step of the item, in run %s, waits for its end, for at most %s. %s to go on", before.state(), slot.run, limit, before.named())
+		e.progress.say("%s. %s, for at most %s. %s to go on", before.state(), who, limit, before.named())
 	}
 
-	if waited < limit {
-		return nil
-	}
-
-	return e.programRuns(slot.run, "%s after a wait of %s, so this agent step does not start beside it. %s", before.state(), limit, before.named())
+	return waited
 }
 
 // agentReturn is how the body of an agent step ended.
@@ -324,17 +328,30 @@ type agentReturn struct {
 	panicked any
 }
 
+// enterSlot counts the agent step as running and as work that a stop waits for. The function that it returns ends both.
+func (e *Engine) enterSlot(slot *agentSlot) (leave func()) {
+	e.slots.start(slot)
+
+	returned := e.outliving.begin(slot.who())
+
+	return func() {
+		defer returned()
+
+		e.slots.leave(slot)
+	}
+}
+
 // startAgentBody runs body in its own goroutine and sends how it ended. The slot is free when body returns, also with a panic.
 func (e *Engine) startAgentBody(ctx context.Context, slot *agentSlot, body func() (PhaseOutput, error)) <-chan agentReturn {
 	ends := make(chan agentReturn, 1)
 
-	e.slots.start(slot)
+	leave := e.enterSlot(slot)
 
 	go func() {
 		var end agentReturn
 
 		defer func() { ends <- end }()
-		defer e.slots.leave(slot)
+		defer leave()
 		defer func() {
 			if cause := recover(); cause != nil {
 				e.logger.ErrorContext(ctx, "the agent step panicked", "item", slot.item, "run", slot.run, "panic", cause, "stack", string(debug.Stack()))

@@ -78,6 +78,8 @@ type Sandbox struct {
 	Developer string
 	// Scoped says whether a command runs in a systemd user scope, which stops the processes that the command leaves behind. Nil means that no command does.
 	Scoped func() bool
+	// Judge gives the output and the code of a command that ran, while its temporary folder is still there. Nil keeps both.
+	Judge  func(ctx context.Context, out string, code int) (string, int)
 	Policy Policy
 }
 
@@ -182,7 +184,18 @@ func (g Sandbox) runAt(ctx context.Context, project string, at folder, argv, env
 
 	defer func() { out += worktree.Discard(context.WithoutCancel(ctx), tmp, dir, clone) }()
 
-	return g.runIn(ctx, enforcer, found, tmp, at, clone, argv, env, limit)
+	out, code = g.runIn(ctx, enforcer, found, tmp, at, clone, argv, env, limit)
+
+	return g.judge(ctx, out, code)
+}
+
+// judge gives the output and the code to Judge, when there is one.
+func (g Sandbox) judge(ctx context.Context, out string, code int) (string, int) {
+	if g.Judge == nil {
+		return out, code
+	}
+
+	return g.Judge(ctx, out, code)
 }
 
 // source is the clone of the project that a copy is made from.
@@ -198,5 +211,8 @@ func (g Sandbox) Checkout(ctx context.Context, project, item, dir, at string) (s
 
 // gateTemp makes the temporary folder of one gate under the one folder that beehest owns for them.
 func (g Sandbox) gateTemp() (string, error) {
-	return g.Folders.Make(filepath.Join(os.TempDir(), fmt.Sprintf("beehest-gate-%d", os.Getuid())))
+	return g.Folders.Make(filepath.Join(TempDir(), fmt.Sprintf("beehest-gate-%d", os.Getuid())))
 }
+
+// TempDir is the temporary folder below which a gate on this machine works.
+func TempDir() string { return os.TempDir() }

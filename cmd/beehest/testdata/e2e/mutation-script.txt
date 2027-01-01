@@ -116,6 +116,31 @@ stdout '^mutation-pr: no verdict: the run exceeded MUTATION_TIMEOUT=1200s in the
 env GREMLINS_SAYS=
 env GREMLINS_STATUS=
 
+# A status above 128 is a signal that ended gremlins: no verdict and no finding.
+env GREMLINS_STATUS=143
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: no verdict: a signal ended gremlins in the run of \.$'
+! stdout 'exited with status'
+! stdout '^finding: '
+
+# The line that gremlins prints when it shuts down on a signal gives no verdict, whatever its status.
+env GREMLINS_STATUS=
+env GREMLINS_SAYS='Shutting down gracefully...'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: no verdict: a signal ended gremlins in the run of \.$'
+! stdout '^mutation-pr: applied='
+! stdout '^finding: '
+env GREMLINS_SAYS=
+
+# A signal to the script, while gremlins runs, ends the run with no verdict.
+env GREMLINS_WAIT=$WORK/signal
+exec sh signal.sh
+stdout '^mutation-pr: no verdict: a signal ended the run$'
+stdout '^status=1$'
+! stdout '^mutation-pr: applied='
+! stdout '^finding: '
+env GREMLINS_WAIT=
+
 # Every "go test" of gremlins reads GOFLAGS: the script adds the limit as -timeout after the GOFLAGS of the environment.
 env GOFLAGS=-mod=mod
 env GREMLINS_REPORT=$WORK/clean.json
@@ -157,8 +182,27 @@ func I(x int)      { x++ }
 cp "$GREMLINS_REPORT" "$5"
 echo "fake gremlins GOFLAGS=$GOFLAGS"
 [ -z "${GREMLINS_SAYS:-}" ] || echo "$GREMLINS_SAYS"
+if [ -n "${GREMLINS_WAIT:-}" ]; then
+	: >"$GREMLINS_WAIT.started"
+	until [ -e "$GREMLINS_WAIT.sent" ]; do sleep 0.1; done
+fi
 echo "      KILLED CONDITIONALS_NEGATION at a.go:30:4"
 exit "${GREMLINS_STATUS:-0}"
+-- signal.sh --
+sh repo/scripts/mutation-pr.sh main >signal.out 2>&1 &
+pid=$!
+tries=0
+until [ -e "$GREMLINS_WAIT.started" ]; do
+	tries=$((tries + 1))
+	[ "$tries" -lt 600 ] || exit 9
+	sleep 0.1
+done
+kill -TERM "$pid"
+: >"$GREMLINS_WAIT.sent"
+code=0
+wait "$pid" || code=$?
+cat signal.out
+echo "status=$code"
 -- fake/timeout --
 #!/bin/sh
 shift 3

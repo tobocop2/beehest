@@ -11,6 +11,8 @@ on:
       - docs/getting-started.md
       - go.mod
       - go.sum
+      # The vendor hash of the flake covers the packages that the code imports, so a Go file can make it stale.
+      - "**.go"
       - .github/workflows/flake-check.yaml
   workflow_dispatch:
 
@@ -45,7 +47,7 @@ jobs:
           sh scripts/check-flake-tag-test.sh
           sh scripts/check-flake-tag.sh --pull-request flake.nix
 
-      # Builds beehest from this source. A go.mod or go.sum change without a new vendorHash fails here with a hash mismatch.
+      # Builds beehest from this source. A change of go.mod, go.sum or an import without a new vendorHash fails here with a hash mismatch.
       - name: nix build
         run: nix build .#default --print-build-logs
 

@@ -285,7 +285,7 @@ func TestReadLoad_TheRecordOfTheCleanupNeverClosesTheHost(t *testing.T) {
 		"two figures":          {"beehest-cleanup-record old 100 200\n", model.Cleanup{}},
 		"a figure out of size": {"beehest-cleanup-record old " + strings.Repeat("9", 40) + "\n", model.Cleanup{}},
 	} {
-		got, err := readAnswer(t, loadHead+tc.lines+"beehest-df\n"+hosttest.DF)
+		got, err := readAnswer(t, loadHead+tc.lines+"beehest-df\n"+hosttest.DFBoth)
 		require.NoError(t, err, name)
 		assert.Equal(t, tc.want, got.Cleanup, name)
 	}
