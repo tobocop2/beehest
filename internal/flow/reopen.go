@@ -61,9 +61,17 @@ func (c *Client) noteAndRewind(id string, steps []dbos.StepInfo, last map[string
 
 // releaseStart returns the step that removes the worktree, the first step of the release of an item, or limit when there is none.
 // A resume takes a claim of its own. A replay of the recorded release would free only the claim of the attempt before it, and a changed file could make no new step after it.
+// When the undos and finish recorded no step, the mark of the failed main right before that place is the start: a changed file whose main no longer fails makes no such mark.
 func releaseStart(steps []dbos.StepInfo, limit int) int {
 	at := releaseIndex(steps)
 	if at < 0 {
+		at = len(steps)
+	}
+
+	switch {
+	case at > 0 && steps[at-1].StepName == mainFailedStep:
+		return steps[at-1].StepID
+	case at == len(steps):
 		return limit
 	}
 

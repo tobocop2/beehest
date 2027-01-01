@@ -94,17 +94,32 @@ func (e *Engine) playScript(s *script, sources *workflow.Sources, fields map[str
 
 	// A failed run undoes its finished writes. A stop, a cancel and a success undo nothing.
 	if err != nil && s.ctx.Err() == nil {
+		markErr := s.markFailed(sources)
+
 		undone, undoErr := s.undoAll()
 		if len(undone) > 0 {
 			err = fmt.Errorf("%w (undone: %s)", err, strings.Join(undone, ", "))
 		}
 
-		err = errors.Join(err, undoErr)
+		err = errors.Join(err, markErr, undoErr)
 	}
 
 	err = errors.Join(err, s.endFinish(e.thread(s.in.Item), sources, fields))
 
 	return ItemResult{Item: s.in.Item, Stopped: s.stopped, Value: s.value, NextPass: s.nextRun, Host: s.hostRun()}, err
+}
+
+// markFailed records the end of a main that failed, so a resume tells the work of main from the steps of the undos and of finish. A run with neither records nothing.
+func (s *script) markFailed(sources *workflow.Sources) error {
+	if len(s.undos) == 0 && (s.in.Entry != "" || !sources.Defines(finishEntry)) {
+		return nil
+	}
+
+	if _, err := dbos.Patch(s.ctx, mainFailedPatch); err != nil {
+		return fmt.Errorf("record the failure of main: %w", err)
+	}
+
+	return nil
 }
 
 // endFinish runs finish and returns its error. A finish that fails ends the chain: the engine starts no next pass, so a host_teardown that refused because the chain went on is made again here, as the last pass would make it.

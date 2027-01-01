@@ -13,6 +13,11 @@ const (
 	resultStepName = "DBOS.getResult"
 	// rewindStepName is the name that DBOS gives to the recorded rewind of another run.
 	rewindStepName = "DBOS.rewindWorkflow"
+	// mainFailedPatch is the patch whose marker a run records when its main failed, before the undos and finish. A run that passed that point before the patch has no marker.
+	// The space keeps the name apart from the patches of a workflow file, whose names hold none.
+	mainFailedPatch = "main failed"
+	// mainFailedStep is the name of that marker. The name is in stored histories.
+	mainFailedStep = dbosStepPrefix + "patch-" + mainFailedPatch
 )
 
 // pastSteps returns the ids of the steps of each job that the run is past: the run took the end and finished other work after it.
@@ -44,10 +49,11 @@ func pastAt(steps []dbos.StepInfo) int {
 	return end
 }
 
-// workOf returns the steps before the end of the work of the run: the cancel of its gates for a lost claim, or its release.
+// workOf returns the steps before the end of the work of the run: the failure of its main, the cancel of its gates for a lost claim, or its release.
+// The undos and finish of a failed run take no end of a job, so their steps do not count as work after it.
 func workOf(steps []dbos.StepInfo) []dbos.StepInfo {
 	at := slices.IndexFunc(steps, func(step dbos.StepInfo) bool {
-		return step.StepName == treeStepName || step.StepName == gateCutStepName
+		return slices.Contains([]string{mainFailedStep, treeStepName, gateCutStepName}, step.StepName)
 	})
 	if at < 0 {
 		return steps
