@@ -61,7 +61,7 @@ func TestAnswers_ACountThatCanLeaveOutWorkIsNotWhole(t *testing.T) {
 		"an_answer_with_no_end": `{"type":"assistant","timestamp":"` + afterStart + `","message":{"id":"b","model":"m","stop_reason":null,"usage":{}}}`,
 		"a_cut_line":            `{"type":"assist`,
 		"a_second_model":        `{"type":"assistant","timestamp":"` + afterStart + `","message":{"id":"b","model":"big","stop_reason":"end_turn","usage":{}}}`,
-		"a_subagent_answer":     `{"type":"assistant","isSidechain":true,"timestamp":"` + afterStart + `","message":{"id":"s","stop_reason":"end_turn"}}`,
+		"a_subagent_answer":     `{"type":"assistant","isSidechain":true,"timestamp":"` + afterStart + `","message":{"id":"s","model":"m","stop_reason":"end_turn"}}`,
 		"a_summary_message":     `{"type":"user","isCompactSummary":true,"timestamp":"` + afterStart + `"}`,
 		"a_summary_boundary":    `{"type":"system","subtype":"compact_boundary","timestamp":"` + afterStart + `"}`,
 	} {

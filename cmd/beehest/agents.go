@@ -423,8 +423,8 @@ func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec,
 // not whole, or a model with no price, leaves a partial spend with no dollars, so the run counts at its cost cap.
 func (a agents) countAnswers(spec agent.Spec, tap *sessionTap, modelName string, spend agent.Spend, started time.Time) agent.Spend {
 	session, named, ended := tap.ending()
-	// A runner with an agent that beehest does not know has no adapter, and its run starts no CLI. A run that named no session did not start one.
-	if ended || session == "" || spec.Adapter == nil || spec.Adapter.Profile().Answers == nil {
+	// A run that named no session started none, such as the run of an agent that beehest does not know, which also has no adapter.
+	if ended || session == "" || spec.Adapter.Profile().Answers == nil {
 		return spend
 	}
 

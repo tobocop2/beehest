@@ -149,6 +149,7 @@ func TestAgents_ARunThatNamedASessionAndHasNoAnswerIsNotWhole(t *testing.T) {
 
 			assert.Zero(t, result.Cost)
 			assert.True(t, result.Partial, "the run can have used tokens, so 0 dollars is not its cost")
+			assert.False(t, result.Counted, "no answer gives no count of tokens")
 		})
 	}
 }
