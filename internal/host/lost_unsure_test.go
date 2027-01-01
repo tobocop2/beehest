@@ -95,6 +95,30 @@ func TestBankAfterJob_WarnsOfALostCommitInACloneThatBorrowsFromAFolderWithLetter
 	assert.Contains(t, log.String(), "commit="+first)
 }
 
+func TestBankAfterJob_ARepositoryAboveAFolderWithLettersDoesNotAnswerForABrokenCloneInDash(t *testing.T) { //nolint:paralleltest // sets the git environment
+	isolate(t)
+	dashInTheCLocale(t)
+
+	root := lettersFolder(t, t.TempDir())
+	_, clone := jobFolderIn(t, filepath.Join(root, "work"), "beehest-gate-dead-1")
+	remoteOf(t, clone, originURL+".other")
+
+	// The folder above the job folders is a repository too, and it never held the commit of the clone.
+	git(t, root, "init", "-q")
+	commit(t, root, "above")
+
+	log := &bytes.Buffer{}
+	warn := host.WithLostWarnings(tool("dash"), slog.New(slog.NewTextHandler(log, nil)))
+	breaks := atSecondList(func() { require.NoError(t, os.Remove(filepath.Join(clone, ".git", "HEAD"))) })
+
+	// A look that cannot read the clone can refuse. Only the warning counts here.
+	if err := host.BankAfterJob(t.Context(), tool("git"), breaks, tool("sh"), filepath.Join(root, "work"), "", warn); err != nil {
+		t.Log(err)
+	}
+
+	assert.NotContains(t, log.String(), "no remote of its repository gives it back")
+}
+
 func TestBankAfterJob_AFetchThatFailsIsNoAnswerOfTheRemote(t *testing.T) { //nolint:paralleltest // sets the git environment
 	isolate(t)
 
