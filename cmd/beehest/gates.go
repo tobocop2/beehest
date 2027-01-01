@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -93,7 +94,7 @@ func (g projectGate) withTools(path string) projectGate {
 func resolveGateTools(path string) (gate.Tools, error) {
 	var found []string
 
-	for _, names := range [][]string{{model.ToolGit}, {"env"}, {"find"}, {"sort"}, {"readlink"}, {"cat"}, {"sha256sum", "shasum"}, {"tail"}} {
+	for _, names := range [][]string{{model.ToolGit}, {"env"}, {"find"}, {"sort"}, {"readlink"}, {"cat"}, {"sha256sum", "shasum"}, {"tail"}, {"od"}, {"awk"}} {
 		binary, err := proc.LookFirst(names, path)
 		if err != nil {
 			return gate.Tools{}, fmt.Errorf("find the tool %s for the gate program: %w", strings.Join(names, " or "), err)
@@ -102,7 +103,7 @@ func resolveGateTools(path string) (gate.Tools, error) {
 		found = append(found, binary)
 	}
 
-	return gate.Tools{Git: found[0], Env: found[1], Find: found[2], Sort: found[3], Readlink: found[4], Cat: found[5], Digest: found[6], Tail: found[7]}, nil
+	return gate.Tools{Git: found[0], Env: found[1], Find: found[2], Sort: found[3], Readlink: found[4], Cat: found[5], Digest: found[6], Tail: found[7], Od: found[8], Awk: found[9]}, nil
 }
 
 // anchor reads, once, the commit that the base branch names at the source of the project, and makes sure that the clone of the item holds it.
@@ -149,6 +150,8 @@ func (g projectGate) Run(ctx context.Context, project, item, cluster string, job
 	if err != nil {
 		return flow.GateResult{}, fmt.Errorf("run the gate of item %s: %w", item, err)
 	}
+
+	result = g.judgeReport(ctx, project, request.Project, result)
 
 	return flow.GateResult{Passed: result.Passed, Report: result.Report, Printed: result.Printed, Head: result.Head, Tree: result.Tree, Steps: gateSteps(result.Steps), Host: result.Host, Log: result.Log}, nil
 }
@@ -200,14 +203,14 @@ func (g projectGate) programShellFor(project string) gate.ProgramShell {
 			return g.toolsErr.Error() + "\n", 1
 		}
 
+		if err := g.programs.CheckDisk(ctx, project); err != nil {
+			return err.Error() + "\n", refusalCode(err)
+		}
+
 		if !g.sandbox.Applies(project, false) {
 			out, code := g.programs.Shell(ctx, project, root, command, g.limit(project))
 
 			return g.judge(ctx, project, out, code)
-		}
-
-		if err := g.programs.CheckDisk(ctx, project); err != nil {
-			return err.Error() + "\n", refusalCode(err)
 		}
 
 		return g.judged(project).RunJob(ctx, project, from, root, []string{"sh", "-c", command}, nil, g.limit(project))
@@ -236,6 +239,21 @@ func (g projectGate) judge(ctx context.Context, project, out string, code int) (
 	return out + "\nthe gate has no result, because this is a problem of the machine and not a failed gate: " + err.Error() + "\n", model.ExitDiskFull
 }
 
+// judgeReport gives no result to a gate of this machine with a failed step while the temporary folder is full. A command that exits 0 with a report
+// that holds a failed test is such a gate: judge, which reads the exit code of the command, does not see it.
+func (g projectGate) judgeReport(ctx context.Context, name string, project model.Project, result gate.Result) gate.Result {
+	if result.Host != "" || !slices.ContainsFunc(result.Steps, func(step gate.Step) bool { return step.Status == gate.StatusFail }) {
+		return result
+	}
+
+	reason, code := g.judge(ctx, name, "", 1)
+	if code != model.ExitDiskFull {
+		return result
+	}
+
+	return gate.NoResult(project, result, reason)
+}
+
 // refusalCode is the code of a gate that did not start on a machine under its disk floor. A low temporary folder alone gives no result, not a failed gate.
 func refusalCode(err error) int {
 	if errors.Is(err, host.ErrTempLow) {
@@ -254,11 +272,11 @@ func (g projectGate) limit(project string) time.Duration {
 // A sandboxed gate starts only when the disk holds the floor of the project (see localDisk), before the sandbox copies the tree.
 func (g projectGate) shellFor(project string) func(context.Context, string, string) (string, int) {
 	return func(ctx context.Context, dir, command string) (string, int) {
-		if g.sandbox.Applies(project, false) {
-			if err := g.programs.CheckDisk(ctx, project); err != nil {
-				return err.Error() + "\n", refusalCode(err)
-			}
+		if err := g.programs.CheckDisk(ctx, project); err != nil {
+			return err.Error() + "\n", refusalCode(err)
+		}
 
+		if g.sandbox.Applies(project, false) {
 			return g.judged(project).RunGate(ctx, project, dir, []string{"sh", "-c", command}, nil, g.limit(project))
 		}
 

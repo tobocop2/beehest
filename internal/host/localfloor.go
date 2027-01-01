@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,7 +15,8 @@ import (
 // FreeSpace returns the free bytes of the file system that holds folder.
 type FreeSpace func(ctx context.Context, folder string) (uint64, error)
 
-// DfFree returns the FreeSpace that runs `df -P -k <folder>` with the runner of df and reads the answer with ParseFreeBytes.
+// DfFree returns the FreeSpace that runs `df -P -k <folder>` with the runner of df and reads the answer with ParseFreeBytes. It then runs
+// `df -P -i <folder>`: a file system with no free inode is an ErrDiskLow. Only the inode table of GNU and busybox is read.
 func DfFree(df proc.Runner) FreeSpace {
 	return func(ctx context.Context, folder string) (uint64, error) {
 		result := df.Run(ctx, []string{"-P", "-k", folder})
@@ -22,7 +24,17 @@ func DfFree(df proc.Runner) FreeSpace {
 			return 0, fmt.Errorf("df %s: exit %d: %s", folder, result.ExitCode, model.FirstLine(result.Stderr))
 		}
 
-		return ParseFreeBytes(result.Stdout)
+		free, err := ParseFreeBytes(result.Stdout)
+		if err != nil {
+			return 0, err
+		}
+
+		inodes := df.Run(ctx, []string{"-P", "-i", folder})
+		if inodes.ExitCode == 0 && noInodes(model.NonEmptyLines(inodes.Stdout), workRow) {
+			return 0, errNoInodes
+		}
+
+		return free, nil
 	}
 }
 
@@ -53,6 +65,10 @@ func (l LocalFloor) Check(ctx context.Context, folders ...string) error {
 // measure reads the free space at the nearest parent of folder that exists, and compares it with the floor.
 func (l LocalFloor) measure(ctx context.Context, folder string) error {
 	free, err := l.Free(ctx, nearestParent(folder))
+	if errors.Is(err, ErrDiskLow) {
+		return err
+	}
+
 	if err != nil {
 		return fmt.Errorf("%w: %w", err, ErrDiskRead)
 	}
