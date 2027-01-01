@@ -34,6 +34,11 @@ func (r ExecRunner) cappedCommand(ctx context.Context, args, env []string) (*exe
 		return nil, nil, nil //nolint:nilerr // a binary that is not found is reported by the plain command
 	}
 
+	// A call with no environment of its own inherits the one of this process (see Tree).
+	if r.Only == nil && len(r.Env) == 0 {
+		env = nil
+	}
+
 	cmd, err := r.hooks.scopedCommand(ctx, found, args, r.Dir, Tree{MaxNewProcesses: r.MaxNewProcesses, Env: env}, r.unit)
 	if err != nil {
 		return nil, nil, err

@@ -46,11 +46,17 @@ func KillGroupID(pgid int) error {
 
 	tree := endChildGroups(pgid)
 
-	if err := syscall.Kill(-pgid, syscall.SIGKILL); err != nil || tree.sure() {
+	killErr := syscall.Kill(-pgid, syscall.SIGKILL)
+	if tree.sure() {
+		return killErr
+	}
+
+	// The looks were not sure of the end, so one more look follows, also after a last kill that failed.
+	if err := tree.lookAfter(end); err != nil {
 		return err
 	}
 
-	return tree.lookAfter(end)
+	return killErr
 }
 
 // LeftError says what a kill of a process group could not end: the processes that still ran at its last look, or why it could not look.
