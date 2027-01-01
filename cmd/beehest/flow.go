@@ -49,7 +49,7 @@ type logins struct {
 	uses *engineUses
 }
 
-// engineLogins is the logins of an engine over the table: its read of the usage logs on the logger of the engine.
+// engineLogins is the logins of an engine over the table: its usage read logs on the logger of the engine.
 func engineLogins(cfg config.Config, read pool.Reader, table adapters) logins {
 	return loginsCounting(cfg, notingUsage(read, table.runLog.logger))
 }
