@@ -337,8 +337,9 @@ func unusedArgs(dir string) []string {
 		paths = append(paths, "-path '"+procRoot+"/[0-9]*/"+suffix+"'")
 	}
 
-	script := `resolved=$(readlink -f -- "$1") || exit 2
-resolved=$(printf '%s' "$resolved" | sed 's/[][\\*?]/\\&/g')
+	script := `readlink -f -- "$1" >/dev/null || exit 2
+export resolved="$(readlink -f -- "$1")"
+export resolved="$(printf '%s' "$resolved" | sed 's/[][\\*?]/\\&/g')
 find ` + procRoot + ` -maxdepth ` + strconv.Itoa(procScanDepth) + ` \( ` + strings.Join(paths, " -o ") + ` \)` +
 		` \( -lname "$2" -o -lname "$2/*" -o -lname "$resolved" -o -lname "$resolved/*" \) -print -quit`
 

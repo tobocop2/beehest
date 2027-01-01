@@ -34,7 +34,7 @@ const (
 )
 
 // hostHead starts the job script: the slot folder, the state folder, the marker, the stop trap and bh_lock, which returns 1 for a held lock and ends the job on any other failure of flock.
-const hostHead = `mkdir -p %[1]s || exit 1; bh_d=%[1]s; bh_h=%[2]s; bh_m=%[3]s; bh_w=; bh_turn=0
+const hostHead = `mkdir -p %[1]s || exit 1; bh_h=%[2]s; bh_m=%[3]s; bh_w=; bh_turn=0
 trap 'rm -f "$bh_m"; exit 143' HUP INT TERM
 bh_lock() {
 flock -n "$@"; bh_rc=$?
@@ -115,7 +115,7 @@ func (j GuardedJob) Script() string {
 		enter = enterAlone
 	}
 
-	define, take := j.take()
+	define, take := j.take(model.ShellQuote(folder))
 	reason := model.ShellQuote("a slot of class " + j.Slot.Class + " on this host")
 
 	waitsFor := model.ShellQuote(fmt.Sprintf("%s %s %d", WaitsForSlot, j.Slot.Class, j.Slot.Count))
@@ -125,14 +125,14 @@ func (j GuardedJob) Script() string {
 }
 
 // take returns the shell command that takes the slot, and the function that the command needs. A job with no slot takes none.
-func (j GuardedJob) take() (define, command string) {
+func (j GuardedJob) take(folder string) (define, command string) {
 	if !j.Slot.Limited() {
 		return "", ":"
 	}
 
-	loop := fmt.Sprintf(slotLoop, "", "", j.Slot.Count)
+	loop := fmt.Sprintf(slotLoop, folder, "", j.Slot.Count)
 	if j.Admission.On() {
-		return j.Admission.function(loop), "bh_try"
+		return j.Admission.function(folder, loop), "bh_try"
 	}
 
 	return "", loop

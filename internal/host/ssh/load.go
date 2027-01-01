@@ -79,19 +79,22 @@ const (
 // A slot is held when a flock probe of its file fails. /proc/locks only names the holder, and a holder that it does not name has pid 0.
 // /proc/locks names the process that took a lock. For a job of beehest that is the flock program, which ended at once, so openers names each process of a job that has the lock through a descriptor. A job that waits opens the file too, and has no lock.
 // A job writes its marker again at each try, so a marker that is old is left by a job that no signal could end with its trap, and it names no wait.
+// Each path from the work root is an argument or an exported value, and a lock file is opened by its own name from inside its folder: dash can change
+// a letter such as "ü" in a plain assignment and in the target of a redirect.
 // A slot file that cannot be probed stops the read with a line that names flock.
 // The record of the cleanup is read before the probe of the whole host, because a run takes the lock first and writes its start second: a read after
 // a free probe can see the start of a run that holds the lock by then. It is read again when the lock is held, and when it held only a start, which
 // a run that ended during the probe has completed by then.
 const loadScript = host.MarkedScript + `proc=/proc
 die() { echo "beehest-load: $1: $2" >&2; exit 3; }
-root=$1
+export root="$1"
 case $root in /*) ;; *)
-login=$(pwd -P) || die login "exit $?"
-case $root in '') root=$login ;; *) root=$login/${root#\~/} ;; esac ;;
+pwd -P >/dev/null || die login "exit $?"
+export login="$(pwd -P)"
+case $root in '') export root="$login" ;; *) export root="$login/${root#\~/}" ;; esac ;;
 esac
 test -d "$root" || die root "$root is not a folder"
-d=$root/` + stateFolder + `
+export d="$root/` + stateFolder + `"
 canceled() {
 if test -e "$d/$1` + canceledSuffix + `"; then echo ` + canceledWord + `; fi
 }
@@ -131,7 +134,7 @@ head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" >/dev/null || ! mar
 echo "` + drainingTag + ` $(head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" 2>/dev/null | base64 | tr -d '\n')"; fi
 taken() {
 test -e "$1" || return 1
-{ flock -s -n -E 200 7; } 7<"$1"; rc=$?
+(cd "${1%/*}" && { flock -s -n -E 200 7; } 7<"${1##*/}"); rc=$?
 test $rc -eq 0 && return 1
 test $rc -eq 200 || die flock "exit $rc"
 by=$(head -c ` + unitBytes + ` "$1" | tr -cd 'A-Za-z0-9._-')
@@ -154,7 +157,7 @@ test -d "$dir" || continue
 class=$(basename "$dir")
 for f in "$dir"*.lock; do
 test -e "$f" || continue
-{ flock -n -E 200 7; } 7<"$f"; rc=$?
+(cd "$dir" && { flock -n -E 200 7; } 7<"${f##*/}"); rc=$?
 test $rc -eq 0 && continue
 test $rc -eq 200 || die flock "exit $rc"
 who=$(holder "$f")
@@ -163,7 +166,7 @@ test -n "$by" || { by=$(openers "$f" | head -n 1); test -z "$by" || who=$by; by=
 echo "` + heldTag + ` $class $(basename "$f" .lock) ${who:-0} $(canceled "${by%.service}")"
 done
 done
-whole="$d/` + host.SlotsFolder + `/` + host.WholeLock + `"
+export whole="$d/` + host.SlotsFolder + `/` + host.WholeLock + `"
 test ! -e "$whole" || for unit in $(openers "$whole" | awk '{ print $2 }' | sort -u); do
 echo "` + sharedTag + ` $unit $(canceled "${unit%.service}")"
 done
