@@ -145,7 +145,7 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 
 	h.nonce, h.bank, h.readTimeout, h.clock = set.nonce, set.bank, set.readTimeout, set.clock
 	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.jobBank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
-	h.log = cmp.Or(set.log, slog.New(slog.DiscardHandler))
+	h.log, h.lostLog = cmp.Or(set.log, slog.New(slog.DiscardHandler)), set.log
 
 	return h, nil
 }
@@ -408,9 +408,9 @@ func (h *Host) bankFolder(ctx context.Context, folder string) error {
 	return host.BankFolder(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("test"), folder, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget), h.lostWarnings())
 }
 
-// lostWarnings sends the warning for a commit that goes away during the bank to the log of the host.
+// lostWarnings sends the warning for a commit that goes away during the bank to the log of the host. A host with no log asks no question.
 func (h *Host) lostWarnings() host.ScanOption {
-	return host.WithLostWarnings(h.link.Runner("sh"), h.log)
+	return host.WithLostWarnings(h.link.Runner("sh"), h.lostLog)
 }
 
 // WorkRoot is the absolute path where the repositories live: `host.ssh.work_root`, or the login folder of the machine.

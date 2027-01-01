@@ -171,7 +171,7 @@ func holderRows() map[string]slotRow {
 
 		"a_holder_that_opens_the_slot_file_is_named": {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: map[string]string{"3": "SLOT1"}, info: other.info}}, wantPID: 4242},
 
-		"a_holder_whose_fdinfo_shows_no_lock_of_the_key_is_named": {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: other.opens, info: map[string]string{"3": "lock:\t1: FLOCK  ADVISORY  WRITE 4242 KEY2 0 EOF\n"}}}, wantPID: 4242},
+		"a_program_with_the_number_of_an_ended_holder_is_not_named": {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: other.opens, info: map[string]string{"3": "pos:\t0\n"}}}},
 
 		"the_first_holder_that_is_not_refuted_is_named": {locks: flockOne + "2: FLOCK  ADVISORY  WRITE 4243 KEY1 0 EOF\n", holders: map[int]*plannedHolder{4242: other}, wantPID: 4243},
 

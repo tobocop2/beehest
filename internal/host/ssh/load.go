@@ -78,6 +78,8 @@ const (
 // loadScript reads the state, the load, the waiting jobs, the held slots and the disk of the host, and changes nothing. Its argument is the work root as the config names it: an absolute path, a path under the login folder, or empty for the login folder.
 // A slot is held when a flock probe of its file fails. /proc/locks only names the holder, and a holder that it does not name has pid 0.
 // /proc/locks names the process that took a lock. For a job of beehest that is the flock program, which ended at once, so openers names each process of a job that has the lock through a descriptor. A job that waits opens the file too, and has no lock.
+// A program that holds the lock has the file open. So a process of the table whose descriptors can be read and do not open it is not named: the holder
+// ended, and another program got its number.
 // A job writes its marker again at each try, so a marker that is old is left by a job that no signal could end with its trap, and it names no wait.
 // Each path from the work root is an argument or an exported value, and a lock file is opened by its own name from inside its folder: dash can change
 // a letter such as "ü" in a plain assignment and in the target of a redirect.
@@ -109,9 +111,7 @@ done
 refuted() {
 case $1 in ''|*[!0-9]*|0*) return 1 ;; esac
 fds=$(ls "$proc/$1/fd" 2>/dev/null) || return 1
-mine=$(awk -v k="$2" '$1 == "lock:" && $3 == "FLOCK" && $7 == k { n++ } END { print n + 0 }' "$proc"/"$1"/fdinfo/* 2>/dev/null)
-test "$mine" -ge 1 || return 1
-for fd in $fds; do test "$proc/$1/fd/$fd" -ef "$3" && return 1; done
+for fd in $fds; do test "$proc/$1/fd/$fd" -ef "$2" && return 1; done
 return 0
 }
 holder() {
@@ -122,7 +122,7 @@ ino=$(stat -c %i "$1" 2>/dev/null) || return 0
 case $ino in ''|*[!0-9]*) return 0 ;; esac
 key=$(printf '%02x:%02x:%s' "${dev%:*}" "${dev#*:}" "$ino")
 for p in $(printf '%s\n' "$locks" | awk -v k="$key" '$2 == "FLOCK" && $6 == k { print $5 }'); do
-refuted "$p" "$key" "$1" && continue
+refuted "$p" "$1" && continue
 echo "$p $(sed -n '1s#.*/##p' "$proc/$p/cgroup" 2>/dev/null)"
 return 0
 done
