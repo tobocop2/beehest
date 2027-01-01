@@ -3,6 +3,7 @@
 package proc_test
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -414,4 +415,153 @@ func TestExecRunner_ACanceledStepWhoseScopeStopFailsKillsAGrandchildInItsProcess
 	assert.Equal(t, 130, done.ExitCode)
 	assert.Eventually(t, func() bool { return len(markedPids(t.Context(), mark)) == 0 }, 5*time.Second, 100*time.Millisecond,
 		"a grandchild in the process group of the step is still alive: the group kill did not run after the failed stop")
+}
+
+func TestExecRunner_AReapedStepWithNoEnvironmentOfItsOwnPutsNoValueInTheArguments(t *testing.T) {
+	t.Setenv("P2B_SECRET", "s3cr3t-of-the-engine")
+
+	fakes := newScopeFakes(t)
+	done := fakes.runner(proc.ExecRunner{Binary: "sh", Reap: true}).Run(t.Context(), []string{"-c", "echo \"$P2B_SECRET\""})
+
+	require.NoError(t, done.SetupErr)
+	assert.Equal(t, "s3cr3t-of-the-engine\n", done.Stdout, "the step inherits the environment")
+	assert.NotContains(t, strings.Join(lines(t, fakes.runLog), "\n"), "s3cr3t-of-the-engine")
+}
+
+func TestExecRunner_AReapedStepGetsTheVariablesThatItAdds(t *testing.T) {
+	t.Parallel()
+
+	fakes := newScopeFakes(t)
+	done := fakes.runner(proc.ExecRunner{Binary: "sh", Reap: true, Env: []string{"P2B_ADDED=of-the-step"}}).Run(t.Context(), []string{"-c", "echo \"$P2B_ADDED\""})
+
+	require.NoError(t, done.SetupErr)
+	assert.Equal(t, "of-the-step\n", done.Stdout)
+}
+
+func TestExecRunner_AReapedStepKeepsTheInvocationIDOfTheEngine(t *testing.T) {
+	for name, caller := range map[string]string{"one": "of-the-engine", "none": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("INVOCATION_ID", caller)
+
+			if caller == "" {
+				require.NoError(t, os.Unsetenv("INVOCATION_ID"))
+			}
+
+			fakes := newScopeFakes(t)
+			// systemd-run gives each scope an invocation ID of its own.
+			require.NoError(t, exectest.Write(fakes.run, "#!/bin/sh\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nINVOCATION_ID=of-the-scope exec \"$@\"\n"))
+
+			done := fakes.runner(proc.ExecRunner{Binary: "sh", Reap: true}).Run(t.Context(), []string{"-c", "echo \"${INVOCATION_ID-unset}\""})
+
+			require.NoError(t, done.SetupErr)
+			assert.Equal(t, cmp.Or(caller, "unset")+"\n", done.Stdout)
+		})
+	}
+}
+
+// failingCtl makes the fake systemctl of f fail with no useful answer, after the shell lines in first. The last argument of the call is in $unit.
+func (f scopeFakes) failingCtl(t *testing.T, first string) {
+	t.Helper()
+
+	script := "#!/bin/sh\nfor unit; do :; done\n" + first + "\necho 'Failed to kill unit: Connection timed out' >&2\nexit 1\n"
+	require.NoError(t, exectest.Write(f.ctl, script))
+}
+
+// stoppedBy runs a reaped step under the fakes, with the folder of the user manager, and returns the failure of the stop of its scope.
+func stoppedBy(t *testing.T, fakes scopeFakes, manager string) error {
+	t.Helper()
+
+	done := proc.WithCgroupDir(fakes.runner(proc.ExecRunner{Binary: "sh", Reap: true}), manager).Run(t.Context(), []string{"-c", "echo ran"})
+	require.Equal(t, "ran\n", done.Stdout)
+
+	return done.SetupErr
+}
+
+// managerFolder makes a folder that reads as the cgroup of a user manager.
+func managerFolder(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "cgroup.procs"), nil, 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "app.slice"), 0o700))
+
+	return dir
+}
+
+func TestStopScope_AScopeThatIsGoneIsStopped(t *testing.T) {
+	t.Parallel()
+	requireCap(t)
+
+	fakes := newScopeFakes(t)
+	fakes.failingCtl(t, "")
+
+	done := fakes.runner(proc.ExecRunner{Binary: "sh", Reap: true}).Run(t.Context(), []string{"-c", "echo ran"})
+
+	require.NoError(t, done.SetupErr, "the cgroup of the real user manager holds no folder of the scope")
+}
+
+func TestStopScope_AScopeWithNoFolderBelowTheUserManagerIsStopped(t *testing.T) {
+	t.Parallel()
+
+	fakes := newScopeFakes(t)
+	fakes.failingCtl(t, "")
+
+	require.NoError(t, stoppedBy(t, fakes, managerFolder(t)))
+}
+
+func TestStopScope_AFolderThatIsNoUserManagerStaysAFailure(t *testing.T) {
+	t.Parallel()
+
+	for name, manager := range map[string]string{"not there": filepath.Join(t.TempDir(), "no-such"), "not a cgroup": t.TempDir()} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fakes := newScopeFakes(t)
+			fakes.failingCtl(t, "")
+
+			err := stoppedBy(t, fakes, manager)
+
+			require.ErrorContains(t, err, "Connection timed out")
+			require.ErrorContains(t, err, "the hard kill of the cgroup failed too: stat "+filepath.Join(manager, "cgroup.procs"))
+		})
+	}
+}
+
+func TestStopScope_AScopeInAnotherSliceGetsTheHardKill(t *testing.T) {
+	t.Parallel()
+
+	manager := managerFolder(t)
+	fakes := newScopeFakes(t)
+	fakes.failingCtl(t, fmt.Sprintf("mkdir -p %[1]s/other.slice/$unit\n: > %[1]s/other.slice/$unit/cgroup.kill", manager))
+
+	require.ErrorContains(t, stoppedBy(t, fakes, manager), "the cgroup got a hard kill")
+	assert.Equal(t, "1", cgroupKill(t, filepath.Join(manager, "other.slice"), fakes.scopeUnit(t)))
+}
+
+func TestStopScope_AScopeThatTakesNoHardKillStaysAFailure(t *testing.T) {
+	t.Parallel()
+
+	manager := managerFolder(t)
+	fakes := newScopeFakes(t)
+	fakes.failingCtl(t, fmt.Sprintf("mkdir -p %s/app.slice/$unit", manager))
+
+	require.ErrorContains(t, stoppedBy(t, fakes, manager), "the hard kill of the cgroup failed too: open ")
+}
+
+func TestStopScope_AFolderThatCannotBeReadStaysAFailure(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every folder")
+	}
+
+	manager := managerFolder(t)
+	closed := filepath.Join(manager, "closed.slice")
+	require.NoError(t, os.Mkdir(closed, 0o000))
+	t.Cleanup(func() { require.NoError(t, exectest.ChmodFolder(closed, 0o700)) })
+
+	fakes := newScopeFakes(t)
+	fakes.failingCtl(t, "")
+
+	require.ErrorContains(t, stoppedBy(t, fakes, manager), "permission denied")
 }
