@@ -88,7 +88,7 @@ func TestGateSecrets_TheRecordOfAGateHoldsNoEndOfACutSecret(t *testing.T) {
 	h := newHarness(t)
 	withRunSecrets(h)
 	h.gate.results = []GateResult{{
-		Head: "abc1234", Report: "cut\n" + end + " report",
+		Head: "abc1234", Report: model.CutNote + end + " report",
 		Steps: []GateStep{{Name: "unit", Status: failStatus, Output: end + " output"}},
 	}}
 

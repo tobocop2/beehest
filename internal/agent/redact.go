@@ -128,11 +128,7 @@ func (r redactor) withoutEnds(text string) string {
 
 	for cut := true; text != ""; {
 		if cut {
-			if n := r.endAt(text); n > 0 {
-				out.WriteString(redacted)
-
-				text = text[n:]
-			}
+			text = r.withoutEnd(text)
 		}
 
 		next := strings.IndexByte(text, '\n') + 1
@@ -147,6 +143,15 @@ func (r redactor) withoutEnds(text string) string {
 	}
 
 	return out.String()
+}
+
+// withoutEnd replaces the end of a secret that stands at the start of text.
+func (r redactor) withoutEnd(text string) string {
+	if n := r.endAt(text); n > 0 {
+		return redacted + text[n:]
+	}
+
+	return text
 }
 
 // endAt returns the length of the longest end of a secret, of MinSecretLen bytes or more and shorter than the secret, that text starts with, or 0.
