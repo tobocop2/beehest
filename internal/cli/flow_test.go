@@ -838,8 +838,10 @@ func TestRun_WithNoProjectNamedAndNoOpenRunOfAProjectOfTheConfigItIsRefused(t *t
 		err     error
 		named   []string
 		bare    bool
+		down    bool
 		want    string
 	}{
+		"a store that cannot be opened":   {down: true, want: "fake failure"},
 		"no open run":                     {want: "the config holds 2 projects: name one after the item: p, q"},
 		"a run of a project that is gone": {open: true, project: "gone", want: "name one after the item: p, q"},
 		"an open run that cannot be read": {err: errFake, want: "fake failure"},
@@ -857,6 +859,9 @@ func TestRun_WithNoProjectNamedAndNoOpenRunOfAProjectOfTheConfigItIsRefused(t *t
 			}
 
 			rig.steering.openRun, rig.steering.openProject, rig.steering.openErr = test.open, test.project, test.err
+			if test.down {
+				rig.clientOf = func() error { return errFake }
+			}
 
 			code, _, stderr := rig.execute(t.Context(), append([]string{"run", "12"}, test.named...)...)
 

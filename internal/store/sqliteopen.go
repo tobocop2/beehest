@@ -139,13 +139,13 @@ func AdviseWorkflowFile(ctx context.Context, database config.Database, dir strin
 // readTables reads the table list of the SQLite file at path, which reads its schema: a file that is not a database has none.
 func readTables(ctx context.Context, path string) error {
 	db, err := sql.Open("sqlite", SQLiteDSN(path, 0, nil))
-	if err != nil {
-		return fmt.Errorf("open %s: %w", path, err)
+	if err == nil {
+		var tables int
+
+		err = errors.Join(db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master`).Scan(&tables), db.Close())
 	}
 
-	var tables int
-
-	return errors.Join(db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master`).Scan(&tables), db.Close())
+	return err //nolint:wrapcheck // The caller asks only which SQLite code the error carries.
 }
 
 // Away names the files that a user moves away, each with its -wal and -shm files: a process that was killed leaves them, and a new file of the same name takes their rows.

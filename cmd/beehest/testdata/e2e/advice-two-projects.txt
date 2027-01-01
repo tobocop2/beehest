@@ -38,10 +38,8 @@ rm ../calls.log
 stderr 'name one after the item'
 ! exec beehestreal run note-2 review --workflow workflow.star
 exec beehestreal resume note-2
-cp ../approve ../verdicts
-rm ../calls.log
-exec beehestreal run note-2
-stdout 'item note-2 finished'
+! exec beehestreal run note-2 --workflow workflow.star
+stderr 'item note-2: this command named project review'
 
 # An item with no run has no project yet, so the refusal leaves the place for it.
 ! exec beehestreal resume note-9
