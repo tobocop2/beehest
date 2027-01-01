@@ -105,6 +105,8 @@ func TestCounts_AGreenHostGateNamesTheHostTheLogAndTheCounts(t *testing.T) {
 			assert.Equal(t, test.log, result.Log)
 			require.Len(t, result.Steps, 1)
 			assert.Equal(t, test.tests, result.Steps[0].Tests)
+			assert.Empty(t, result.Report, "the log holds no output, or the host cannot give it")
+			assert.Empty(t, result.Steps[0].Output)
 		})
 	}
 }
