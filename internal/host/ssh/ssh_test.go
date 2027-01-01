@@ -581,3 +581,22 @@ func TestLog_ReadsTheEndOfTheLogFile(t *testing.T) {
 	assert.Equal(t, "log text\n", out)
 	assert.Equal(t, "tail -c 16384 "+sshtest.Root+"/work/.beehest/beehest-n1.log", words(m)[len(words(m))-1])
 }
+
+// A read of the end of a long log starts at a count of bytes, which can be inside a token that no redactor then knows.
+func TestLog_AReadThatStartsInsideATokenStartsAtTheNextWord(t *testing.T) {
+	t.Parallel()
+
+	m := sshtest.New(hosttest.Working)
+	h, _, _ := newHost(t, m, config())
+
+	id, err := h.Submit(t.Context(), model.JobSpec{Name: "x", Command: "x"})
+	require.NoError(t, err)
+
+	said := " said the tool\n" + strings.Repeat(".", 16340)
+	m.Units[string(id)].Log = "token ghp_0123456789abcdefghij" + said
+
+	out, err := h.Log(t.Context(), id)
+
+	require.NoError(t, err)
+	assert.Equal(t, model.CutNote+strings.TrimPrefix(said, " "), out)
+}

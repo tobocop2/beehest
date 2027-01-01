@@ -1294,7 +1294,7 @@ beehest holds at most 16 MiB of each output stream of a program that runs on thi
 The returned struct also holds `stderr`, the second output stream of the program, apart from `stdout`.
 
 - A step with `host` has an empty `stderr`, and so has a dry run. The one exception is a host job whose log cannot be read: its `stderr` is one line that says so.
-- A host job that failed gives the end of its log as `stdout` (the last 16 KiB). A job that succeeded gives its log in the same way, so a workflow reads what the program printed. A log that cannot be read leaves `stdout` empty and says so on `stderr`, and `rc` still says how the job ended. The tail can start in the middle of a line.
+- A host job that failed gives the end of its log as `stdout` (the last 16 KiB). A job that succeeded gives its log in the same way, so a workflow reads what the program printed. A log that cannot be read leaves `stdout` empty and says so on `stderr`, and `rc` still says how the job ended. The tail can start in the middle of a line. A log of 16 KiB or more gives the line `The start of this output is cut.` and then the tail without its first word, so the output holds no part of a word.
 - The engine records `stderr` in the run database like `stdout`, so a program must not print a secret to either stream.
 - A run recorded before the field existed has no `stderr`. A workflow that reads it fails on a replay of that run.
 

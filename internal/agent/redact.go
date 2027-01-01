@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // DroppedLine is the text that replaces an output line which is longer than the limit.
@@ -112,28 +114,33 @@ func Redactor(secrets ...string) func(string) string {
 	return newRedactor(secrets...).redact
 }
 
-// CutRedactor is Redactor for a text that a size limit can have cut: it also removes an end of a secret, of MinSecretLen bytes or more, at the start of a line.
+// CutRedactor is Redactor for a text that a size limit can have cut: it also removes an end of a secret, of MinSecretLen bytes or more, where a cut can have left one,
+// at the start of the text and of the line after a line that says that the start is cut.
 func CutRedactor(secrets ...string) func(string) string {
 	r := newRedactor(secrets...)
 
 	return func(text string) string { return r.withoutEnds(r.redact(text)) }
 }
 
-// withoutEnds replaces the end of a secret that stands at the start of a line of text.
+// withoutEnds replaces the end of a secret that stands at the start of text, or of a line after a cut note.
 func (r redactor) withoutEnds(text string) string {
 	var out strings.Builder
 
-	for text != "" {
-		if n := r.endAt(text); n > 0 {
-			out.WriteString(redacted)
+	for cut := true; text != ""; {
+		if cut {
+			if n := r.endAt(text); n > 0 {
+				out.WriteString(redacted)
 
-			text = text[n:]
+				text = text[n:]
+			}
 		}
 
 		next := strings.IndexByte(text, '\n') + 1
 		if next == 0 {
 			next = len(text)
 		}
+
+		cut = model.IsCutNote(text[:next])
 
 		out.WriteString(text[:next])
 		text = text[next:]

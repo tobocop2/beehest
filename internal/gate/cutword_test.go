@@ -44,3 +44,29 @@ func TestStepOutput_TheOutputThatAHostJobCutStartsAtAWholeWord(t *testing.T) {
 		})
 	}
 }
+
+func TestStepOutput_ACutAtALineEndKeepsTheFirstWordOfTheNextLine(t *testing.T) {
+	t.Parallel()
+
+	project := stepList(model.GateSpec{Name: "one", Command: "false"})
+	log := strings.Join([]string{outputsMarker, "", "", "FAIL: TestPlanted", stepMarker + " one rc=1 cut", ""}, "\n")
+
+	assert.Equal(t, cutNote+"FAIL: TestPlanted", stepMarkerResults(log, project)[0].Output)
+}
+
+// A read of the log that lost the closing line starts the output of the first step. The read took the part of a word, so no second word goes.
+func TestStepOutput_AStepAtTheStartOfACutLogLosesNoSecondWord(t *testing.T) {
+	t.Parallel()
+
+	project := stepList(model.GateSpec{Name: "one", Command: "false"})
+
+	for name, marker := range map[string]string{"cut": " rc=1 cut", "whole": " rc=1"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			log := model.LogEnd(strings.Join([]string{"cdefghij THE-CAUSE is here", stepMarker + " one" + marker, ""}, "\n"), 1)
+
+			assert.Equal(t, cutNote+"THE-CAUSE is here", stepMarkerResults(log, project)[0].Output)
+		})
+	}
+}

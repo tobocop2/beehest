@@ -27,9 +27,17 @@ func TestCutRedactor_TheEndOfASecretAtTheStartOfALineIsRemoved(t *testing.T) {
 		"the end of a long secret over its lines":  {text: "ofthekey\nsecondlineofthekey\n-----END KEY-----\nnext", want: "[redacted]\n[redacted]\n[redacted]\nnext"},
 		"an end of fewer bytes than the least":     {text: "staple: denied", want: "staple: denied"},
 		"the end of a secret inside a line stays":  {text: "the horse battery staple", want: "the horse battery staple"},
-		"the last line has no line end":            {text: "a\nbattery staple", want: "a\n[redacted]"},
+		"the last line has no line end":            {text: "battery staple", want: "[redacted]"},
 		"an empty text":                            {text: "", want: ""},
-		"two lines that each start with an end":    {text: "battery staple\nbattery staple\n", want: "[redacted]\n[redacted]\n"},
+		"a later line with no cut before it stays": {text: "all good\nbattery staple\n", want: "all good\nbattery staple\n"},
+		"the end of a secret after a dropped start": {
+			text: "ok\n[the start of the output is dropped: it is longer than the limit]\nbattery staple: denied",
+			want: "ok\n[the start of the output is dropped: it is longer than the limit]\n[redacted]: denied",
+		},
+		"the end of a secret after a kept note": {
+			text: "Only the last 16384 bytes of the output are kept.\nbattery staple: denied",
+			want: "Only the last 16384 bytes of the output are kept.\n[redacted]: denied",
+		},
 		"the longest end of all the secrets":       {text: "+with.marks and more", want: "[redacted] and more"},
 		"a token shape is removed as it always is": {text: "x ghp_0123456789abcdefghij", want: "x [redacted]"},
 	} {

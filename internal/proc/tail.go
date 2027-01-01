@@ -8,7 +8,7 @@ import (
 )
 
 // droppedStart is the line that stands for the start of an output that is longer than the limit.
-const droppedStart = "[the start of the output is dropped: it is longer than the limit]"
+const droppedStart = model.DroppedStart
 
 // Tail is a writer that keeps the last limit bytes written to it. It holds at most twice the limit, so an endless output stays bounded.
 // Make one with NewTail; a Tail from the zero value keeps nothing.
