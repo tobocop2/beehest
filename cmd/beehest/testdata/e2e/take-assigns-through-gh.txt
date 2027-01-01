@@ -39,6 +39,7 @@ project(
 )
 -- fake/gh --
 #!/bin/sh
+[ "$1" = --version ] && echo 'gh version 2.101.0' && exit 0
 # The stand-in for gh: every call is logged. A pull request view answers a stale pull request of someone else, with a comment of 2020-01-01, our notice
 # ten hours later and our changes-requested review. The closing read of pull request 7 lists issue 33, and that of any other pull request lists none.
 # No branch has a pull request.

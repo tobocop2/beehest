@@ -273,6 +273,8 @@ func githubRegistration(tool string) registration {
 func requireGh(ctx context.Context) error {
 	runner := proc.NewExecRunner(forgegithub.Tool, "")
 	runner.Timeout = startLimit
+	// As in the start check of doctor, gh writes no ID file in this call.
+	runner.Env = []string{"DO_NOT_TRACK=1"}
 
 	return forgegithub.RequireGh(ctx, runner)
 }
