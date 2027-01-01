@@ -33,7 +33,7 @@ const (
 	e2eSandboxCondition     = "sandbox"
 	e2eDashFaultCondition   = "dashfault"
 	e2eRootCondition        = "root"
-	e2eHostRuntimeVariable = "HOST_XDG_RUNTIME_DIR"
+	e2eHostRuntimeVariable  = "HOST_XDG_RUNTIME_DIR"
 	e2eHostSystemdRunDir    = "HOST_SYSTEMD_RUN_DIR"
 )
 
