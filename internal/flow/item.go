@@ -236,7 +236,7 @@ type opening struct {
 }
 
 // workHolding runs the work of an item while the tick renews its claim. A run that lost the claim returns errClaimLost, with the reason, in place of the error of its work,
-// and its gates are canceled when it returns.
+// and its gates are canceled when it returns. An agent that outlives the work keeps the claim and the worktree until it ends.
 func (e *Engine) workHolding(ctx dbos.Context, a *attempt, opened opening, taken claimTake) (ItemResult, error) {
 	forget := e.holds.hold(a, a.in.Project, taken.owner)
 	defer forget()
@@ -245,6 +245,15 @@ func (e *Engine) workHolding(ctx dbos.Context, a *attempt, opened opening, taken
 
 	// The run asks for its claim here, so the claim is forgotten after it.
 	e.stopLostGates(ctx, a.id, a.in.Item, a.in.Project)
+
+	if !e.awaitLeftAgent(ctx, a) {
+		return result, err
+	}
+
+	// The claim can be lost during the wait, and then the run has nothing to release.
+	if _, lost := e.claimed(a.id, a.in.Item, a.in.Project); lost != nil {
+		return result, lost
+	}
 
 	return result, err
 }

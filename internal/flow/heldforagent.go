@@ -17,7 +17,12 @@ import (
 
 // heldText says that the worktree and the claim of a canceled run stay for the agent.
 func heldText(run string, agent *agentSlot) string {
-	return fmt.Sprintf("run %s is canceled, and %s. The worktree and the claim of item %s stay until that process ends. %s to free them", run, agent.state(), agent.item, agent.named())
+	return stayText("run "+run+" is canceled", agent)
+}
+
+// stayText says that the worktree and the claim of a run stay for the agent after what happened to the run.
+func stayText(happened string, agent *agentSlot) string {
+	return fmt.Sprintf("%s, and %s. The worktree and the claim of item %s stay until that process ends. %s to free them", happened, agent.state(), agent.item, agent.named())
 }
 
 // withAgent adds to the refusal of a claim the first of the agents of the item that runs, so the user reads which process a canceled run waits for.
@@ -76,6 +81,16 @@ func (g *groups) leftAgent(ctx context.Context, project, item string) *agentSlot
 // recordedAgent returns the agent of the item that the process file of the state folder names and that did not provably end, or nil.
 // It is for a caller that runs no engine.
 func recordedAgent(ctx context.Context, dir, project, item string) (*agentSlot, error) {
+	g, err := recordedGroups(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	return g.leftAgent(ctx, project, item), nil
+}
+
+// recordedGroups reads the process file of the state folder for a caller that runs no engine.
+func recordedGroups(dir string) (*groups, error) {
 	g := &groups{path: groupsFile(dir)}
 
 	text, err := g.read()
@@ -85,7 +100,7 @@ func recordedAgent(ctx context.Context, dir, project, item string) (*agentSlot, 
 
 	g.rows = parseRows(text)
 
-	return g.leftAgent(ctx, project, item), nil
+	return g, nil
 }
 
 // noteHeld records on the cancel mark of the run that its give-back waited for an agent, and reports whether the mark did not say so before.
@@ -148,7 +163,7 @@ func (e *Engine) awaitOldAgent(ctx context.Context, project, item, self string) 
 // heldForAgent returns the agent that keeps the canceled attempt from its give-back, or nil. It renews the claim and notes the wait on the mark.
 // first is true when the mark did not note a wait before.
 func (e *Engine) heldForAgent(ctx context.Context, a *attempt) (agent *agentSlot, first bool) {
-	agent = cmp.Or(e.procs.leftAgent(ctx, a.in.Project, a.in.Item), e.slots.ofRun(a.in.Project, a.in.Item, a.id))
+	agent = e.keeperOf(ctx, a)
 	if agent == nil {
 		return nil, false
 	}
@@ -168,8 +183,11 @@ func (e *Engine) heldForAgent(ctx context.Context, a *attempt) (agent *agentSlot
 
 // sayHeld says on the terminal and in the log that a canceled run keeps its item.
 func (e *Engine) sayHeld(ctx context.Context, a *attempt, agent *agentSlot) {
-	text := heldText(a.id, agent)
+	e.sayStays(ctx, heldText(a.id, agent))
+}
 
+// sayStays writes the text on the terminal and in the log.
+func (e *Engine) sayStays(ctx context.Context, text string) {
 	e.progress.say("%s", text)
 	e.logger.WarnContext(ctx, text)
 }
