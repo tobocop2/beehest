@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -439,13 +441,23 @@ func (a agents) countAnswers(spec agent.Spec, tap *sessionTap, modelName string,
 
 	out := agent.Spend{Tokens: answers.Tokens, Counted: true}
 	// The CLI can take another model than the one that it named, also before its first answer.
-	if dollars, priced := a.prices.Estimate(modelName, answers.Priced()); priced && answers.Whole && (named == "" || named == answers.Model) {
+	if dollars, priced := a.prices.Estimate(modelName, answers.Priced()); priced && answers.Whole && (named == "" || sameModel(named, answers.Model)) {
 		out.Cost, out.Estimated = dollars, true
 	} else {
 		out.Partial = true
 	}
 
 	return out
+}
+
+// dateSuffix is what a provider adds to an alias of a model to name one release of it.
+var dateSuffix = regexp.MustCompile(`^-\d{8}$`)
+
+// sameModel says whether the model of the answers is the named model, or the named model with the date of a release.
+func sameModel(named, answered string) bool {
+	rest, found := strings.CutPrefix(answered, named)
+
+	return found && (rest == "" || dateSuffix.MatchString(rest))
 }
 
 // CountLost prices a lost start of the session from the answers that its CLI wrote on disk since the start. ok is false unless the count holds every

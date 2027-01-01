@@ -176,6 +176,9 @@ func TestAgents_AnAnswerOfAnotherModelLeavesTheCostCapToCount(t *testing.T) {
 	t.Parallel()
 
 	other := strings.Replace(answerLine("b", `"tool_use"`, later), `"model":"m"`, `"model":"big"`, 1)
+	dated := func(suffix string) string {
+		return strings.Replace(answerLine("a", `"tool_use"`, later), `"model":"m"`, `"model":"m`+suffix+`"`, 1)
+	}
 	named := func(name string) string {
 		return `echo '{"type":"system","subtype":"init","session_id":"s","model":"` + name + `"}'` + "\nexit 3"
 	}
@@ -189,6 +192,10 @@ func TestAgents_AnAnswerOfAnotherModelLeavesTheCostCapToCount(t *testing.T) {
 		"a_model_that_changed_before_the_first_answer": {named("big"), []string{answerLine("a", `"tool_use"`, later)}, false},
 		"the_model_of_the_init_line":                   {named("m"), []string{answerLine("a", `"tool_use"`, later)}, true},
 		"the_model_with_its_window_on_the_init_line":   {named("m[1m]"), []string{answerLine("a", `"tool_use"`, later)}, true},
+		"the_model_with_a_date_on_the_answers":         {named("m"), []string{dated("-20251001")}, true},
+		"a_longer_name_that_is_no_date":                {named("m"), []string{dated("-2")}, false},
+		"a_name_with_nine_digits":                      {named("m"), []string{dated("-202510011")}, false},
+		"a_date_on_another_model":                      {named("big"), []string{dated("-20251001")}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
