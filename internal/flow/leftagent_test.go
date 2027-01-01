@@ -125,12 +125,11 @@ func TestShutdown_ARunThatWaitsForALeftAgentKeepsItsItemAndEndsAfterTheNextStart
 			require.Error(t, receive(t, rig.done).err)
 			assert.Empty(t, rig.h.life.releasedBy(), "a stop gives nothing back")
 			assert.DirExists(t, rig.tree)
-			assert.True(t, alive(rig.pid))
+			requireDies(t, rig.pid)
 
-			// The start ends the left agent by its record, and the run then ends as it would have.
+			// The stop ended the agent by its record, so the next start has nothing to wait for and the run ends as it would have.
 			rig.h.engine(t)
 			waitOn(t, condition(func() bool { return len(rig.h.life.releasedBy()) > 0 }))
-			requireDies(t, rig.pid)
 			waitOn(t, condition(func() bool {
 				infos, err := rig.client.Status()
 
