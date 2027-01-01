@@ -702,7 +702,7 @@ func (e *Engine) gather(ctx context.Context, in ItemInput, refs []spawnedRun, ru
 	fired := raiseResult{trigger: -1}
 	rule.wait = &childWait{}
 
-	defer e.childWaits.CompareAndDelete(rule.parent.id, rule.wait)
+	defer e.childWaits.Delete(rule.parent.id)
 
 	for {
 		done, finished, err := e.gatherOnce(ctx, in, refs, rule, &fired)

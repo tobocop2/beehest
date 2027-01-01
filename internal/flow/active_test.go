@@ -240,6 +240,21 @@ func TestActive_AGatherWhoseRunEndedIsActiveBeforeItReadsIt(t *testing.T) {
 	}
 }
 
+// A mark that stays would count the resumed run as waiting before its gather reads the runs.
+func TestActive_AGatherThatIsCanceledLeavesNoMark(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.flowIs(t, askingWorker)
+	engine := h.engine(t)
+
+	runInBackground(engine, testItem)
+	waitOn(t, condition(func() bool { return marked(engine, testRun) }))
+	require.NoError(t, h.client(t, testVersion).Cancel(testItem))
+
+	waitOn(t, condition(func() bool { return !marked(engine, testRun) }))
+}
+
 func TestActive_AStartThatWaitsForItsDebounceWindowIsActive(t *testing.T) {
 	t.Parallel()
 

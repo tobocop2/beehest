@@ -102,7 +102,7 @@ func (e *Engine) onlyWaitsForChildren(run string, watched []string) (done func()
 	wait.watched.Store(&watched)
 	e.childWaits.Store(run, wait)
 
-	return func() { e.childWaits.CompareAndDelete(run, wait) }
+	return func() { e.childWaits.Delete(run) }
 }
 
 // markChildWait marks the run of a gather with the runs that its last read showed as open: the end of one of them is work for the run until the next read.
