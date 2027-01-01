@@ -112,6 +112,15 @@ After guard 0, the guards refuse in this order:
 17. commits of ours with another address,
 18. the draft rule.
 
+#### The commit that was approved
+
+The forge records the commit that each review saw. This guard runs after the change requests and the open threads.
+
+- An approval of an older commit refuses the merge, whoever gave it, until the head has a trusted approval.
+- Only a trusted approval counts for the head. It is an approval of an owner, a member or a collaborator of the repository, or of an account in `trusted_authors`.
+- Another approval of the head changes nothing.
+- A pull request with no approval passes this guard. Guard 0 says when an approval is necessary.
+
 #### The address of a commit of ours
 
 A clone with a wrong `user.email` makes commits that the forge shows under another account. So a pull request whose author is an own login may hold only commits of the owner.

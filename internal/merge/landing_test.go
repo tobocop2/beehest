@@ -82,6 +82,7 @@ func TestRun_AnApprovalThatTheProjectSetsAsideNeitherHoldsNorCountsForTheHead(t 
 	t.Parallel()
 
 	older, head := approval(moved), approval(sha)
+	head.AuthorAssociation = model.AssociationMember
 	older.Aside, head.Aside = true, true
 
 	w := newWorld(t)
@@ -94,14 +95,69 @@ func TestRun_AnApprovalThatTheProjectSetsAsideNeitherHoldsNorCountsForTheHead(t 
 	assert.Empty(t, w.writes)
 }
 
-func TestRun_AnApprovalOfTheHeadMerges(t *testing.T) {
+func TestRun_OnlyATrustedApprovalCountsForTheHead(t *testing.T) {
 	t.Parallel()
 
-	w := newWorld(t)
-	w.reviews = []model.Review{approval(moved), approval(sha)}
+	by := func(association model.Association, listed bool) model.Review {
+		review := approval(sha)
+		review.AuthorAssociation, review.Listed = association, listed
 
-	assert.Equal(t, merge.Done, w.run(request()).Stop)
-	assert.Equal(t, []string{"MergePR 5 " + sha}, w.writes)
+		return review
+	}
+
+	for name, test := range map[string]struct {
+		head   model.Review
+		counts bool
+	}{
+		"an owner":                 {by(model.AssociationOwner, false), true},
+		"a member":                 {by(model.AssociationMember, false), true},
+		"a collaborator":           {by(model.AssociationCollaborator, false), true},
+		"a listed account":         {by(model.AssociationNone, true), true},
+		"a contributor":            {by(model.AssociationContributor, false), false},
+		"a first-time contributor": {by(model.AssociationFirstTimeContributor, false), false},
+		"no relation":              {by(model.AssociationNone, false), false},
+		"a relation not given":     {by("", false), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := newWorld(t)
+			w.reviews = []model.Review{approval(moved), test.head}
+			result := w.run(request())
+
+			if test.counts {
+				assert.Equal(t, merge.Done, result.Stop)
+				assert.Equal(t, []string{"MergePR 5 " + sha}, w.writes)
+
+				return
+			}
+
+			assert.Equal(t, merge.Refused, result.Stop)
+			assert.Contains(t, last(result), "approved "+moved+", and the head that merges is "+sha)
+			assert.Empty(t, w.writes)
+		})
+	}
+}
+
+func TestRun_AnotherApprovalOfTheHeadChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	trusted := approval(sha)
+	trusted.AuthorAssociation = model.AssociationMember
+
+	for name, reviews := range map[string][]model.Review{
+		"alone":                    {approval(sha)},
+		"after a trusted approval": {approval(moved), trusted, approval(sha)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := newWorld(t)
+			w.reviews = reviews
+
+			assert.Equal(t, merge.Done, w.run(request()).Stop)
+		})
+	}
 }
 
 func TestRun_AnApprovalWithNoCommitRefuses(t *testing.T) {

@@ -487,7 +487,7 @@ type Review struct {
 	Body        *string     `json:"body"`
 	// AuthorAssociation is how the reviewer stands to the repository. A review with none counts as foreign, unless the project lists the reviewer.
 	AuthorAssociation Association `json:"author_association"`
-	// Listed is true when the project lists the reviewer. It makes the text own and never the approval count. No answer of a forge sets it.
+	// Listed is true when the project lists the reviewer. It makes the text own and lets an approval of the head count for the guard of the reviewed commit. It is no approval of own work. No answer of a forge sets it.
 	Listed bool `json:"-"`
 	// Aside is true when the setting MergeHolders of the project sets the review aside, so it does not hold the merge. No answer of a forge sets it.
 	Aside bool `json:"-"`
