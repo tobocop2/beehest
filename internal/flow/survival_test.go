@@ -193,6 +193,26 @@ func TestSurvival_ALineThatALaterCommitRemovedIsListedWithItsFileAndMerge(t *tes
 	assert.Equal(t, "report 3 land-one=a.txt:1:a2/ land-two=a.txt:1:a5/ land-three=b.txt:2:b1;b2/", got, "a hand-written copy of the ledger: the blank line of land-one that the later commit removed is no lost line")
 }
 
+func TestSurvival_AFileWithANameThatGitQuotesIsReadUnderItsOwnName(t *testing.T) {
+	t.Parallel()
+
+	for name, file := range map[string]string{
+		"letters_outside_ascii": "ü á-€-Ł.txt", "a_new_line": "new\nline.txt", "a_tab": "tab\tfile.txt",
+		"a_quote": `q"uote.txt`, "a_backslash": `back\slash.txt`, "a_control_character": "bell\a\x01.txt",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			g := newSurvivalGen(t)
+			g.merge(t, "land-one", file, "one", "two")
+			g.merge(t, "land-two", "kept-"+file, "three")
+			g.drop(t, file, "two")
+
+			assert.Equal(t, g.expected(), g.survey(t, g.base, g.tip(t)))
+		})
+	}
+}
+
 func TestSurvival_ALineThatALaterCommitChangedIsListedAsLost(t *testing.T) {
 	t.Parallel()
 

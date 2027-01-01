@@ -20,6 +20,32 @@ def _git(name, args, allowed):
 
     return out, "survival %s: git %s failed with exit code %d: %s" % (name, args[0], out.rc, (out.error if out.rc < 0 else out.stderr).strip())
 
+# The character of each escape of one letter in a path that git quotes. Another character after a backslash stands for itself.
+_ESCAPES = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
+
+def _path(field):
+    """The path of a `+++ ` line, without the `b/`. Git quotes a path that holds a control character, a quote or a backslash, as a C string. With core.quotePath=false it keeps each other byte."""
+    field = field.rstrip("\t")
+    if not field.startswith("\""):
+        return field[len("b/"):]
+
+    body = field[1:-1]
+    out = []
+    skip = 0
+    for i in range(len(body)):
+        if skip > 0:
+            skip -= 1
+        elif body[i] != "\\":
+            out.append(body[i])
+        elif body[i + 1] in "01234567":
+            out.append(chr(int(body[i + 1:i + 4], 8)))
+            skip = 3
+        else:
+            out.append(_ESCAPES.get(body[i + 1], body[i + 1]))
+            skip = 1
+
+    return "".join(out)[len("b/"):]
+
 def _added(diff):
     """The lines that a -U0 diff adds, as a dict from a file to the list of its added lines. A file that the diff removes has no entry."""
     added = {}
@@ -30,7 +56,7 @@ def _added(diff):
             header = True
             file = ""
         elif header and line.startswith("+++ "):
-            file = "" if line == "+++ /dev/null" else line[len("+++ b/"):].rstrip("\t")
+            file = "" if line == "+++ /dev/null" else _path(line[len("+++ "):])
             header = False
         elif line.startswith("@@"):
             header = False

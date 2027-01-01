@@ -220,7 +220,6 @@ func TestEndedAgent_AStoreThatFailsStopsTheResumeBeforeItsRewind(t *testing.T) {
 	before, err := dbos.GetWorkflowSteps(plain, testRun)
 	require.NoError(t, err)
 	require.ErrorContains(t, client.reopen(testRun), "keep the finished agent runs of run "+testRun)
-	require.ErrorContains(t, client.replayClosed(testRun, ""), "keep the finished agent runs of run "+testRun)
 
 	client.flow = (&forkFault{failList: 1}).over(plain)
 	_, err = client.keepAgents(testRun, before, 1)

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -15,12 +17,15 @@ import (
 const (
 	// moveLockName names the lock that a mover holds from before the cancel to after the rewind of a move. A held lock means the mover lives.
 	moveLockName = "move.lock"
+	// moveIDName is the file where a mover writes the id of its move before it takes move.lock. Each mark of the move carries the id, so a held lock says nothing about the mark of another move.
+	moveIDName = "move.id"
 	// moveAttribute names the attribute of a run that a mover sets before it cancels the run.
 	moveAttribute = "move"
 )
 
-// moveMark is the value of the move attribute: where the run goes, and the queue that it ran on.
+// moveMark is the value of the move attribute: the id of the move, where the run goes, and the queue that it ran on.
 type moveMark struct {
+	Move  string `json:"move,omitempty"`
 	To    string `json:"to"`
 	Queue string `json:"queue,omitempty"`
 }
@@ -217,27 +222,68 @@ func (v storeView) allUnderMove(rows []dbos.WorkflowStatus, ids []string) (bool,
 	return true, nil
 }
 
-// moving reads a canceled row with a mark. A held move.lock means the mover lives, and the row reads as the run that the rewind makes of it.
+// moving reads a canceled row with a mark. A held move.lock with the id of the mark means the mover lives, and the row reads as the run that the rewind makes of it.
 // A free lock means the mover ended or died: the view reads the row again under the lock, so a finished move shows its open row and a dead mover shows the cancel.
+// A lock that another move holds means the same for the mover of this mark.
 func (v storeView) moving(row dbos.WorkflowStatus, mark moveMark) (dbos.WorkflowStatus, error) {
 	lock := lockFile(v.dir, moveLockName)
 
-	taken, err := lock.TryLock()
+	// Readers share the lock, so only a mover makes it read as held.
+	taken, err := lock.TryRLock()
 	if err != nil {
 		return row, fmt.Errorf("lock %s: %w", moveLockName, err)
 	}
 
 	if !taken {
-		row.Status = dbos.WorkflowStatusPending
-		row.ApplicationVersion = mark.To
-		row.QueueName = mark.Queue
-
-		return row, nil
+		return v.asMoved(row, mark)
 	}
 
 	again, err := v.reread(row)
 
 	return again, errors.Join(err, lock.Unlock())
+}
+
+// asMoved reads a canceled row with a mark while a mover holds move.lock. The row reads as the run that the rewind of that mover makes of it, when the mark is of its move.
+func (v storeView) asMoved(row dbos.WorkflowStatus, mark moveMark) (dbos.WorkflowStatus, error) {
+	id, err := moveID(v.dir)
+	if err != nil {
+		return row, err
+	}
+
+	if mark.Move != id {
+		return v.pastMove(row, mark)
+	}
+
+	row.Status = dbos.WorkflowStatusPending
+	row.ApplicationVersion = mark.To
+	row.QueueName = mark.Queue
+
+	return row, nil
+}
+
+// pastMove reads a row again whose mark is of a move that ended or died. The move that runs now can have marked the run since the first read, and then the new mark counts.
+func (v storeView) pastMove(row dbos.WorkflowStatus, mark moveMark) (dbos.WorkflowStatus, error) {
+	again, err := v.reread(row)
+	if err != nil {
+		return row, err
+	}
+
+	now, _ := moveMarkOf(again)
+	if closedRead(again).Status != dbos.WorkflowStatusCancelled || now.Move == mark.Move {
+		return again, nil
+	}
+
+	return v.moving(again, now)
+}
+
+// moveID reads the id of the last move of a state folder, or an empty text when no run moved.
+func moveID(dir string) (string, error) {
+	id, err := os.ReadFile(filepath.Clean(filepath.Join(dir, moveIDName)))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("read the id of the move: %w", err)
+	}
+
+	return string(id), nil
 }
 
 // reread reads one row again, with its input and output. It returns the row it was given when the store no longer lists it.

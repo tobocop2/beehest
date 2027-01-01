@@ -230,10 +230,12 @@ const (
 
 // LostProof is what a host adapter read about a job whose wait ended as lost. A Kind that is not empty is the proof that the job can no longer run.
 // An empty Kind is no proof, for example while the link to the host is down; Note then holds the text of the error that stopped the read.
-// No proof is a value, not a failed call. Both fields are text, so the value survives a recorded step.
+// No proof is a value, not a failed call. The fields are plain values, so the proof survives a recorded step.
 type LostProof struct {
 	Kind string
 	Note string
+	// NoRecord means the scheduler answered and holds no record of the job. It is no proof by itself: the record of a job can come late.
+	NoRecord bool
 }
 
 // HostState is whether a build host exists and takes jobs.
@@ -278,6 +280,9 @@ type DiskReading struct {
 	// TempFolder is empty when both folders are on one file system, and when the provider does not read it.
 	TempFolder    string
 	TempFreeBytes uint64
+	// NoInodes and TempNoInodes are true for a file system of the work folder or of the temporary folder with no free inode.
+	NoInodes     bool
+	TempNoInodes bool
 }
 
 // HostStatus is what a build host reports about itself.

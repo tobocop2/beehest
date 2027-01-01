@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/inbox"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -26,6 +27,71 @@ func debounceFiles(t *testing.T, tags ...string) []string {
 	}
 
 	return files
+}
+
+// TestClientJoin_ANewRunReadsNoMessageOfAnEarlierRunWithItsID starts a run from a client on a new store, while the messages of the deleted store are still there and before an engine removes them.
+// A second start in the window takes over the delayed run, and that run keeps the messages that it got.
+func TestClientJoin_ANewRunReadsNoMessageOfAnEarlierRunWithItsID(t *testing.T) {
+	t.Parallel()
+
+	for name, options := range map[string][]RunOption{"debounced": {RunDebounce(time.Hour)}, "at once": nil} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			onBothStores(t, func(t *testing.T, h *harness) {
+				t.Helper()
+
+				engine, err := NewEngine(t.Context(), h.opts, h.deps())
+				require.NoError(t, err)
+				t.Cleanup(func() { require.NoError(t, engine.Shutdown(context.WithoutCancel(t.Context()))) })
+
+				client := engine.asClient()
+				in, err := pinnedInput(engine.checker, testItem, testProject, debounceFiles(t, "only")[0], append(options, modeOff())...)
+				require.NoError(t, err)
+
+				require.NoError(t, sendEnvelope(t.Context(), engine.inbox, testRun, chat("old", "1")))
+				require.NoError(t, sendEnvelope(t.Context(), engine.inbox, "item-9-r1", chat("other", "1")))
+
+				handle, err := client.planHandle(t.Context(), in)
+				require.NoError(t, err)
+				require.Equal(t, testRun, handle.GetWorkflowID())
+				require.Empty(t, messagesOf(t, engine, testRun), "the message of the earlier run is gone")
+				require.Len(t, messagesOf(t, engine, "item-9-r1"), 1, "another run keeps its messages")
+
+				require.NoError(t, sendEnvelope(t.Context(), engine.inbox, testRun, chat("new", "2")))
+				handle, err = client.planHandle(t.Context(), in)
+				require.NoError(t, err)
+				require.Equal(t, testRun, handle.GetWorkflowID())
+				require.Len(t, messagesOf(t, engine, testRun), 1, "the run keeps a message that came after its start")
+			})
+		})
+	}
+}
+
+func TestClientJoin_AnInboxThatCannotBeReadStartsNoRun(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	client := h.engine(t).asClient()
+	in, err := pinnedInput(client.checker, testItem, testProject, debounceFiles(t, "only")[0], modeOff())
+	require.NoError(t, err)
+
+	client.inbox = brokenInbox(t)
+	_, err = client.planHandle(t.Context(), in)
+	require.ErrorContains(t, err, "list the runs with messages")
+
+	_, found, err := latestRun(client.store(), testItem)
+	require.NoError(t, err)
+	require.False(t, found)
+}
+
+// messagesOf reads the messages to the run on the topic of the tests.
+func messagesOf(t *testing.T, engine *Engine, id string) []inbox.Message {
+	t.Helper()
+
+	all, err := engine.inbox.Topic(t.Context(), id, "chat")
+	require.NoError(t, err)
+
+	return all
 }
 
 // debounceFileOf returns the file that the stored input of the run pins.

@@ -3,7 +3,6 @@ package flow
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -595,18 +594,17 @@ func (c *Client) reopenRun(last run) error {
 		return err
 	}
 
-	// A job of the run can fail after the give-up, and only a rewind reopens a failed job.
-	if last.pastRecoveries() {
+	if last.failedFirst() {
 		return c.reopen(last.Status.ID)
 	}
 
 	return c.resumeCanceled(last.Status.ID, "")
 }
 
-// claimFresh takes the claim of a new run under a timeout and saves its token for the run. A token that cannot be saved is given back.
+// claimFresh takes the claim of a new run with the key under a timeout and saves its token for the run. A token that cannot be saved is given back.
 // The token is saved after the take: the run is not in the store yet, and another run can get its id when this command stops.
-func (c *Client) claimFresh(ctx context.Context, project, item, id, again string) (string, error) {
-	owner, err := c.claimWith(ctx, project, item, rand.Text(), again)
+func (c *Client) claimFresh(ctx context.Context, project, item, id, key, again string) (string, error) {
+	owner, err := c.claimWith(ctx, project, item, key, again)
 	if err != nil {
 		return "", err
 	}

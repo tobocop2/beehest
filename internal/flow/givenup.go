@@ -29,6 +29,9 @@ func (r run) givenUp() bool { return r.Status.Status == dbos.WorkflowStatusMaxRe
 // pastRecoveries reports whether the run was started more often than the library allows. A cancel of a given-up run keeps this count.
 func (r run) pastRecoveries() bool { return r.Status.Attempts > maxRecoveries+1 }
 
+// failedFirst reports whether the canceled run ended before its cancel: it failed, or the workflow library gave it up. Its failure is on record, so only a rewind runs the failed step again.
+func (r run) failedFirst() bool { return r.pastRecoveries() || hasClosedMark(r.Status) }
+
 // recordGivenUp records each item run that the workflow library gave up since the last look. Such a run never reaches the end that releases its claim and records its notice.
 // An engine that lost its database records none, and neither does the engine of a dry run.
 func (e *Engine) recordGivenUp() {

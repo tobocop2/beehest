@@ -376,6 +376,33 @@ func TestLostClaim_AStoreThatRefusesTheCancelIsAskedAgain(t *testing.T) {
 	require.NoError(t, err, "the refused tries leave nothing that the resume stops at")
 }
 
+// A canceled run is not the run of this execution any more, so the library refuses each cancel that it asks for. The tries must end at the first refusal.
+func TestLostClaim_ACanceledRunThatLosesItsClaimTriesNoSecondCancel(t *testing.T) {
+	t.Parallel()
+
+	onLosses(t, func(t *testing.T, on func(*harness), lose func(*harness, *leaseClock)) {
+		t.Helper()
+
+		h := newHarness(t)
+		on(h)
+
+		gate := newWritingGate(t)
+		engine, clk := lostEngine(t, h, gate)
+		run := runInBackground2(engine, writeFlow(t, bodyFlow(`gate(name = "check")`)))
+
+		receive(t, gate.started)
+		require.NoError(t, dbos.CancelWorkflows(engine.ctx, []string{testRun}))
+		lose(h, clk)
+		h.tick(t)
+
+		require.Error(t, receive(t, run).err)
+		assert.Zero(t, refusedCuts(t, h), "the run is left, so no try comes after the first")
+		assert.Equal(t, dbos.WorkflowStatusPending, lostGateRows(t, engine)[0].Status, "the refused cancel changes nothing")
+
+		gate.pass.Store(true)
+	})
+}
+
 func TestLostClaim_AStopOfTheEngineEndsTheTries(t *testing.T) {
 	t.Parallel()
 
@@ -425,6 +452,14 @@ func runWithLostClaim(t *testing.T) (*harness, *Engine) {
 	t.Helper()
 
 	h := newHarness(t)
+
+	return h, lostClaimOn(t, h)
+}
+
+// lostClaimOn is runWithLostClaim on the harness h.
+func lostClaimOn(t *testing.T, h *harness) *Engine {
+	t.Helper()
+
 	gate := newWritingGate(t)
 	engine, clk := lostEngine(t, h, gate)
 	run := runInBackground2(engine, writeFlow(t, bodyFlow(`gate(name = "check")`)))
@@ -437,7 +472,7 @@ func runWithLostClaim(t *testing.T) (*harness, *Engine) {
 	require.ErrorIs(t, receive(t, gate.stopped), gatepkg.ErrCanceled)
 	gate.pass.Store(true)
 
-	return h, engine
+	return engine
 }
 
 func TestLostClaim_AResumeThatStopsAfterTheGateIsHealedByTheNextOne(t *testing.T) {
@@ -805,6 +840,42 @@ func TestLostClaim_ARunWhoseEngineStoppedAfterTheCancelStaysLost(t *testing.T) {
 
 	_, err = resumeAndJoin(t, next, h.client(t, testVersion))
 	require.NoError(t, err)
+}
+
+// The state database can refuse the cancel, and the engine can stop before it tries again. The gate is then still open.
+func TestLostClaim_ARunWhoseCancelWasRefusedSaysSoAndItsGateIsCanceledNow(t *testing.T) {
+	t.Parallel()
+
+	onStoreCases(t, newHarness, func(t *testing.T, c *storeCase) {
+		t.Helper()
+
+		first := lostClaimOn(t, c.harness)
+		open := lostGateRows(t, first)[0].ID
+		require.NoError(t, first.Shutdown(t.Context()))
+
+		c.exec(t, `UPDATE %soperation_outputs SET output = NULL, error = 'no cancel' WHERE function_name = '`+gateCutStepName+`'`)
+		c.exec(t, `UPDATE %sworkflow_status SET status = 'PENDING', error = NULL WHERE workflow_uuid IN ('`+testRun+`', '`+open+`')`)
+
+		folders := newRepos(t)
+		c.trees = presentTrees(folders.tree)
+		gate := newWritingGate(t)
+
+		c.next(t)
+		next, _ := lostEngine(t, c.harness, gate)
+		handle, err := dbos.RetrieveWorkflow[ItemResult](next.ctx, testRun)
+		require.NoError(t, err)
+
+		_, err = resultOfHandle(t, next.ctx, handle)
+		require.ErrorContains(t, err, errClaimLost.Error())
+		require.ErrorContains(t, err, "tried to cancel the gates of the run, but the state database refused the cancel")
+		assert.Equal(t, dbos.WorkflowStatusCancelled, lostGateRows(t, next)[0].Status, "the gate that stayed open is canceled before the run ends")
+
+		c.tick(t)
+		gate.pass.Store(true)
+
+		_, err = resumeAndJoin(t, next, c.client(t, testVersion))
+		require.NoError(t, err)
+	})
 }
 
 func TestLostClaim_ARunThatFailsWithItsClaimKeepsItsGate(t *testing.T) {

@@ -302,15 +302,15 @@ func nameOf(words []string) string {
 }
 
 // row is one job as squeue and sacct print it.
-type row struct{ id, state, exit string }
+type row struct{ id, name, state, exit string }
 
-// newRow returns the row of a job in a state. Slurm ends a failed job with exit code 1 and every other job with 0.
-func newRow(id, state string) row {
+// row returns the row of the job with this id in a state. Slurm ends a failed job with exit code 1 and every other job with 0.
+func (j *Job) row(id, state string) row {
 	if state == "FAILED" {
-		return row{id: id, state: state, exit: "1:0"}
+		return row{id: id, name: j.Name, state: state, exit: "1:0"}
 	}
 
-	return row{id: id, state: state, exit: "0:0"}
+	return row{id: id, name: j.Name, state: state, exit: "0:0"}
 }
 
 // column is the cell of a sacct column name as sacct reads it: any prefix of a field name in any letter case, and an optional width suffix (%20, %-20, or text that reads as width 0).
@@ -318,7 +318,7 @@ func newRow(id, state string) row {
 func (r row) column(name string) (string, bool) {
 	name, _, _ = strings.Cut(name, "%")
 
-	for _, field := range []struct{ name, cell string }{{"JobID", r.id}, {"State", r.state}, {"ExitCode", r.exit}} {
+	for _, field := range []struct{ name, cell string }{{"JobID", r.id}, {"JobName", r.name}, {"State", r.state}, {"ExitCode", r.exit}} {
 		if name != "" && len(name) <= len(field.name) && strings.EqualFold(field.name[:len(name)], name) {
 			return field.cell, true
 		}
@@ -327,12 +327,12 @@ func (r row) column(name string) (string, bool) {
 	return "", false
 }
 
-// render prints the row in the order that the format of the command asks for: the %i and %T codes of squeue, or the comma list of the sacct -P columns JobID, State and ExitCode.
+// render prints the row in the order that the format of the command asks for: the %i, %j and %T codes of squeue, or the comma list of the sacct -P columns JobID, JobName, State and ExitCode.
 // sacct skips white space before a column and an empty element, such as the one after a trailing comma.
 // It reports false for a format with a field that the fake does not know, such as the squeue code %t that Slurm accepts and the fake does not print.
 func (r row) render(command, format string) (string, bool) {
 	if command == "squeue" {
-		line := strings.NewReplacer("%i", r.id, "%T", r.state).Replace(format)
+		line := strings.NewReplacer("%i", r.id, "%j", r.name, "%T", r.state).Replace(format)
 
 		return line, !strings.Contains(line, "%")
 	}
@@ -467,7 +467,7 @@ func (f *Cluster) byName(command, name, format string) model.CommandResult {
 			state = "CANCELLED by 1000" //nolint:misspell // Slurm's spelling
 		}
 
-		rows = append(rows, newRow(id, state))
+		rows = append(rows, job.row(id, state))
 	}
 
 	return answer(command, format, rows)
@@ -478,7 +478,7 @@ func (f *Cluster) squeue(id, format string) model.CommandResult {
 	job.Polls++
 
 	if job.Command == hosttest.UnknownCommand {
-		return answer("squeue", format, []row{newRow(id, "MYSTERY")})
+		return answer("squeue", format, []row{job.row(id, "MYSTERY")})
 	}
 
 	if job.Vanished {
@@ -488,11 +488,11 @@ func (f *Cluster) squeue(id, format string) model.CommandResult {
 	if job.Canceled && job.Lingers > 0 {
 		job.Lingers--
 
-		return answer("squeue", format, []row{newRow(id, "RUNNING")})
+		return answer("squeue", format, []row{job.row(id, "RUNNING")})
 	}
 
 	if job.Polls <= max(job.Live, 1) && !job.Canceled {
-		return answer("squeue", format, []row{newRow(id, "RUNNING")})
+		return answer("squeue", format, []row{job.row(id, "RUNNING")})
 	}
 
 	return model.CommandResult{ExitCode: 1, Stderr: "slurm_load_jobs error: Invalid job id specified"}
@@ -509,10 +509,10 @@ func (f *Cluster) sacct(id, format string) model.CommandResult {
 
 		return ok("")
 	case job.Canceled:
-		return answer("sacct", format, []row{newRow(id, "CANCELLED by 1000")}) //nolint:misspell // Slurm's spelling
+		return answer("sacct", format, []row{job.row(id, "CANCELLED by 1000")}) //nolint:misspell // Slurm's spelling
 	case job.Command == hosttest.FailingCommand, hosttest.Mangled(job.Command):
-		return answer("sacct", format, []row{newRow(id, "FAILED")})
+		return answer("sacct", format, []row{job.row(id, "FAILED")})
 	}
 
-	return answer("sacct", format, []row{newRow(id, "COMPLETED")})
+	return answer("sacct", format, []row{job.row(id, "COMPLETED")})
 }

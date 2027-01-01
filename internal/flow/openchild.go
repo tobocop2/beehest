@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
@@ -235,9 +236,15 @@ func (o *childOpener) replaced(row dbos.WorkflowStatus) (bool, error) {
 	}), err
 }
 
-// open opens the child again when the resumed run takes its end back, and reports whether it did. It waits while another run holds the claim of the item, without probe.lock:
+// past reports whether the clock of the engine reached due. A zero due is never reached.
+func (o *childOpener) past(due time.Time) bool {
+	return !due.IsZero() && !o.clock.reading().Before(due)
+}
+
+// open opens the child again when the resumed run takes its end back, and reports whether the child is open for the run. It waits while another run holds the claim of the item, without probe.lock:
 // a canceled run gives its claim back at a tick, and the claim of an engine that died ends with its lease.
-func (o *childOpener) open(ctx context.Context, id string) (bool, error) {
+// due is the deadline of the call that waits, or zero. At the deadline the child counts as open, because its next attempt did not end.
+func (o *childOpener) open(ctx context.Context, id string, due time.Time) (bool, error) {
 	if o.idle() {
 		return false, nil
 	}
@@ -247,11 +254,13 @@ func (o *childOpener) open(ctx context.Context, id string) (bool, error) {
 
 	for {
 		opened, err := o.try(ctx, id)
-		if !claimHeld(err) {
-			return opened, err
-		}
 
-		if proc.Sleep(wait, cmp.Or(o.clock.Poll, tickInterval)) != nil {
+		switch {
+		case !claimHeld(err):
+			return opened, err
+		case o.past(due):
+			return true, nil
+		case proc.Sleep(wait, cmp.Or(o.clock.Poll, tickInterval)) != nil:
 			return false, cmp.Or(stopError(ctx), err)
 		}
 	}
@@ -383,8 +392,8 @@ func (o *childOpener) restamp(move bool) []dbos.RewindWorkflowOption {
 	return []dbos.RewindWorkflowOption{dbos.WithRewindApplicationVersion(o.client.version)}
 }
 
-// openEnded opens each run of looks again that ended and that the resumed run takes back, and marks it as open.
-func (o *childOpener) openEnded(ctx context.Context, looks []look) error {
+// openEnded opens each run of looks again that ended and that the resumed run takes back, and marks it as open. It waits for no claim after due, when due is set.
+func (o *childOpener) openEnded(ctx context.Context, looks []look, due time.Time) error {
 	if o.idle() {
 		return nil
 	}
@@ -394,7 +403,7 @@ func (o *childOpener) openEnded(ctx context.Context, looks []look) error {
 			continue
 		}
 
-		opened, err := o.open(ctx, one.ref.Run)
+		opened, err := o.open(ctx, one.ref.Run, due)
 		if err != nil {
 			return fmt.Errorf("open the run of item %s again: %w", one.ref.Item, err)
 		}
@@ -487,12 +496,12 @@ func (n resumeNote) waitsFor(children []dbos.WorkflowStatus) (string, error) {
 	return "", nil
 }
 
-// readAndOpen reads the runs, and opens each ended child again that the resumed run takes back.
-func (e *Engine) readAndOpen(ctx context.Context, children *childOpener, refs []spawnedRun) ([]look, error) {
+// readAndOpen reads the runs, and opens each ended child again that the resumed run takes back. due is the deadline of the call on the clock of the engine, or zero.
+func (e *Engine) readAndOpen(ctx context.Context, children *childOpener, refs []spawnedRun, due time.Time) ([]look, error) {
 	looks, err := e.readRuns(refs)
 	if err != nil {
 		return nil, err
 	}
 
-	return looks, children.openEnded(ctx, looks)
+	return looks, children.openEnded(ctx, looks, due)
 }
