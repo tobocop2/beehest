@@ -69,7 +69,7 @@ exec 7>>"$d/` + host.SlotsFolder + `/` + host.WholeLock + `"
 flock -w 2 7 || { echo held > "$r.held"; exit 0; }
 : > "$r.held"
 now=$(date +%%s)
-if test -e "$d/` + host.DrainMarker + `" || recent; then exit 0; fi
+if test -e "$d/` + host.DrainMarker + `" || test -L "$d/` + host.DrainMarker + `" || recent; then exit 0; fi
 echo ` + cleanupUnit + ` > "$d/` + host.SlotsFolder + `/` + host.WholeLock + `"
 printf %%s "$now" > "$r"
 test "$(cat "$r")" = "$now" || exit 0
@@ -82,13 +82,13 @@ const cleanupLog = "cleanup.log"
 
 // cleanupAsk prints what the cleanup does now. In the mode start it first starts the unit when none runs, none ran a short time ago and the host is not drained.
 // Its arguments are the state folder, the mode, the work root and the script of the unit as base64.
-const cleanupAsk = `d=$1
+const cleanupAsk = host.MarkedScript + `d=$1
 ` + cleanupFolder + cleanupRecent + `answer() {
 state=$(systemctl --user show -p ActiveState --value ` + cleanupUnit + `) || exit 1
 case $state in active | activating | deactivating | reloading) echo ` + cleanupActive + `; return ;; esac
 now=$(date +%%s)
 if recent; then echo "` + cleanupRecord + ` $s $e $rc"; return; fi
-test -e "$d/` + host.DrainMarker + `" && echo ` + cleanupDrained + `
+marked "$d/` + host.DrainMarker + `" && echo ` + cleanupDrained + `
 }
 answer && exit 0
 if test "$2" = ` + cleanupRead + `; then

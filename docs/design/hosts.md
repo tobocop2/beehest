@@ -97,11 +97,13 @@ Every process of the job is killed before the bank, also a process that left the
 
 All hosts are read at the same time. A host that does not answer in 10 seconds shows the verdict `unreadable` and the reason, so N dead hosts cost one timeout. The text and the JSON print one value.
 
+A host cannot say whether it drains when the marker is there and cannot be read, or is a link to nothing. It cannot say it when the state folder cannot be entered, or is no folder. `beehest status` then shows `unreadable` with the cause, and the host takes no new job.
+
 The verdict is the first row that matches:
 
 | Verdict | Rule |
 |---|---|
-| `unreadable` | The read did not answer, its output did not parse, the host is absent, or beehest cannot build the host. |
+| `unreadable` | The read did not answer, its output did not parse, the host is absent, beehest cannot build the host, or the host cannot say whether it drains. |
 | `draining` | The drain marker exists. |
 | `reserved` | A job has the whole host. See [A job that has the host alone](#a-job-that-has-the-host-alone). |
 | `disk_low` | The free space is under `disk_floor_gb`. |
@@ -185,7 +187,7 @@ SkyPilot creates and deletes the cluster, and the job queue of SkyPilot runs the
 - The job runs under `timeout -k 30` with `host.max_run`, rounded up to whole seconds. This ends the whole gate job at the run limit.
 - `Wait` reads `sky queue -o json`, then the launch hash. A cluster that is gone, or that came back with another launch hash, ends the wait as lost, so the job number of a new cluster is never read for an old job. The answer `{}` of a cluster that is not up has no key for the cluster: it is a read with no answer, never a dead job.
 - `Cancel` and the proof of a lost job run `sky cancel <cluster> <number> -y` and then read the queue.
-- `Drain` writes a marker file in the login folder of the head node. SkyPilot has no node drain, so `Submit` reads the marker and refuses a draining host.
+- `Drain` writes a marker file in the login folder of the head node. SkyPilot has no node drain, so `Submit` reads the marker and refuses a draining host. If the folder of the marker cannot be entered, the read is an error.
 - Every parser refuses an answer it does not recognise.
 
 ### Teardown

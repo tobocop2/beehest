@@ -64,9 +64,10 @@ const (
 	noteDrained = "drained"
 )
 
-// noteScript prints noteOpen for a host with no drain marker, or the text of the marker and then noteDrained on a line of its own. It fails for a marker that it cannot read. Its argument is the marker.
+// noteScript prints noteOpen for a host with no drain marker, or the text of the marker and then noteDrained on a line of its own. It fails for a marker
+// that it cannot read, and when it cannot tell whether there is one (see host.MarkedScript). Its argument is the marker.
 // The text goes straight to the output, because a shell variable can change it (see drainScript). The word comes last, because only the read itself says whether the marker is there.
-const noteScript = `if head -c ` + drainNoteBytes + ` "$1"; then printf '\n%s\n' ` + noteDrained + `; elif test -e "$1"; then exit 1; else echo ` + noteOpen + `; fi`
+const noteScript = host.MarkedScript + `if head -c ` + drainNoteBytes + ` "$1"; then printf '\n%s\n' ` + noteDrained + `; elif marked "$1"; then exit 1; else echo ` + noteOpen + `; fi`
 
 // Host is a machine with systemd that beehest reaches over ssh.
 //
@@ -343,7 +344,7 @@ func (h *Host) readings(ctx context.Context) (model.HostStatus, error) {
 		return model.HostStatus{}, err
 	}
 
-	state, err := h.upOrDraining(ctx, root)
+	state, err := h.upOrDraining(ctx)
 	if err != nil {
 		return model.HostStatus{}, err
 	}
@@ -353,8 +354,8 @@ func (h *Host) readings(ctx context.Context) (model.HostStatus, error) {
 	return model.HostStatus{State: state, Disk: model.DiskReading{FreeBytes: free, Readable: parseErr == nil}}, nil
 }
 
-func (h *Host) upOrDraining(ctx context.Context, root string) (model.HostState, error) {
-	draining, err := h.draining(ctx, root)
+func (h *Host) upOrDraining(ctx context.Context) (model.HostState, error) {
+	_, draining, err := h.DrainNote(ctx)
 	if err != nil || !draining {
 		return model.HostUp, err
 	}
@@ -364,23 +365,6 @@ func (h *Host) upOrDraining(ctx context.Context, root string) (model.HostState, 
 
 // drainFile is the path of the drain marker under the work root.
 func drainFile(root string) string { return path.Join(root, stateFolder, host.DrainMarker) }
-
-// draining says whether the drain marker exists. test exits 1 for a file that is not there.
-func (h *Host) draining(ctx context.Context, root string) (bool, error) {
-	result := h.link.Exec(ctx, "test", "-e", drainFile(root))
-	if err := h.link.Drop(result); err != nil {
-		return false, err
-	}
-
-	switch result.ExitCode {
-	case 0:
-		return true, nil
-	case 1:
-		return false, nil
-	}
-
-	return false, link.Failure("test", result)
-}
 
 // Down sends nothing and stops no job. beehest did not create the machine, so it never deletes it.
 func (*Host) Down(context.Context) error { return nil }

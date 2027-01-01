@@ -79,7 +79,7 @@ const (
 // /proc/locks names the process that took a lock. For a job of beehest that is the flock program, which ended at once, so openers names each process of a job that has the lock through a descriptor. A job that waits opens the file too, and has no lock.
 // A job writes its marker again at each try, so a marker that is old is left by a job that no signal could end with its trap, and it names no wait.
 // A slot file that cannot be probed stops the read with a line that names flock.
-const loadScript = `proc=/proc
+const loadScript = host.MarkedScript + `proc=/proc
 die() { echo "beehest-load: $1: $2" >&2; exit 3; }
 root=$1
 case $root in /*) ;; *)
@@ -122,7 +122,9 @@ done
 }
 awk 'NR == 1 { print "` + loadTag + `", $1, $2, $3 }' /proc/loadavg || exit 3
 echo "` + coresTag + ` $(nproc --all)"
-if test -e "$d/` + host.DrainMarker + `"; then echo "` + drainingTag + ` $(head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" 2>/dev/null | base64 | tr -d '\n')"; fi
+if marked "$d/` + host.DrainMarker + `"; then
+head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" >/dev/null || ! marked "$d/` + host.DrainMarker + `" || die drain "the marker cannot be read"
+echo "` + drainingTag + ` $(head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" 2>/dev/null | base64 | tr -d '\n')"; fi
 taken() {
 test -e "$1" || return 1
 { flock -s -n -E 200 7; } 7<"$1"; rc=$?

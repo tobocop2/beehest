@@ -44,7 +44,7 @@ rm -f "$bh_m"; exit "$bh_rc"
 `
 
 // drained leaves bh_enter while the drain marker is there.
-const drained = `bh_on=` + WaitsForDrain + `; bh_why='the end of the drain of this host'; test -e "$bh_h/` + DrainMarker + `" && return 1
+const drained = `bh_on=` + WaitsForDrain + `; bh_why='the end of the drain of this host'; { test -e "$bh_h/` + DrainMarker + `" || test -L "$bh_h/` + DrainMarker + `"; } && return 1
 `
 
 // leaveHost gives the lock of the whole host back and leaves bh_enter with a failure.
