@@ -75,7 +75,7 @@ func TestGiveUpStores_AStopThatArrivesDuringTheReleaseDoesNotMarkTheFailure(t *t
 	ours, theirs := net.Pipe()
 	defer func() { require.NoError(t, theirs.Close()) }()
 
-	go func() { _, _ = io.Copy(io.Discard, theirs) }()
+	go func() { _, _ = io.Copy(io.Discard, theirs) }() //nolint:errcheck // the copy ends with the pipe, so its error says only that
 
 	ended := make(chan struct{})
 	close(ended)
