@@ -38,7 +38,7 @@ stderr 'item 1 has no commit to review beyond main'
 
 # The check must not take commits that git cannot read for clean ones.
 rm mode
-replace one-item/workflow.star 'added --no-merges -M "origin/$1..$2"' 'added --no-merges -M "no-such-ref..$2"'
+replace one-item/workflow.star '"origin/$1..$2"' '"no-such-ref..$2"'
 exec beehestreal item add local 2 --title 'Add a second greeting' --body-file body.txt
 ! exec beehestreal run 2 local --workflow one-item/workflow.star
 stderr 'the key check could not read the commits of head [0-9a-f]+ \(code 2\)'
