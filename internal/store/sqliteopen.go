@@ -127,12 +127,9 @@ func AdviseWorkflowFile(ctx context.Context, database config.Database, dir strin
 
 	switch {
 	case err != nil:
-		return cause
 	case info.IsDir():
 		return fmt.Errorf("%w. %s is a folder. Move %s, and beehest makes new files", cause, WorkflowFile, away)
-	}
-
-	if damaged(readTables(ctx, path)) {
+	case damaged(readTables(ctx, path)):
 		return fmt.Errorf("%w. If the file is damaged, move %s and start again", cause, away)
 	}
 
