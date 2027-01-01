@@ -44,8 +44,8 @@ func TestPrinted_ARedHostGateKeepsWhatItsFailedStepsPrintedInTheLogOfTheJob(t *t
 			log:     setupLine + "beehest-gate-outputs\n\nFAIL: boom\nbeehest-gate-step command rc=1\n",
 			want:    []string{"FAIL: boom"},
 		},
-		"a log with no step":       {project: project("gpu-a"), log: setupLine + "fatal: the clone failed\n", none: true},
-		"a head that is refused":   {project: project("gpu-a"), log: setupLine + "beehest-gate-program the head changes scripts\n", none: true},
+		"a log with no step":        {project: project("gpu-a"), log: setupLine + "fatal: the clone failed\n", none: true},
+		"a head that is refused":    {project: project("gpu-a"), log: setupLine + "beehest-gate-program the head changes scripts\n", none: true},
 		"a log that cannot be read": {project: project("gpu-a"), none: true},
 	} {
 		t.Run(name, func(t *testing.T) {
