@@ -251,6 +251,8 @@ For try `t` and run `k` (from 0) inside the try, the call records these steps:
 
 `wait_until` is fixed inside the limit step, so a restart during the wait sleeps only the time that is left and starts the agent once after the reset.
 
+The limit step writes one `WARN` line in the engine log when the call waits. It names the item, the run, the login, the limit and `wait_until`, and for a backoff the number of tries. A restart of the engine writes no second line, and the later waits of one backoff write none.
+
 | Case | What the step does |
 |---|---|
 | The limit has a reset time in the future | Sleeps until the reset time, then runs again. |
