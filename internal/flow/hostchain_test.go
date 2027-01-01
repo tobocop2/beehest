@@ -75,6 +75,22 @@ def finish(item):
 `, end)
 }
 
+// TestHostTeardown_TheNameOfTheStopOfTheEngineIsRefused gives the name through a variable, which the check of the file cannot read.
+func TestHostTeardown_TheNameOfTheStopOfTheEngineIsRefused(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	hosts := &chainHosts{live: true}
+	h.hosts = hosts
+
+	_, err := walkBody(t, h, "label = \"chain-\" + \"ended\"\nhost_teardown(name = label)\n")
+
+	require.ErrorContains(t, err, `host_teardown: name "chain-ended" belongs to the engine`)
+
+	_, downs, _ := hosts.counts()
+	require.Zero(t, downs)
+}
+
 // runHostChain runs the flow as a chain of the round item, waits until pass last ends in any state, and returns the host keeper.
 func runHostChain(t *testing.T, flow string, live bool, last int) (*chainHosts, *Engine, *Client) {
 	t.Helper()
