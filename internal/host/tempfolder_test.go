@@ -187,6 +187,10 @@ func TestUnitDiskScript_GivesDFTheTMPDIRThatAJobGets(t *testing.T) {
 	odd := filepath.Join(t.TempDir(), "a\tb\nc\x01d'e\\f%sg\\th")
 	require.NoError(t, os.Mkdir(odd, 0o700))
 
+	// A shell value is read one line at a time, so the name for a host with no user manager has no new line.
+	oddShell := filepath.Join(t.TempDir(), "a\tb\x01d'e\\f%sg\\th")
+	require.NoError(t, os.Mkdir(oddShell, 0o700))
+
 	// systemctl of systemd 257 writes the name of odd this way.
 	escaped := filepath.Dir(odd) + `/a\tb\nc\001d\'e\\f%sg\\th`
 
@@ -197,7 +201,7 @@ func TestUnitDiskScript_GivesDFTheTMPDIRThatAJobGets(t *testing.T) {
 		"a missing folder in the shell": {shell + "/missing", managerSays("PATH=/bin"), "/tmp"},
 		"a host with no user manager":   {shell, "return 1", shell},
 		"control characters":            {shell, managerSays("TMPDIR=$'" + escaped + "'"), odd},
-		"no manager and an odd name":    {odd, "return 1", odd},
+		"no manager and an odd name":    {oddShell, "return 1", oddShell},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -280,7 +284,7 @@ func TestDiskFloor_RefusesAFileSystemWithNoFreeInodeAndSaysToDeleteFiles(t *test
 	temp.Disk.TempNoInodes = true
 
 	for want, status := range map[string]model.HostStatus{
-		"work folder: the file system has no free inode":                              work,
+		"work folder: the file system has no free inode":                                  work,
 		"the file system /tmp of the temporary folder: the file system has no free inode": temp,
 	} {
 		err := host.DiskFloor(t.Context(), &stubHost{status: status}, 50)

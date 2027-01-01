@@ -30,7 +30,7 @@ func DfFree(df proc.Runner) FreeSpace {
 		}
 
 		inodes := df.Run(ctx, []string{"-P", "-i", folder})
-		if inodes.ExitCode == 0 && noInodes(model.NonEmptyLines(inodes.Stdout), 1) {
+		if inodes.ExitCode == 0 && noInodes(model.NonEmptyLines(inodes.Stdout), workRow) {
 			return 0, errNoInodes
 		}
 

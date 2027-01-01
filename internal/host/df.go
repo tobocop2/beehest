@@ -25,6 +25,9 @@ const (
 	inodeHeaderWord = "Inodes"
 	inodeTotal      = 1
 	inodeFree       = 3
+	// workRow and tempRow are the rows of the two folders below the header of a table.
+	workRow = 1
+	tempRow = 2
 )
 
 // DiskCall starts the call that reads the disk of the folders that follow it: the free space of each, then the inodes. A df with no inode table
@@ -57,13 +60,7 @@ const UnitDiskScript = DiskCall + `"$1" ` + UnitTempExpr
 // ParseDisk reads the answer of DiskScript: `df -P -k` of the work folder and then of the temporary folder, and then `df -P -i` of both when
 // the df of the host has it.
 func ParseDisk(out string) (model.DiskReading, error) {
-	lines := model.NonEmptyLines(out)
-
-	var inodes []string
-	if len(lines) > diskLines && strings.HasPrefix(lines[diskLines], "Filesystem") {
-		lines, inodes = lines[:diskLines], lines[diskLines:]
-	}
-
+	lines, inodes := diskTables(model.NonEmptyLines(out))
 	if len(lines) != diskLines {
 		return model.DiskReading{}, fmt.Errorf("%w: %q", ErrDiskText, model.FirstLine(out))
 	}
@@ -75,7 +72,7 @@ func ParseDisk(out string) (model.DiskReading, error) {
 		return model.DiskReading{}, err
 	}
 
-	workFull, tempFull := noInodes(inodes, 1), noInodes(inodes, 2)
+	workFull, tempFull := noInodes(inodes, workRow), noInodes(inodes, tempRow)
 
 	disk := model.DiskReading{FreeBytes: work, Readable: true, NoInodes: workFull}
 	if tempMount != workMount {
@@ -83,6 +80,20 @@ func ParseDisk(out string) (model.DiskReading, error) {
 	}
 
 	return disk, nil
+}
+
+// diskTables splits the lines of the answer into the table of the free space and the table of the inodes. An inode table that does not hold a row for
+// each folder is not read.
+func diskTables(lines []string) (free, inodes []string) {
+	if len(lines) <= diskLines || !strings.HasPrefix(lines[diskLines], "Filesystem") {
+		return lines, nil
+	}
+
+	if len(lines) != 2*diskLines {
+		return lines[:diskLines], nil
+	}
+
+	return lines[:diskLines], lines[diskLines:]
 }
 
 // noInodes reports whether the row of the inode table has no free inode. A file system that reports no inodes at all, as btrfs does, sets no limit.
