@@ -23,6 +23,10 @@ const (
 	stopTrip = time.Second
 	// goneLook is the time between two reads of the state of the lock during a stop.
 	goneLook = 100 * time.Millisecond
+	// outlivingWait is the longest that a stop waits, after the end of the runs, for the calls that outlived their run. The stop has killed their agents then.
+	outlivingWait = 5 * time.Second
+	// leftWait is the limit of the wait for the runs that a stop left. It is longer than any process lives.
+	leftWait = 100 * 365 * 24 * time.Hour
 )
 
 // errLostAtLaunch ends a launch whose engine lost the database before it resumed the runs. Shutdown returns the reason.
@@ -53,6 +57,7 @@ func (e *Engine) awaitTakeover() error {
 // Shutdown stops the workers and closes the log. Runs that are not finished resume at the next Launch.
 // The stops of the agent scopes run even when ctx is canceled. A second call returns the result of the first.
 // An engine that lost its database returns the reason. When the database does not answer, the stop leaves the workers that wait for it after a short limit.
+// A stop that left work returns an error, and the state folder stays locked until that work has ended or the process ends.
 func (e *Engine) Shutdown(ctx context.Context) error {
 	e.down.Do(func() { e.downErr = e.shutdown(ctx) })
 
@@ -64,37 +69,89 @@ func (e *Engine) shutdown(ctx context.Context) error {
 	defer enough()
 
 	gone := e.databaseGone(looking)
-	ended := e.endWork(ctx, gone)
+	quiet, ended := e.endWork(ctx, gone)
 
 	e.sayLeftOpen(gone)
 	e.holds.clear()
 
-	return errors.Join(e.closeStores(), ended, e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
+	return errors.Join(e.closeStores(), ended, e.log.Close(), removeEngineFiles(e.dir), e.freeFolder(quiet))
 }
 
-// endWork ends the side work, cancels the runs, ends the agents and waits for the workers. Once gone is closed it leaves the workers after a short limit.
-func (e *Engine) endWork(ctx context.Context, gone <-chan struct{}) error {
-	settled := e.settleSideWork(gone)
+// freeFolder gives up the lock of the state folder once quiet is closed, because work that goes on can still write there. It does not wait for that.
+func (e *Engine) freeFolder(quiet <-chan struct{}) error {
+	if isClosed(quiet) {
+		return e.lock.Unlock()
+	}
 
-	var waited error
+	go func() {
+		<-quiet
 
-	stopped := inBackground(func() {
-		waited = dbos.Shutdown(e.ctx, shutdownTimeout)
-		<-settled
-		e.callers.Wait()
-	})
+		_ = e.lock.Unlock() //nolint:errcheck // the stop has returned, and the end of the process frees the lock too
+	}()
+
+	return nil
+}
+
+// runsEnd is the end of the runs, of the side work and of the callers of an engine that stops.
+type runsEnd struct {
+	done <-chan struct{}
+	// err is the error of the workflow library when its runs did not end in time. Read it after done is closed.
+	err error
+}
+
+// endWork ends the side work, cancels the runs, ends the agents and waits for all work of the engine, each part up to its limit. Once gone is closed it leaves the workers after a short limit.
+// The channel closes when the last work has ended, and the error says what the stop left.
+func (e *Engine) endWork(ctx context.Context, gone <-chan struct{}) (<-chan struct{}, error) {
+	runs := e.endRuns(e.settleSideWork(gone))
 
 	// dbos.Shutdown cancels the runs first and then waits for them. The agents die only after the cancel:
 	// an agent that dies before it would end its phase as failed, and the run would not stay open.
 	<-e.ctx.Done()
 
 	killed := e.killAgents(ctx)
+	quiet := e.quietAfter(runs)
 
-	if finishes(stopped, gone, goneWait) {
-		return errors.Join(killed, waited)
+	return quiet, errors.Join(killed, e.waitForWork(runs, quiet, gone))
+}
+
+// endRuns cancels the runs and waits in the background for them, for the side work and for the callers.
+func (e *Engine) endRuns(settled <-chan struct{}) *runsEnd {
+	runs := &runsEnd{}
+	runs.done = inBackground(func() {
+		runs.err = dbos.Shutdown(e.ctx, shutdownTimeout)
+		<-settled
+		e.callers.Wait()
+	})
+
+	return runs
+}
+
+// quietAfter returns the channel that closes when no work of the engine goes on.
+func (e *Engine) quietAfter(runs *runsEnd) <-chan struct{} {
+	return inBackground(func() {
+		<-runs.done
+
+		if runs.err != nil {
+			// The first wait reached its limit. This one returns when the runs have ended, and its error names nothing new.
+			_ = dbos.Shutdown(e.ctx, leftWait) //nolint:errcheck // see above
+		}
+
+		// Only a run starts such a call, so none starts after the end of the runs.
+		e.outliving.ended.Wait()
+	})
+}
+
+// waitForWork waits for the runs and then for the calls that outlived them. It returns an error that names what goes on at the limit.
+func (e *Engine) waitForWork(runs *runsEnd, quiet, gone <-chan struct{}) error {
+	if !finishes(runs.done, gone, goneWait) {
+		return e.outliving.left()
 	}
 
-	return killed
+	if runs.err == nil && finishes(quiet, runs.done, outlivingWait) {
+		return nil
+	}
+
+	return errors.Join(runs.err, e.outliving.left())
 }
 
 // settleSideWork ends the side work and returns the channel that closes when it ended. Once gone is closed it waits no longer and ends the notices, which the next engine sends.

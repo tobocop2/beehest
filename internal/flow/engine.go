@@ -314,6 +314,8 @@ type Engine struct {
 	procs   *groups
 	tickEnd chan struct{}
 	tickRun sync.WaitGroup
+	// outliving holds the calls that a stop waits for besides the runs.
+	outliving outliving
 	// slots holds the agents that this engine runs. maxReviewConcurrent is Options.MaxReviewConcurrent, and adaptiveLimit is the limit that the adaptive agents queue holds.
 	slots               agentSlots
 	maxReviewConcurrent int
