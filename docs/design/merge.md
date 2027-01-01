@@ -106,11 +106,21 @@ After guard 0, the guards refuse in this order:
 11. checks,
 12. the workflow scope,
 13. change requests,
-14. open threads,
-15. the forbidden text of `forbid_text`,
-16. commits with no linked account,
-17. commits of ours with another address,
-18. the draft rule.
+14. open threads (`merge_holders` can set the reviews and threads of strangers aside, see [trust.md](trust.md#whose-reviews-hold-a-merge)),
+15. the commit that was approved (see [The commit that was approved](#the-commit-that-was-approved)),
+16. the forbidden text of `forbid_text`,
+17. commits with no linked account,
+18. commits of ours with another address,
+19. the draft rule.
+
+#### The commit that was approved
+
+The forge records the commit that each review saw. This guard runs after the change requests and the open threads.
+
+- An approval of an older commit refuses the merge until the head has a trusted approval. An approval that `merge_holders` sets aside does not count.
+- Only a trusted approval counts for the head. It is an approval of an owner, a member or a collaborator of the repository, or of an account in `trusted_authors`.
+- Another approval of the head changes nothing.
+- A pull request with no approval passes this guard. Guard 0 says when an approval is necessary.
 
 #### The address of a commit of ours
 
@@ -147,6 +157,27 @@ The protection guard reads the rules of the base from the forge, before any writ
 - A project with a `writer` entry in `credentials` needs a base whose protection has a pull request rule and requires `beehest/gate` and `beehest/review`. The refusal names the base, what is missing, and the ruleset to add (see [trust.md](trust.md#the-ruleset)). The forge enforces the rules. The merge only refuses to merge into a base that would not.
 - A forge that cannot read the protection refuses such a project, and the refusal names the forge. A read that fails is a transient refusal.
 - A project with no `credentials` key keeps its guards. If the base requires `beehest/gate` or `beehest/review`, the merge refuses and says that the project needs credentials, because nothing posts those statuses. A forge that cannot read the protection, or a read that fails, does not refuse such a project: the forge still enforces its own rules.
+
+#### A base that accepts no merge commit
+
+beehest merges with a merge commit only. A base that accepts none would refuse each merge after the work is paid for, so the first `round_pass` of a round refuses such a base. The refusal names each rule and what to change.
+
+| Rule | Where it is read on GitHub | What to change |
+|---|---|---|
+| The repository does not allow merge commits. | `mergeCommitAllowed` of the repository | Allow merge commits in the settings of the repository. |
+| The branch protection requires a linear history. | `requiresLinearHistory` of the `refUpdateRule` of the branch | Remove the rule, or use another base. |
+| A ruleset requires a linear history. | the rule `required_linear_history` of `rules/branches/<base>` | Remove the rule, or use another base. |
+| A ruleset lists its merge methods without `merge`. | `allowed_merge_methods` of the rule `pull_request` of `rules/branches/<base>` | Add `merge` to the list, or use another base. |
+
+- The check is for each project with a forge, with or without `credentials`. The merge of a project with no `credentials` is a merge commit too, so the same rules stop it.
+- The check counts for the base of the round. beehest merges the item pull requests and the sync of the trunk into that branch. The rule of the repository counts for every branch.
+- A linear history on the trunk does not count for a round with an integration branch as its base: a person merges the integration pull request, with any method that the trunk accepts. It does count when the trunk is the base of the round.
+- The check does not know `vars.round.merge`. It also refuses a round in which the owner merges the items.
+- A read that fails, or that the token may not do, refuses nothing. The log of the engine names the read, and the round goes on. A rule that another read found still refuses.
+- GitHub gives the same answer for a base with no branch protection and for a protection that the token may not read. The log says so, and the round goes on.
+- The check does not read the merge method of a merge queue. A queue on the base that squashes or rebases is not found.
+- A rule counts also when the account of the token may bypass its ruleset.
+- Only GitHub has these reads. A round on another forge is not checked.
 
 #### Reads
 

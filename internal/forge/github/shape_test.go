@@ -116,6 +116,7 @@ func shapeDrivers() map[string]shapeDriver {
 	d["PostStatus"] = func(c context.Context, f *github.Forge) { sink(f.PostStatus(c, status)) }
 	d["ReadStatuses"] = func(c context.Context, f *github.Forge) { sink(f.ReadStatuses(c, shapeSHA, "beehest/gate")) }
 	d["Protection"] = func(c context.Context, f *github.Forge) { sink(f.Protection(c, "main")) }
+	d["MergeBans"] = func(c context.Context, f *github.Forge) { sink(f.MergeBans(c, "main")) }
 	d["CommitsAhead"] = func(c context.Context, f *github.Forge) { sink(f.CommitsAhead(c, "main", "topic")) }
 	d["MergeBranch"] = func(c context.Context, f *github.Forge) { sink(f.MergeBranch(c, "main", "topic")) }
 	d["MergePR"] = func(c context.Context, f *github.Forge) { sink(f.MergePR(c, 7, shapeSHA)) }
@@ -138,12 +139,14 @@ func shapeDrivers() map[string]shapeDriver {
 	d["CloneURL"] = func(_ context.Context, f *github.Forge) { sink(f.CloneURL()) }
 	d["ItemFields"] = func(_ context.Context, f *github.Forge) { sink(f.ItemFields()) }
 	d["Trusting"] = func(_ context.Context, f *github.Forge) { sink(f.Trusting(nil)) }
+	d["HeldBy"] = func(_ context.Context, f *github.Forge) { sink(f.HeldBy(model.HoldersRelated)) }
+	d["MergeHolders"] = func(_ context.Context, f *github.Forge) { sink(f.MergeHolders()) }
 
 	return d
 }
 
 // shapeNoCall are the methods that answer without a gh call.
-var shapeNoCall = []string{"CloneURL", "ItemFields", "Trusting"}
+var shapeNoCall = []string{"CloneURL", "ItemFields", "Trusting", "HeldBy", "MergeHolders"}
 
 func TestForge_EveryCallShapeIsOneGhAccepts(t *testing.T) {
 	t.Parallel()
