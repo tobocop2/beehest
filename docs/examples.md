@@ -24,7 +24,21 @@ beehest status item-fix-login-r1
 
 The first command prints one line for each run, starting with the run id. The second prints one line for each step of that run: the name, the start time, the duration, the outcome and the fields that decide the flow. The last line gives the state of the run and, for a failed run, its error. Add `--json` to the second command for one JSON object with the fields `run`, `state`, `error` and `steps`. `beehest run` writes its progress lines to stderr.
 
-`examples/opencode-local` runs the same steps with no hosted model account. Each agent step runs OpenCode on `qwen3-coder:30b`, which `lilbee serve` runs on the engine of lilbee, and the item ends in a draft pull request. The agent steps and the gate run in the sandbox, and every agent call names the runner `local`, so a runner of another agent in the file takes no step. Install lilbee and OpenCode, pull the model with `lilbee model pull`, start `lilbee serve`, add the provider block of the README to the OpenCode config of the runner, copy the files of the folder to your config folder, and set `BEEHEST_CONFIG`. The README of the folder lists the steps and the limits.
+`examples/one-item` takes one GitHub issue to a draft pull request that passed the review loop of the library (`review_fix`). The steps are a design, the implementation, a sweep of the own diff, the draft, and the loop: a scoped fix and a scoped review until a candidate, then the gate, a check that no file holds a key, and a full review. The run ends with a comment on the draft, and you review and merge it. If the review does not approve in three rounds, the run fails with the open findings and the pull request stays a draft. Copy `examples/one-item/project.star` to `<config folder>/projects/<name>.star`, set `repo`, `gate` and `test_report`, and run:
+
+```bash
+beehest run 12 <name> --workflow examples/one-item/workflow.star
+```
+
+To add a rule of your project, write a function that takes the passed gate and returns an empty text or the findings, and add it to `checks`. The function `secrets` in the workflow is one.
+
+Pick the example by the review that the change needs:
+
+- `examples/local`: a gate, one review and a fix, at most three times. No tracker and no forge.
+- `examples/one-item`: the review loop of the library on one item, with a ledger of the findings, a design step for a fix that keeps failing, and checks of your own. It ends in a draft pull request.
+- `examples/remediation`: a backlog in rounds, with one run for each item, a round branch, claims, build hosts and the merge guards.
+
+`examples/opencode-local` runs the same steps as `examples/local` with no hosted model account. Each agent step runs OpenCode on `qwen3-coder:30b`, which `lilbee serve` runs on the engine of lilbee, and the item ends in a draft pull request. The agent steps and the gate run in the sandbox, and every agent call names the runner `local`, so a runner of another agent in the file takes no step. Install lilbee and OpenCode, pull the model with `lilbee model pull`, start `lilbee serve`, add the provider block of the README to the OpenCode config of the runner, copy the files of the folder to your config folder, and set `BEEHEST_CONFIG`. The README of the folder lists the steps and the limits.
 
 `examples/local-model-cli` runs one item with the Codex CLI or the Gemini CLI on a local model. lilbee runs the model and LiteLLM stands in front of it. A runner names the address with `base_url` and the variable of the key with `api_key_env`. The README of the folder holds the LiteLLM config, the start commands, the runners and the limits.
 

@@ -65,25 +65,25 @@ The Change column says how the pair differs from the contract that the five piec
 <!-- contract:target -->
 | Builtin | Keyword | Change | Use |
 |---|---|---|---|
-| `agent` | `-` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
+| `agent` | `-` | unchanged | 20: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 18 more |
 | `agent` | `allow_paths` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
 | `agent` | `at` | #1805: new, the head that `pr_fetch` returned. The step reads the pull request in a read-only checkout at that commit | 3: `examples/remediation/workflow.star`, `internal/workflow/lib/handoff.star` and 1 more |
 | `agent` | `data` | #693: new, a dict that the engine writes to the data file that the prompt names as `data_file` | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
-| `agent` | `edits` | #497: also picks the review queue | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
+| `agent` | `edits` | #497: also picks the review queue | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
 | `agent` | `fallback` | #1718: new, a dict `{"model", "runner", "free": True}` that the step runs on while its usage window is spent | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `agent` | `idle_timeout` | unchanged | 4: `examples/remediation/workflow.star`, `examples/swarm/workflow.star` and 2 more |
-| `agent` | `inputs` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
+| `agent` | `inputs` | unchanged | 20: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 18 more |
 | `agent` | `label` | #497: new, a free text for the ledger and the status line | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `agent` | `max_budget_usd` | unchanged | 1: `examples/swarm/workflow.star` |
 | `agent` | `max_context_percent` | #873: new, the share of the context window in percent at which the step stops with the stop `context` | 3: `examples/remediation/workflow.star`, `examples/swarm/workflow.star` and 1 more |
-| `agent` | `model` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
-| `agent` | `name` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
+| `agent` | `model` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
+| `agent` | `name` | unchanged | 20: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 18 more |
 | `agent` | `output_tries` | unchanged | 4: `examples/local-model-cli/workflow.star`, `examples/remediation/workflow.star` and 2 more |
 | `agent` | `output_check` | #2230: new, a function that checks the outputs of the step, so a wrong form is corrected within the tries | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `agent` | `outputs` | #439: a dict of JSON Schemas is new | 14: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 12 more |
 | `agent` | `pin` | unchanged | 5: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 3 more |
-| `agent` | `prompt` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
-| `agent` | `resume` | unchanged | 3: `examples/remediation/workflow.star`, `internal/workflow/lib/handoff.star` and 1 more |
+| `agent` | `prompt` | unchanged | 20: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 18 more |
+| `agent` | `resume` | unchanged | 4: `examples/one-item/workflow.star`, `examples/remediation/workflow.star` and 2 more |
 | `agent` | `runner` | unchanged | 5: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 3 more |
 | `agent` | `sandbox` | unchanged | 12: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 10 more |
 | `agent` | `skill` | #787: new, the skill that the agent CLI loads before the first turn of the model | 1: `examples/remediation/workflow.star` |
@@ -106,16 +106,16 @@ The Change column says how the pair differs from the contract that the five piec
 | `ci_sweep` | `tip` | #1712: new | 1: `examples/remediation/workflow.star` |
 | `closing_references` | `-` | #586: new, reads the issues that the pull request of the item closes | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `closing_references` | `text` | #586: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
-| `command` | `-` | unchanged | 24: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 22 more |
-| `command` | `at` | #1814: new, the head that `pr_fetch` returned. The program runs in a checkout of the pull request at that commit | 4: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` and 2 more |
+| `command` | `-` | unchanged | 25: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 23 more |
+| `command` | `at` | #1814: new, the head that `pr_fetch` returned. The program runs in a checkout of the pull request at that commit | 5: `examples/one-item/workflow.star`, `examples/remediation/workflow.star` and 3 more |
 | `command` | `backoff` | #594: new, the wait before the first retry, which doubles before each later retry | 2: `examples/research-desk/workflow.star`, `examples/swarm/workflow.star` |
 | `command` | `env` | unchanged | 4: `examples/research-desk/workflow.star`, `examples/research/workflow.star` and 2 more |
 | `command` | `failure` | #753: new, `"return"` gives an error of the step as the field `error` of the result, with `rc` -1 | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/survival.star` |
 | `command` | `host` | unchanged | 1: `examples/remediation/workflow.star` |
 | `command` | `max_new_processes` | unchanged | 1: `examples/maintenance/bump.star` |
-| `command` | `name` | unchanged | 24: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 22 more |
+| `command` | `name` | unchanged | 25: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 23 more |
 | `command` | `retries` | #594: new, a try that fails starts again, up to 10 times; the result has `attempts` | 2: `examples/research-desk/workflow.star`, `examples/swarm/workflow.star` |
-| `command` | `run` | unchanged | 24: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 22 more |
+| `command` | `run` | unchanged | 25: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 23 more |
 | `command` | `sandbox` | #381: new, runs the program under the enforcer of the gate | 1: `examples/planner/workflow.star` |
 | `command` | `slots` | unchanged | 1: `examples/remediation/workflow.star` |
 | `command` | `stdin` | unchanged | 9: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 7 more |
@@ -132,7 +132,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `env` | `-` | unchanged | 21: `examples/approvals/audit.star`, `examples/approvals/policy.star` and 19 more |
 | `env` | `default` | unchanged | 14: `examples/approvals/policy.star`, `examples/desk/eval.star` and 12 more |
 | `env` | `name` | unchanged | 21: `examples/approvals/audit.star`, `examples/approvals/policy.star` and 19 more |
-| `facts` | `-` | unchanged | 7: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 5 more |
+| `facts` | `-` | unchanged | 8: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 6 more |
 | `first_of` | `-` | #591: new, waits for the first of a run that ended, a message and a timeout | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
 | `first_of` | `name` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
 | `first_of` | `runs` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
@@ -268,13 +268,13 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_closing` | `item` | #500: new | 1: `internal/workflow/lib/scope.star` |
 | `pr_closing` | `name` | #500: new | 2: `internal/workflow/lib/batch.star`, `internal/workflow/lib/scope.star` |
 | `pr_closing` | `pr` | #503: new, reads the pull request with this number in place of the pull request of an item | 1: `internal/workflow/lib/batch.star` |
-| `pr_comment` | `-` | unchanged | 1: `examples/remediation/workflow.star` |
+| `pr_comment` | `-` | unchanged | 2: `examples/one-item/workflow.star`, `examples/remediation/workflow.star` |
 | `pr_comment` | `failure` | #32: new, `"return"` gives a post that fails as the field `error` of the result, with `number` 0 | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `forbid_text` | unchanged | 1: `examples/remediation/workflow.star` |
-| `pr_comment` | `key` | unchanged | 1: `examples/remediation/workflow.star` |
-| `pr_comment` | `name` | unchanged | 1: `examples/remediation/workflow.star` |
+| `pr_comment` | `key` | unchanged | 2: `examples/one-item/workflow.star`, `examples/remediation/workflow.star` |
+| `pr_comment` | `name` | unchanged | 2: `examples/one-item/workflow.star`, `examples/remediation/workflow.star` |
 | `pr_comment` | `pr` | #32: new, comments on the pull request with this number in place of the pull request of the item | 1: `examples/remediation/workflow.star` |
-| `pr_comment` | `text` | unchanged | 1: `examples/remediation/workflow.star` |
+| `pr_comment` | `text` | unchanged | 2: `examples/one-item/workflow.star`, `examples/remediation/workflow.star` |
 | `pr_checks` | `-` | #1526: new, reads the checks and the commit statuses of the head of a pull request and folds them to `success`, `failure` or `pending` | 1: `internal/workflow/lib/pull.star` |
 | `pr_checks` | `name` | #1526: new | 1: `internal/workflow/lib/pull.star` |
 | `pr_checks` | `pr` | #1526: new, reads the pull request with this number in place of the pull request of the item | 1: `internal/workflow/lib/pull.star` |
@@ -305,13 +305,13 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_merged` | `-` | #1401: new, reads the pull requests merged into one base, each with the issues that its closing keywords name | 1: `internal/workflow/lib/queue.star` |
 | `pr_merged` | `base` | #1401: new | 1: `internal/workflow/lib/queue.star` |
 | `pr_merged` | `name` | #1401: new | 1: `internal/workflow/lib/queue.star` |
-| `pr_open` | `-` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
-| `pr_open` | `base` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
-| `pr_open` | `body` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
+| `pr_open` | `-` | unchanged | 4: `examples/one-item/workflow.star`, `examples/opencode-local/workflow.star` and 2 more |
+| `pr_open` | `base` | unchanged | 4: `examples/one-item/workflow.star`, `examples/opencode-local/workflow.star` and 2 more |
+| `pr_open` | `body` | unchanged | 4: `examples/one-item/workflow.star`, `examples/opencode-local/workflow.star` and 2 more |
 | `pr_open` | `forbid_text` | unchanged | 1: `examples/remediation/workflow.star` |
-| `pr_open` | `name` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
+| `pr_open` | `name` | unchanged | 4: `examples/one-item/workflow.star`, `examples/opencode-local/workflow.star` and 2 more |
 | `pr_open` | `parent` | unchanged | 1: `examples/remediation/workflow.star` |
-| `pr_open` | `title` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
+| `pr_open` | `title` | unchanged | 4: `examples/one-item/workflow.star`, `examples/opencode-local/workflow.star` and 2 more |
 | `remote_branch` | `-` | #1979: new, reads the branch of an item on the remote and whether a new run starts with its commits | 1: `internal/workflow/lib/claims.star` |
 | `remote_branch` | `id` | #1979: new | 1: `internal/workflow/lib/claims.star` |
 | `remote_branch` | `name` | #1979: new | 1: `internal/workflow/lib/claims.star` |
@@ -356,11 +356,11 @@ The Change column says how the pair differs from the contract that the five piec
 | `publish` | `key` | #589: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
 | `publish` | `name` | #589: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
 | `publish` | `value` | #589: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
-| `push` | `-` | #697: new, the engine pushes the head of a step to a branch with a lease | 6: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 4 more |
-| `push` | `branch` | #697: new | 6: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 4 more |
-| `push` | `expect` | #697: new | 6: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 4 more |
-| `push` | `head` | #697: new | 6: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 4 more |
-| `push` | `name` | #697: new | 6: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 4 more |
+| `push` | `-` | #697: new, the engine pushes the head of a step to a branch with a lease | 7: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 5 more |
+| `push` | `branch` | #697: new | 7: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 5 more |
+| `push` | `expect` | #697: new | 7: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 5 more |
+| `push` | `head` | #697: new | 7: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 5 more |
+| `push` | `name` | #697: new | 7: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 5 more |
 | `push_tag` | `-` | #1525: new, the engine pushes a lightweight tag at the head of a step and never moves a tag | 1: `examples/release-tag/workflow.star` |
 | `push_tag` | `head` | #1525: new | 1: `examples/release-tag/workflow.star` |
 | `push_tag` | `name` | #1525: new | 1: `examples/release-tag/workflow.star` |

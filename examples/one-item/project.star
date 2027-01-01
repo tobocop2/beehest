@@ -1,0 +1,12 @@
+# The project file for examples/one-item/workflow.star. Copy it to <config folder>/projects/<name>.star.
+# The items are GitHub issues and the result is a draft pull request, so the project needs the gh CLI and a repository that you can write.
+
+project(
+    repo = "your-org/your-repo",  # owner/name of the repository that gets the pull request
+    tracker = "github",
+    forge = "github",
+    base_branch = "main",
+    sandbox = "on",  # the agent steps and the gate run confined. A gate that downloads modules needs gate_network
+    gate = "make check",
+    test_report = "reports/*.xml",  # the JUnit XML files that the gate writes; a gate that exits 0 with no test fails. Ignore this folder in git: a report left untracked makes the tree unclean, and the gate refuses it
+)

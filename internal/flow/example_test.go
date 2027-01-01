@@ -1212,7 +1212,7 @@ func pushingExample(t *testing.T, folder string, held bool, pulls *readsFake) (*
 func TestExamples_ANewRunStopsBeforeAnyAgentWhenTheBranchOfTheItemHoldsOtherCommits(t *testing.T) {
 	t.Parallel()
 
-	for _, folder := range []string{"examples/local", "examples/opencode-local", "examples/local-model-cli", "internal/cli/initfiles"} {
+	for _, folder := range []string{"examples/local", "examples/one-item", "examples/opencode-local", "examples/local-model-cli", "internal/cli/initfiles"} {
 		t.Run(folder, func(t *testing.T) {
 			t.Parallel()
 
