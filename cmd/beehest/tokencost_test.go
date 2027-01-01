@@ -176,6 +176,9 @@ func TestAgents_AnAnswerOfAnotherModelLeavesTheCostCapToCount(t *testing.T) {
 	t.Parallel()
 
 	other := strings.Replace(answerLine("b", `"tool_use"`, later), `"model":"m"`, `"model":"big"`, 1)
+	dated := func(suffix string) string {
+		return strings.Replace(answerLine("a", `"tool_use"`, later), `"model":"m"`, `"model":"m`+suffix+`"`, 1)
+	}
 	named := func(name string) string {
 		return `echo '{"type":"system","subtype":"init","session_id":"s","model":"` + name + `"}'` + "\nexit 3"
 	}
@@ -189,6 +192,10 @@ func TestAgents_AnAnswerOfAnotherModelLeavesTheCostCapToCount(t *testing.T) {
 		"a_model_that_changed_before_the_first_answer": {named("big"), []string{answerLine("a", `"tool_use"`, later)}, false},
 		"the_model_of_the_init_line":                   {named("m"), []string{answerLine("a", `"tool_use"`, later)}, true},
 		"the_model_with_its_window_on_the_init_line":   {named("m[1m]"), []string{answerLine("a", `"tool_use"`, later)}, true},
+		"the_model_with_a_date_on_the_answers":         {named("m"), []string{dated("-20251001")}, true},
+		"a_longer_name_that_is_no_date":                {named("m"), []string{dated("-2")}, false},
+		"a_name_with_nine_digits":                      {named("m"), []string{dated("-202510011")}, false},
+		"a_date_on_another_model":                      {named("big"), []string{dated("-20251001")}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -268,5 +275,36 @@ func TestAgents_CountLost(t *testing.T) {
 	} {
 		_, ok := a.CountLost(t.Context(), c[0], c[1], c[2], time.Now())
 		assert.False(t, ok, name)
+	}
+}
+
+func TestAgents_ALaterTurnWithNoResultLineLeavesTheCostPartial(t *testing.T) {
+	t.Parallel()
+
+	result := func(cost string) string {
+		return `echo '{"type":"result","subtype":"success","session_id":"s","total_cost_usd":` + cost + `,"result":"done"}'` + "\n"
+	}
+	turn := `echo '{"type":"system","subtype":"init","session_id":"s","model":"m"}'` + "\n"
+	other := `echo '{"type":"system","subtype":"task_updated","session_id":"s"}'` + "\n"
+
+	for name, c := range map[string]struct {
+		end     string
+		dollars float64
+		partial bool
+	}{
+		"a_crash":                  {result("1") + turn + "exit 3", 1, true},
+		"an_exit_with_no_result":   {result("1") + turn + "exit 0", 1, true},
+		"a_turn_with_its_result":   {result("1") + turn + result("2") + "exit 3", 2, false},
+		"a_later_line_of_no_turn":  {result("1") + other + "exit 3", 1, false},
+		"a_turn_before_any_result": {turn + result("1") + "exit 3", 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := tokenCost(t, mPrices(), c.end)
+
+			assert.InDelta(t, c.dollars, got.Cost, 1e-12)
+			assert.Equal(t, c.partial, got.Partial)
+		})
 	}
 }
