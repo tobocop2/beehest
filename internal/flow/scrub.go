@@ -17,13 +17,31 @@ import (
 // runRedactor returns the one redactor of an engine or a client. It holds the value of every variable of env whose name marks a secret, and of each export header variable that a run passes to an agent.
 // The redactor skips a value shorter than agent.MinSecretLen.
 func runRedactor(env map[string]string) func(string) string {
+	return agent.Redactor(secretValues(env)...)
+}
+
+// secretValues returns the values of the variables of env that mark a secret.
+func secretValues(env map[string]string) []string {
 	var secrets []string
 
 	for _, name := range secretNames(env) {
 		secrets = append(secrets, env[name])
 	}
 
-	return agent.Redactor(secrets...)
+	return secrets
+}
+
+// judgedOutputs records the fields of a gate or a gate program that ran. It removes the secrets of the run from the report and from the output of each step,
+// also the end of a secret that a size limit left at the start of a line. It is the one way that the output of a gate gets into a record.
+func (e *Engine) judgedOutputs(passed bool, head, tree, report string, steps []GateStep, required []string) map[string]any {
+	redact := agent.CutRedactor(secretValues(e.env)...)
+
+	clean := slices.Clone(steps)
+	for i := range clean {
+		clean[i].Output = redact(clean[i].Output)
+	}
+
+	return gateOutputs(passed, head, tree, redact(report), clean, required)
 }
 
 // secretNames returns the names of the variables of env that mark a secret and hold a value, sorted.

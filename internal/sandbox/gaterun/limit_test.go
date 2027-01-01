@@ -33,7 +33,7 @@ func TestSandbox_ACommandCallWhoseOutputIsTooLongHasTheCodeThatSaysSo(t *testing
 func TestSandbox_TheProjectGateHoldsTheEndOfTheOutputOfAStepAndNoMore(t *testing.T) {
 	t.Parallel()
 
-	long := &recorder{prints: strings.Repeat("x", 4*model.ReportLimit)}
+	long := &recorder{prints: strings.Repeat("x ", 2*model.ReportLimit)}
 
 	step, code := boxOver(t, long).RunGate(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 	assert.Equal(t, 0, code)
@@ -43,7 +43,7 @@ func TestSandbox_TheProjectGateHoldsTheEndOfTheOutputOfAStepAndNoMore(t *testing
 
 	for _, out := range []string{step, job} {
 		assert.Contains(t, out, droppedMark)
-		assert.Contains(t, out, "xran\n")
+		assert.Contains(t, out, "x ran\n")
 		assert.Less(t, len(out), 2*model.ReportLimit)
 	}
 }

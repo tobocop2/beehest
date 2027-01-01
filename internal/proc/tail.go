@@ -3,6 +3,8 @@ package proc
 import (
 	"bytes"
 	"strings"
+
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // droppedStart is the line that stands for the start of an output that is longer than the limit.
@@ -46,12 +48,17 @@ func (t *Tail) Text() string {
 }
 
 // MarkedText returns Text, after a line that stands for what is dropped when the output is longer than the limit.
+// The text then starts with no part of a token, as model.KeptEnd gives it: a half of a secret has no known shape.
 func (t *Tail) MarkedText() string {
-	if !t.Cut() {
+	switch {
+	case !t.Cut():
 		return string(t.data)
+	case len(t.data) > t.limit:
+		return droppedStart + "\n" + model.KeptEnd(string(t.data), t.limit)
 	}
 
-	return droppedStart + "\n" + t.Text()
+	// An earlier write dropped the byte before the text, so the first word can be a part of one.
+	return droppedStart + "\n" + model.AfterToken(t.Text())
 }
 
 // WholeLines returns the last limit bytes, or the whole output when it is not longer. A line of its own stands for what is dropped, also for the line that the limit cuts:

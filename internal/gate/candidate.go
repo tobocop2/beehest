@@ -44,6 +44,11 @@ func readMarkers(log string) map[string][]marker {
 
 		if name, read, ok := markerLine(line); ok {
 			read.output = strings.Trim(strings.Join(lines[start:i], "\n"), "\n")
+			// The job cut the output at a count of bytes, so its first word can be a part of one.
+			if read.cut {
+				read.output = strings.TrimLeft(model.AfterToken(read.output), "\n")
+			}
+
 			found[name] = append(found[name], read)
 			start = i + 1
 		}
