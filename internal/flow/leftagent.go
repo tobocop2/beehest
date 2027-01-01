@@ -26,22 +26,19 @@ func (e *Engine) keeperOf(ctx context.Context, a *attempt) *agentSlot {
 }
 
 // awaitLeftAgent keeps a run whose work ended open while an agent can use its worktree, and reports whether it waited. The tick renews the claim meanwhile.
-// It records no step, so a replay waits again. A cancel, a stop of the engine and a loss of the claim end the wait, and a run without its claim does not wait.
+// It records no step, so a replay waits again. A cancel, a stop of the engine and a loss of the claim end the context of the run, and with it the wait.
 func (e *Engine) awaitLeftAgent(ctx context.Context, a *attempt) bool {
-	claim, lost := e.claimed(a.id, a.in.Item, a.in.Project)
-
 	agent := e.keeperOf(ctx, a)
-	if lost != nil || agent == nil {
+	if agent == nil {
 		return false
 	}
 
-	for notice, noted := time.After(e.stopLimit()/stopNoticePart), 0; agent != nil && claim.Err() == nil; agent = e.keeperOf(ctx, a) {
+	for notice, noted := time.After(e.stopLimit()/stopNoticePart), 0; agent != nil; agent = e.keeperOf(ctx, a) {
 		noted = e.noteAwaited(ctx, a.id, agent.pid, noted)
 
 		select {
 		case <-ctx.Done():
 			return true
-		case <-claim.Done():
 		case <-notice:
 			e.sayStays(ctx, stayText("the work of run "+a.id+" has ended", agent))
 		case <-time.After(cmp.Or(e.deps.Clock.Poll, tickInterval)):
