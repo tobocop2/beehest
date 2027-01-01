@@ -44,11 +44,17 @@ type storeCase struct {
 
 func onNoticeStores(t *testing.T, test func(t *testing.T, c *storeCase)) {
 	t.Helper()
+	onStores(t, noticeHarness, test)
+}
+
+// onStores runs test on each store, with a harness of build.
+func onStores(t *testing.T, build func(t *testing.T) *harness, test func(t *testing.T, c *storeCase)) {
+	t.Helper()
 
 	storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
 		t.Helper()
 
-		c := &storeCase{harness: noticeHarness(t), database: database, postgres: strings.HasSuffix(t.Name(), "/"+storetest.Postgres)}
+		c := &storeCase{harness: build(t), database: database, postgres: strings.HasSuffix(t.Name(), "/"+storetest.Postgres)}
 		if c.postgres {
 			c.opts.Database = database
 			c.fresh(t)

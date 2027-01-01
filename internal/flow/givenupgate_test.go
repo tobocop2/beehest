@@ -15,7 +15,7 @@ import (
 const (
 	localGateCall = `gate(name = "g")`
 	hostGateCall  = `gate(name = "g", host = "box")`
-	heldCommand   = `command(name = "c", run = ["hold"])`
+	heldCommand   = `command(name = "c", run = ["hold"], host = "box")`
 	movedBuild    = "moved-build"
 )
 
@@ -100,7 +100,8 @@ func onGates(t *testing.T, test func(t *testing.T, c *storeCase, call string)) {
 	for name, call := range map[string]string{"local gate": localGateCall, "host gate": hostGateCall} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			onNoticeStores(t, func(t *testing.T, c *storeCase) {
+			// A gate needs a repository, which the harness of the notice tests does not have.
+			onStores(t, newHarness, func(t *testing.T, c *storeCase) {
 				t.Helper()
 				test(t, c, call)
 			})
@@ -134,7 +135,7 @@ func TestGivenUp_AMoveOfACanceledChildRunMovesItsCanceledJobs(t *testing.T) {
 	for name, call := range map[string]string{"local gate": localGateCall, "host gate": hostGateCall, "command": heldCommand} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			onNoticeStores(t, func(t *testing.T, c *storeCase) {
+			onStores(t, newHarness, func(t *testing.T, c *storeCase) {
 				t.Helper()
 
 				client := canceledInACall(t, c, call)
