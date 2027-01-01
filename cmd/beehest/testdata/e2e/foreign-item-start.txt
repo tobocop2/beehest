@@ -85,6 +85,7 @@ project(
 )
 -- fake/gh --
 #!/bin/sh
+[ "$1" = --version ] && echo 'gh version 2.101.0' && exit 0
 # The stand-in for gh: every call is logged, the author read answers ASSOC, and the read of a branch answers the open pull request PULL of another repository when it is set.
 # The item other-item has the open pull request #88, and the author read of #88 fails.
 echo "$*" >> "@WORK@/gh.log"

@@ -84,7 +84,7 @@ func newDoctorCommand(ctx context.Context, env map[string]string, doctor Doctor,
 	command := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check that this machine can run beehest, and name the fix for each failure",
-		Long:  "Check the config folder, the login folder and the token of each runner, and the programs that the projects need: git always, bd for a project with beads, gh for a project with GitHub, and that each of them starts. Check also the programs that a project names in needs, on each of its hosts, and that git starts in the sandbox of each project that has it on. Warn when no systemd user scope starts for the steps. Exit 0 when no check fails, 1 when one fails.",
+		Long:  "Check the config folder, the state folder, the login folder and the token of each runner, and the programs that the projects need: git always, bd for a project with beads, gh for a project with GitHub, that each of them starts, and that bd and gh are new enough. Check also the programs that a project names in needs, on each of its hosts, and that git starts in the sandbox of each project that has it on. Warn when no systemd user scope starts for the steps. Exit 0 when no check fails, 1 when one fails.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runDoctor(ctx, cmd.OutOrStdout(), env, doctor, registry, flag)
@@ -161,7 +161,7 @@ func doctorChecks(ctx context.Context, env map[string]string, doctor Doctor, reg
 	return checks
 }
 
-// configChecks returns the checks of the config: that it loads, and that the temporary folder lies outside every source folder.
+// configChecks returns the checks of the config: that it loads, that a run takes the state folder, and that the temporary folder lies outside every source folder.
 func configChecks(cfg config.Config, problems config.Problems, env map[string]string) []check {
 	return []check{
 		{"config readable", func() error {
@@ -170,6 +170,9 @@ func configChecks(cfg config.Config, problems config.Problems, env map[string]st
 			}
 
 			return fix(problems.Error() + " Fix the file, or create it.")
+		}},
+		{"state folder", func() error {
+			return checkStateFolder(cfg.Projects, env)
 		}},
 		{"temporary folder outside the sources", func() error {
 			return checkTempOutsideSource(cfg.Projects, env)
