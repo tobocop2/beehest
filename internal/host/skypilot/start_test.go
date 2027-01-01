@@ -153,9 +153,9 @@ func TestStart_AClusterThatThisStartDidNotCreateIsNeverDeleted(t *testing.T) {
 func TestStart_AFailedStartAfterAListThatWasNotReadDeletesNothingAndSaysThatAHostCanBeLeft(t *testing.T) {
 	t.Parallel()
 
-	// SkyPilot writes a note on another cluster before a list of more than one line.
-	noted := model.CommandResult{Stdout: "Autodowned cluster: old-host\n[\n  {\n    \"name\": \"other\",\n    \"status\": \"UP\"\n  }\n]\n"}
-	sky := &cloud{status: &noted, launch: launchFails}
+	// An error line beside an empty list is no answer on the clusters.
+	unsure := model.CommandResult{Stdout: "Error: boom\n[]\n"}
+	sky := &cloud{status: &unsure, launch: launchFails}
 
 	err := cloudHost(t, sky).Up(t.Context())
 

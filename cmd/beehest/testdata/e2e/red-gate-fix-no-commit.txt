@@ -6,7 +6,7 @@ waitstatus 'The fix agent made no commit'
 exec beehest status
 stdout 'The gate failed at this commit: lint \(exit code 2\)'
 stdout '# Report'
-stdout 'run the gate again, answer the agent, stop the run'
+stdout 'choices 1-[a-z]{4} run the gate again \| 2-[a-z]{4} answer the agent \| 3-[a-z]{4} stop the run'
 grep -count=1 '^[0-9a-f]+$' gates.log
 
 exec beehest answer 7 stop the run

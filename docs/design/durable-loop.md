@@ -661,6 +661,8 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 | `holds = "12"` | Only with `to`, `choices` or `schema`. The tracker id of an item. The wait sets the status `hold` of that item once it is open and takes an answer, as the step `item_status:<name>-hold`. A replay reads the step back and sets the status once. |
 | `via = 12` | The number of the pull request or issue whose conversation comments answer the wait. A wait with `to` needs `via`, and a wait with `via` needs `to`. See "Answers from the forge". |
 
+**The code of a choice.** For a wait with `choices`, `beehest status` and `status --json` show a code for each choice, such as `2-kfmt`: the number of the choice and four consonants made from the question and its choices in their order. `beehest answer <item> 2-kfmt` gives that choice, and the text after the code is the reason, which goes to the agent as `--note` does. A reason and `--note` together are refused. A question with choices refuses a code of another question. A question with no choices reads a code as plain text. The same question with the same choices has the same codes, also in another item or a later pass, so a late code picks in that question too. The status list shows no code for a wait with `via`. `status --json` has its codes in `codes`.
+
 **The number of a choice.** For a wait with `choices`, `beehest answer <item> 2` gives the second choice of the list. A text that is a choice stands for itself, also when it is a number. The command prints the choice that it sent.
 
 **A note with an answer.** `--note <text>` gives the agent a condition or a reason. The run stores the answer and the note as a message before it takes the answer, and the next agent step of the run that may edit reads it, as with `beehest say`. A run that takes no message refuses the note and the answer.
@@ -1131,7 +1133,7 @@ The line of a run ends with its item and project (`item <id> of <project>`).
 The line of a run that waits shows:
 
 - The question.
-- The people it asks, how many of the quorum answered and who, for example `asks ana, bo, 1 of 2 answered (ana); choices yes, no; next reminder <time> (1 of 2 sent)`. The last part shows only while a reminder is left.
+- The people it asks, how many of the quorum answered and who, for example `asks ana, bo, 1 of 2 answered (ana); choices 1-kfmt yes | 2-kfmt no; next reminder <time> (1 of 2 sent)`. The last part shows only while a reminder is left.
 - The deadline with the time left (`answer by <time>, 1h30m left`). The time left counts down from the deadline that the `wait` recorded, against the clock of the command. A deadline in the past shows `deadline passed`. A wait that names people shows its deadline like a plain wait.
 
 A finished run shows the fields of its result: `sent back to draft`, `ended`, `merge` or `stopped at <step> rc <n>`.
@@ -1143,7 +1145,7 @@ A finished run shows the fields of its result: `sent back to draft`, `ended`, `m
 - The `runs` array has one object for each run.
 - `schedules`, `days`, `agents_concurrency` (the limit of the agents queue, only with `agents.concurrency = "adaptive"`), `hosts` (one object for each build host that a project declares, with `name`, `provider`, `state`, `verdict`, `read_at`, `load`, `cores`, `memory_pressure`, `disk_free_bytes`, `waiting`, `slots`, `drain` for a drained host, `whole_host` for a job that has or wants the host alone, `waits` for the jobs that wait, and, for a host that did not answer, `error`; see [hosts.md](hosts.md)), `poll` and `poll_not_scheduled` hold the sections that follow the runs. A section with no content is left out.
 
-The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `schema`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `kept` (the folder that a fresh run of a round item moved the kept worktree to, see [workflow-files.md](workflow-files.md)), `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), `given_up` (for a run that the engine gave up after its restart limit: that it stopped for good and why, and, for the latest run of its item, the command that goes on with it), the progress fields above, and `time_left_seconds` (negative after the deadline).
+The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `codes`, `schema`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `kept` (the folder that a fresh run of a round item moved the kept worktree to, see [workflow-files.md](workflow-files.md)), `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), `given_up` (for a run that the engine gave up after its restart limit: that it stopped for good and why, and, for the latest run of its item, the command that goes on with it), the progress fields above, and `time_left_seconds` (negative after the deadline).
 
 The time left drops the part of a unit that is not complete: 59m59s shows `59m left`.
 
@@ -1427,6 +1429,8 @@ In the example, a pass of a stream that does not merge writes nothing to the bas
 
 `beehest run` and `beehest serve` take an exclusive lock on `engine.lock` in the state folder and hold it until the command ends. `beehest serve` runs in the foreground until SIGINT, SIGHUP or SIGTERM. It starts no daemon and writes no pid file (see `docs/serve.md`). A SIGINT or SIGHUP that was ignored when `beehest` started, as under `nohup` or in the background of a script, stops neither command, and each program that `beehest` starts gets the default handling of both. A second engine on the same state folder (`beehest serve` or `beehest run`) refuses at once and tells the owner to wait or to run `beehest status`.
 
+Only the engine that holds `engine.lock` writes into the state folder as an engine. It gives the lock up after its last writer has returned: each run, the work beside the runs, and each agent step, command, gate or merge that went on after the end of its run because it did not stop in time. A stop waits for them up to a limit. If work is left at the limit, the stop returns an error that names it and keeps the lock. The lock goes when that work returns, or when the process ends, which follows at once in `beehest run` and `beehest serve`. Until then, the next engine refuses as it does beside a live engine.
+
 On Postgres, `engine.lock` still guards the state folder of this machine. The engine also takes an advisory lock on the database, so one engine owns each database. A second engine on the same database refuses at once, even from another state folder or another machine, and says "another engine holds this database" with the host and no password. It tells the owner to stop that engine or to use another database.
 
 Every command that opens the database makes or updates the tables of the workflow library. The library takes no lock between processes, so each command takes a second advisory lock for that step, and one command at a time does it. A command waits for its turn, and the server frees the lock of a command that dies. The server can go on with the index build of that command, so the next one also waits while an index of the library is built or dropped. A `VACUUM` or an `ANALYZE` does not make it wait. After some seconds a command that waits says so.
@@ -1450,7 +1454,7 @@ The engine gives up 75 seconds after the last look that the server answered, and
 
 With a connection pooler or a proxy between the engine and the server, the server hears from that machine and not from the engine. The time until the lock is free then depends on the pooler or the proxy.
 
-An engine that finds open runs on Postgres at its start waits 8 seconds before it resumes them. In that time, an engine that lost the lock a moment ago learns it and ends its agents. The 8 seconds are the second between two looks, the 5 seconds that the kill of a process group takes at most, and 2 seconds for the link. In a measurement, the agents ended in time with a normal kill at a round trip of 1.2 seconds, and with the slowest kill at 0.2 seconds.
+An engine that finds open runs on Postgres at its start waits 8 seconds before it resumes them. In that time, an engine that lost the lock a moment ago learns it and ends its agents. A stop ends the wait, and the engine then resumes no run. The 8 seconds are the second between two looks, the 5 seconds that the kill of a process group takes at most, and 2 seconds for the link. In a measurement, the agents ended in time with a normal kill at a round trip of 1.2 seconds, and with the slowest kill at 0.2 seconds.
 
 The workflow library protects the state in the gap: a step or a result of a run counts only for the process that owns the run.
 
@@ -1462,7 +1466,7 @@ An agent that ends its work while the database is away for longer than 75 second
 
 Each worker of the workflow library writes a line for each failed try. On Postgres, the log handler of beehest writes the first connection error in full. While the same error repeats, it writes one line every 15 seconds, with the count in `repeated`. Two errors are the same when their texts differ only in numbers after a colon, such as the port of a connection. A different error always gets its own line. The line that says that the database is back gives the number of errors that no line counted.
 
-A stop leaves the database alone when the engine lost its lock, when the last look got no answer, or when a round trip to the server takes more than one second. A stop makes 40 to 100 round trips, so it would take minutes on such a link. The engine then ends its agents and waits 3 more seconds for its workers. It says that the open runs stay open, and exits. With a round trip just under one second, the stop still waits for the database and takes up to about 90 seconds.
+A stop leaves the database alone when the engine lost its lock, when the last look got no answer, or when a round trip to the server takes more than one second. A stop makes 40 to 100 round trips, so it would take minutes on such a link. The engine then ends its agents and waits 3 more seconds for its workers. It says that the open runs stay open, and exits. The exit code is 1 if a worker was left. With a round trip just under one second, the stop still waits for the database and takes up to about 90 seconds.
 
 #### The probe lock
 

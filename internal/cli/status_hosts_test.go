@@ -226,9 +226,11 @@ func TestStatus_AHostUnderItsFloorSaysSoAndNamesTheCleanup(t *testing.T) {
 		low        host.DiskLow
 		text, json string
 	}{
+		"full temp":    {host.DiskLow{FloorGB: 50, TempFolder: "/tmp", TempFreeBytes: new(uint64(3 << 30))}, "under the floor of 50G. The temporary folder is on /tmp with 3G free. Free space there, or lower `host.disk_floor_gb`. The project sets no cleanup_command", `"temp_folder":"/tmp","temp_free_bytes":3221225472`},
 		"no command":   {host.DiskLow{FloorGB: 50}, "under the floor of 50G. The project sets no cleanup_command", `"disk_low":{"floor_gb":50,"cleanup_command":false}`},
 		"runs":         {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupRunning, Started: &at}, "under the floor of 50G. The cleanup runs since 09:12 UTC", `"cleanup":"running","started":"2026-12-08T09:12:00Z"`},
 		"waits":        {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupBusy}, "under the floor of 50G. The cleanup waits until the jobs end", `"cleanup":"waiting"`},
+		"record lost":  {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupUnreadable}, "under the floor of 50G. The record of the last cleanup cannot be read. The next job starts the cleanup", `"cleanup":"unreadable"`},
 		"did not help": {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupEnded, Recent: true, Started: &at, Ended: &at, Exit: &exit}, "under the floor of 50G. The cleanup ended at 09:12 UTC with exit 0 and did not free enough", `"cleanup":"ended","recent":true,"started":"2026-12-08T09:12:00Z","ended":"2026-12-08T09:12:00Z","exit":0`},
 		"stopped":      {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupStopped, Recent: true, Started: &at}, "under the floor of 50G. The cleanup that started at 09:12 UTC was stopped and did not free enough", `"cleanup":"stopped"`},
 		"no run yet":   {host.DiskLow{FloorGB: 50, Command: true}, "under the floor of 50G. No run of the cleanup is on record. The next job starts it", `"cleanup_command":true}`},

@@ -359,6 +359,15 @@ func (m *Machine) df() model.CommandResult {
 	return ok(hosttest.DF)
 }
 
+// diskScript answers host.DiskScript: both folders of the machine are on one file system.
+func (m *Machine) diskScript() model.CommandResult {
+	if m.BadDisk {
+		return m.df()
+	}
+
+	return ok(hosttest.DFBoth)
+}
+
 func (m *Machine) systemctl(words []string) model.CommandResult {
 	switch words[2] {
 	case "is-system-running":
@@ -474,6 +483,8 @@ func decode(line string) string {
 // script answers the scripts of the adapter: the one that makes the drain marker, the one that reads it, and the poll of a unit.
 func (m *Machine) script(words []string) model.CommandResult {
 	switch {
+	case strings.HasPrefix(words[2], "df "):
+		return m.diskScript()
 	case strings.Contains(words[2], "echo open"):
 		return m.note(words[len(words)-1])
 	case !strings.Contains(words[2], `ln "`):
