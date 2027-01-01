@@ -173,6 +173,8 @@ beehest merges with a merge commit only. A base that accepts none would refuse e
 - A linear history on the trunk does not count for a round with an integration branch as its base: a person merges the integration pull request, with any method that the trunk accepts. It does count when the trunk is the base of the round.
 - The check does not know `vars.round.merge`. It also refuses a round in which the owner merges the items.
 - A read that fails, or that the token may not do, refuses nothing. The log of the engine names the read, and the round goes on. A rule that another read found still refuses.
+- GitHub gives the same answer for a base with no branch protection and for a protection that the token may not read. The log says so, and the round goes on.
+- The check does not read the merge method of a merge queue. A queue on the base that squashes or rebases is not found.
 - A rule counts also when the account of the token may bypass its ruleset.
 - Only GitHub has these reads. A round on another forge is not checked.
 

@@ -59,7 +59,7 @@ func (r roundWrites) requiredRules(ctx context.Context, project model.Project, b
 func (r roundWrites) mergeCommits(ctx context.Context, project model.Project, base, again string) error {
 	bans, err := r.mergeBans(ctx, project, base)
 	if err != nil {
-		r.log().WarnContext(ctx, "cannot read every rule on merge commits of the base. The round goes on. If the base accepts no merge commit, each merge fails later", "project", project.Name, "base", base, "error", err)
+		r.log().WarnContext(ctx, "not every rule on merge commits of the base is known. The round goes on. If the base accepts no merge commit, each merge fails later", "project", project.Name, "base", base, "error", err)
 	}
 
 	return merge.RefuseMergeBans(base, bans, again)

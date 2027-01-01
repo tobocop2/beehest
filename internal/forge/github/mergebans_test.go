@@ -38,8 +38,6 @@ func TestMergeBans_NamesEachRuleOnce(t *testing.T) {
 		want []model.MergeBan
 	}{
 		"no rule":                        {bansRun(t, allowed, free, fields{"type": "deletion"}), nil},
-		"a branch with no protection":    {bansRun(t, allowed, fields{"ref": fields{"refUpdateRule": nil}}, fields{"type": "deletion"}), nil},
-		"a branch that does not exist":   {bansRun(t, allowed, fields{"ref": nil}, fields{"type": "deletion"}), nil},
 		"no merge commit in the setting": {bansRun(t, fields{"mergeCommitAllowed": false}, free, fields{"type": "deletion"}), []model.MergeBan{model.MergeBanRepository}},
 		"linear in both places":          {bansRun(t, allowed, linear, linearRule), []model.MergeBan{model.MergeBanLinear}},
 		"linear in the protection":       {bansRun(t, allowed, linear, fields{"type": "deletion"}), []model.MergeBan{model.MergeBanLinear}},
@@ -66,6 +64,7 @@ func TestMergeBans_AnAnswerThatDoesNotSayItIsAnErrorBesideTheBansThatWereRead(t 
 	t.Parallel()
 
 	linear := fields{"ref": fields{"refUpdateRule": fields{"requiresLinearHistory": true}}}
+	linearRule := fields{"type": "required_linear_history"}
 
 	for name, one := range map[string]struct {
 		run  *proctest.Scripted
@@ -74,6 +73,8 @@ func TestMergeBans_AnAnswerThatDoesNotSayItIsAnErrorBesideTheBansThatWereRead(t 
 	}{
 		"no word on merge commits": {bansRun(t, fields{}, linear, fields{"type": "deletion"}), []model.MergeBan{model.MergeBanLinear}, "the answer does not say whether a merge commit is allowed"},
 		"no repository":            {bansRun(t, fields{"mergeCommitAllowed": false}, nil, fields{"type": "deletion"}), []model.MergeBan{model.MergeBanRepository}, "cannot read the protection of the branch main: the answer holds no repository"},
+		"no protection is shown":   {bansRun(t, fields{"mergeCommitAllowed": false}, fields{"ref": fields{"refUpdateRule": nil}}, fields{"type": "deletion"}), []model.MergeBan{model.MergeBanRepository}, "GitHub shows no protection of the branch main: the branch has none, or the token may not read it"},
+		"no branch is shown":       {bansRun(t, fields{"mergeCommitAllowed": true}, fields{"ref": nil}, linearRule), []model.MergeBan{model.MergeBanLinear}, "GitHub shows no protection of the branch main"},
 		"no answer that parses":    {bansRun(t, "x", linear, fields{"type": "deletion"}), []model.MergeBan{model.MergeBanLinear}, "cannot read the merge methods of the repository"},
 	} {
 		t.Run(name, func(t *testing.T) {

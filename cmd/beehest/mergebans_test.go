@@ -17,7 +17,8 @@ import (
 const (
 	commitsAllowed = `{"data":{"repository":{"mergeCommitAllowed":true}}}`
 	commitsRefused = `{"data":{"repository":{"mergeCommitAllowed":false}}}`
-	freeHistory    = `{"data":{"repository":{"ref":{"refUpdateRule":null}}}}`
+	freeHistory    = `{"data":{"repository":{"ref":{"refUpdateRule":{"requiresLinearHistory":false}}}}}`
+	noProtection   = `{"data":{"repository":{"ref":{"refUpdateRule":null}}}}`
 	linearHistory  = `{"data":{"repository":{"ref":{"refUpdateRule":{"requiresLinearHistory":true}}}}}`
 )
 
@@ -81,6 +82,16 @@ func TestRoundWrites_ABaseThatAcceptsAMergeCommitStartsTheRound(t *testing.T) {
 
 	require.NoError(t, writes.BaseRules(t.Context(), "p", "integration/r1", "start the round again"))
 	assert.Empty(t, logged.String())
+}
+
+func TestRoundWrites_ABaseThatShowsNoProtectionStartsTheRoundAndTheLogNamesIt(t *testing.T) {
+	t.Parallel()
+
+	writes, logged := githubRounds(t, baseAnswers(commitsAllowed, noProtection, "[[]]"))
+
+	require.NoError(t, writes.BaseRules(t.Context(), "p", "integration/r1", "start the round again"))
+	assert.Contains(t, logged.String(), "The round goes on")
+	assert.Contains(t, logged.String(), "GitHub shows no protection of the branch integration/r1: the branch has none, or the token may not read it")
 }
 
 func TestRoundWrites_AFailedReadOfTheMergeRulesIsInTheLogAndRefusesNothing(t *testing.T) {

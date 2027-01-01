@@ -27,7 +27,7 @@ type mergeCommitAnswer struct {
 	} `json:"data"`
 }
 
-// linearHistoryAnswer is the answer of linearHistoryQuery. The ref is null for a branch that does not exist, and the rule is null for a branch with no protection.
+// linearHistoryAnswer is the answer of linearHistoryQuery. The ref is null for a branch that does not exist. The rule is null for a branch with no protection, and for one whose protection the token may not read.
 type linearHistoryAnswer struct {
 	Data struct {
 		Repository *struct {
@@ -73,7 +73,7 @@ func (f *Forge) repositoryBans(ctx context.Context) ([]model.MergeBan, error) {
 	return nil, nil
 }
 
-// protectionBans reads whether the protection of the branch requires a linear history from the account of the token.
+// protectionBans reads whether the protection of the branch requires a linear history from the account of the token. An answer that shows no protection is an error, because it does not say why.
 func (f *Forge) protectionBans(ctx context.Context, branch string) ([]model.MergeBan, error) {
 	base := "cannot read the protection of the branch " + branch
 
@@ -87,11 +87,13 @@ func (f *Forge) protectionBans(ctx context.Context, branch string) ([]model.Merg
 	switch {
 	case found == nil:
 		return nil, forge.Refuse("%s: the answer holds no repository", base)
-	case found.Ref == nil || found.Ref.Rule == nil || !found.Ref.Rule.Linear:
-		return nil, nil
+	case found.Ref == nil || found.Ref.Rule == nil:
+		return nil, forge.Refuse("GitHub shows no protection of the branch %s: the branch has none, or the token may not read it", branch)
+	case found.Ref.Rule.Linear:
+		return []model.MergeBan{model.MergeBanLinear}, nil
 	}
 
-	return []model.MergeBan{model.MergeBanLinear}, nil
+	return nil, nil
 }
 
 // rulesetBans reads the rules of the rulesets that match the branch: a linear history, and a pull request rule whose merge methods lack the merge commit.
