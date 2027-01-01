@@ -179,11 +179,12 @@ func keepLast(last map[string]string, id string) {
 }
 
 // failedStep returns the first step that failed, that took no message before its time ended, or that started a child that ended without success or that has another end than the run recorded (see movedOn).
-// The steps of a job that the run is past count for none of these (see pastJobs). A run with no such step replays from the end of its history. A take that ended with no message runs again, so a resumed wait can get its answer.
+// The steps of a job that the run is past count for none of these (see pastSteps).
+// A run with no such step replays from the end of its history. A take that ended with no message runs again, so a resumed wait can get its answer.
 // It reopens every such child that is no item run. The run opens its item runs again itself, where it starts them (see childOpener).
 // last holds the last run of each item (lastAttempts). A refusal names the run and the step of the child. The children of earlier steps are already reopened when a later child refuses.
 func (c *Client) failedStep(id string, steps []dbos.StepInfo, last map[string]string, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (int, error) {
-	first, past := len(steps), pastJobs(steps)
+	first, past := len(steps), pastSteps(steps)
 
 	for i, step := range steps {
 		if past[step.StepID] {
@@ -542,14 +543,14 @@ func (c *Client) replayCanceled(id, queue string) error {
 }
 
 // canceledPhaseStep returns the first step of the run whose phase was canceled, that canceled the gates of the run for a lost claim, or that recorded the
-// refusal of a job that the run is not past (see pastJobs). A plain resume would read that record as the result, or end the run as lost again, so the run goes back to the step.
+// refusal of a job that the run is not past (see pastSteps). A plain resume would read that record as the result, or end the run as lost again, so the run goes back to the step.
 func (c *Client) canceledPhaseStep(id string) (at int, found bool, err error) {
 	steps, err := dbos.GetWorkflowSteps(c.flow, id, dbos.WithStepsLoadOutput(true))
 	if err != nil {
 		return 0, false, fmt.Errorf("read the steps of %s: %w", id, err)
 	}
 
-	past := pastJobs(steps)
+	past := pastSteps(steps)
 
 	for _, step := range steps {
 		if past[step.StepID] {
@@ -728,7 +729,7 @@ func (c *Client) topRun(r run) (run, error) {
 	return r, err
 }
 
-// reopenCanceledPhases puts back to work each gate, merge and build job of a canceled item that the cancel reached or that was refused, except a job that the item is past (see pastJobs).
+// reopenCanceledPhases puts back to work each gate, merge and build job of a canceled item that the cancel reached or that was refused, except a job that the item is past (see pastSteps).
 // The item replays its steps, and a child that stays canceled would fail it again.
 // A canceled phase stays as it is, because the item starts a new one.
 // A refusal names the run and the step. The children of earlier steps are already reopened when a later child refuses.
@@ -738,7 +739,7 @@ func (c *Client) reopenCanceledPhases(id string, opts ...dbos.RewindWorkflowOpti
 		return fmt.Errorf("read the steps of %s: %w", id, err)
 	}
 
-	past := pastJobs(steps)
+	past := pastSteps(steps)
 
 	for _, step := range steps {
 		if step.ChildWorkflowID == "" || past[step.StepID] {
