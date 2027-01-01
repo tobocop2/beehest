@@ -2,7 +2,6 @@ package host_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,13 +28,13 @@ func TestThereScript_EndsWithACauseWhenTheCurrentFolderCannotBeEntered(t *testin
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "sh", "-c", host.ThereScript+`chmod 000 . && there .beehest/drain`) //nolint:gosec // the script under test
+	cmd := exec.CommandContext(ctx, "sh", "-c", host.ThereScript+`chmod 000 . && there .beehest/drain`)
 	cmd.Dir = dir
 
 	out, err := cmd.CombinedOutput()
 
 	exit := &exec.ExitError{}
-	require.True(t, errors.As(err, &exit), "the script did not fail: %v %s", err, out)
+	require.ErrorAs(t, err, &exit, "the script did not fail: %s", out)
 	assert.Equal(t, 3, exit.ExitCode(), "the script did not end: %s", out)
 	assert.Contains(t, string(out), "nothing is known about a file in it")
 }
