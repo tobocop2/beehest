@@ -354,6 +354,52 @@ func TestRun_ANewRunOfTheItemWaitsForTheAgentOfTheCanceledRun(t *testing.T) {
 	}
 }
 
+func TestRun_ANewRunOfTheItemWaitsForALeftAgentOnlyUpToTheStopLimit(t *testing.T) {
+	t.Parallel()
+
+	const next = "item-12-r2"
+
+	input := itemMark().ItemInput
+	leftOpened := func(t *testing.T, limit time.Duration) (*harness, *Engine) {
+		t.Helper()
+
+		h := newHarness(t)
+		h.jobStop = limit
+		cancelAndStop(t, h, testItem)
+		engine := h.opened(t)
+		_, row := leaveAgent(t, engine.dir)
+		engine.procs.rows = []groupRow{row}
+
+		return h, engine
+	}
+
+	t.Run("the stop limit ends the wait", func(t *testing.T) {
+		t.Parallel()
+
+		limit := 300 * time.Millisecond
+		_, engine := leftOpened(t, limit)
+		began := time.Now()
+
+		require.NoError(t, engine.awaitOldAgent(t.Context(), input.Project, input.Item, next))
+
+		assert.GreaterOrEqual(t, time.Since(began), limit, "the new run waited for the agent")
+	})
+
+	t.Run("the end of the run ends the wait with no take", func(t *testing.T) {
+		t.Parallel()
+
+		h, engine := leftOpened(t, time.Minute)
+		takes := countOf(h.life.seen(), "claim")
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, _, err := engine.take(ctx, input, next)
+
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Equal(t, takes, countOf(h.life.seen(), "claim"))
+	})
+}
+
 func TestSweepCancels_AGiveBackThatAnotherHolderRefusesEnds(t *testing.T) {
 	t.Parallel()
 
