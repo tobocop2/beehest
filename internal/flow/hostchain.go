@@ -19,6 +19,9 @@ type HostRun struct {
 // reasonChainGoesOn is the reason of a stop that does nothing because the round starts its next pass, which uses the host.
 const reasonChainGoesOn = "the round goes on with its next pass, so the host stays up"
 
+// chainEndedLabel is the label of the host_teardown step that the engine records after a finish that failed (see stopRefusedHost).
+const chainEndedLabel = "chain-ended"
+
 // hostRun returns what this run did with the host, or nil when it asked for no host and started none.
 func (s *script) hostRun() *HostRun {
 	if !s.hostAsked && !s.hostStarted {
@@ -49,7 +52,7 @@ func (s *script) stopRefusedHost() error {
 
 	s.finishFailed = true
 
-	_, err := s.durable("host_teardown", "chain-ended", func(ctx context.Context, _ string) (stepResult, error) { return s.stopOrRefuse(ctx, s.refusedCluster) })
+	_, err := s.durable(kindHostTeardown, chainEndedLabel, func(ctx context.Context, _ string) (stepResult, error) { return s.stopOrRefuse(ctx, s.refusedCluster) })
 
 	return err
 }
