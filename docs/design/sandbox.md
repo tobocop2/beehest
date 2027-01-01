@@ -368,7 +368,7 @@ When a project turns the sandbox on and builds on this machine, the gate command
 The enforcer lets the command:
 
 - read the system folders, the work folder, the shared git directories of a linked work tree and the `sandbox_read` paths, and nothing else under the home folder;
-- write the work folder, its own temporary folder (the command gets it as `TMPDIR`) and the `gate_allow_write` paths;
+- write the work folder, its own temporary folder (the command gets it as `TMPDIR`, and `TMPPREFIX` points into it, so a here-document of zsh works) and the `gate_allow_write` paths;
 - connect to the `gate_network` domains through one local allow-list proxy.
 
 If the gate starts a tool that is installed under the home folder, such as a mise shim or a program in `~/go/bin`, list the folder of that tool in `sandbox_read`. For example, a gate whose `golangci-lint` is in `$HOME/go/bin` needs `sandbox_read = ["~/go/bin"]`.
