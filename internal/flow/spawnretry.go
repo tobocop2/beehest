@@ -88,11 +88,11 @@ func (s *script) liveRuns(refs []spawnedRun) ([]spawnedRun, error) {
 // of the rule.
 func (s *script) gatherRetried(name string, spawned []spawnedRun, rule gatherRule) (gathered, error) {
 	refs, restarts := s.lastAttempts(spawned)
-	step, run := name, workflowID(s.ctx)
+	step := name
 
 	for round := 1; ; round++ {
 		done, err := runStep(s.e, s.ctx, step, func(c context.Context) (gathered, error) {
-			return s.e.gatherAs(c, run, s.in, refs, rule)
+			return s.e.gather(c, s.in, refs, rule)
 		})
 		if err != nil || len(done.Retry) == 0 {
 			countAttempts(done.Outcomes, restarts)

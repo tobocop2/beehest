@@ -613,17 +613,22 @@ func (c *Client) replayClosed(id, queue string) error {
 		return fmt.Errorf("read the steps of %s: %w", id, err)
 	}
 
-	next := 0
-	for _, step := range steps {
-		next = max(next, step.StepID+1)
-	}
-
-	from, err := c.keepAgents(id, steps, releaseStart(steps, next))
+	from, err := c.keepAgents(id, steps, releaseStart(steps, stepsEnd(steps)))
 	if err != nil {
 		return err
 	}
 
 	return c.rewindOnQueue(id, queue, from)
+}
+
+// stepsEnd is the place after the last recorded step of a run.
+func stepsEnd(steps []dbos.StepInfo) int {
+	end := 0
+	for _, step := range steps {
+		end = max(end, step.StepID+1)
+	}
+
+	return end
 }
 
 // rewindOnQueue rewinds the run to the step from and puts it on queue. When queue is empty, the run goes back to the queue of its row, or to the internal queue of DBOS when the row holds none.

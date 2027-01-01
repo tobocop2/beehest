@@ -19,6 +19,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/proctest"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
@@ -110,14 +111,14 @@ func TestSandbox_ACommandOfAnEngineWithNoScopesGetsNoneAndStopsNone(t *testing.T
 
 func TestSandbox_AScopeThatDoesNotStopIsNamedAfterTheOutputAndKeepsTheCode(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	fakeSystemctl(t, "#!/bin/sh\necho 'Access denied' >&2\nexit 1\n")
-	enforcer := &recorder{code: 3}
+	fakeSystemdRun(t, false)
 
-	out, code := scopedBox(t, enforcer).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	out, code := scopedBox(t, starter{}).Run(t.Context(), "p", t.TempDir(), []string{"sh", "-c", "echo ran; exit 3"}, nil, 0)
 
 	_, after, _ := strings.Cut(out, "ran\n")
 
 	assert.Equal(t, 3, code)
-	assert.Contains(t, after, "\nbeehest: the systemd scope of the command did not stop, so a process of the command may still run: could not stop the systemd scope "+enforcer.cmd.Scope)
+	assert.Contains(t, after, "beehest: the systemd scope of the command did not stop, so a process of the command may still run: could not stop the systemd scope beehest-")
 }
 
 // starter is an enforcer that starts the command itself, in the scope of the command, as the Linux enforcers do.
@@ -149,8 +150,7 @@ func (starter) Run(ctx context.Context, _ sandbox.Plan, _ int, cmd sandbox.Comma
 }
 
 // lateSystemdRun passes the check of the run, which names no unit, and runs the command of a unit, unless the file "refuse" lies beside it. Then the unit does not start.
-const lateSystemdRun = `#!/bin/sh
-case "$*" in *--unit=*)
+const lateSystemdRun = `case "$*" in *--unit=*)
 	if [ -e "$(dirname "$0")/refuse" ]; then echo 'Failed to start transient scope unit: Connection timed out' >&2; exit 1; fi ;;
 esac
 while [ "$1" != -- ]; do shift; done
@@ -163,7 +163,7 @@ func fakeSystemdRun(t *testing.T, refuse bool) {
 	t.Helper()
 
 	dir := t.TempDir()
-	require.NoError(t, exectest.Write(filepath.Join(dir, "systemd-run"), lateSystemdRun))
+	require.NoError(t, exectest.Write(filepath.Join(dir, "systemd-run"), "#!/bin/sh\n"+proctest.StandingScopes(t, dir)+lateSystemdRun))
 
 	if refuse {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "refuse"), nil, 0o600))

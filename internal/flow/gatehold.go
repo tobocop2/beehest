@@ -223,6 +223,9 @@ var errGateLeft = errors.New("this run was canceled, held or started again befor
 // jobStopStepName is the recorded step that waits for the end of the earlier run of a canceled job before the run of the job reopens it. The name is in stored histories.
 const jobStopStepName = "gate:stop job"
 
+// jobOpenStepName is the recorded step that says whether a job that the store refused to reopen is open already on the build of the run.
+const jobOpenStepName = "gate:job open"
+
 // awaitHeld waits for the result of a job that the run of ctx queued and reopens the job on queue each time that the wait records it as canceled.
 // The job is the build job of a gate, a merge or a command job.
 func (e *Engine) awaitHeld(ctx dbos.Context, handle dbos.WorkflowHandle[ExclusiveOutput], queue string) (ExclusiveOutput, error) {
@@ -238,7 +241,7 @@ func (e *Engine) awaitHeld(ctx dbos.Context, handle dbos.WorkflowHandle[Exclusiv
 	}
 }
 
-// reopenJob waits for the end of the earlier run of the canceled job and puts the job back on queue, both in recorded steps of the run that waits for it.
+// reopenJob waits for the end of the earlier run of the canceled job and opens the job again on queue, both in recorded steps of the run that waits for it.
 func (e *Engine) reopenJob(ctx dbos.Context, job, queue string) error {
 	_, err := dbos.RunAsStep(ctx, func(step context.Context) (struct{}, error) { return struct{}{}, e.stopJob(step, job) }, dbos.WithStepName(jobStopStepName))
 	if err != nil {
@@ -249,14 +252,47 @@ func (e *Engine) reopenJob(ctx dbos.Context, job, queue string) error {
 		e.jobStopped(ctx)
 	}
 
-	return resumeJob(ctx, job, queue)
+	return e.rewindJob(ctx, job, queue)
 }
 
-// resumeJob puts the canceled job back on queue in a recorded step of the run of ctx. The store refuses the step of a run that no longer owns its row.
-func resumeJob(ctx dbos.Context, job, queue string) error {
-	_, err := dbos.ResumeWorkflow[ExclusiveOutput](ctx, job, dbos.WithResumeQueue(queue))
+// rewindJob opens the canceled job on queue and on the build of this engine, in a recorded step of the run of ctx. The job keeps each step that it recorded.
+func (e *Engine) rewindJob(ctx dbos.Context, job, queue string) error {
+	err := e.rewindAtEnd(ctx, job, queue)
+	if err == nil {
+		return nil
+	}
 
-	return failed("reopen the canceled job "+job, ownedGate(err))
+	// The store refuses this step too when the run lost its row, and that run ends with errGateLeft.
+	open, readErr := dbos.RunAsStep(ctx, func(context.Context) (bool, error) { return e.openHere(job), nil }, dbos.WithStepName(jobOpenStepName))
+	if readErr != nil {
+		return ownedGate(readErr)
+	}
+
+	if open {
+		return nil
+	}
+
+	return failed("reopen the canceled job "+job, err)
+}
+
+// rewindAtEnd rewinds the job after its last recorded step, onto queue and the build of this engine.
+func (e *Engine) rewindAtEnd(ctx dbos.Context, job, queue string) error {
+	steps, err := dbos.GetWorkflowSteps(e.ctx, job)
+	if err != nil {
+		return err //nolint:wrapcheck // rewindJob names the job
+	}
+
+	_, err = dbos.RewindWorkflow[ExclusiveOutput](ctx, job, dbos.WithRewindStartStep(uint(stepsEnd(steps))), dbos.WithRewindQueue(queue),
+		dbos.WithRewindApplicationVersion(e.version))
+
+	return err //nolint:wrapcheck // rewindJob names the job
+}
+
+// openHere reports whether the store holds the job as not canceled and on the build of this engine. A read that fails says no.
+func (e *Engine) openHere(job string) bool {
+	rows, err := e.store().List(dbos.WithFilterWorkflowIDs(job))
+
+	return err == nil && len(rows) == 1 && rows[0].ApplicationVersion == e.version && rows[0].Status != dbos.WorkflowStatusCancelled
 }
 
 // ownedGate turns the refusal of a step of a run that no longer owns its row into errGateLeft. It returns any other error as it is.

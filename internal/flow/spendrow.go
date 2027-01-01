@@ -66,13 +66,16 @@ func (e *Engine) bound(in PhaseInput) sql.NullFloat64 {
 }
 
 // settleSpend returns the output with the cost that the caps count. A run that reported dollars keeps them. A run that a timeout, a cancel, the context cap or a stop of the engine ended with no report counts at its bound. With no bound, the context cap and a stop of the engine leave the cost unknown. A partial cost (agent.Spend.Partial) is no report: the run counts at the higher of that cost and its bound, and keeps the cost when it has no bound.
-func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput) PhaseOutput {
+// reported is the dollars that the CLI wrote. A row that holds them keeps its session, so no count of the tokens replaces them.
+func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput, reported float64) PhaseOutput {
 	stopped := e.ctx.Err() != nil
 	unknowable := stopped || out.Outcome == agent.OutcomeContextCap
 	bound := e.bound(in)
+	// A stopped engine records no phase, so the row of the run is all that is left of it.
+	lost := stopped && reported == 0
 
-	if !cutShort(out, unknowable) || out.Partial && !bound.Valid {
-		return out
+	if !cutShort(out, unknowable) || out.Partial && out.Cost > 0 && !bound.Valid {
+		return asLost(out, lost && out.Estimated)
 	}
 
 	switch {
@@ -82,7 +85,12 @@ func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput) PhaseOutput {
 		out.Unknown = true
 	}
 
-	if stopped {
+	return asLost(out, lost)
+}
+
+// asLost empties the session of the output when lost is true. Its row in the ledger is then the row of a lost run, so the sums keep the mark of an estimate.
+func asLost(out PhaseOutput, lost bool) PhaseOutput {
+	if lost {
 		out.Session = ""
 	}
 
@@ -165,5 +173,10 @@ func (e *Engine) paid(ctx context.Context, in PhaseInput) func(session string) f
 
 // ledgerSpend turns a sum of the ledger into the spend of a cap check.
 func ledgerSpend(sum ledger.Sum) agent.Spend {
-	return agent.Spend{Cost: sum.Dollars, Estimated: sum.Estimated, Unknown: len(sum.Unpriced) > 0}
+	spent := agent.Spend{Cost: sum.Dollars, Estimated: sum.Rough > 0, Unknown: len(sum.Unpriced) > 0}
+	if spent.Estimated {
+		spent.Firm = sum.Dollars - sum.Rough
+	}
+
+	return spent
 }
