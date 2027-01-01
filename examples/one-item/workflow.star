@@ -60,7 +60,7 @@ def main(item):
     # The stop for the owner. The loop ends with no approval at the round limit, at a reject, or when its design step wants another design.
     if loop.exhausted or loop.design != None or loop.verdict != "approve":
         reason = "the round limit of %d" % ROUNDS if loop.exhausted else "its design step: %s" % loop.design.reason if loop.design != None else "the review"
-        open = "\n".join(["- %s: %s" % (f["path"], f["text"]) for f in loop.ledger if f["state"] == "open"])
+        open = "\n".join(["- %s: %s" % (f["path"], f["text"]) for f in loop.ledger if f["state"] == "open"]) or "No finding of a review: the gate or a check refused the last candidate."
         fail("REFUSE: pull request #%d of item %s stays a draft. The review loop stopped with no approval at %s. The open findings:\n%s\n%s" % (draft.number, item.id, reason, open, restart_steps(item)))
 
     pr_comment(name = "owner", key = "owner", text = "The gate, the checks and the review accepted commit %s. Review and merge this pull request." % loop.head)

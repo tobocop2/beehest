@@ -32,8 +32,8 @@ exec beehestreal check workflow one-item/workflow.star
 
 exec beehestreal item add local 1 --title 'Add a greeting' --body-file body.txt
 ! exec beehestreal run 1 local --workflow one-item/workflow.star
-stdout 'stays a draft\. The review loop stopped with no approval at the round limit of 3'
-stdout 'greeting\.txt: the greeting is wrong'
+stderr 'stays a draft\. The review loop stopped with no approval at the round limit of 3'
+stderr 'greeting\.txt: the greeting is wrong'
 
 exec beehestreal status
 stdout 'item-1-r1\tfailed'
