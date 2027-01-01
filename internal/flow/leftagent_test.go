@@ -189,6 +189,40 @@ func TestRun_AClaimThatIsLostDuringTheWaitForAnAgentEndsTheRunWithThatError(t *t
 	stopAgent(t, rig.pid)
 }
 
+// runnerStopped starts item 21, whose runner stops its agent with no cancel, and returns when the run waits for that agent after its step failed.
+func runnerStopped(t *testing.T, newOn func(*testing.T) *harness, set func(*harness)) (stuckRig, <-chan runOutcome) {
+	t.Helper()
+
+	rig := newStuckRig(t, newOn, set, "21")
+	hold := rig.h.agents.talk
+	rig.h.agents.talk = func(ctx context.Context, request AgentRequest) {
+		request.Stopped()
+		hold(ctx, request)
+	}
+
+	done := rig.start("21")
+	rig.agents(t, 1)
+
+	told := "the work of run item-21-r1 has ended, and the agent of item 21 in run item-21-r1 still runs"
+	waitOn(t, condition(func() bool { return strings.Contains(rig.shown.String(), told) || len(done) == 1 }))
+	require.Empty(t, done, "the run stays open while the agent runs")
+
+	return rig, done
+}
+
+// leftByRunner leaves an agent step that failed at the stop limit after its runner stopped the agent. Its run is open and waits for the agent.
+func leftByRunner(t *testing.T, newOn func(*testing.T) *harness) leftWork {
+	t.Helper()
+
+	pid := startSleeper(t)
+	rig, _ := runnerStopped(t, newOn, func(h *harness) {
+		h.agents.pid = pid
+		h.jobStop = 100 * time.Millisecond
+	})
+
+	return leftWork{h: rig.h, engine: rig.engine, free: rig.free["21"]}
+}
+
 // The runner stops its agent at a limit or a cap with no cancel. The stop limit starts there, and the item of the failed step stays until the agent ends.
 func TestPhase_AnAgentThatItsRunnerStoppedFailsTheStepAtTheStopLimitAndKeepsTheItem(t *testing.T) {
 	t.Parallel()
@@ -197,19 +231,7 @@ func TestPhase_AnAgentThatItsRunnerStoppedFailsTheStepAtTheStopLimitAndKeepsTheI
 		t.Run(store, func(t *testing.T) {
 			t.Parallel()
 
-			rig := newStuckRig(t, open, func(*harness) {}, "21")
-			hold := rig.h.agents.talk
-			rig.h.agents.talk = func(ctx context.Context, request AgentRequest) {
-				request.Stopped()
-				hold(ctx, request)
-			}
-
-			done := rig.start("21")
-			rig.agents(t, 1)
-
-			told := "the work of run item-21-r1 has ended, and the agent of item 21 in run item-21-r1 still runs"
-			waitOn(t, condition(func() bool { return strings.Contains(rig.shown.String(), told) || len(done) == 1 }))
-			require.Empty(t, done, "the run stays open while the agent runs")
+			rig, done := runnerStopped(t, open, func(*harness) {})
 			assert.Contains(t, rig.shown.String(), "the agent of item 21 in run item-21-r1 was told to stop and still runs")
 			assert.Empty(t, rig.h.life.releasedBy())
 
