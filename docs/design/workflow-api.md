@@ -347,7 +347,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `preflight` | `head` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `preflight` | `id` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `preflight` | `name` | unchanged | 3: `examples/queue/workflow.star`, `examples/remediation/workflow.star` and 1 more |
-| `preflight` | `stacked_on` | #2105: new, the branch of the open parent of a stacked pull request, which the pull request may target too | 1: `internal/workflow/lib/review_fix.star` |
+| `preflight` | `stacked_on` | #2105: new, the branch of the open parent of a stacked pull request, which the pull request may target too | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `progress` | `-` | #589: new, reads what each child run published under a key, and does not wait | 1: `examples/planner/workflow.star` |
 | `progress` | `key` | #589: new | 1: `examples/planner/workflow.star` |
 | `progress` | `name` | #589: new | 1: `examples/planner/workflow.star` |
