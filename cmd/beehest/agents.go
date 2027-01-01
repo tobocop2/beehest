@@ -802,9 +802,9 @@ type sessionTap struct {
 	mu      sync.Mutex
 	session string
 	// model is the model that the CLI named at the start of the run.
-	model string
-	text    string
-	skills  []agent.Call
+	model  string
+	text   string
+	skills []agent.Call
 	// succeeded holds the ids of the calls whose result reported no error.
 	succeeded map[string]bool
 	// denials are the tool calls that the permission check of the CLI refused, from the result line.
