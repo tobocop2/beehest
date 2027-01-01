@@ -414,6 +414,7 @@ func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec,
 	}
 
 	spend = a.countAnswers(spec, tap, modelName, spend, started)
+	spend.Partial = spend.Partial || tap.cut()
 	result.Spend = stopMarks(spend, result.Closing, tap.reported())
 
 	return result
@@ -809,7 +810,9 @@ type sessionTap struct {
 	// denials are the tool calls that the permission check of the CLI refused, from the result line.
 	denials []agent.Denial
 	// ended is true after the line that ends the run.
-	ended  bool
+	ended bool
+	// open is true while a turn that started after that line has no result line of its own.
+	open   bool
 	stop   agent.Stop
 	failed string
 	// first is the last message at the first result line.
@@ -939,6 +942,9 @@ func (t *sessionTap) addEnd(seen agent.Seen) {
 		t.ended, t.first = true, t.text
 	}
 
+	// The CLI names its model on the line that starts each turn.
+	t.open = !seen.Result && (t.open || t.ended && seen.Model != "")
+
 	for _, denial := range seen.Denials {
 		denial.Target = t.clean(denial.Target)
 		t.denials = append(t.denials, denial)
@@ -1030,6 +1036,14 @@ func (t *sessionTap) ending() (session, named string, ended bool) {
 	defer t.mu.Unlock()
 
 	return t.session, t.model, t.ended
+}
+
+// cut says whether a later turn of the run ended with no result line, so the cost of the earlier result lines is only a part.
+func (t *sessionTap) cut() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.open
 }
 
 // reported says whether a result line of the run gave its cost.
