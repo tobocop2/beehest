@@ -124,8 +124,9 @@ func deviceRows() map[string]slotRow {
 
 // cgroupRows are the rows of the unit of a holder, read from its cgroup file.
 func cgroupRows() map[string]slotRow {
+	// The planned entry shows no descriptor, so the holder is named only with the time of its take in the lock file.
 	holder := func(cgroup string) slotRow {
-		return slotRow{locks: flockOne, cgroups: map[int]string{4242: cgroup}, wantPID: 4242}
+		return slotRow{locks: flockOne, took: "500.00\n", cgroups: map[int]string{4242: cgroup}, wantPID: 4242}
 	}
 
 	job := holder("0::/user.slice/user-1000.slice/user@1000.service/app.slice/beehest-rvprobe1.service\n")
