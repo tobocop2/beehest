@@ -26,7 +26,7 @@ func boxedShell(codes map[string]int) gate.Shell {
 func TestPrinted_ARedLocalGateKeepsWhatItsFailedStepsPrintedAndNoLineOfBeehest(t *testing.T) {
 	t.Parallel()
 
-	list := model.Project{Name: "demo", GateSteps: []model.GateSpec{{Name: "lint", Command: "make lint"}, {Name: "unit", Command: "make unit"}}}
+	list := model.Project{Name: "demo", BuildHost: "local", GateSteps: []model.GateSpec{{Name: "lint", Command: "make lint"}, {Name: "unit", Command: "make unit"}}}
 
 	for name, tc := range map[string]struct {
 		project model.Project

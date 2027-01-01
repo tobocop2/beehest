@@ -118,7 +118,7 @@ type GateResult struct {
 	Passed bool   `json:"passed"`
 	Report string `json:"report"`
 	// Printed is the end of what the commands of a gate that did not pass printed, with no line that beehest adds. The failure is built from it.
-	Printed string `json:"printed,omitempty"`
+	Printed string     `json:"printed,omitempty"`
 	Head    string     `json:"head"`
 	Tree    string     `json:"tree"`
 	Steps   []GateStep `json:"steps"`
