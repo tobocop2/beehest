@@ -80,6 +80,9 @@ type notMade string
 
 func (n notMade) Error() string { return string(n) }
 
+// Is makes the report print the line as the skip of a check that cannot be made.
+func (notMade) Is(target error) bool { return target == readiness.ErrUnsupported }
+
 // checksOfARunOnly names what the start of a run checks and doctor does not.
 const checksOfARunOnly notMade = "doctor does not check the item or the workflow file, does not take the lock of an engine, and does not read what the database holds. A run checks these."
 
@@ -133,10 +136,7 @@ func runDoctor(ctx context.Context, stdout io.Writer, env map[string]string, doc
 func report(stdout io.Writer, item check) bool {
 	err := item.run()
 
-	var (
-		known   warning
-		skipped notMade
-	)
+	var known warning
 
 	// A failed write to stdout has no recovery.
 	switch {
@@ -144,7 +144,7 @@ func report(stdout io.Writer, item check) bool {
 		_, _ = fmt.Fprintf(stdout, "ok   %s\n", item.name)
 	case errors.As(err, &known):
 		_, _ = fmt.Fprintf(stdout, "WARN %s\n     %s\n", item.name, known)
-	case errors.As(err, &skipped), errors.Is(err, readiness.ErrUnsupported):
+	case errors.Is(err, readiness.ErrUnsupported):
 		_, _ = fmt.Fprintf(stdout, "skip %s\n     %s\n", item.name, err)
 	default:
 		_, _ = fmt.Fprintf(stdout, "FAIL %s\n     fix: %s\n", item.name, strings.TrimSpace(err.Error()))
@@ -175,6 +175,13 @@ func doctorChecks(ctx context.Context, env map[string]string, doctor Doctor, reg
 		checks = append(checks, check{"tokens and forge abilities", func() error { return doctor.Writers(ctx, cfg, env) }})
 	}
 
+	return append(checks, lastChecks(ctx, doctor, cfg)...)
+}
+
+// lastChecks returns the readiness checks of the projects and the line that names what only a run checks.
+func lastChecks(ctx context.Context, doctor Doctor, cfg config.Config) []check {
+	var checks []check
+
 	for _, finding := range doctor.Readiness(ctx, cfg) {
 		checks = append(checks, check{finding.Name, func() error { return finding.Err }})
 	}
@@ -200,13 +207,7 @@ func stateChecks(ctx context.Context, env map[string]string) []check {
 
 	checks := []check{
 		{"database address", func() error { return badAddress }},
-		{"state folder", func() error {
-			if badState != nil {
-				return badState
-			}
-
-			return config.CheckStateDir(state)
-		}},
+		{"state folder", func() error { return checkStateMode(state, badState) }},
 	}
 
 	if badState != nil {
@@ -219,11 +220,25 @@ func stateChecks(ctx context.Context, env map[string]string) []check {
 		return checks
 	}
 
-	return append(checks, check{"database", func() error {
+	return append(checks, databaseCheck(ctx, database, state))
+}
+
+// checkStateMode refuses a state folder that has no path, or whose mode or owner a run refuses.
+func checkStateMode(state string, noPath error) error {
+	if noPath != nil {
+		return noPath
+	}
+
+	return config.CheckStateDir(state)
+}
+
+// databaseCheck returns the check of the database. It closes the connections that it opens.
+func databaseCheck(ctx context.Context, database config.Database, state string) check {
+	return check{"database", func() error {
 		defer closeDatabase(database)
 
 		return flow.CheckDatabase(ctx, database, state)
-	}})
+	}}
 }
 
 // scopeChecks returns one warning when agents.reap_leftovers is on and no systemd user scope starts, and nothing otherwise: a system with no such scope has no line to print.

@@ -21,12 +21,14 @@ import (
 func runRefusal(t *testing.T, m machine, env map[string]string) string {
 	t.Helper()
 
-	var stdout, stderr bytes.Buffer
+	rig := newRig(t)
+	rig.dir, rig.env = m.config, env
 
-	code := cli.Execute(t.Context(), []string{"run", "item", "p", "--config", m.config}, cli.BuildInfo{Registry: registry(), Version: "x"}, env, &stdout, &stderr)
-	require.Equal(t, 1, code, stderr.String())
+	code, _, stderr := rig.execute(t.Context(), "run", "item", "p")
+	require.Equal(t, 1, code, stderr)
+	require.Zero(t, rig.engines, "the start ends before the engine")
 
-	return stderr.String()
+	return stderr
 }
 
 // A state folder inside a source that other users can read has two faults. A run stops at the first one it checks, and doctor names that one first.

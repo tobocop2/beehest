@@ -53,7 +53,7 @@ func TestCheckLogFile_PassesAndChangesNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, before.ModTime(), after.ModTime())
 	assert.Equal(t, before.Mode(), after.Mode())
-	text, err := os.ReadFile(log)
+	text, err := os.ReadFile(log) //nolint:gosec // a file of the test
 	require.NoError(t, err)
 	assert.Equal(t, "kept\n", string(text))
 
@@ -68,18 +68,23 @@ func TestCheckLogFile_RefusesWhatARunCannotOpen(t *testing.T) {
 
 	for name, prepare := range map[string]func(t *testing.T, state string){
 		"a file with no write right": func(t *testing.T, state string) {
+			t.Helper()
 			require.NoError(t, os.WriteFile(filepath.Join(state, logFileName), nil, 0o400))
 		},
 		"a folder": func(t *testing.T, state string) {
+			t.Helper()
 			require.NoError(t, os.Mkdir(filepath.Join(state, logFileName), 0o700))
 		},
 		"a pipe with no reader": func(t *testing.T, state string) {
+			t.Helper()
 			require.NoError(t, syscall.Mkfifo(filepath.Join(state, logFileName), 0o600))
 		},
 		"a link into a folder that is not there": func(t *testing.T, state string) {
+			t.Helper()
 			require.NoError(t, os.Symlink(filepath.Join("none", "flow.log"), filepath.Join(state, logFileName)))
 		},
 		"no file in a folder with no write right": func(t *testing.T, state string) {
+			t.Helper()
 			require.NoError(t, exectest.ChmodFolder(state, 0o500))
 			t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(state, 0o700)) })
 		},
@@ -132,18 +137,23 @@ func TestCheckDatabase_RefusesTheNamesThatARunRefusesAndMakesNoFile(t *testing.T
 		want    string
 	}{
 		"a workflow file with no write right": {func(t *testing.T, state string) {
+			t.Helper()
 			require.NoError(t, os.WriteFile(filepath.Join(state, databaseFile), nil, 0o400))
 		}, "cannot open dbos.db: "},
 		"a folder at the workflow file": {func(t *testing.T, state string) {
+			t.Helper()
 			require.NoError(t, os.Mkdir(filepath.Join(state, databaseFile), 0o700))
 		}, "cannot open dbos.db: "},
 		"a folder at the ledger": {func(t *testing.T, state string) {
+			t.Helper()
 			require.NoError(t, os.Mkdir(filepath.Join(state, "ledger.db"), 0o700))
 		}, "ledger.db is a folder. Move ledger.db"},
 		"a link at the inbox": {func(t *testing.T, state string) {
+			t.Helper()
 			require.NoError(t, os.Symlink("gone", filepath.Join(state, "inbox.db")))
 		}, "inbox.db is a symbolic link. Remove the link"},
 		"a link beside the local store": {func(t *testing.T, state string) {
+			t.Helper()
 			require.NoError(t, os.Symlink("gone", filepath.Join(state, "local.db-wal")))
 		}, "local.db-wal is a symbolic link. Remove the link"},
 	} {

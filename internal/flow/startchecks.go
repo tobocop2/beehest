@@ -83,7 +83,7 @@ func checkCanMakeLog(path string) error {
 // CheckDatabase refuses a database that the start of a run cannot use, as far as a check that changes nothing can see.
 // On Postgres it asks the server, with the words of a run. It takes no lock and makes no table.
 // On SQLite it reads the names of the database files in the state folder state, and opens the workflow file for a write without writing to it.
-// The caller closes the pool of the database.
+// Call it from a process that holds no SQLite database open: the close of the file drops the POSIX locks of the process. The caller closes the pool of the database.
 func CheckDatabase(ctx context.Context, database config.Database, state string) error {
 	if database.Postgres() {
 		ctx, cancel := context.WithTimeout(ctx, databaseCheckLimit)

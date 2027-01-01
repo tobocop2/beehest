@@ -220,13 +220,13 @@ func linkAt(name string) error {
 	return fmt.Errorf("%s is a symbolic link. Remove the link, or point the state folder at a folder that holds the file itself", name)
 }
 
-// companions are the endings of the names of a database file and of the files that SQLite keeps beside it.
-var companions = [...]string{"", "-wal", "-shm"}
+// companions returns the endings of the names of a database file and of the files that SQLite keeps beside it.
+func companions() []string { return []string{"", "-wal", "-shm"} }
 
 // CheckSQLiteFile refuses what OpenSQLite refuses by the names in dir: a folder at the path of the file, and a symbolic link at the file or beside it.
 // It opens no file and writes nothing, so it says nothing about what the file holds. A file that is not there passes.
 func CheckSQLiteFile(dir, name string) error {
-	for _, suffix := range companions {
+	for _, suffix := range companions() {
 		info, err := os.Lstat(filepath.Join(dir, name+suffix))
 
 		switch {
@@ -281,7 +281,7 @@ func linkOnce(root *os.Root, private, name string) error {
 
 // secureEach refuses a symbolic link at the file or at its -wal or -shm file, and sets mode 0600 on each. A file that is missing is skipped.
 func secureEach(root *os.Root, name string) error {
-	for _, suffix := range companions {
+	for _, suffix := range companions() {
 		info, err := root.Lstat(name + suffix)
 
 		switch {
