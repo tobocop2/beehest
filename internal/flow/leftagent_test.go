@@ -181,9 +181,29 @@ func TestRun_AClaimThatIsLostDuringTheWaitForAnAgentEndsTheRunWithThatError(t *t
 	require.True(t, found)
 
 	rig.engine.holds.fail(holder, "the tracker says so")
-	stopAgent(t, rig.pid)
 
 	require.ErrorIs(t, receive(t, rig.done).err, errClaimLost)
+	assert.Empty(t, rig.h.life.releasedBy())
+	assert.True(t, alive(rig.pid), "the run does not wait for the agent without its claim")
+	stopAgent(t, rig.pid)
+}
+
+func TestRun_AnEndedRunWithoutItsClaimWaitsForNoAgent(t *testing.T) {
+	t.Parallel()
+
+	engine := newHarness(t).engine(t)
+	pid, row := leaveAgent(t, engine.dir)
+
+	engine.procs.mu.Lock()
+	engine.procs.rows = []groupRow{row}
+	engine.procs.mu.Unlock()
+
+	waited := make(chan bool, 1)
+
+	go func() { waited <- engine.awaitLeftAgent(t.Context(), itemMark().attempt(testRun)) }()
+
+	assert.False(t, receive(t, waited))
+	stopAgent(t, pid)
 }
 
 // The runner stops its agent at a limit or a cap with no cancel. The stop limit starts there, and the item of the failed step stays until the agent ends.

@@ -105,16 +105,6 @@ func (h *holds) dropOwn(a *attempt) {
 	h.release(a)
 }
 
-// stopAgents ends the context of the claim of an attempt, so its agents stop. The claim stays and the tick still renews it.
-func (h *holds) stopAgents(a *attempt) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if row, found := h.rows[a]; found {
-		row.cancel()
-	}
-}
-
 // release stops the timer of a claim, ends its context and forgets it. The caller holds the lock.
 func (h *holds) release(a *attempt) {
 	if row, found := h.rows[a]; found {
