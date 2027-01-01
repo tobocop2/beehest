@@ -346,7 +346,9 @@ func TestSandbox_RunGivesACommandWithNoEnvironmentTheShortListAndItsOwnTemporary
 	assert.NotContains(t, rec.cmd.Env, "SSH_AUTH_SOCK=/sock")
 	assert.Contains(t, rec.cmd.Env, "DEVELOPER_DIR=/dev")
 	assert.NotContains(t, strings.Join(rec.cmd.Env, "\n"), "GIT_CONFIG", "a gate keeps the git config of the owner")
-	assert.True(t, slices.ContainsFunc(rec.cmd.Env, func(pair string) bool { return strings.HasPrefix(pair, "TMPDIR=") }), "the command gets a TMPDIR of its own")
+	at := slices.IndexFunc(rec.cmd.Env, func(pair string) bool { return strings.HasPrefix(pair, "TMPDIR=") })
+	require.GreaterOrEqual(t, at, 0, "the command gets a TMPDIR of its own")
+	assert.Contains(t, rec.cmd.Env, "TMPPREFIX="+strings.TrimPrefix(rec.cmd.Env[at], "TMPDIR=")+"/zsh", "zsh keeps its files in that folder too")
 
 	_, code = box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, []string{"ONLY=1"}, 0)
 	require.Zero(t, code)
@@ -676,7 +678,7 @@ func TestSandbox_AGateGetsTheVariablesThatItsProjectNamesAndTheFirstLineNamesThe
 			assert.NotContains(t, strings.Join(rec.cmd.Env, "\n"), "OTHER")
 
 			line, _, _ := strings.Cut(out, "\n")
-			assert.Contains(t, line, `variables: ["EMPTY" "JAVA_HOME" "LANG" "TMPDIR"], gate_env variables that beehest does not have: ["ABSENT"]`)
+			assert.Contains(t, line, `variables: ["EMPTY" "JAVA_HOME" "LANG" "TMPDIR" "TMPPREFIX"], gate_env variables that beehest does not have: ["ABSENT"]`)
 			assert.NotContains(t, out, "/opt/a=b")
 			assert.NotContains(t, out, "OTHER")
 			assert.Equal(t, []string{"JAVA_HOME", "EMPTY", "ABSENT", "LANG", "ABSENT"}, project.GateEnv, "the project keeps its list")
@@ -717,7 +719,7 @@ func TestSandbox_AGateThatFailsOrReachesItsLimitNamesItsVariablesAfterTheOutputA
 
 			require.Equal(t, tc.code, code)
 			assert.Equal(t, tc.want, strings.Contains(out, note), out)
-			assert.Equal(t, tc.want, strings.Contains(out, "\n"+note+`["LANG" "TMPDIR"]. If it needs another variable of beehest, add the name to gate_env in the project file.`+"\n"), out)
+			assert.Equal(t, tc.want, strings.Contains(out, "\n"+note+`["LANG" "TMPDIR" "TMPPREFIX"]. If it needs another variable of beehest, add the name to gate_env in the project file.`+"\n"), out)
 			assert.NotContains(t, out, "secret-value")
 		})
 	}

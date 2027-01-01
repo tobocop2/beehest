@@ -39,6 +39,36 @@ func TestStatus_AWaitingRunShowsItsItemItsProjectAndTheTimeLeft(t *testing.T) {
 		"answer by 2026-11-03T12:00:00Z, 1h30m left\titem 12 of p\n\nno engine runs\n", stdout)
 }
 
+func TestStatus_ShowsTheCodeOfEachChoice(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		via  int
+		want string
+	}{
+		"a_wait_that_the_command_answers": {want: "; choices 1-kfmt yes | 2-kfmt no, not yet\t"},
+		// A comment holds the text of a choice, so a wait with via shows no code.
+		"a_wait_that_comments_answer": {via: 7, want: "; choices yes, no, not yet\t"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			run := waitingRun()
+			run.Asked.Choices, run.Asked.Codes, run.Asked.Via = []string{"yes", "no, not yet"}, []string{"1-kfmt", "2-kfmt"}, test.via
+
+			rig := newRig(t)
+			rig.steering.infos = []flow.RunInfo{run}
+
+			code, stdout, stderr := rig.execute(t.Context(), "status")
+			require.Equal(t, 0, code, stderr)
+			assert.Contains(t, stdout, test.want)
+
+			_, stdout, _ = rig.execute(t.Context(), "status", "--json")
+			assert.Contains(t, stdout, `"codes":["1-kfmt","2-kfmt"]`)
+		})
+	}
+}
+
 func TestStatus_AWaitWithASchemaShowsTheSchemaInTextAndJSON(t *testing.T) {
 	t.Parallel()
 
