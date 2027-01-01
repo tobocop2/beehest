@@ -66,13 +66,22 @@ func TestDefaultSlot_AHostJobWithNoClassWaitsAtTheCountOfTheDefaultClass(t *test
 func TestDefaultSlot_ABuildWithNoSlotClassesLeavesAHostJobWithNoClassUnlimited(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t)
+	for name, call := range map[string]string{
+		"one try":             "command(name = \"job\", run = [\"x\"], host = \"build\")\n",
+		"a call with retries": "command(name = \"job\", run = [\"x\"], host = \"build\", retries = 1)\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := walkBody(t, h, "command(name = \"job\", run = [\"x\"], host = \"build\")\n")
+			h := newHarness(t)
 
-	require.NoError(t, err)
-	require.Len(t, h.commands.requests, 1)
-	assert.Empty(t, h.commands.requests[0].SlotClass)
+			_, err := walkBody(t, h, call)
+
+			require.NoError(t, err)
+			require.Len(t, h.commands.requests, 1)
+			assert.Empty(t, h.commands.requests[0].SlotClass)
+		})
+	}
 }
 
 func TestDefaultSlot_AHostJobWithRetriesTakesNoClass(t *testing.T) {
