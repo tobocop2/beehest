@@ -262,7 +262,7 @@ func (c *Client) startPlan(last run, found bool, in ItemInput, resumed bool) (at
 
 	plan, err := planOf(last, found, in, c.version, resumed)
 	if err != nil {
-		return plan, err
+		return plan, c.replacedFailure(err, last, in.Item)
 	}
 
 	plan, err = c.passPlan(in.Item, plan)
