@@ -89,6 +89,11 @@ func (a adapters) guard(projects map[string]config.Project) gitexec.Guard {
 
 // started returns the table that an engine starts with: the writer credentials are read, and the developer folder is found and checked.
 func (a adapters) started(ctx context.Context, cfg config.Config, opts flow.Options) (adapters, error) {
+	// The version is read first, because the start of the writers calls gh.
+	if err := requireGhOfProjects(ctx, cfg); err != nil {
+		return a, flow.StartFailure(ctx, err)
+	}
+
 	if err := a.writers.start(ctx, cfg, opts); err != nil {
 		return a, flow.StartFailure(ctx, err)
 	}
@@ -262,6 +267,36 @@ func beadsRegistration(bd proc.Runner) registration {
 // githubRegistration is what the GitHub tracker and the GitHub forge share: the repo key, and the program that the adapter names.
 func githubRegistration(tool string) registration {
 	return registration{Entry: config.Entry{Keys: []string{repoKey}, Tools: []string{tool}, Accounts: "github"}}
+}
+
+// requireGh refuses a gh of this machine that is too old for beehest.
+func requireGh(ctx context.Context) error {
+	runner := proc.NewExecRunner(forgegithub.Tool, "")
+	runner.Timeout = startLimit
+
+	return forgegithub.RequireGh(ctx, runner)
+}
+
+// requireGhOfProjects refuses a start over a gh that is too old for a project that needs it. A later call of that gh fails with a text about something else.
+// As doctor does, it reads the version only of a gh that is there: a missing one fails the first call that needs it, and stops no other project.
+func requireGhOfProjects(ctx context.Context, cfg config.Config) error {
+	if _, err := proc.LookPath(forgegithub.Tool, ""); err != nil {
+		return nil
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(cfg.Projects)) {
+		if !slices.Contains(cfg.Projects[name].Tools, forgegithub.Tool) {
+			continue
+		}
+
+		if err := requireGh(ctx); err != nil {
+			return fmt.Errorf("project %s: %w", name, err)
+		}
+
+		return nil
+	}
+
+	return nil
 }
 
 // repoKey is the project key that the GitHub tracker and the GitHub forge require.

@@ -162,18 +162,23 @@ The checks are a table of a name and a function that returns an error, the fix, 
 - `bd` when a project names beads for the tracker or the claims,
 - `gh` when a project names GitHub for the tracker or the forge.
 
+`bd` has a version check, and so has `gh`: `gh` must be 2.94.0 or newer, the first release with every command and flag that beehest uses. A run reads the version of a `gh` on the path at its start too, and refuses an older one there.
+
+The line `state folder` reads the state folder as a run does: its mode, its owner, and that it lies outside every source folder. It writes nothing. A folder that is not there passes, because a run makes it.
+
 The checks run in this order:
 
 1. The config folder loads.
-2. The temporary folder (`TMPDIR`, else `/tmp`) lies outside the `source` folder of every project. The check adds one line and stops no other check.
-3. `git`, `bd` and `gh` are on the path and start. The check runs each one with `--version`, for at most 10 seconds. That call needs no network and no login. The check sets `DO_NOT_TRACK=1`, so `gh` and `bd` write no file in that call. On macOS, the `git` of Apple can write its own cache in the temporary folder of the user. A program that does not start is a `FAIL` with its full path and the first line of its error.
-4. The bd version is new enough. This check runs only when `bd` starts. A version error with no text is still a failure. This check can write the config file of `bd`.
-5. On Linux with `agents.reap_leftovers` true, a systemd user scope starts. If none starts, one `WARN` line names the missing session, its effect on the steps and the cause. The exit code does not change. If one starts, the check prints nothing.
-6. For each Claude runner with a `config_dir`:
+2. A run takes the state folder.
+3. The temporary folder (`TMPDIR`, else `/tmp`) lies outside the `source` folder of every project. The check adds one line and stops no other check.
+4. `git`, `bd` and `gh` are on the path and start. The check runs each one with `--version`, for at most 10 seconds. That call needs no network and no login. The check sets `DO_NOT_TRACK=1`, so `gh` and `bd` write no file in that call. On macOS, the `git` of Apple can write its own cache in the temporary folder of the user. A program that does not start is a `FAIL` with its full path and the first line of its error.
+5. The versions of `bd` and `gh` are new enough. Each check runs only when its program starts. A version error with no text is still a failure. The check of `bd` can write the config file of `bd`.
+6. On Linux with `agents.reap_leftovers` true, a systemd user scope starts. If none starts, one `WARN` line names the missing session, its effect on the steps and the cause. The exit code does not change. If one starts, the check prints nothing.
+7. For each Claude runner with a `config_dir`:
    - the folder exists,
    - the usage read shows plan limits (a runner with no login fails with the login command),
    - its token is readable, when it has a Keychain entry.
-7. The [readiness checks](#readiness) of each project. A program check runs for each host that the project declares.
+8. The [readiness checks](#readiness) of each project. A program check runs for each host that the project declares.
 
 A login that is at or over a limit now gets a `WARN` line that names the window, the use, the limit and the time of the reset. The exit code does not change. A runner with no `config_dir` gets the line `usage limits of <name>`, which also warns when its usage cannot be read. A runner with a counted window gets the same line, which says that the doctor cannot read its usage.
 
@@ -183,7 +188,7 @@ The doctor command lives in `cli`. `cli` does not import a backend. `BuildInfo.D
 
 - the Keychain reader, which runs `security` and never returns the token. A call of `security` stops after 10 seconds.
 - the start of a program, with `--version`,
-- the bd version check of the beads adapter,
+- the bd version check of the beads adapter and the gh version check of the GitHub adapters,
 - the readiness checks,
 - the start of a test scope.
 

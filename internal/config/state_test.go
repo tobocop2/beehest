@@ -209,3 +209,26 @@ func TestTempInsideSource_NamesTMPDIRAndTheFix(t *testing.T) {
 	require.ErrorIs(t, err, config.ErrRefused)
 	require.EqualError(t, err, "the temporary folder /a/tmp is inside the source folder /a of project alpha. Set TMPDIR to a folder outside the source folder.")
 }
+
+func TestCheckStateDir_RefusesWhatEnsureStateDirRefusesAndWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+	missing := filepath.Join(home, "missing")
+	require.NoError(t, config.CheckStateDir(missing))
+	require.NoDirExists(t, missing)
+
+	open := filepath.Join(home, "open")
+	require.NoError(t, os.Mkdir(open, 0o700))
+	require.NoError(t, config.CheckStateDir(open))
+	require.NoError(t, os.Chmod(open, 0o750)) //nolint:gosec // the test makes the folder that is refused
+
+	file := filepath.Join(home, "file")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+
+	for _, dir := range []string{open, file, filepath.Join(file, "below")} {
+		checked := config.CheckStateDir(dir)
+		require.ErrorIs(t, checked, config.ErrRefused, dir)
+		require.EqualError(t, config.EnsureStateDir(dir), checked.Error(), dir)
+	}
+}

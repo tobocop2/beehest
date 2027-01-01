@@ -45,20 +45,37 @@ func EnsureStateDir(dir string) error {
 	return ensureStateDir(dir, os.Getuid())
 }
 
+// CheckStateDir refuses the state folder that EnsureStateDir refuses for what is there, and writes nothing. A folder that is not there passes, because a run makes it.
+func CheckStateDir(dir string) error {
+	_, err := lookAtStateDir(dir, os.Getuid())
+
+	return err
+}
+
 func ensureStateDir(dir string, uid int) error {
+	missing, err := lookAtStateDir(dir, uid)
+	if !missing {
+		return err
+	}
+
+	if err = os.MkdirAll(dir, stateDirMode); err != nil {
+		return refuse("cannot create the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar)
+	}
+
+	return nil
+}
+
+// lookAtStateDir says whether the state folder is missing, or why what is there cannot be the state folder.
+func lookAtStateDir(dir string, uid int) (missing bool, err error) {
 	info, err := os.Stat(dir)
 
 	switch {
 	case err == nil:
-		return checkStateDir(dir, info, uid)
+		return false, checkStateDir(dir, info, uid)
 	case errors.Is(err, fs.ErrNotExist):
-		if err = os.MkdirAll(dir, stateDirMode); err != nil {
-			return refuse("cannot create the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar)
-		}
-
-		return nil
+		return true, nil
 	default:
-		return refuse("cannot read the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar)
+		return false, refuse("cannot read the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar)
 	}
 }
 
