@@ -30,6 +30,8 @@ type cancelMark struct {
 	ItemInput
 
 	Owner string `json:"owner,omitempty"`
+	// Held is true when the give-back waited for an agent of the run. Its claim then goes back also after a newer run of the item started.
+	Held bool `json:"held,omitempty"`
 }
 
 // attempt returns the attempt that the give-back of the mark releases: the run of the mark with the token of the mark.
@@ -224,7 +226,9 @@ func (e *Engine) sweepOne(ctx context.Context, a *attempt, atStart bool) {
 	switch {
 	case err != nil:
 		e.logger.WarnContext(ctx, "cannot read a canceled run", "run", a.id, "error", err)
-	case state.superseded || (!state.canceled && (atStart || !state.open)):
+	case state.canceled && state.marked && e.keptForAgent(ctx, a, atStart):
+		// The mark stays, so the next tick looks again.
+	case (state.superseded && !state.held) || (!state.canceled && (atStart || !state.open)):
 		e.warnOn(underOwners(e.dir, func() error { return removeOwnedMark(viewOf(dbos.WithoutCancel(e.ctx), e.dir), a.id, a.owner) }), a.id)
 	case !state.canceled:
 		// beehest cancel sets the mark before it cancels the run, so the cancel may still come.
@@ -238,6 +242,20 @@ func (e *Engine) sweepOne(ctx context.Context, a *attempt, atStart bool) {
 
 		e.giveBack(ctx, a)
 	}
+}
+
+// keptForAgent reports whether an agent keeps the run of a mark from its give-back. It says so at a start, and when a tick sees it for the first time.
+func (e *Engine) keptForAgent(ctx context.Context, a *attempt, atStart bool) bool {
+	agent, first := e.heldForAgent(ctx, a)
+	if agent == nil {
+		return false
+	}
+
+	if atStart || first {
+		e.sayHeld(ctx, a, agent)
+	}
+
+	return true
 }
 
 // attemptOf returns the attempt number in a run id. ok is false when the id has none.
@@ -259,6 +277,7 @@ func (e *Engine) markState(a *attempt) (state markRun, err error) {
 	for _, row := range rows {
 		state.canceled = state.canceled || (row.ID == a.id && row.Status == dbos.WorkflowStatusCancelled)
 		state.marked = state.marked || (row.ID == a.id && holdsMark(row, a.owner))
+		state.held = state.held || (row.ID == a.id && heldMark(row, a.owner))
 		state.open = state.open || (row.ID == a.id && !run{Status: row}.terminal())
 		state.superseded = state.superseded || newer(row)
 	}
@@ -271,6 +290,13 @@ func holdsMark(row dbos.WorkflowStatus, owner string) bool {
 	mark, set, err := cancelMarkOf(row)
 
 	return err == nil && set && mark.Owner == owner
+}
+
+// heldMark reports whether the row holds a cancel mark with the claim token owner whose give-back waited for an agent.
+func heldMark(row dbos.WorkflowStatus, owner string) bool {
+	mark, set, err := cancelMarkOf(row)
+
+	return err == nil && set && mark.Owner == owner && mark.Held
 }
 
 // markedForOther reports whether the row holds a cancel mark that names a claim token other than owner. A mark that cannot be read is none.
@@ -326,6 +352,8 @@ type markRun struct {
 	canceled bool
 	// marked is true when the run still holds the cancel mark that the give-back was made from.
 	marked bool
+	// held is true when that mark notes that its give-back waited for an agent.
+	held bool
 	// open is true when the run has not ended.
 	open bool
 	// superseded is true when the item has a newer run: a higher attempt, or a run of the round that started after a pass.

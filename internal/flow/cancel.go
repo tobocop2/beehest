@@ -417,15 +417,20 @@ func (e *Engine) canceledRows(local []*attempt) (map[string]bool, error) {
 	return marked, nil
 }
 
-// giveBackWhenEnded waits until the workflow function of the run has returned, then gives the item back. A stop of the tick ends the wait.
+// giveBackWhenEnded waits until the workflow function of the run has returned and no agent of the run lives, then gives the item back. A stop of the tick ends the wait.
 // A run that is canceled and not released at the stop keeps its cancel mark, and the next start gives it back.
 func (e *Engine) giveBackWhenEnded(a *attempt, stop <-chan struct{}) {
 	defer e.cancels.finish(a)
 
 	select {
 	case <-a.ended:
-		e.giveBack(context.WithoutCancel(e.ctx), a)
 	case <-stop:
+		return
+	}
+
+	ctx := context.WithoutCancel(e.ctx)
+	if e.awaitAgentEnd(ctx, a, stop) {
+		e.giveBack(ctx, a)
 	}
 }
 

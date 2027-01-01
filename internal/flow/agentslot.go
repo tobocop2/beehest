@@ -274,8 +274,8 @@ func (e *Engine) takeAgentSlot(ctx context.Context, in PhaseInput) (*agentSlot, 
 
 // tryAgentSlot is take with the limits of now. An agent of the item that an earlier engine left counts as an agent of the item.
 func (e *Engine) tryAgentSlot(ctx context.Context, slot *agentSlot) (taken bool, before *agentSlot) {
-	if pid, state := e.procs.leftOf(ctx, slot.project, slot.item); state != leaderGone {
-		return false, &agentSlot{project: slot.project, item: slot.item, pid: pid, unproved: state == leaderUnknown}
+	if left := e.procs.leftAgent(ctx, slot.project, slot.item); left != nil {
+		return false, left
 	}
 
 	return e.slots.take(slot, e.perLogin, e.limitInAll(slot.queue), e.ceilingInAll(slot.queue))

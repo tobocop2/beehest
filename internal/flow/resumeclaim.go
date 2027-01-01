@@ -94,6 +94,11 @@ func (c *Client) claimWith(ctx context.Context, project, item, key, again string
 	defer cancel()
 
 	owner, err := c.give.Lifecycle.Claim(bound, project, item, key)
+	if claimHeld(err) {
+		agent, unread := recordedAgent(bound, c.dir, project, item)
+		err = errors.Join(withAgent(err, agent), unread)
+	}
+
 	if err != nil {
 		return "", fmt.Errorf("%s of item %s: %w. If a canceled run holds the claim, the next beehest run frees it. Then run %s again", model.StepClaim, item, err, again)
 	}

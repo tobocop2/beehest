@@ -537,6 +537,9 @@ func (e *Engine) take(ctx context.Context, in ItemInput, id string) (string, tim
 
 	took := e.deps.Clock.now()
 	owner, err := e.deps.Lifecycle.Claim(ctx, in.Project, in.Item, in.claimKey(id))
+	if claimHeld(err) {
+		err = withAgent(err, e.procs.leftAgent(ctx, in.Project, in.Item), e.slots.ofRun(in.Project, in.Item, ""))
+	}
 
 	return owner, took, err
 }
