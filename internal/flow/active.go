@@ -19,7 +19,7 @@ func (e *Engine) Active() (bool, error) {
 	// The waits come before the list. A run that enters a wait after this can have a new child that the list lacks.
 	marked := e.marked()
 
-	rows, err := e.store().List(dbos.WithFilterName(itemName), dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusDelayed))
+	rows, err := e.store().List(dbos.WithFilterName(itemName), openFilter())
 	if err != nil {
 		return false, fmt.Errorf("list the open runs: %w", err)
 	}
@@ -38,6 +38,11 @@ func (e *Engine) Active() (bool, error) {
 	}
 
 	return false, nil
+}
+
+// openFilter keeps the runs that Active counts as open.
+func openFilter() dbos.ListWorkflowsOption {
+	return dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusDelayed)
 }
 
 // idsOf returns the ids of the rows.
@@ -69,8 +74,7 @@ func (e *Engine) waitsElsewhere(run string, before *childWait, listed map[string
 
 // noChildBeyond reports whether every open child run of the run is in listed.
 func (e *Engine) noChildBeyond(run string, listed map[string]bool) (bool, error) {
-	children, err := e.store().List(dbos.WithFilterParentWorkflowID(run), dbos.WithFilterName(itemName),
-		dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusDelayed))
+	children, err := e.store().List(dbos.WithFilterParentWorkflowID(run), dbos.WithFilterName(itemName), openFilter())
 	if err != nil {
 		return false, fmt.Errorf("list the child runs of a run that asks: %w", err)
 	}
