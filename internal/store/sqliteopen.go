@@ -132,15 +132,14 @@ func AdviseWorkflowFile(ctx context.Context, database config.Database, dir strin
 		return fmt.Errorf("%w. %s is a folder. Move %s, and beehest makes new files", cause, WorkflowFile, away)
 	}
 
-	db, err := sql.Open("sqlite", SQLiteDSN(path, 0, nil))
-	if err != nil {
-		return cause
-	}
-
 	// The read of the table list reads the schema of the file, which a file that is not a database does not have.
 	var tables int
 
-	err = errors.Join(db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master`).Scan(&tables), db.Close())
+	db, err := sql.Open("sqlite", SQLiteDSN(path, 0, nil))
+	if err == nil {
+		err = errors.Join(db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master`).Scan(&tables), db.Close())
+	}
+
 	if damaged(err) {
 		return fmt.Errorf("%w. If the file is damaged, move %s and start again", cause, away)
 	}
