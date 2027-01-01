@@ -436,3 +436,22 @@ func TestLaneStart_ARetryAfterTheKeyWasSetTakesAStart(t *testing.T) {
 	require.Equal(t, []string{"work", "work"}, h.commands.ranBy("21"), "the lane failed and ran again")
 	assert.Len(t, startRowsOf(t, engine), 1, "the key was set before the retry")
 }
+
+func TestLaneStart_AGivenUpStartSaysThatTheEngineGaveItUp(t *testing.T) {
+	t.Parallel()
+
+	onNoticeStores(t, func(t *testing.T, c *storeCase) {
+		t.Helper()
+
+		engine := c.engine(t)
+		c.agents.err = errFake
+		_, err := engine.Run(testItem, testProject)
+		require.Error(t, err)
+		c.exec(t, "UPDATE %sworkflow_status SET status = 'MAX_RECOVERY_ATTEMPTS_EXCEEDED', error = NULL WHERE workflow_uuid = '"+testRun+"'")
+
+		done, err := engine.startGate(engine.store(), testRun, "q", false)
+
+		assert.True(t, done)
+		assert.EqualError(t, err, "the start "+testRun+" failed: the engine started its run too many times and gave it up")
+	})
+}
