@@ -226,7 +226,7 @@ func (c *Client) stopRound(ctx context.Context, base string) error {
 	return nil
 }
 
-// roundRun returns the run of the round of the base: the newest attempt of the round item, or a pass of the base that started after it.
+// roundRun returns the run of the round of the base: the newest attempt of the round item, or a pass of the base that did not start before it.
 func (c *Client) roundRun(base string) (run, error) { return roundRunOf(c.store(), base) }
 
 // roundRunOf is roundRun on a view of the store, so the reads that have no Client see the same run of the round.
@@ -243,8 +243,9 @@ func roundRunOf(client storeView, base string) (run, error) {
 		return run{}, fmt.Errorf("list the passes of %s: %w", item, err)
 	}
 
+	// The store keeps whole milliseconds, so a pass can hold the time of the run that started it.
 	for _, row := range rows {
-		if passOfBase(base, row.ID) && row.CreatedAt.After(last.Status.CreatedAt) {
+		if passOfBase(base, row.ID) && !row.CreatedAt.Before(last.Status.CreatedAt) {
 			last = run{Status: row}
 		}
 	}
