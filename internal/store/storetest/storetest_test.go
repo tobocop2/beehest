@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/ifacetest"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store"
@@ -485,4 +487,22 @@ func TestFailedCommandMethods_CoverEveryMethodOfTheStoreInterfaces(t *testing.T)
 	for name := range ran {
 		assert.Contains(t, declared, name, "a failed-command case runs %s, which no store interface has", name)
 	}
+}
+
+// A test that sets the server can give an address with a setting of the pool.
+func TestExec_AnAddressWithASettingOfThePoolRuns(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	address := database.URL()
+
+	separator := "?"
+	if strings.Contains(address, "?") {
+		separator = "&"
+	}
+
+	pooled, err := config.ParseDatabase(address + separator + "pool_max_conns=4")
+	require.NoError(t, err)
+
+	storetest.Exec(t, pooled, "SELECT 1")
 }

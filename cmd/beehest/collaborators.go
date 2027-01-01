@@ -847,6 +847,9 @@ func (l leases) with(ctx context.Context, name string, fn func(*claim.Claims) er
 	return errors.Join(err, rows.Close())
 }
 
+// Owner returns the token of the owner that the key names.
+func (l leases) Owner(key string) string { return l.owner(key) }
+
 // Claim takes the item for the owner that the key names and returns the token of that owner.
 func (l leases) Claim(ctx context.Context, project, item, key string) (string, error) {
 	owner := l.owner(key)

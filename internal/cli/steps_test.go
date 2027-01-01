@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/step"
 )
 
@@ -429,4 +431,17 @@ func TestStatus_EveryNameTheStepLinePrintsIsACoreNameThatALineMayNotTake(t *test
 
 	assert.Len(t, printed, len(step.CoreNames()), "every core name appears on the line of a step that has every field")
 	assert.Contains(t, line, " stop=s try=2 ")
+}
+
+func TestSteps_AStepThatWaitsForAUsageLimitSaysWhy(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	wait := model.UsageWait{Login: "a", Window: "seven_day", Use: 93, Limit: 90, ResetsAt: time.Date(2026, 11, 1, 5, 0, 0, 0, time.UTC)}
+	rig.steering.view = flow.RunSteps{Run: "item-14-r1", State: "running", Steps: []flow.StepLine{{Name: "usage_wait", State: "running", UsageWait: &wait}}}
+
+	code, stdout, stderr := rig.execute(t.Context(), "status", "item-14-r1")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, "usage_wait="+strconv.Quote(wait.Text()))
 }

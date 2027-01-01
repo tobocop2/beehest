@@ -128,7 +128,7 @@ func (e *Engine) releaseGivenUp(ctx context.Context, row dbos.WorkflowStatus, in
 			return nil
 		}
 
-		if released := e.releaseSaved(ctx, row.ID, in); released != nil && !errors.Is(released, errNoOwner) {
+		if released := e.releaseSaved(ctx, row.ID, in); released != nil {
 			e.logger.WarnContext(ctx, "cannot release the item of a run that was given up", "item", in.Item, "error", released)
 		}
 
@@ -146,7 +146,13 @@ func (e *Engine) releaseSaved(ctx context.Context, id string, in ItemInput) erro
 	}
 
 	a := &attempt{id: id, in: in, owner: saved}
-	if a.owner, err = releaseOwner(e.ctx, a); err != nil {
+
+	a.owner, err = releaseOwner(e.ctx, a)
+	if errors.Is(err, errNoOwner) {
+		return e.asClient().giveUnrecorded(ctx, id)
+	}
+
+	if err != nil {
 		return err
 	}
 

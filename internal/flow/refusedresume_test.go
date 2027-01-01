@@ -13,14 +13,35 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/review"
 )
 
 // refusedItem is the item of the round whose merge or command job the claim check refuses.
 const refusedItem = "3"
 
-// refusedResultPoll is the interval at which a run of a round reads the result of its child. It is long enough that the round ends, and cancels the
-// run of refusedItem, before that run reads the refusal of its job.
-const refusedResultPoll = 5 * time.Second
+// refusedResultPoll is the interval at which a run of a round reads the result of its child. A run reads once when it starts to wait, and then not
+// again within the life of the test, so the round cancels the run of refusedItem before that run reads the refusal of its job.
+const refusedResultPoll = time.Hour
+
+// endedGates holds the forge read that a run makes after it queued a gate and before it waits for that gate, until the gate has ended.
+// A run that waits for a gate at refusedResultPoll then finds its result at the first read.
+type endedGates struct {
+	forge
+	rig *refusedRig
+}
+
+func (f endedGates) Pull(ctx context.Context, project, item string) (review.Standing, error) {
+	if calledFrom("flow.(*Engine).stopSuperseded") {
+		until(ctx, func() bool {
+			rows, err := dbos.ListWorkflows(f.rig.engine.Load().ctx, dbos.WithFilterName(exclusiveName))
+
+			return err == nil && len(rows) == 1 && rows[0].Status == dbos.WorkflowStatusSuccess
+		})
+	}
+
+	return f.forge.Pull(ctx, project, item)
+}
 
 // refusedRig is a workflow in which the claim of each run lapses before the job starts, so the claim check refuses the job.
 // With no round the run of the test item makes the job and ends in error. In a round item 1 fails in its build first, then the claims lapse,
@@ -40,6 +61,9 @@ type refusedRig struct {
 	// readsFirst is set when the run of refusedItem reads the refusal before the round cancels it. read is set when it did.
 	readsFirst bool
 	read       atomic.Bool
+	// runner is the id of the goroutine of the run of refusedItem. slept is set when that run slept in its wait for the result of the job.
+	runner atomic.Value
+	slept  atomic.Bool
 }
 
 // refusedKinds names, for each kind of job, the lines of the workflow that make it. The lines of a merge need the head of its pull request.
@@ -88,6 +112,8 @@ func newRefusedRig(t *testing.T, kind string, round bool) *refusedRig {
 	job, lapseAt := refusedKinds[kind], "build"
 	if job == "" {
 		lapseAt = "pre"
+		// A gate of a pull request with a head makes the read that endedGates holds.
+		rig.h.forge.heads = map[string]string{refusedItem: batch.heads[refusedItem]}
 		job = `    g = gate(name = "g")
     command(name = "pre", run = ["pre"])
     merge(members = [struct(item = "` + refusedItem + `", head = "` + batch.heads[refusedItem] + `", closes = [])], base = "main", repo = "o/r", gate = g, own = {"logins": ["` + shipOwner + `"], "emails": ["` + shipMail + `"]}, name = "b")`
@@ -111,6 +137,7 @@ func (r *refusedRig) hook(lapseAt string) func(context.Context, CommandRequest) 
 
 	return func(ctx context.Context, request CommandRequest) error {
 		if request.Run[0] == lapseAt && (!r.round || request.Item == refusedItem) && !lapsed.Load() {
+			r.runner.Store(goroutineID())
 			r.lapse(ctx)
 			lapsed.Store(true)
 		}
@@ -139,6 +166,28 @@ func (r *refusedRig) mayCancel() bool {
 	_, found := refusedJob(r.engine.Load())
 
 	return found
+}
+
+// holdTheRefusal returns the clock now, which holds the claim check of the job until the run of refusedItem sleeps in its wait for the result.
+// The first read of that run then never finds the refusal.
+func (r *refusedRig) holdTheRefusal(now func() time.Time) func() time.Time {
+	return func() time.Time {
+		if !r.slept.Load() && (calledFrom("flow.(*Engine).claimedCommand") || calledFrom("flow.(*Engine).claimedMerge")) {
+			until(r.t.Context(), r.runSleeps)
+			r.slept.Store(r.runSleeps())
+		}
+
+		return now()
+	}
+}
+
+// runSleeps reports whether the run of refusedItem sleeps between two reads of a result.
+func (r *refusedRig) runSleeps() bool {
+	started := fmt.Sprintf(" in goroutine %v\n", r.runner.Load())
+
+	return slices.ContainsFunc(strings.Split(string(goroutineStacks()), "\n\n"), func(stack string) bool {
+		return holdsEvery(stack, []string{"time.Sleep(", ").AwaitWorkflowResult(", "flow.awaitResult[", started})
+	})
 }
 
 // keepTheRunOpen holds the run of refusedItem in its release, which follows its read of the refusal, until the round canceled it.
@@ -200,6 +249,8 @@ func (r *refusedRig) launch() *Engine {
 
 	if r.round && !r.readsFirst && !r.refused.Load() {
 		deps.Clock.Result = refusedResultPoll
+		deps.Clock.Now = r.holdTheRefusal(deps.Clock.Now)
+		deps.Forge = endedGates{forge: deps.Forge, rig: r}
 	}
 
 	engine, err := NewEngine(r.t.Context(), r.h.opts, deps)
@@ -215,7 +266,9 @@ func (r *refusedRig) refuse() string {
 	r.t.Helper()
 
 	engine := r.launch()
-	receive(r.t, runInBackground2(engine, writeFlow(r.t, r.text)))
+	// The call of RunFile reads the end of the run at the result interval, so the test reads the end from the store.
+	runInBackground2(engine, writeFlow(r.t, r.text))
+	acc933Last(r.t, engine, run.terminal)
 
 	var id string
 
@@ -228,6 +281,7 @@ func (r *refusedRig) refuse() string {
 
 	if r.round {
 		waitOn(r.t, condition(func() bool { return childStatus(r.t, engine, refusedItem) == dbos.WorkflowStatusCancelled }))
+		require.NotEqual(r.t, r.readsFirst, r.slept.Load(), "control: the claim check refused the job after the run slept in its wait, unless the test lets the run read first")
 		require.Equal(r.t, r.readsFirst, r.recordedRefusal(engine), "control: the run of the job read the refusal before its cancel only when the test holds it open")
 	}
 

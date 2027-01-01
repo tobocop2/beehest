@@ -127,7 +127,7 @@ func (s *Store) listenAgain(ctx context.Context, every time.Duration, logger *sl
 // listen wakes the waits of each message that the database tells, until the connection is lost or ctx ends. The connection is not one of the pool, so the pool keeps its size.
 // Once it listens it calls ready and wakes every wait, because a message that came before it told nobody.
 func (s *Store) listen(ctx context.Context, ready func()) error {
-	conn, err := pgx.Connect(ctx, s.database.URL())
+	conn, err := s.dial(ctx)
 	if err == nil {
 		defer hangUp(ctx, conn)
 
@@ -147,6 +147,16 @@ func (s *Store) listen(ctx context.Context, ready func()) error {
 	}
 
 	return errors.New(s.database.Redact(err.Error()))
+}
+
+// dial opens one connection to the database, outside the pool.
+func (s *Store) dial(ctx context.Context) (*pgx.Conn, error) {
+	setup, err := s.database.Connection()
+	if err != nil {
+		return nil, err
+	}
+
+	return pgx.ConnectConfig(ctx, setup)
 }
 
 // hangUp closes the LISTEN connection, also after the end of ctx. An error changes nothing: the server frees the connection when its socket closes.

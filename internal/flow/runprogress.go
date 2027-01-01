@@ -12,6 +12,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // GateSeen is the newest gate of a run: its result and the head that it judged, or its state while it has no result.
@@ -68,6 +69,8 @@ type RunProgress struct {
 	CapStop *CapStop `json:"cap_stop,omitempty"`
 	// LimitWait is the provider limit that an agent step of an open run waits for. It is nil for a run that no limit holds.
 	LimitWait *LimitWait `json:"limit_wait,omitempty"`
+	// UsageWait is what an open run waits for when no login has room under the usage caps. A run with one names no step in Now.
+	UsageWait *model.UsageWait `json:"usage_wait,omitempty"`
 	// StartWait is the start limit of the project that an open lane waits for. It is nil for a run that no start limit holds.
 	StartWait *StartWait `json:"start_wait,omitempty"`
 	// ClaimWait is the item whose claim an open run waits for, before it opens the run of that item again. It is empty for a run that waits for no claim.
@@ -159,6 +162,21 @@ func (p RunProgress) gateNotes() []string {
 
 // stopNotes are the notes of the cap and of the provider limit that hold a step back. A run that nothing holds has none.
 func (p RunProgress) stopNotes() []string {
+	notes := p.limitNotes()
+
+	if p.StartWait != nil {
+		notes = append(notes, p.StartWait.text())
+	}
+
+	if p.ClaimWait != "" {
+		notes = append(notes, "waits for the claim of item "+p.ClaimWait)
+	}
+
+	return notes
+}
+
+// limitNotes are the notes of what a limit holds: a cost cap, a limit of the provider and a usage cap.
+func (p RunProgress) limitNotes() []string {
 	var notes []string
 
 	if p.CapStop != nil {
@@ -169,12 +187,8 @@ func (p RunProgress) stopNotes() []string {
 		notes = append(notes, p.LimitWait.text())
 	}
 
-	if p.StartWait != nil {
-		notes = append(notes, p.StartWait.text())
-	}
-
-	if p.ClaimWait != "" {
-		notes = append(notes, "waits for the claim of item "+p.ClaimWait)
+	if p.UsageWait != nil {
+		notes = append(notes, "waits for a usage limit: "+p.UsageWait.Text())
 	}
 
 	return notes
@@ -332,7 +346,7 @@ func (p *RunProgress) take(line StepLine, open bool) {
 
 	p.takeMarks(line)
 
-	if inGate || open && line.State == stepRunning {
+	if inGate || open && line.State == stepRunning && line.UsageWait == nil {
 		p.Now, p.Try = line.Name, line.Try
 	}
 }
@@ -355,6 +369,10 @@ func (p *RunProgress) takeHolds(line StepLine) {
 
 	if line.LimitWait != nil {
 		p.LimitWait = line.LimitWait
+	}
+
+	if line.UsageWait != nil {
+		p.UsageWait = line.UsageWait
 	}
 }
 

@@ -507,15 +507,15 @@ func (s *script) startRun(one spawnedRun, in ItemInput) error {
 	return nil
 }
 
-// runsValue makes the struct that spawn returns: runs, a list of structs with the fields item and run.
-func runsValue(plan []spawnedRun) *starlarkstruct.Struct {
+// runsValue makes the value that spawn returns: runs, a list of structs with the fields item and run.
+func runsValue(plan []spawnedRun) spawnResult {
 	runs := make([]starlark.Value, len(plan))
 
 	for i, one := range plan {
 		runs[i] = runValue(one)
 	}
 
-	return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{runsField: starlark.NewList(runs)})
+	return spawnResult{starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{runsField: starlark.NewList(runs)})}
 }
 
 // runValue makes the struct of one run that spawn returned: the fields item and run.
