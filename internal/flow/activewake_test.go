@@ -31,6 +31,10 @@ func (l *lateRefusal) Claim(ctx context.Context, project, item, key string) (str
 	return "", &claim.Error{Code: claim.CodeHeld, Message: "item " + item + " is held by another run"}
 }
 
+// endingWorker is a flow whose main starts the run of item 21 with a worker that returns at once. A test adds the wait of main.
+const endingWorker = "def worker(item):\n    return None\n\ndef asker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n"
+
 // marked reports whether the run is marked as one that only waits for its child runs.
 func marked(engine *Engine, run string) bool {
 	_, waits := engine.childWaits.Load(run)
@@ -53,12 +57,9 @@ func statusIs(t *testing.T, engine *Engine, id string, status dbos.WorkflowStatu
 func TestActive_AFirstOfWhoseChildEndsWithNoNoticeIsActive(t *testing.T) {
 	t.Parallel()
 
-	const workers = "def worker(item):\n    return None\n\ndef asker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
-		"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n"
-
 	for name, flow := range map[string]string{
-		"alone": workers + "    first_of(runs = runs, name = \"next\")\n",
-		"beside_a_child_that_asks": workers +
+		"alone": endingWorker + "    first_of(runs = runs, name = \"next\")\n",
+		"beside_a_child_that_asks": endingWorker +
 			"    first_of(runs = runs.runs + spawn(items = [\"22\"], entry = \"asker\", name = \"other\").runs, name = \"next\")\n",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -241,5 +242,5 @@ func TestActive_AWatchedRunThatCannotBeReadIsAnError(t *testing.T) {
 
 	_, err := engine.allOpen([]string{testRun})
 
-	require.ErrorContains(t, err, "read the runs that a first_of call watches")
+	require.ErrorContains(t, err, "read the child runs that a run waits for")
 }
