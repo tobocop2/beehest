@@ -119,3 +119,75 @@ func heldGateMove(t *testing.T, h *harness, canceled bool) {
 	require.Greater(t, len(after.steps), len(held.steps))
 	assert.Equal(t, held.steps, after.steps[:len(held.steps)], "the job keeps the record of what it did before the move")
 }
+
+// openJobInHook is the hook of a hold rig that opens the canceled job itself, on the build that version names, before the gate does. It sends the error of the open.
+func openJobInHook(version func(*Engine) string, opened chan<- error) func(*Engine, dbos.Context) {
+	return func(engine *Engine, ctx dbos.Context) {
+		id, err := dbos.GetWorkflowID(ctx)
+		if err != nil {
+			opened <- err
+
+			return
+		}
+
+		jobs, err := engine.store().List(dbos.WithFilterName(hostJobName), dbos.WithFilterParentWorkflowID(id))
+		if err != nil || len(jobs) != 1 {
+			opened <- fmt.Errorf("read the job of %s: %d jobs: %w", id, len(jobs), err)
+
+			return
+		}
+
+		steps, err := dbos.GetWorkflowSteps(engine.ctx, jobs[0].ID)
+		if err == nil {
+			_, err = dbos.RewindWorkflow[ExclusiveOutput](engine.ctx, jobs[0].ID, dbos.WithRewindStartStep(uint(stepsEnd(steps))),
+				dbos.WithRewindQueue(jobs[0].QueueName), dbos.WithRewindApplicationVersion(version(engine)))
+		}
+
+		opened <- err
+	}
+}
+
+// holdAndRelease holds the running gate of item 1 and releases it after its job ended.
+func holdAndRelease(t *testing.T, rig holdRig) {
+	t.Helper()
+
+	rig.expect(t, "start 1")
+
+	running := rig.attemptsOfRunningJob(t)
+
+	require.NoError(t, rig.client.HoldGate("1"))
+	rig.h.tick(t)
+	receive(t, running)
+	require.NoError(t, rig.client.ReleaseGate("1"))
+}
+
+func TestHeldGateMove_AJobThatIsOpenAlreadyOnThisBuildRunsOnce(t *testing.T) {
+	t.Parallel()
+
+	gated := newStopGate("1")
+	opened := make(chan error, 1)
+	rig := newStoppedHoldRig(t, gated, openJobInHook(func(engine *Engine) string { return engine.version }, opened))
+
+	ended := rig.queue("1")
+	holdAndRelease(t, rig)
+	require.NoError(t, receive(t, opened))
+
+	rig.expect(t, "start 1")
+	rig.let("1")
+	rig.expect(t, "end 1")
+	require.NoError(t, receive(t, ended).err, "the gate takes the result of the job that is open")
+	assert.Empty(t, gated.events, "the program runs once after the release")
+}
+
+func TestHeldGateMove_AJobThatIsOpenOnAnotherBuildFailsTheGate(t *testing.T) {
+	t.Parallel()
+
+	opened := make(chan error, 1)
+	rig := newStoppedHoldRig(t, newStopGate("1"), openJobInHook(func(*Engine) string { return applicationVersion(otherBuild) }, opened))
+
+	ended := rig.queue("1")
+	holdAndRelease(t, rig)
+	require.NoError(t, receive(t, opened))
+
+	require.ErrorContains(t, receive(t, ended).err, "reopen the canceled job", "no engine of this build takes the job, so the gate does not wait for it")
+}
