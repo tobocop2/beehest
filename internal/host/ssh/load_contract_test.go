@@ -173,11 +173,11 @@ func holderRows() map[string]slotRow {
 		"a_holder_that_opens_the_slot_file_is_named": {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: map[string]string{"3": "SLOT1"}, info: other.info}}, wantPID: 4242},
 
 		// The take was 500 seconds after the boot. A tick is a hundredth of a second.
-		"a_program_of_another_user_that_started_after_the_take_is_not_named":                {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "900000000000"}}},
-		"a_holder_of_another_user_that_started_before_the_take_is_named":                    {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "100"}}, wantPID: 4242},
-		"a_holder_is_named_after_the_host_clock_steps_forward":                              {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "100", boot: "9000000000"}}, wantPID: 4242},
-		"a_program_that_started_within_a_second_of_the_take_is_named":                       {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "50100"}}, wantPID: 4242},
-		"a_program_that_started_two_seconds_after_the_take_is_not_named":                    {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "50200"}}},
+		"a_program_of_another_user_that_started_after_the_take_is_not_named": {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "900000000000"}}},
+		"a_holder_of_another_user_that_started_before_the_take_is_named":     {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "100"}}, wantPID: 4242},
+		"a_holder_is_named_after_the_host_clock_steps_forward":               {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "100", boot: "9000000000"}}, wantPID: 4242},
+		"a_program_that_started_within_a_second_of_the_take_is_named":        {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "50100"}}, wantPID: 4242},
+		"a_program_that_started_two_seconds_after_the_take_is_not_named":     {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "50200"}}},
 		// A job of an older build empties the lock file, and so does a take whose write fails on a full disk.
 		"a_lock_file_with_no_time_of_a_take_names_no_hidden_holder":                         {locks: flockOne, holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "900000000000"}}},
 		"a_lock_file_with_no_time_of_a_take_names_a_holder_whose_descriptor_has_the_lock":   {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: map[string]string{"3": "SLOT1"}, info: other.info}}, wantPID: 4242},
