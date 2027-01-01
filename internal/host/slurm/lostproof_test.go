@@ -73,6 +73,7 @@ func TestSlurm_AnEmptyRecordIsNoProofBecauseTheAccountingRecordCanComeLate(t *te
 	require.NoError(t, err)
 	assert.Empty(t, proof.Kind)
 	assert.Contains(t, proof.Note, "no record")
+	assert.True(t, proof.NoRecord)
 }
 
 func TestSlurm_AJobThatEndedOnItsOwnIsProvedByItsFinalStateWhateverScancelSays(t *testing.T) {

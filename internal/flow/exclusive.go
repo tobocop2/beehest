@@ -408,8 +408,8 @@ func (e *Engine) projectGateCall(ctx dbos.Context, in ExclusiveInput, out *Exclu
 	}
 }
 
-// gateJobStep is the first step of a project gate (gate:job): it reuses a green beehest/gate status of the head, or submits the host job.
-// Replayed says that the step came from the record and did not run here.
+// gateJobStep is the first step of a project gate (gate:job): it reuses a green beehest/gate status of the head, or submits the host job
+// after the end of each canceled job of the host (stopLeftJobs). Replayed says that the step came from the record and did not run here.
 func (e *Engine) gateJobStep(ctx dbos.Context, in ExclusiveInput) (start gateStart, replayed bool, err error) {
 	replayed = true
 
@@ -417,6 +417,10 @@ func (e *Engine) gateJobStep(ctx dbos.Context, in ExclusiveInput) (start gateSta
 		replayed = false
 
 		if err := e.refuseMoved(in); err != nil {
+			return gateStart{}, err
+		}
+
+		if err := e.stopLeftJobs(c, workflowOf(ctx), in); err != nil {
 			return gateStart{}, err
 		}
 

@@ -341,7 +341,7 @@ func (q *Queue) Cancel(ctx context.Context, id model.JobID) error {
 // LostProof runs scancel and then reads the state of the job. A final state that the scheduler named (succeeded, failed, canceled or timed out) is the proof
 // that the job no longer runs. A state that is not final, a read that fails and a link that is down are no proof, and the note says which.
 // The result of scancel is not read: it fails for a job that already ended, and the state read owns that fact.
-// An empty record (died) is no proof either: the accounting record can come late.
+// An empty record (died) is no proof either: the accounting record can come late. The result says so in NoRecord.
 func (q *Queue) LostProof(ctx context.Context, id model.JobID) (model.LostProof, error) {
 	job, err := parseJobID(id)
 	if err != nil {
@@ -358,7 +358,7 @@ func (q *Queue) LostProof(ctx context.Context, id model.JobID) (model.LostProof,
 	case ended(state):
 		return model.LostProof{Kind: model.LostEnded, Note: fmt.Sprintf("job %s: Slurm reads the state %s", job, state)}, nil
 	case state == model.JobDied:
-		return model.LostProof{Note: fmt.Sprintf("job %s: Slurm holds no record of the job yet, and the accounting record can come late", job)}, nil
+		return model.LostProof{NoRecord: true, Note: fmt.Sprintf("job %s: Slurm holds no record of the job yet, and the accounting record can come late", job)}, nil
 	}
 
 	return model.LostProof{Note: fmt.Sprintf("job %s: Slurm reads the state %s, so it may still run", job, state)}, nil

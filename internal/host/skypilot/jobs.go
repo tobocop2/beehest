@@ -497,7 +497,10 @@ func (h *Host) queueProof(ctx context.Context, id model.JobID, number string) mo
 	case ended(state):
 		return model.LostProof{Kind: model.LostEnded, Note: fmt.Sprintf("job %s: the sky queue reads the state %s", id, state)}
 	case state == model.JobDied:
-		return h.unproven(id, "the sky queue holds no record of the job", nil)
+		proof := h.unproven(id, "the sky queue holds no record of the job", nil)
+		proof.NoRecord = true
+
+		return proof
 	}
 
 	return h.unproven(id, "the sky queue reads the state "+string(state), nil)

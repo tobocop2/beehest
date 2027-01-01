@@ -16,7 +16,7 @@ import (
 
 const (
 	engineLockName = "engine.lock"
-	// probeLockName names the lock that serializes every check of the engine lock and the start of an engine, and a cancel and a resume of a client.
+	// probeLockName names the lock that serializes every check of the engine lock and the start of an engine, and a cancel, a resume and a gate command of a client.
 	// A process holds it for microseconds, except a cancel, which holds it for the cancel and its release, and a resume, which holds it for the reopen.
 	probeLockName = "probe.lock"
 	// engineVersionName is the file where the live engine writes its version. It is not the lock file: atomicfile.Write renames a new file over the old one, and a rename over a file that holds a lock would give a second process a new file to lock.

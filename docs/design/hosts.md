@@ -331,6 +331,7 @@ A dropped link never submits the job again.
 `LostProof` stops a job whose wait ended as `lost`, and then reads whether the job can no longer run. It never waits for the job, never banks, and is safe to call again.
 
 - `Kind` is empty (no proof), `stopped`, `ended` or `gone`.
+- `NoRecord` is true when the scheduler answered and holds no record of the job. It is no proof by itself, because the record can come late.
 - No proof is not an error. A link that is down gives an empty `Kind`, a nil error, and a `Note` that says why.
 - An error is a fault that no later call fixes, such as a job id that `Submit` did not return.
 - The proof comes from the owner of the fact: `systemctl stop`, `scancel` with `sacct` and `squeue`. A list of machines in a cloud console is never a proof.
@@ -477,6 +478,7 @@ A slot class limits the host jobs of one kind. The engine runs at most the state
 - A held lock makes a job wait: `flock` reports it with exit 1. A `flock` that cannot run, or that ends with another status, ends the job with that status and a message.
 - A job that waits for a lock writes a marker file. The poll reads the marker and reports the job as `pending`, so a waiting job is not stale. The wait counts against `host.max_run`. A stop signal while the job waits removes the marker. A kill that no shell can catch leaves it, and no poll reads it for a job that is not running.
 - The marker holds the job key of the call, then what the job waits for: a slot of a class, the job that takes the whole host, the running jobs or the end of a drain. The job writes it again at each try. On an `ssh` host, the read of the load leaves out a marker that is older than 5 minutes.
+- Before a job starts on a build host, the engine stops each canceled gate job of that host again when it does not know that the job ended. A cancel can miss its job: the host did not answer, or no engine ran. The engine asks again until `jobStopLimit` (5 minutes) after the cancel. Then a job that the host holds no record of counts as ended. Any other job with no proof of its end refuses the new job, and the error names it. The attribute `job_stopped` on the run of the canceled job holds the answer. The engine looks only at the jobs of its own build, so after an upgrade it does not find a job that the earlier build left.
 - On `ssh`, `slurm` and `skypilot`, a job behind a canceled job waits, and starts by itself when the place is free. `host.max_run` ends a job that still waits. A canceled job keeps its place while a program of it still runs.
 - On an `ssh` host, the text of a waiting job names each job that holds the lock of a place. For a canceled one it says so and gives `systemctl --user stop <unit>`, which you run on the host. It also covers a whole-host job that waits behind a canceled job with no slot. A `slurm` or `skypilot` host shows no name.
 - If the command has run and the place stays held, a program of the job still runs. Find it on the host and end it. The command does nothing for a program that systemd no longer holds in the unit, and a program that no signal ends needs a restart of the host.

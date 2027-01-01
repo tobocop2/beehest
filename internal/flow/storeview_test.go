@@ -24,6 +24,7 @@ type moveSpy struct {
 	dbos.Client
 
 	onCancel    func(id string)
+	onCanceled  func() // runs once, after the first cancel of the children of a run
 	failSet     bool
 	failPin     bool
 	failClear   bool
@@ -84,6 +85,17 @@ func (s *moveSpy) CancelWorkflow(_ dbos.Client, id string, opts ...dbos.CancelWo
 	}
 
 	return s.Client.CancelWorkflow(s.Client, id, opts...)
+}
+
+func (s *moveSpy) CancelWorkflows(_ dbos.Client, ids []string, opts ...dbos.CancelWorkflowOption) error {
+	err := s.Client.CancelWorkflows(s.Client, ids, opts...)
+
+	if act := s.onCanceled; act != nil {
+		s.onCanceled = nil
+		act()
+	}
+
+	return err
 }
 
 func (s *moveSpy) RewindWorkflow(_ dbos.Client, id string, opts ...dbos.RewindWorkflowOption) (dbos.WorkflowHandle[any], error) {
