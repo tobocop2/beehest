@@ -58,16 +58,17 @@ test "$now" -ge "${e:-$s}" && test $((now - ${e:-$((s + ` + cleanupSeconds + `))
 `
 
 // cleanupJob is the script of the unit. It runs the command only while it alone holds the lock of the whole host. A reader of the status shares that lock for an instant, so the script tries for two seconds.
-// A script that does not get the lock says so in the file $r.held. One that cannot keep the start of the run does not run the command, because nothing would hold back the next run.
+// A script that does not get the lock says so in the file $r.held, which it empties first, so no mark of an earlier run stays. That write uses true,
+// because dash ends a script at a redirect of : that fails. A script that cannot keep the start of the run does not run the command, because nothing would hold back the next run.
 // The end goes behind the start in the same file, so a write that fails keeps the start.
 // The command gets no lock file, and its output goes only to the log. tail ignores the stop of the unit, so the log also has the end of a command that was stopped.
 // The verbs of the format are the state folder and the command, each as one shell word. The argument of the script is the runtime folder.
 const cleanupJob = `d=%s
 r=$1/` + cleanupUnit + `
-` + cleanupRecent + `mkdir -p "$d/` + host.SlotsFolder + `" || exit 1
+` + cleanupRecent + `true > "$r.held"
+mkdir -p "$d/` + host.SlotsFolder + `" || exit 1
 exec 7>>"$d/` + host.SlotsFolder + `/` + host.WholeLock + `"
 flock -w 2 7 || { echo held > "$r.held"; exit 0; }
-: > "$r.held"
 now=$(date +%%s)
 if test -e "$d/` + host.DrainMarker + `" || test -L "$d/` + host.DrainMarker + `" || recent; then exit 0; fi
 echo ` + cleanupUnit + ` > "$d/` + host.SlotsFolder + `/` + host.WholeLock + `"
@@ -92,7 +93,7 @@ marked "$d/` + host.DrainMarker + `" && echo ` + cleanupDrained + `
 }
 answer && exit 0
 if test "$2" = ` + cleanupRead + `; then
-if test -s "$r.held"; then echo ` + cleanupHeld + `; else echo ` + cleanupNone + `; fi
+if test -s "$r.held" && test -w "$r.held"; then echo ` + cleanupHeld + `; else echo ` + cleanupNone + `; fi
 exit 0
 fi
 systemd-run --user --quiet --collect --unit=` + cleanupUnit + ` -p RuntimeMaxSec=` + cleanupSeconds + ` -p TimeoutStopSec=%d -p "WorkingDirectory=$3" -- sh -c "eval \"\$(printf %%s $4 | base64 -d)\"" sh "$run"

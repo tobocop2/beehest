@@ -75,6 +75,45 @@ func TestReadLoad_ARunThatStartsOrEndsDuringTheProbeLeavesNoFalseRecord(t *testi
 	}
 }
 
+func TestCleanup_AMarkThatCannotBeChangedIsNoRunningJobInEachShell(t *testing.T) {
+	t.Parallel()
+
+	requireFlock(t)
+
+	if os.Geteuid() == 0 {
+		t.Skip("root writes every file")
+	}
+
+	for _, shell := range hostShells {
+		for name, tc := range map[string]struct {
+			folder os.FileMode
+			want   model.CleanupState
+		}{
+			"the folder takes no write":    {0o500, model.CleanupUnrecorded},
+			"only the mark takes no write": {0o700, model.CleanupEnded},
+		} {
+			t.Run(shell+" "+name, func(t *testing.T) {
+				t.Parallel()
+
+				tools := newCleanupTools(t)
+				sh, err := exec.LookPath(shell)
+				if err != nil {
+					t.Skip(shell + " is not on PATH")
+				}
+
+				require.NoError(t, os.Symlink(sh, filepath.Join(tools.folder, "sh")))
+				require.NoError(t, os.WriteFile(filepath.Join(tools.runtime, "beehest-cleanup.held"), []byte("held\n"), 0o400))
+				require.NoError(t, os.Chmod(tools.runtime, tc.folder))
+				t.Cleanup(func() { assert.NoError(t, os.Chmod(tools.runtime, 0o700)) }) //nolint:gosec // a folder needs the execute bit
+
+				run, err := tools.host(t, "true").Cleanup(t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, run.State)
+			})
+		}
+	}
+}
+
 func TestCleanup_ARunOfAnotherEngineBetweenTheCheckAndTheLockIsTheAnswer(t *testing.T) {
 	t.Parallel()
 
