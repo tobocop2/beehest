@@ -128,6 +128,7 @@ func runDoctor(ctx context.Context, stdout io.Writer, env map[string]string, doc
 	failed := false
 
 	for _, item := range doctorChecks(ctx, env, doctor, registry, dir) {
+		announce(stdout, item.name)
 		failed = report(stdout, item) || failed
 	}
 
@@ -138,12 +139,15 @@ func runDoctor(ctx context.Context, stdout io.Writer, env map[string]string, doc
 	return nil
 }
 
+// announce names a check that can wait, before it runs.
+func announce(stdout io.Writer, name string) {
+	if name == databaseName || name == tokensName {
+		_, _ = fmt.Fprintf(stdout, "wait %s\n", name)
+	}
+}
+
 // report prints the line of one check and says whether it failed.
 func report(stdout io.Writer, item check) bool {
-	if item.name == databaseName || item.name == tokensName {
-		_, _ = fmt.Fprintf(stdout, "wait %s\n", item.name)
-	}
-
 	err := item.run()
 
 	var known warning
