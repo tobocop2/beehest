@@ -503,21 +503,23 @@ func (e *Engine) openStores(ctx context.Context, opts Options, state store) (own
 
 	held, err := ledger.Open(ctx, opts.Database, state.dir)
 	if err != nil {
-		err = StartFailure(ctx, err)
-		holder.release()
-
-		return ownStores{}, err
+		return ownStores{}, giveUpStores(ctx, holder, err)
 	}
 
 	box, err := inbox.Open(ctx, opts.Database, state.dir)
 	if err != nil {
-		err = StartFailure(ctx, err)
-		holder.release()
-
-		return ownStores{}, errors.Join(err, held.Close())
+		return ownStores{}, errors.Join(giveUpStores(ctx, holder, err), held.Close())
 	}
 
 	return ownStores{ledger: held, inbox: box, holder: holder}, nil
+}
+
+// giveUpStores gives up the lock after a store did not open. It marks the failure first, so a stop that arrives during the release does not count.
+func giveUpStores(ctx context.Context, holder *engineLock, err error) error {
+	err = StartFailure(ctx, err)
+	holder.release()
+
+	return err
 }
 
 // open opens the ledger, the inbox and the workflow store. The engine does not take the cancel of ctx.

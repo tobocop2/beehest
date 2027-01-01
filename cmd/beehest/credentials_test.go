@@ -120,7 +120,7 @@ func TestAdaptersStarted_ARefusedCredentialCarriesTheStopOnlyWhenTheStartWasStop
 
 	_, err := adapters{writers: &writers{}}.started(t.Context(), cfg, opts)
 	require.ErrorContains(t, err, "project p: the writer credential")
-	assert.NotErrorIs(t, err, flow.ErrStartStopped)
+	require.NotErrorIs(t, err, flow.ErrStartStopped)
 
 	_, err = adapters{writers: &writers{}}.started(stopped, cfg, opts)
 	assert.ErrorIs(t, err, flow.ErrStartStopped)

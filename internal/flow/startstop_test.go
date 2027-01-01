@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
-	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -25,7 +24,7 @@ func TestStartFailure_OnlyAStepThatFailsAfterTheStopCarriesTheStop(t *testing.T)
 
 	require.NoError(t, StartFailure(t.Context(), nil))
 	require.NoError(t, StartFailure(stopped, nil), "a step that did not fail has no failure to mark")
-	assert.NotErrorIs(t, StartFailure(t.Context(), errFake), ErrStartStopped)
+	require.NotErrorIs(t, StartFailure(t.Context(), errFake), ErrStartStopped)
 
 	marked := StartFailure(stopped, errFake)
 	require.ErrorIs(t, marked, ErrStartStopped)
@@ -137,10 +136,8 @@ func TestNewEngine_AStoreOfAnotherVersionIsAFailureAndNoStop(t *testing.T) {
 func setInboxVersion(t *testing.T, h *harness, version int) {
 	t.Helper()
 
-	statement := "UPDATE beehest_schema SET version = " + strconv.Itoa(version) + " WHERE store = 'inbox'"
-
 	if h.opts.Database.Postgres() {
-		storetest.Exec(t, h.opts.Database, "UPDATE beehest.beehest_schema SET version = "+strconv.Itoa(version)+" WHERE store = 'inbox'")
+		storetest.Exec(t, h.opts.Database, "UPDATE beehest.beehest_schema SET version = $1 WHERE store = 'inbox'", version)
 
 		return
 	}
@@ -150,6 +147,6 @@ func setInboxVersion(t *testing.T, h *harness, version int) {
 
 	defer func() { require.NoError(t, db.Close()) }()
 
-	_, err = db.ExecContext(t.Context(), statement)
+	_, err = db.ExecContext(t.Context(), "UPDATE beehest_schema SET version = ? WHERE store = 'inbox'", version)
 	require.NoError(t, err)
 }

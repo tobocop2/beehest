@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -69,21 +68,25 @@ func cmdInboxHold(ts *testscript.TestScript, _ bool, args []string) {
 	ts.Check(err)
 
 	held.db, held.conn = db, conn
-	ts.Defer(func() { _ = held.release() })
+	ts.Defer(func() {
+		if err := held.release(); err != nil {
+			ts.Logf("inboxhold: %v", err)
+		}
+	})
 
 	_, err = conn.ExecContext(ctx, e2eForgetInbox)
 	ts.Check(err)
 
-	hold := "SELECT pg_advisory_lock(" + strconv.Itoa(e2eSchemaLock) + ")"
+	hold, values := "SELECT pg_advisory_lock($1::bigint)", []any{e2eSchemaLock}
 
 	if ts.Getenv(e2eDatabaseVariable) == "" {
 		_, err = conn.ExecContext(ctx, e2eForgetHeader)
 		ts.Check(err)
 
-		hold = "BEGIN IMMEDIATE"
+		hold, values = "BEGIN IMMEDIATE", nil
 	}
 
-	_, err = conn.ExecContext(ctx, hold)
+	_, err = conn.ExecContext(ctx, hold, values...)
 	ts.Check(err)
 }
 
