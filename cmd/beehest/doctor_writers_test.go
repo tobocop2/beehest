@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
 )
 
 // The test sets TMPDIR for the process, so it does not run beside others.
@@ -73,5 +74,19 @@ func TestWritersRunner_OnlyDoctorSetsTheQuietVariable(t *testing.T) {
 		} else {
 			assert.Contains(t, role.Only, quietGh, name)
 		}
+	}
+}
+
+// The gh run that reads the token of the owner carries the same variable. The test sets PATH, so it does not run beside others.
+func TestOwnerToken_OnlyDoctorSetsTheQuietVariable(t *testing.T) {
+	bin := t.TempDir()
+	require.NoError(t, exectest.Write(filepath.Join(bin, "gh"), "#!/bin/sh\necho \"track=$DO_NOT_TRACK\"\n"))
+	t.Setenv("PATH", bin)
+	t.Setenv("DO_NOT_TRACK", "0")
+
+	for want, quiet := range map[string][]string{"track=0": nil, "track=1": {quietGh}} {
+		token, err := (&ownerTokens{quiet: quiet}).fetchToken(t.Context(), "github.com")
+		require.NoError(t, err)
+		assert.Equal(t, want, token)
 	}
 }
