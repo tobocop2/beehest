@@ -670,7 +670,7 @@ The four steps that post public text (`item_create`, `item_comment`, `pr_comment
 
 ### `preflight`
 
-`preflight(head, base, stacked_on, id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `ok`, `stop`, `code` and `reason`. `id` is an item id, as for `pr_read`; the call refuses any other text before it reads.
+`preflight(head, base, id, name, stacked_on)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `ok`, `stop`, `code` and `reason`. `id` is an item id, as for `pr_read`; the call refuses any other text before it reads.
 
 It checks, in this order:
 
@@ -1081,7 +1081,7 @@ A waiting lane is an open run. It holds a slot of the items queue and its login,
 - A run that this run did not spawn is refused with `run <id> is not a child of this run`. `gather` accepts only the runs that a `spawn` call of this run returned, including a run that `spawn` reused because it had finished. The check reads no store: the plan of each `spawn` is a recorded step, so a replay or a fork of this run lists the same runs. The dry run and `beehest check workflow` cannot see this, because the runs exist only at run time.
 - Each result has the fields `item`, `ok`, `error`, `merge`, `sent_back`, `closed`, `stopped`, `cost_usd`, `cost_estimated`, `cost_unknown`, `value`, `attempts` and `open`. `attempts` counts the runs of the item that this call waited for.
 - `cost_usd` is the spend of the child run and of every run below it, in dollars, as the run cap counts it. It holds each attempt of the run that `gather` or `first_of` started again, and an agent that a cancel stopped. The step reads it once, when the wait ends, and records it with the outcome, so a replay returns the same number.
-- `cost_estimated` is True when a part of that spend is an estimate. `cost_unknown` is True when a part of that spend has no price, so the real spend can be higher than `cost_usd`. An agent that still runs when the wait ends has no cost yet, so `cost_unknown` is True. With no cost cap for the call, an agent that a timeout, an idle timeout or a cancel stopped before it reported a cost or a token count adds 0, and `cost_unknown` does not show it ([the cost of an agent call](durable-loop.md#the-cost-of-an-agent-call)). A record that an older build made has neither mark, and both read False.
+- `cost_estimated` is True when a part of that spend is an estimate. `cost_unknown` is True when a part of that spend has no price, or when a step with no cost cap ended early with no dollars that beehest knows, so the real spend can be higher than `cost_usd`. An agent that still runs when the wait ends has no cost yet, so `cost_unknown` is True. With no cost cap for the call, a Codex, Gemini or OpenCode agent, or an agent that named no session, that a timeout, an idle timeout or a cancel stopped before it reported a cost or a token count adds 0, and `cost_unknown` does not show it ([the cost of an agent call](durable-loop.md#the-cost-of-an-agent-call)). A record that an older build made has neither mark, and both read False.
 - A run of `spawn` with retries left that failed does not end the wait and does not trigger `fail="raise"`. The call records the plan of the next attempts as one step, starts them, and waits again. A replay starts nothing twice.
 - `beehest resume` of a parent reopens only the last attempt of each item. An earlier attempt that a retry replaced stays failed, and the parent goes back to the start of the last attempt.
 - The wait is one recorded step that reads the rows of all the runs, so the record does not depend on the order in which the children end.
@@ -1242,7 +1242,7 @@ With `at = tested.head`, where `tested` is the result of a `gate` of the same ru
 
 - A step with no `max_new_processes` has no cap. A step with `host` cannot set it.
 - An agent run and a gate command in the sandbox take no cap. On Linux, with `agents.reap_leftovers` true, an agent run, a gate command in the sandbox and a command step in the sandbox also run in a scope that has no cap. The scope stops when the run or the command ends. On a host where no scope starts, they keep the process group kill only. If the scope of one command in the sandbox does not start after scopes started for the run, the step reports that the sandbox did not start the command, and names the fix.
-- A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. On a host where no scope starts (no systemd user bus), the step also keeps the process group kill, and the log holds one warning for agent steps, command steps and sandboxed gates. A step with `max_new_processes` fails there. A command step that runs on another host takes no scope on this machine.
+- A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. On a host where no scope starts (no systemd user bus), the step also keeps the process group kill, and the log holds one warning for agent steps, command steps and gates. A step with `max_new_processes` fails there. A gate with the sandbox off runs in the same kind of scope as such a command step. A command step that runs on another host takes no scope on this machine.
 - A program that starts a process past the cap fails. When it fails and its output shows a failed start (the text "Resource temporarily unavailable", "Cannot fork" or "fork: retry:"), the output ends with a line that names `max_new_processes`.
 - `beehest check workflow` refuses a literal value that is not a whole number in range.
 
@@ -1294,7 +1294,7 @@ beehest holds at most 16 MiB of each output stream of a program that runs on thi
 The returned struct also holds `stderr`, the second output stream of the program, apart from `stdout`.
 
 - A step with `host` has an empty `stderr`, and so has a dry run. The one exception is a host job whose log cannot be read: its `stderr` is one line that says so.
-- A host job that failed gives the end of its log as `stdout` (the last 16 KiB). A job that succeeded gives its log in the same way, so a workflow reads what the program printed. A log that cannot be read leaves `stdout` empty and says so on `stderr`, and `rc` still says how the job ended. The tail can start in the middle of a line.
+- A host job that failed gives the end of its log as `stdout` (the last 16 KiB). A job that succeeded gives its log in the same way, so a workflow reads what the program printed. A log that cannot be read leaves `stdout` empty and says so on `stderr`, and `rc` still says how the job ended. The tail can start in the middle of a line. A log of 16 KiB or more gives the line `The start of this output is cut.` and then the tail without its first word, so the output holds no part of a word.
 - The engine records `stderr` in the run database like `stdout`, so a program must not print a secret to either stream.
 - A run recorded before the field existed has no `stderr`. A workflow that reads it fails on a replay of that run.
 
@@ -1307,7 +1307,8 @@ The returned struct also holds `stderr`, the second output stream of the program
 | `failure` | `"raise"` (the default) or `"return"`. |
 
 - A try that exits with a code that is not zero, and not in `stop_on_rc`, starts again until the retries are spent. A code in `stop_on_rc` is never retried.
-- An error of the step, such as a program that cannot start, also starts again. A cancel and a lost host are never retried.
+- An error of the step also starts again. A cancel is never retried, and neither is an error that no retry can cure, such as a lost host or an output longer than beehest holds.
+- A program that is not found is no error of the step. The try ends with a code that is not zero (127 with no sandbox), so the first rule applies to it.
 - The result has the field `attempts`, the number of tries. After the last try, `rc` is the code of that try.
 - Each try of a call with `retries` is a recorded step `<call>/try<n>`, and the wait before the next try is a durable sleep. The step of the call records the result after the last try. A replay reads the records and runs no try again. A crash during try n resumes at try n, after the rest of its wait, and never runs an earlier try. A call with no `retries` is one step.
 - After the last try fails with an error, the error of that try is the error of the call.

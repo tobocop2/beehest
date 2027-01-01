@@ -6,7 +6,7 @@ The plugin in `plugins/claude-code` lets a user drive beehest from a Claude Code
 
 - Install `beehest` and put it on the `PATH`. Run `make build` and use `bin/beehest`, or install a release.
 - Set up the config folder as in [getting started](getting-started.md#your-first-run). The plugin passes `--config` through when the user gives it.
-- `beehest run` needs a workflow file: `workflow.star` in the current folder of the chat, or the file that `--workflow` names. It needs a project when the config holds more than one. If beehest names one as missing, the command asks the user for it.
+- `beehest run` needs a workflow file: `workflow.star` in the current folder of the chat, or the file that `--workflow` names. It needs a project when the config holds more than one and the item has no open run. If beehest names one as missing, the command asks the user for it.
 
 ## Install from a local checkout
 

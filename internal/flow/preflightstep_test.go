@@ -149,6 +149,19 @@ preflight(name = "b")
 	assert.Equal(t, []string{testProject + "/7", testProject + "/" + testItem}, fake.items)
 }
 
+func TestPreflight_ACallByPositionGivesTheItemAndTheNameBeforeTheParentBranch(t *testing.T) {
+	t.Parallel()
+
+	h, fake, _ := preflightHarness(t, preflight.Result{})
+
+	_, err := walkBody(t, h, `preflight("HEAD", "integration", "7", "a", "parent")
+`)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{testProject + "/7"}, fake.items)
+	assert.Equal(t, []preflight.Request{{ExpectHead: "HEAD", ExpectBase: "integration", StackedOn: "parent"}}, fake.asked)
+}
+
 func TestPreflight_AReadThatFailsEndsTheItemWithAnError(t *testing.T) {
 	t.Parallel()
 

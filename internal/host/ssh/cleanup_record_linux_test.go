@@ -3,6 +3,7 @@ package ssh_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -36,6 +38,106 @@ func TestCleanup_ADrainBetweenTheCheckAndTheLockStopsTheCommand(t *testing.T) {
 	assert.Equal(t, 1, tools.starts(t))
 	assert.Equal(t, model.CleanupDrained, run.State)
 	assert.False(t, exists(filepath.Join(tools.root, "ran")))
+}
+
+// During the probe of the whole host, a run of the cleanup can take the lock, write its start, or end.
+func TestReadLoad_ARunThatStartsOrEndsDuringTheProbeLeavesNoFalseRecord(t *testing.T) {
+	t.Parallel()
+
+	requireFlock(t)
+
+	flock, err := exec.LookPath("flock")
+	require.NoError(t, err)
+
+	started := time.Now().Unix() - 5
+
+	for name, tc := range map[string]struct {
+		before, during string
+		want           model.CleanupState
+	}{
+		"a run starts": {"", fmt.Sprintf("printf %%s %d > ", started), ""},
+		"a run ends":   {strconv.FormatInt(started, 10), fmt.Sprintf("echo ' %d 3' >> ", started+1), model.CleanupEnded},
+	} {
+		tools := newCleanupTools(t)
+		record := filepath.Join(tools.runtime, "beehest-cleanup")
+
+		if tc.before != "" {
+			tools.record(t, tc.before)
+		}
+
+		require.NoError(t, os.Mkdir(filepath.Join(tools.root, ".beehest", "slots"), 0o700))
+		tools.state(t, filepath.Join("slots", ".host.lock"), "")
+		// The step runs once, after the probe, as the run of another engine does.
+		writeFake(t, tools.folder, "flock", flock+` "$@"; rc=$?; test -e "`+tools.folder+`/done" || { `+tc.during+record+`; : > "`+tools.folder+`/done"; }; exit $rc`)
+
+		load, err := tools.host(t, "true").ReadLoad(t.Context())
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, load.Cleanup.State, name)
+	}
+}
+
+func TestCleanup_AMarkThatCannotBeChangedIsNoRunningJobInEachShell(t *testing.T) {
+	t.Parallel()
+
+	requireFlock(t)
+
+	if os.Geteuid() == 0 {
+		t.Skip("root writes every file")
+	}
+
+	for _, shell := range hostShells {
+		for name, tc := range map[string]struct {
+			folder os.FileMode
+			want   model.CleanupState
+		}{
+			"the folder takes no write":    {0o500, model.CleanupUnrecorded},
+			"only the mark takes no write": {0o700, model.CleanupEnded},
+		} {
+			t.Run(shell+" "+name, func(t *testing.T) {
+				t.Parallel()
+
+				tools := newCleanupTools(t)
+				sh, err := exec.LookPath(shell)
+				if err != nil {
+					t.Skip(shell + " is not on PATH")
+				}
+
+				require.NoError(t, os.Symlink(sh, filepath.Join(tools.folder, "sh")))
+				require.NoError(t, os.WriteFile(filepath.Join(tools.runtime, "beehest-cleanup.held"), []byte("held\n"), 0o400))
+				require.NoError(t, exectest.ChmodFolder(tools.runtime, tc.folder))
+				t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(tools.runtime, 0o700)) })
+
+				run, err := tools.host(t, "true").Cleanup(t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, run.State)
+			})
+		}
+	}
+}
+
+func TestReadLoad_ARunDatedAfterTheClockOfTheHostSaysSo(t *testing.T) {
+	t.Parallel()
+
+	requireFlock(t)
+
+	later := time.Now().Unix() + 3600
+
+	for name, tc := range map[string]struct {
+		record string
+		ahead  bool
+	}{
+		"an end after now":  {fmt.Sprintf("%d %d 0", later-60, later), true},
+		"a start after now": {strconv.FormatInt(later, 10), true},
+		"an end before now": {"100 200 0", false},
+	} {
+		tools := newCleanupTools(t)
+		tools.record(t, tc.record+"\n")
+
+		load, err := tools.host(t, "true").ReadLoad(t.Context())
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.ahead, load.Cleanup.Ahead, name)
+		assert.False(t, load.Cleanup.Recent, name)
+	}
 }
 
 func TestCleanup_ARunOfAnotherEngineBetweenTheCheckAndTheLockIsTheAnswer(t *testing.T) {
@@ -175,4 +277,18 @@ func TestReadLoad_WithNoRuntimeVariableTheFolderIsThatOfTheUserID(t *testing.T) 
 	load, err := cleanupHost(t, tools.root, "true", runner).ReadLoad(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, model.CleanupEnded, load.Cleanup.State)
+}
+
+func TestCleanup_AMarkerThatIsALinkToNothingStartsNoCommand(t *testing.T) {
+	t.Parallel()
+
+	requireFlock(t)
+
+	tools := newCleanupTools(t)
+	between(t, tools, "ln -s "+tools.root+"/nowhere "+tools.root+"/.beehest/drain")
+
+	run, err := tools.host(t, "touch "+tools.root+"/ran").Cleanup(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, model.CleanupDrained, run.State)
+	assert.False(t, exists(filepath.Join(tools.root, "ran")))
 }

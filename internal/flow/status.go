@@ -21,6 +21,7 @@ import (
 	"github.com/tobocop2/beehest/internal/inbox"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/step"
+	trackerstore "github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -139,7 +140,9 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 
 	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, uncappedRound: opts.UncappedRound, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, database: opts.Database, places: newPlaceStore(opts.Database, state.dir), inbox: inbox.At(opts.Database, state.dir), configDigest: opts.ConfigDigest, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
 	if err := client.connect(ctx, state); err != nil {
-		return nil, errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), state.log.Close())
+		failed := trackerstore.AdviseWorkflowFile(ctx, opts.Database, state.dir, fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())))
+
+		return nil, errors.Join(failed, state.log.Close())
 	}
 
 	return client, nil
@@ -567,7 +570,7 @@ func (c *Client) requireResumable(item string, last run) error {
 }
 
 // reopenRun puts a canceled or failed run back to work. DBOS resumes a canceled run but ignores one that ended with an error: that one needs a rewind.
-// A given-up run needs a rewind too: a job of the run can fail after the give-up, and only a rewind reopens a failed job.
+// A given-up run needs a rewind too. A run that was given up before its cancel gets its canceled gates and jobs back first: a rewind does not reopen them.
 func (c *Client) reopenRun(last run) error {
 	if last.Status.Status == dbos.WorkflowStatusError || last.givenUp() {
 		return c.reopen(last.Status.ID)
@@ -576,6 +579,11 @@ func (c *Client) reopenRun(last run) error {
 	// The cancel reached the gates and the merges that the run waited for. The run replays its steps, and a child that stays canceled would fail it again.
 	if err := c.reopenCanceledPhases(last.Status.ID); err != nil {
 		return err
+	}
+
+	// A job of the run can fail after the give-up, and only a rewind reopens a failed job.
+	if last.pastRecoveries() {
+		return c.reopen(last.Status.ID)
 	}
 
 	return c.resumeCanceled(last.Status.ID, "")
@@ -968,6 +976,8 @@ type OpenRun struct {
 	Open bool
 	// Run is the id of the run.
 	Run string
+	// Project is the project of the run.
+	Project string
 	// File is the workflow file that the run pinned. It is empty when the run uses no file.
 	File string
 	// Sandbox is the mode that the run uses, as ItemInput.UsedSandbox says.
@@ -997,7 +1007,7 @@ func (c *Client) OpenRun(item string) (OpenRun, error) {
 	in, err := last.input()
 	_, _, isPass := passOfRun(last.Status.ID)
 
-	return OpenRun{Open: true, Run: last.Status.ID, File: in.File, Sandbox: in.UsedSandbox(), Delayed: last.delayed(), Pass: isPass}, err
+	return OpenRun{Open: true, Run: last.Status.ID, Project: in.Project, File: in.File, Sandbox: in.UsedSandbox(), Delayed: last.delayed(), Pass: isPass}, err
 }
 
 // latest returns the newest run of an item, and refuses a run that another version of beehest started.

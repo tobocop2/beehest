@@ -51,6 +51,15 @@ const nestedSleep = "def leaf(item):\n    sleep(\"1h\", name = \"nap\")\n\n" +
 	"def worker(item):\n    runs = spawn(items = [\"31\"], entry = \"leaf\", name = \"deep\")\n    first_of(runs = runs, name = \"deeper\")\n\n" +
 	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, name = \"next\")\n"
 
+const gatherWithTimeout = "def worker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    gather(runs, timeout = \"1h\", name = \"fan\")\n"
+
+// The run of item 22 ends with no question, and the run of item 21 asks.
+const gatherWithAnEndedRun = "def asker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
+	"def quick(item):\n    pass\n\n" +
+	"def main(item):\n    held = spawn(items = [\"21\"], entry = \"asker\", name = \"fan\")\n    ended = spawn(items = [\"22\"], entry = \"quick\", name = \"short\")\n" +
+	"    gather(held.runs + ended.runs, name = \"fan\")\n"
+
 // looks waits until the run of testItem has recorded a turn of the first_of call of name, so the call is in its wait.
 func looks(t *testing.T, engine *Engine, name string) {
 	t.Helper()
@@ -139,6 +148,9 @@ func TestActive_ARunThatWaitsOnTheClockIsActiveAndOneThatWaitsForAPersonIsNot(t 
 		// The parent goes on after spawn, so its own work counts while its child asks.
 		"a_round_whose_parent_works_and_whose_child_asks": {flow: workingParent, shown: asleep(testItem), active: true},
 
+		// The parent read the ended run, so only the run that asks is left.
+		"a_round_with_an_ended_run_and_a_child_that_asks": {flow: gatherWithAnEndedRun, shown: asking("21")},
+
 		"a_first_of_whose_child_asks":                             {flow: firstOfWorkers, shown: asking("21")},
 		"a_first_of_whose_child_sleeps":                           {flow: firstOfSleeper, shown: asleep("21"), active: true, waits: "next"},
 		"a_first_of_whose_childs_child_asks":                      {flow: nestedAsk, shown: asking("31")},
@@ -170,6 +182,77 @@ func TestActive_ARunThatWaitsOnTheClockIsActiveAndOneThatWaitsForAPersonIsNot(t 
 			activeIs(t, engine, row.active)
 		})
 	}
+}
+
+func TestActive_AGatherWithATimeoutWhoseChildAsksIsActive(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.flowIs(t, gatherWithTimeout)
+	engine := h.engine(t)
+
+	runInBackground(engine, testItem)
+	shows(t, h.client(t, testVersion), func(info RunInfo) bool { return info.Item == "21" && info.Question != "" })
+	waitOn(t, condition(func() bool {
+		steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+
+		return err == nil && slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return strings.HasSuffix(step.StepName, deadlineSuffix) })
+	}))
+
+	staysActive(t, engine)
+}
+
+// The next read of gather comes after an hour, so the run that ends stays unread. The run of item 21 ends when its claim is refused, which needs no poll.
+func TestActive_AGatherWhoseRunEndedIsActiveBeforeItReadsIt(t *testing.T) {
+	t.Parallel()
+
+	for name, row := range map[string]struct {
+		gather string
+		// asks says that the run of item 22 asks a question beside the run that ends.
+		asks bool
+	}{
+		"each_run_ended": {gather: "    gather(runs, name = \"fan\")\n"},
+		"one_ended_beside_one_asker": {
+			gather: "    gather(runs.runs + spawn(items = [\"22\"], entry = \"asker\", name = \"other\").runs, name = \"fan\")\n",
+			asks:   true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			h.flowIs(t, endingWorker+row.gather)
+			life := &lateRefusal{fakeLifecycle: h.life, item: "21", gate: make(chan struct{})}
+			engine := h.engineWith(t, func(e *Engine) { e.deps.Lifecycle, e.deps.Clock.Poll = life, time.Hour })
+
+			runInBackground(engine, testItem)
+			waitOn(t, condition(func() bool { return marked(engine, testRun) }))
+
+			if row.asks {
+				shows(t, h.client(t, testVersion), func(info RunInfo) bool { return info.Item == "22" && info.Question != "" })
+			}
+
+			close(life.gate)
+			statusIs(t, engine, runID("21", 1), dbos.WorkflowStatusError)
+
+			staysActive(t, engine)
+		})
+	}
+}
+
+// A mark that stays would count the resumed run as waiting before its gather reads the runs.
+func TestActive_AGatherThatIsCanceledLeavesNoMark(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.flowIs(t, askingWorker)
+	engine := h.engine(t)
+
+	runInBackground(engine, testItem)
+	waitOn(t, condition(func() bool { return marked(engine, testRun) }))
+	require.NoError(t, h.client(t, testVersion).Cancel(testItem))
+
+	waitOn(t, condition(func() bool { return !marked(engine, testRun) }))
 }
 
 func TestActive_AStartThatWaitsForItsDebounceWindowIsActive(t *testing.T) {

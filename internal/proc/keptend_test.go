@@ -13,10 +13,10 @@ func TestWithKeptEnd_ACallKeepsTheLastBytesOfEachStreamAndItsExitCode(t *testing
 
 	ctx := proc.WithKeptEnd(t.Context(), 4)
 
-	long := shellWithLimit(2).Run(ctx, []string{"-c", "printf abcdefgh; printf 12345678 >&2; exit 3"})
+	long := shellWithLimit(2).Run(ctx, []string{"-c", "printf 'abc efgh'; printf '123456 78' >&2; exit 3"})
 	assert.Equal(t, 3, long.ExitCode)
 	assert.Equal(t, droppedLine+"efgh", long.Stdout, "the end is kept, also a part of a line")
-	assert.Equal(t, droppedLine+"5678", long.Stderr)
+	assert.Equal(t, droppedLine+"78", long.Stderr, "the rest of a word that the limit cuts goes too")
 
 	short := shellWithLimit(2).Run(ctx, []string{"-c", "printf 'a\\377b'"})
 	assert.Equal(t, "a\xffb", short.Stdout, "a short output is as the program printed it")

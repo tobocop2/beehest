@@ -30,7 +30,7 @@ func TestSpend_AnAgentStepThatPanicsCountsAtItsBoundInTheTreeAndTheWeek(t *testi
 		_, err := engine.RunFile(testItem, testProject, flowFile(t, costFlow, "x"), RunSandbox(rig.sandbox))
 		require.ErrorContains(t, err, "the agent run panics")
 
-		want := ledger.Sum{Dollars: 5, Estimated: true}
+		want := ledger.Sum{Dollars: 5, Rough: 5}
 
 		tree, err := engine.ledger.TreeSpend(t.Context(), runID(testItem, 1))
 		require.NoError(t, err)

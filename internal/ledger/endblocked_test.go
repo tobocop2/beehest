@@ -40,7 +40,7 @@ func TestEndCall_AWriteThatIsBlockedHoldsUpNoSumAndNoOtherStep(t *testing.T) {
 		want    Sum
 	}{
 		"a step with a cost":   {session: "s", cost: dollars(2), want: Sum{Dollars: 2}},
-		"a step that was lost": {cost: dollars(5), want: Sum{Dollars: 5, Estimated: true}},
+		"a step that was lost": {cost: dollars(5), want: Sum{Dollars: 5, Rough: 5}},
 		"a step with no cost":  {session: "s", want: Sum{Unpriced: []Unpriced{{Run: "run-slow", Name: "agent:fix#1", At: epoch}}}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -147,7 +147,7 @@ func TestStartCall_AWriteThatIsBlockedHoldsUpNoSumAndEndsWithItsContext(t *testi
 			return len(held.running) == 1
 		}, 10*time.Second, time.Millisecond)
 
-		assertTreeSum(t, held, Sum{Dollars: 2, Estimated: true})
+		assertTreeSum(t, held, Sum{Dollars: 2, Rough: 2})
 		assert.Empty(t, started, "the write of the start was not blocked")
 
 		cancel()

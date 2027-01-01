@@ -472,3 +472,16 @@ func TestLogPath_NamesTheSlurmLogInTheWorkRootAndRefusesWhatItCannotRead(t *test
 	_, err = unread.LogPath(deadline(t), "5-n")
 	require.Error(t, err)
 }
+
+func TestLog_AReadThatStartsInsideATokenStartsAtTheNextWord(t *testing.T) {
+	t.Parallel()
+
+	h, ssh := newScripted(t)
+	rest := strings.Repeat(".", 16374)
+	ssh.Plan("cdefghij "+"said "+rest[:len(rest)-4], "tail")
+
+	log, err := h.Log(deadline(t), "5-n")
+
+	require.NoError(t, err)
+	assert.Equal(t, model.CutNote+"said "+rest[:len(rest)-4], log)
+}

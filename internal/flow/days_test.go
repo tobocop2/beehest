@@ -67,7 +67,7 @@ func TestTallyDays_TheEstimateAndUnknownMarksCarryIntoTheDaySum(t *testing.T) {
 	days := TallyDays(runs, since)
 
 	require.Len(t, days, 1)
-	assert.Equal(t, agent.Spend{Cost: 1.5, Estimated: true, Unknown: true}, days[0].Spent)
+	assert.Equal(t, agent.Spend{Cost: 1.5, Estimated: true, Unknown: true, Firm: 1}, days[0].Spent)
 	assert.Equal(t, "2026-11-03\tstarted 3\tdone 3, failed 0, canceled 0\tspent $1.5 (estimate, some cost unknown)", days[0].Text())
 }
 

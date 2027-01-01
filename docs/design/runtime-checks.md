@@ -97,15 +97,17 @@ A reset time prints with its offset and, when it has a fraction, six digits of i
 
 A wait depends on one login: the one that gets room first, and of its windows over the cap the one that resets last. With several logins at one time, it is the first of the config. A call with a fallback waits for the runner of the two that gets room first. The wait names that login by its name in the config, its window, the use, the limit and the time of the reset.
 
+A run that waits on a usage cap does not read the pool again before the reset, so a new runner or a raised cap needs `beehest cancel --run <run id>` and a new run.
+
 The engine log has one line at the start of a wait. A further look that finds the same login, window, limit and reset time writes none, and neither does a restart of the engine: the line comes from the body of a recorded step. A change of the use alone is no new wait.
 
 `beehest status` shows the wait in place of the name of the step: a note in the text, `usage_wait` in the JSON output of the run. `beehest status <run id>` shows `usage_wait` on the line of the step. A call with a fallback records the wait as `<call>/usage-wait` before its sleep.
 
-The start of a round prints one warning for each login that is at or over a limit, or whose usage cannot be read. A warning stops nothing. The command has no ledger, so for a runner with a counted window it says that it cannot read the usage.
+Each command that starts a round prints one warning for each login that is at or over a limit, or whose usage cannot be read: `beehest run`, `beehest round continue`, `beehest round restart`, `beehest resume` and `beehest fork` of a round. `beehest serve` prints them when it starts, because its engine goes on with each open round. A warning stops nothing. The command has no ledger, so for a runner with a counted window it says that it cannot read the usage.
 
 ### The caps and `beehest run`
 
-`beehest run` never refuses a run because of the caps, and it exits with no code for them. The run starts. A run with no agent step never reads the usage. The command itself reads it once at the start of a round, for the warning.
+`beehest run` never refuses a run because of the caps, and it exits with no code for them. The run starts. A run with no agent step never reads the usage. The command itself reads it once at the start of a round, for the warning. `beehest resume` and `beehest fork` of a round, and `beehest serve`, read it once for the same warning.
 
 The first `agent` step that names no `runner` picks the login, as a recorded step named `login#<n>`.
 

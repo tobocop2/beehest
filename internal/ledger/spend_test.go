@@ -161,13 +161,13 @@ func runSpendSince_ACallOfAnEarlierProcessCountsAtItsBoundAndACallThatRunsAddsZe
 
 	got, err := held.SpendSince(t.Context(), epoch)
 	require.NoError(t, err)
-	assert.Equal(t, Sum{Dollars: 5, Estimated: true}, got)
+	assert.Equal(t, Sum{Dollars: 5, Rough: 5}, got)
 
 	require.NoError(t, held.EndCall(t.Context(), "running", "s", sql.NullFloat64{Float64: 2, Valid: true}))
 
 	got, err = held.SpendSince(t.Context(), epoch)
 	require.NoError(t, err)
-	assert.Equal(t, Sum{Dollars: 7, Estimated: true}, got, "the reported cost takes the place of the bound")
+	assert.Equal(t, Sum{Dollars: 7, Rough: 5}, got, "the reported cost takes the place of the bound")
 }
 
 func TestRunExecutions_ListsTheEndedExecutionsOfOneRunInTheOrderOfTheirStarts(t *testing.T) {

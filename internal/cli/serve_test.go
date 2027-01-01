@@ -4,6 +4,7 @@ package cli_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -517,6 +518,66 @@ func TestServe_AnEngineThatCannotOpenFailsWithExitOne(t *testing.T) {
 	rig.engineOf = func() error { return errFake }
 
 	code, _, stderr := rig.execute(t.Context(), "serve")
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, errFake.Error())
+}
+
+func TestServe_AStartThatWasStoppedExitsZeroAndPrintsNothing(t *testing.T) {
+	t.Parallel()
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	rig := newRig(t)
+	rig.onEngine = func(starting context.Context, _ flow.Options) error {
+		stop()
+
+		return flow.StartFailure(starting, errFake)
+	}
+
+	code, stdout, stderr := rig.execute(ctx, "serve")
+
+	assert.Equal(t, 0, code)
+	assert.Empty(t, stdout)
+	assert.Empty(t, stderr)
+}
+
+func TestServe_AStartThatWasStoppedWithAFailedCleanupExitsOneAndNamesIt(t *testing.T) {
+	t.Parallel()
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	rig := newRig(t)
+	rig.onEngine = func(starting context.Context, _ flow.Options) error {
+		stop()
+
+		return errors.Join(flow.StartFailure(starting, errFake), errors.New("remove engine.info: permission denied"))
+	}
+
+	code, _, stderr := rig.execute(ctx, "serve")
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "remove engine.info: permission denied")
+}
+
+func TestServe_AStartThatFailedBeforeTheStopExitsOne(t *testing.T) {
+	t.Parallel()
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	rig := newRig(t)
+	rig.onEngine = func(starting context.Context, _ flow.Options) error {
+		failure := flow.StartFailure(starting, errFake)
+
+		stop()
+
+		return failure
+	}
+
+	code, _, stderr := rig.execute(ctx, "serve")
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr, errFake.Error())

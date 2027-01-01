@@ -60,7 +60,7 @@ func (f FailedFilter) within(ended time.Time) bool {
 	return (f.Since.IsZero() || !ended.Before(f.Since)) && (f.Until.IsZero() || !ended.After(f.Until))
 }
 
-// FailedRuns lists the runs that failed and that beehest resume can reopen: the newest attempt of an item, ended with an error or with too many recovery attempts.
+// FailedRuns lists the runs that failed and that beehest resume can reopen: the newest run of an item, ended with an error or with too many recovery attempts.
 // A run that a move has canceled is not failed, so it is never listed. The list is ordered by end time, then run id. It reads the store and changes nothing.
 // A failed run in the range whose input cannot be read is returned apart, and the other runs are still listed. The limit counts only the listed runs.
 func (c *Client) FailedRuns(filter FailedFilter) ([]FailedRun, []UnreadableRun, error) {
@@ -126,7 +126,7 @@ func (c *Client) pickAll(rows []dbos.WorkflowStatus, filter FailedFilter) (faile
 	return failed, unreadable, nil
 }
 
-// pickFailed returns the run of a failed row when the filter picks it: its end time is in the range, its project fits, and it is the newest attempt of its item.
+// pickFailed returns the run of a failed row when the filter picks it: its end time is in the range, its project fits, and it is the newest run of its item, passes of a round included.
 // A row in the range whose input cannot be read returns an UnreadableRun as its error.
 func (c *Client) pickFailed(row dbos.WorkflowStatus, filter FailedFilter) (FailedRun, bool, error) {
 	ended := endOf(row)
@@ -143,7 +143,7 @@ func (c *Client) pickFailed(row dbos.WorkflowStatus, filter FailedFilter) (Faile
 		return FailedRun{}, false, nil
 	}
 
-	last, _, err := latestRun(c.store(), in.Item)
+	last, err := meantRun(c.store(), in.Item)
 	if err != nil || last.Status.ID != row.ID {
 		return FailedRun{}, false, err
 	}

@@ -75,15 +75,15 @@ func releaseIndex(steps []dbos.StepInfo) int {
 	return slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return step.StepName == treeStepName })
 }
 
-// refusedRun is the number of step ids in a row with no record that a refused step leaves: its own record and its failure record.
-const refusedRun = 2
+// idsOfRefusedStep is the number of step ids in a row with no record that a refused step leaves: its own record and its failure record.
+const idsOfRefusedStep = 2
 
-// firstGap returns the first id of the first refusedRun or more step ids in a row with no record, else the length of the history.
+// firstGap returns the first id of the first idsOfRefusedStep or more step ids in a row with no record, else the length of the history.
 func firstGap(steps []dbos.StepInfo) int {
 	next := 0
 
 	for _, step := range steps {
-		if step.StepID-next >= refusedRun {
+		if step.StepID-next >= idsOfRefusedStep {
 			return next
 		}
 
@@ -487,6 +487,7 @@ func (c *Client) reopenClaimed(ctx context.Context, row dbos.WorkflowStatus, opt
 
 // reopenAgain puts one item run back to work. DBOS resumes a canceled run, on queue, the items queue of its depth, so that the parent can start it again by the same id, and rewinds a failed one.
 // A move to this build (opts holds the restamp) rewinds a canceled run too, because only a rewind restamps a run.
+// A canceled run that was given up before its cancel then rewinds like a failed one: only a rewind reopens its failed jobs.
 func (c *Client) reopenAgain(row dbos.WorkflowStatus, queue string, opts ...dbos.RewindWorkflowOption) error {
 	if row.Status != dbos.WorkflowStatusCancelled {
 		return c.reopen(row.ID, opts...)
@@ -499,6 +500,10 @@ func (c *Client) reopenAgain(row dbos.WorkflowStatus, queue string, opts ...dbos
 	if len(opts) > 0 {
 		// A row canceled by an older library holds no queue name, so the rewind names the items queue itself.
 		return c.reopen(row.ID, append([]dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue)}, opts...)...)
+	}
+
+	if (run{Status: row}).pastRecoveries() {
+		return c.reopen(row.ID)
 	}
 
 	return c.resumeCanceled(row.ID, queue)
@@ -612,17 +617,22 @@ func (c *Client) replayClosed(id, queue string) error {
 		return fmt.Errorf("read the steps of %s: %w", id, err)
 	}
 
-	next := 0
-	for _, step := range steps {
-		next = max(next, step.StepID+1)
-	}
-
-	from, err := c.keepAgents(id, steps, releaseStart(steps, next))
+	from, err := c.keepAgents(id, steps, releaseStart(steps, stepsEnd(steps)))
 	if err != nil {
 		return err
 	}
 
 	return c.rewindOnQueue(id, queue, from)
+}
+
+// stepsEnd is the place after the last recorded step of a run.
+func stepsEnd(steps []dbos.StepInfo) int {
+	end := 0
+	for _, step := range steps {
+		end = max(end, step.StepID+1)
+	}
+
+	return end
 }
 
 // rewindOnQueue rewinds the run to the step from and puts it on queue. When queue is empty, the run goes back to the queue of its row, or to the internal queue of DBOS when the row holds none.

@@ -240,7 +240,7 @@ type Engine struct {
 	ledger *ledger.Ledger
 	// inbox holds the messages to the runs. The retention deletes the messages of a run before the run.
 	inbox *inbox.Store
-	// childWaits holds, by the id of each run that only waits for its child runs, the ids of the runs that first_of watches.
+	// childWaits holds the *childWait of each run that only waits for its child runs, by the id of the run.
 	childWaits sync.Map
 	// database is where the state lives, and holder is the lock that this engine holds on a Postgres database. It is nil on SQLite.
 	database config.Database
@@ -299,7 +299,7 @@ type Engine struct {
 	serving bool
 	// setSchedule sets or deletes the schedule of the review poll at launch. A test replaces it to fail the call.
 	setSchedule func(*Engine) error
-	// jobStopped runs in a gate run between the recorded stop of its build job and the resume of the job, when set. A test sets it to cancel the gate there.
+	// jobStopped runs in a gate run between the recorded stop of its build job and the rewind of the job, when set. A test sets it to cancel the gate there.
 	jobStopped func(dbos.Context)
 	version    string
 
@@ -498,24 +498,28 @@ func (o ownStores) close() error {
 func (e *Engine) openStores(ctx context.Context, opts Options, state store) (ownStores, error) {
 	holder, err := holdDatabase(ctx, opts.Database, e.deps.Clock.GiveUp, e.logger, e.outage.over)
 	if err != nil {
-		return ownStores{}, err
+		return ownStores{}, StartFailure(ctx, err)
 	}
 
 	held, err := ledger.Open(ctx, opts.Database, state.dir)
 	if err != nil {
-		holder.release()
-
-		return ownStores{}, err
+		return ownStores{}, giveUpStores(ctx, holder, err)
 	}
 
 	box, err := inbox.Open(ctx, opts.Database, state.dir)
 	if err != nil {
-		holder.release()
-
-		return ownStores{}, errors.Join(err, held.Close())
+		return ownStores{}, errors.Join(giveUpStores(ctx, holder, err), held.Close())
 	}
 
 	return ownStores{ledger: held, inbox: box, holder: holder}, nil
+}
+
+// giveUpStores gives up the lock after a store did not open. It marks the failure first, so a stop that arrives during the release does not count.
+func giveUpStores(ctx context.Context, holder *engineLock, err error) error {
+	err = StartFailure(ctx, err)
+	holder.release()
+
+	return err
 }
 
 // open opens the ledger, the inbox and the workflow store. The engine does not take the cancel of ctx.
@@ -540,17 +544,17 @@ func (e *Engine) open(ctx context.Context, opts Options, state store) error {
 func (e *Engine) openWorkflows(ctx context.Context, opts Options, state store, held *ledger.Ledger) error {
 	setup, err := engineConfig(ctx, opts, state, e.logger)
 	if err != nil {
-		return err
+		return StartFailure(ctx, err)
 	}
 
 	flowCtx, err := dbos.NewContext(context.WithoutCancel(ctx), setup)
 	if err != nil {
-		return fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error()))
+		return trackerstore.AdviseWorkflowFile(ctx, opts.Database, state.dir, fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())))
 	}
 
 	// The check reads on the context of the start, so a stop of the start ends it.
 	if err := refuseUnrecordedPass(ctx, viewOf(dbos.From(flowCtx, ctx), state.dir), held, opts.Database); err != nil {
-		return errors.Join(err, dbos.Shutdown(flowCtx, shutdownTimeout))
+		return errors.Join(StartFailure(ctx, err), dbos.Shutdown(flowCtx, shutdownTimeout))
 	}
 
 	e.ctx = flowCtx
@@ -604,7 +608,7 @@ func describeStepList(steps string) string {
 // register adds the workflows, the agents queue (implement steps), the reviews queue (review steps) and the items queue of spawn.
 // Each agent queue runs at most agents.per_login agents for each login, at most its own cap in all. The two caps do not lend slots to each other.
 func (e *Engine) register(opts Options) error {
-	dbos.RegisterWorkflow(e.ctx, e.item, dbos.WithWorkflowName(itemName))
+	dbos.RegisterWorkflow(e.ctx, e.item, dbos.WithWorkflowName(itemName), dbos.WithMaxRecoveryAttempts(maxRecoveries))
 	dbos.RegisterWorkflow(e.ctx, e.phase, dbos.WithWorkflowName(phaseName))
 	dbos.RegisterWorkflow(e.ctx, e.exclusive, dbos.WithWorkflowName(exclusiveName))
 	dbos.RegisterWorkflow(e.ctx, e.hostJob, dbos.WithWorkflowName(hostJobName))

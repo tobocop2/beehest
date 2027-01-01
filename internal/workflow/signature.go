@@ -545,7 +545,7 @@ func itemSignatures() map[string][]Param {
 		prCommentName:  {filled("text"), filled("key"), opt("pr", KindInt), one(failureKeyword, FailureModes()), forbidText(), label},
 		prReviewName:   reviewParams(),
 		prOpenName:     {filled("title"), filled("base"), opt("body", KindText), opt("parent", KindText), forbidText(), label},
-		preflightName:  {opt("head", KindText), opt("base", KindText), opt("stacked_on", KindText), opt("id", KindText), label},
+		preflightName:  {opt("head", KindText), opt("base", KindText), opt("id", KindText), label, opt("stacked_on", KindText)},
 
 		prEditName: {opt("title", KindText), opt("body", KindText), opt("expect_title", KindText), opt("expect_body", KindText), one(failureKeyword, FailureModes()), forbidText(), label},
 

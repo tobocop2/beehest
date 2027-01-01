@@ -10,7 +10,7 @@ import (
 )
 
 // cutNote is the first line of the output of a step whose start did not fit in OutputLimit.
-const cutNote = "The start of this output is cut.\n"
+const cutNote = model.CutNote
 
 // stepOutputOf is the part of an output that a Step keeps: the last limit bytes. cutNote comes first when the start is missing here, or was cut before.
 func stepOutputOf(output string, limit int, cut bool) string {
@@ -141,7 +141,7 @@ func endOf(output string) string {
 		return output
 	}
 
-	note := fmt.Sprintf("Only the last %d bytes of the output are kept.\n", reportLimit)
+	note := model.KeptNote(reportLimit)
 
 	return note + lastBytes(output, reportLimit-len(note))
 }
