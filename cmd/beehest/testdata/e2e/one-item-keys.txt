@@ -1,6 +1,7 @@
 # The key check of examples/one-item, a function in checks. It reads the lines that the commits of the item add, and a hit stops the item.
 isolate
 env HOME=$WORK/home
+env BEEHEST_STATE_DIR=$WORK/state
 
 exec git init -q -b main origin
 exec git -C origin add readme.txt Makefile .gitignore
@@ -54,6 +55,22 @@ stderr ' a token\.txt'
 ! stderr 'old\.pem'
 ! stderr 'IOSFODNN7'
 ! stderr 'ghp_0123'
+stderr 'delete the folder <state>/repos/<project>\.lane\.2,'
+
+# The steps of that stop start the item again with no key: close the pull request, delete the branch and the lane clone, resume, cancel and run.
+rm pull/title pull/body mode
+exec git -C origin branch -q -D 2
+exists state/repos/local.lane.2
+mv state/repos/local.lane.2 removed-lane
+! exec beehestreal resume 2
+exec beehestreal cancel 2
+exec beehestreal run 2 local --workflow one-item/workflow.star
+stdout 'item 2 finished'
+exec git -C origin show 2:greeting.txt
+! exec git -C origin show 2:key.txt
+exec git -C origin log --branches -p --text
+! stdout 'IOSFODNN7'
+! stdout 'ghp_0123'
 
 # A later commit that removes the key leaves it in the history, so the item stops all the same.
 rm pull/title pull/body
@@ -73,13 +90,23 @@ exec git -C origin show 4:notes.txt
 stdout '^branch$'
 stdout 'PRIVATE KEY'
 
-# A key that the merge commit itself adds is found.
+# A key that the merge commit itself adds is found, also in a file that is binary or marked -diff.
 rm pull/title pull/body
 cp evil mode
 exec beehestreal item add local 5 --title 'Add a third greeting' --body-file body.txt
 ! exec beehestreal run 5 local --workflow one-item/workflow.star
 stderr ' merged\.pem'
+stderr ' merged\.bin'
+stderr ' merged\.key'
 ! stderr ' notes\.txt'
+
+# A merge of three parents: the key that it adds is found, and the key that the base brings is not blamed on the item.
+rm pull/title pull/body
+cp octopus mode
+exec beehestreal item add local 6 --title 'Add a fourth greeting' --body-file body.txt
+! exec beehestreal run 6 local --workflow one-item/workflow.star
+stderr ' third\.pem'
+! stderr 'newer\.pem'
 
 ! grep '^pr merge' gh.log
 
@@ -93,6 +120,8 @@ gone
 merge
 -- evil --
 evil
+-- octopus --
+octopus
 -- origin/readme.txt --
 The source repository.
 -- origin/Makefile --

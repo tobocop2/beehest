@@ -1,7 +1,7 @@
 #!/bin/sh
 # The fake claude of the one-item scripts. It names the step from the first words of the shipped prompt and adds it to calls.log.
 # The file mode holds the case. defect plants a fault in the change, endless makes each review ask for changes, empty changes nothing, and broken makes the gate red for good.
-# keys adds three keys, gone adds a key that the sweep removes, rename renames a file of the base, merge merges a newer base, and evil adds a key in that merge.
+# keys adds three keys, gone adds a key that the sweep removes, rename renames a file of the base, merge merges a newer base, evil adds keys in that merge, and octopus does so in a merge of three parents.
 # With the file hang, the first review never ends.
 step=
 answer=done
@@ -51,7 +51,7 @@ case $step in
         echo 'key.txt -diff' > .gitattributes
         { printf '\000\n'; private_key; } > pem.bin
         printf '%s%s\n' ghp_ 0123456789abcdefghij0123456789abcdef > 'a token.txt' ;;
-      merge | evil)
+      merge | evil | octopus)
         # In the merge case the branch and a newer base change one file, and the base adds a key of its own to it. The merge diff then shows that line.
         if [ "$mode" = merge ]; then
           { echo branch; cat notes.txt; } > notes.new
@@ -62,13 +62,28 @@ case $step in
         fi
         git add greeting.txt
         git commit -q -m 'add the greeting'
+        side=
+        if [ "$mode" = octopus ]; then
+          # The base adds a key in a file of its own, and a side commit gives the merge its third parent. Two of the three diffs add that file.
+          private_key > "@WORK@/origin/newer.pem"
+          git -C "@WORK@/origin" add newer.pem
+          side=$(git commit-tree -p HEAD~1 -m side 'HEAD~1^{tree}')
+        fi
         git -C "@WORK@/origin" commit -q --allow-empty -m newer
         git fetch -q origin
-        git merge -q --no-ff --no-commit origin/main
-        if [ "$mode" = evil ]; then
-          private_key > merged.pem
-          git add merged.pem
-        fi
+        git merge -q --no-ff --no-commit origin/main $side
+        case $mode in
+          evil)
+            # git shows no line of these two in the combined diff of a merge.
+            echo '*.key -diff' > .gitattributes
+            private_key > merged.key
+            { printf '\000\n'; private_key; } > merged.bin
+            private_key > merged.pem
+            git add .gitattributes merged.key merged.bin merged.pem ;;
+          octopus)
+            private_key > third.pem
+            git add third.pem ;;
+        esac
         git commit -q -m 'merge main' ;;
     esac
     printf '{"commit_subject":"add the greeting"}\n' > "$write" ;;

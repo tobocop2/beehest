@@ -19,24 +19,21 @@ ROUNDS = 3
 # It finds no other form, such as a fine-grained token or a PGP private key block, and it reads no commit message.
 SECRETS = ["AKIA[0-9A-Z]{16}", "-----BEGIN [A-Z ]*PRIVATE KEY-----", "gh[pousr]_[A-Za-z0-9]{36}"]
 
-# Prints "<commit> <file>" for each file in which a commit of origin/$1..$2 adds a line that matches $3. A merge counts a line that no parent has.
+# Prints "<commit> <file>" for each file in which a commit of origin/$1..$2 adds a line that matches $3.
+# git shows one diff for each parent of a commit, and a line is added when each of those diffs adds it. So one rule reads a merge of any number of parents and an ordinary commit.
+# It is not the combined diff of git, which shows no line of a binary file.
 SCAN = r"""
 export LC_ALL=C
-added() {
-  git -c core.quotePath=false log -p -U0 --text --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --format='commit %h' "$@"
-}
-# The line scan-end reaches awk only when each git command ended well and grep passed on all of their output. With no scan-end, awk exits 2.
-{ added --no-merges -M "origin/$1..$2" && echo merges && added --merges -c "origin/$1..$2" && echo scan-end; } |
-  grep -a -E -e '^(commit |merges$|scan-end$|diff |\+\+\+ |@@)' -e "^\+.*($3)" |
+# The line scan-end reaches awk only when git ended well and grep passed on all of its output. With no scan-end, awk exits 2.
+{ git -c core.quotePath=false log -p -U0 --text -M --diff-merges=separate --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --format='commit %h %p' "origin/$1..$2" && echo scan-end; } |
+  grep -a -E -e '^(commit |scan-end$|diff |\+\+\+ |@@)' -e "^\+.*($3)" |
   awk '
-    BEGIN { mark = "+" }
-    $0 == "merges" { mark = "++"; next }
     $0 == "scan-end" { whole = 1; next }
-    /^commit / { commit = $2; hunk = 0; next }
+    /^commit / { commit = $2; parents = NF > 2 ? NF - 2 : 1; diff++; hunk = 0; next }
     /^diff / { hunk = 0; next }
     /^@@/ { hunk = 1; next }
     !hunk && /^\+\+\+ / { file = substr($0, 7); sub(/\t$/, "", file); next }
-    hunk && index($0, mark) == 1 && !seen[commit " " file]++ { print commit " " file }
+    hunk && /^\+/ && !seen[diff, commit, file, $0]++ && ++adds[commit, file, $0] == parents && !said[commit, file]++ { print commit " " file }
     END { if (!whole) exit 2 }
   '
 """
@@ -49,7 +46,7 @@ def secrets(check, item):
     if found.rc != 0:
         fail("REFUSE: the key check could not read the commits of head %s (code %d): %s" % (check.head, found.rc, found.stderr.strip()))
     if found.stdout != "":
-        fail("REFUSE: commits of this item add a line with a key. Revoke each key: the branch is on the remote, and its history keeps the key. Close the pull request and delete the branch of the item first. %s Commit and file:\n%s" % (restart_steps(item), found.stdout))
+        fail("REFUSE: commits of this item add a line with a key. Revoke each key: the branch is on the remote, and its history keeps the key. Close the pull request, delete the branch of the item, and delete the folder <state>/repos/<project>.lane.%s, or the next run starts on the same commits. %s Commit and file:\n%s" % (item.id, restart_steps(item), found.stdout))
     return ""
 
 def main(item):
