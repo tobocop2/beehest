@@ -313,7 +313,7 @@ A draft row also shows `ready_marks` and `let_go`. `ready_marks` counts the time
 
 `Sweep` lists our open pull requests with their change requests, open threads and base branch. A base branch that is not the integration branch gets a flag.
 
-The sweep and the `OWN` rows read the forge once, through `OwnPulls`. A pull request with a list longer than one page is read again with the per-pull-request reads, so the batched answer and the single reads give the same rows. A list that the single read also refuses for length prints `?` in the sweep and `unknown` in the poll.
+The sweep and the `OWN` rows read the forge once, through `OwnPulls`. A pull request with a list longer than one page is read again with the per-pull-request reads, so the batched answer and the single reads give the same rows. With `merge_holders = "related"`, a pull request with a change request or an open thread is read again too, because the batched answer does not say who wrote in a thread. A list that the single read also refuses for length prints `?` in the sweep and `unknown` in the poll.
 
 A failed read stops the poll with an `UnreadError` that names the read and its cause. A page of unknown rows would hide the cause.
 

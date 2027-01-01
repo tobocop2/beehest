@@ -725,7 +725,7 @@ func newGithubForge(roles *writers, project model.Project) (forge.Forge, error) 
 		return nil, err
 	}
 
-	return gh.Trusting(project.TrustedAuthors), nil
+	return gh.Trusting(project.TrustedAuthors).HeldBy(project.MergeHolders), nil
 }
 
 // newForgejoForge builds the forge of a project on a Forgejo or Gitea instance. The instance has no program that holds a login, so the project must declare a writer credential, and its token is the one credential of every call.
