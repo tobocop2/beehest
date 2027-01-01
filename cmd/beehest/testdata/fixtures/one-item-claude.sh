@@ -1,12 +1,13 @@
 #!/bin/sh
 # The fake claude of the one-item scripts. It names the step from the first words of the shipped prompt and adds it to calls.log.
-# The file mode holds the case: defect plants a fault and three keys in the change, leaky plants the three keys and no fix removes them, endless makes each review ask for changes, and empty changes nothing. With the file hang, the first review never ends.
+# The file mode holds the case. defect plants a fault in the change, endless makes each review ask for changes, empty changes nothing, and broken makes the gate red for good.
+# keys adds three keys, gone adds a key that the sweep removes, rename renames a file of the base, merge merges a newer base, and evil adds a key in that merge.
+# With the file hang, the first review never ends.
 step=
 answer=done
 asked=
+quiet=
 write=
-data=
-key=
 while IFS= read -r line; do
   case $line in
     'Read the task below and write a short design'*) step=plan ;;
@@ -15,9 +16,9 @@ while IFS= read -r line; do
     'Review the diff of'* | 'Review the whole pull request'*) step=review ;;
     'Fix each problem'*) step=fix ;;
     'The fix agent gets your answer.'*) asked=yes ;;
+    'Never write the value of a key'*) quiet=yes ;;
     'The fixes of'*) step=design ;;
-    'These files hold a key.'*) key=told ;;
-    *':key.txt' | *':pem.txt' | *':token.txt' | 'greeting.txt: the greeting is wrong') [ "$step" = fix ] && echo "$line" >> "@WORK@/told.log" ;;
+    'greeting.txt: the greeting is wrong') [ "$step" = fix ] && echo "$line" >> "@WORK@/told.log" ;;
     'Write the commit message to '* | 'If you changed a file, write the commit message to '*) write=${line#*'message to '}; write=${write%% as JSON*} ;;
     'Write to '*) write=${line#Write to }; write=${write%% as JSON*} ;;
   esac
@@ -34,29 +35,57 @@ mode=
 project=$(pwd | sed 's/[^a-zA-Z0-9]/-/g')
 mkdir -p "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$project"
 echo '{}' > "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$project/s1.jsonl"
+# Each key is spelled from two parts, so no file of this repository holds one.
+private_key() { printf '%s%s\n' '-----BEGIN RSA PRIVATE' ' KEY-----'; }
 case $step in
   implement)
     [ "$mode" = empty ] || echo hello > greeting.txt
-    [ "$mode" != defect ] || echo helo > greeting.txt
-    if [ "$mode" = defect ] || [ "$mode" = leaky ]; then
-      # Each key is spelled from two parts, so no file of this repository holds one.
-      printf '%s%s\n' AKIA IOSFODNN7EXAMPLE > key.txt
-      printf '%s%s\n' '-----BEGIN RSA PRIVATE' ' KEY-----' > pem.txt
-      printf '%s%s\n' ghp_ 0123456789abcdefghij0123456789abcdef > token.txt
-    fi
+    case $mode in
+      defect) echo helo > greeting.txt ;;
+      broken) : > broken ;;
+      rename) mv old.pem moved.pem ;;
+      gone) private_key > gone.pem ;;
+      keys)
+        # git diff shows no line of a file that is binary or that .gitattributes marks -diff, unless the reader asks for text.
+        printf '%s%s\n' AKIA IOSFODNN7EXAMPLE > key.txt
+        echo 'key.txt -diff' > .gitattributes
+        { printf '\000\n'; private_key; } > pem.bin
+        printf '%s%s\n' ghp_ 0123456789abcdefghij0123456789abcdef > 'a token.txt' ;;
+      merge | evil)
+        git add greeting.txt
+        git commit -q -m 'add the greeting'
+        # The base moves on, in the merge case with a key of its own.
+        if [ "$mode" = merge ]; then
+          private_key > "@WORK@/origin/newbase.pem"
+          git -C "@WORK@/origin" add newbase.pem
+        fi
+        git -C "@WORK@/origin" commit -q --allow-empty -m newer
+        git fetch -q origin
+        git merge -q --no-ff --no-commit origin/main
+        if [ "$mode" = evil ]; then
+          private_key > merged.pem
+          git add merged.pem
+        fi
+        git commit -q -m 'merge main' ;;
+    esac
     printf '{"commit_subject":"add the greeting"}\n' > "$write" ;;
+  sweep)
+    if [ "$mode" = gone ]; then
+      mv gone.pem "@WORK@"
+      printf '{"commit_subject":"remove the key"}\n' > "$write"
+    fi ;;
   fix)
     echo hello > greeting.txt
     echo fixed >> fixed.txt
-    if [ -n "$key" ] && [ "$mode" != leaky ]; then mv key.txt pem.txt token.txt "@WORK@"; fi
     printf '{"commit_subject":"fix the greeting","resolved":"[]","wontfix":"[]"}\n' > "$write" ;;
   review)
     if [ -e "@WORK@/hang" ] && [ ! -e "@WORK@/hung" ]; then : > "@WORK@/hung"; exec sleep 30; fi
     verdict=approve findings='[]' mechanism=
     if [ "$mode" = endless ] || { [ "$mode" = defect ] && [ ! -e "@WORK@/found" ]; }; then
       : > "@WORK@/found"
-      # The fix agent gets the answer of the review. As a real agent, this one puts the finding there only when the prompt asks for it.
+      # The fix agent gets the answer of the review. As a real agent, this one puts the finding there only when the prompt asks for it, and quotes a value unless the prompt forbids it.
       [ -n "$asked" ] && answer='greeting.txt: the greeting is wrong'
+      [ -n "$quiet" ] || answer='greeting.txt: the greeting is wrong, and here is the value that I saw'
       verdict=changes mechanism=greeting.txt findings='[{\"id\":\"\",\"severity\":\"blocking\",\"path\":\"greeting.txt\",\"text\":\"the greeting is wrong\"}]'
     fi
     printf '{"verdict":"%s","findings":"%s","mechanism":"%s","dependency":""}\n' "$verdict" "$findings" "$mechanism" > "$write" ;;

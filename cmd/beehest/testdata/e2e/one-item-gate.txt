@@ -1,4 +1,4 @@
-# examples/one-item with keys that no fix removes, and a review that approves. Only the key check refuses, up to the round limit: the message of the stop says so, because no finding of a review is open.
+# examples/one-item with a gate that stays red. Only the gate refuses, up to the round limit: the message of the stop says so, because no finding of a review is open.
 isolate
 env HOME=$WORK/home
 
@@ -39,13 +39,14 @@ grep -count=3 gate gates.log
 ! grep '^pr comment' gh.log
 
 -- mode --
-leaky
+broken
 -- origin/readme.txt --
 The source repository.
 -- origin/Makefile --
 check:
 	mkdir -p reports
 	echo gate >> @WORK@/gates.log
+	test ! -e broken
 	printf '<testsuite tests="1"><testcase name="one"/></testsuite>' > reports/one.xml
 -- origin/.gitignore --
 reports/

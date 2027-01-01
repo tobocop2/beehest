@@ -1,0 +1,108 @@
+# The key check of examples/one-item, a function in checks. It reads the lines that the commits of the item add, and a hit stops the item.
+isolate
+env HOME=$WORK/home
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+# The base holds a key already. It is spelled from two parts here.
+exec sh -c 'printf "%s%s\n" "-----BEGIN RSA PRIVATE" " KEY-----" > origin/old.pem'
+exec git -C origin add old.pem
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+example one-item/workflow.star
+example one-item/prompts/plan.md
+example one-item/prompts/implement.md
+example one-item/prompts/sweep.md
+example one-item/prompts/review.md
+example one-item/prompts/fix.md
+example one-item/prompts/design.md
+example one-item/project.star config/projects/local.star
+replace config/projects/local.star 'tracker = "github",' 'source = "'$WORK'/origin",'
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
+subst origin/Makefile
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -a -m gate
+fixture gh-draft.sh fake/gh
+fixture one-item-claude.sh fake/claude
+claudemodel fake/claude
+subst fake/gh fake/claude
+mkdir home/.claude
+chmod 755 fake/gh
+chmod 755 fake/claude
+
+exec beehestreal check workflow one-item/workflow.star
+! stdout .
+! stderr .
+
+# A key of the base is not a key of the item, also under a new name.
+cp rename mode
+exec beehestreal item add local 1 --title 'Move the certificate' --body-file body.txt
+exec beehestreal run 1 local --workflow one-item/workflow.star
+stdout 'item 1 finished'
+exec git -C origin show 1:moved.pem
+
+# Added keys stop the item, in a file that git diff shows as binary too. The text names the files and never a key.
+rm pull/title pull/body
+cp keys mode
+exec beehestreal item add local 2 --title 'Add the settings' --body-file body.txt
+! exec beehestreal run 2 local --workflow one-item/workflow.star
+stderr 'commits of this item add a line with a key'
+stderr ' key\.txt'
+stderr ' pem\.bin'
+stderr ' a token\.txt'
+! stderr 'old\.pem'
+! stderr 'IOSFODNN7'
+! stderr 'ghp_0123'
+
+# A later commit that removes the key leaves it in the history, so the item stops all the same.
+rm pull/title pull/body
+cp gone mode
+exec beehestreal item add local 3 --title 'Add the certificate' --body-file body.txt
+! exec beehestreal run 3 local --workflow one-item/workflow.star
+stderr ' gone\.pem'
+! exec git -C origin show 3:gone.pem
+
+# A merge of a newer base that holds a key of its own does not blame the item.
+rm pull/title pull/body
+cp merge mode
+exec beehestreal item add local 4 --title 'Add a second greeting' --body-file body.txt
+exec beehestreal run 4 local --workflow one-item/workflow.star
+stdout 'item 4 finished'
+exec git -C origin show 4:newbase.pem
+
+# A key that the merge commit itself adds is found.
+rm pull/title pull/body
+cp evil mode
+exec beehestreal item add local 5 --title 'Add a third greeting' --body-file body.txt
+! exec beehestreal run 5 local --workflow one-item/workflow.star
+stderr ' merged\.pem'
+! stderr 'newbase\.pem'
+
+! grep '^pr merge' gh.log
+
+-- rename --
+rename
+-- keys --
+keys
+-- gone --
+gone
+-- merge --
+merge
+-- evil --
+evil
+-- origin/readme.txt --
+The source repository.
+-- origin/Makefile --
+check:
+	mkdir -p reports
+	echo gate >> @WORK@/gates.log
+	printf '<testsuite tests="1"><testcase name="one"/></testsuite>' > reports/one.xml
+-- origin/.gitignore --
+reports/
+-- pull/readme --
+The fake gh keeps the pull request here.
+-- body.txt --
+Add a file with a greeting.
+-- home/.gitconfig --
+[user]
+	name = e2e
+	email = e2e@example.com

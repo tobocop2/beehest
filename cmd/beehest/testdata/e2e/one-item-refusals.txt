@@ -1,4 +1,4 @@
-# The two refusals of examples/one-item before its review loop can judge a change: a change that is empty, and a head that the key check cannot read.
+# The two refusals of examples/one-item before its review loop can judge a change: a change that is empty, and commits that the key check cannot read.
 isolate
 env HOME=$WORK/home
 
@@ -36,12 +36,20 @@ cp empty mode
 stderr 'item 1 has no commit to review beyond main'
 ! grep '^pr create' gh.log
 
-# The check must not take a head that git cannot read for a clean one.
+# The check must not take commits that git cannot read for clean ones.
 rm mode
-replace one-item/workflow.star '+ [check.head]' '+ ["no-such-ref"]'
+replace one-item/workflow.star 'added --no-merges -M "origin/$1..$2"' 'added --no-merges -M "no-such-ref..$2"'
 exec beehestreal item add local 2 --title 'Add a second greeting' --body-file body.txt
 ! exec beehestreal run 2 local --workflow one-item/workflow.star
-stderr 'git grep could not read the head'
+stderr 'the key check could not read the commits of head [0-9a-f]+ \(code 2\)'
+! grep '^pr comment' gh.log
+
+# Nor a search that a signal ends.
+rm pull/title pull/body
+replace one-item/workflow.star 'export LC_ALL=C' 'kill -9 $$'
+exec beehestreal item add local 3 --title 'Add a third greeting' --body-file body.txt
+! exec beehestreal run 3 local --workflow one-item/workflow.star
+stderr 'the key check could not read the commits of head [0-9a-f]+ \(code -1\)'
 ! grep '^pr comment' gh.log
 
 -- empty --

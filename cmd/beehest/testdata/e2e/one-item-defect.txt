@@ -1,5 +1,4 @@
-# examples/one-item with a planted fault and three planted keys. The review finds the fault, and a fix round and a second review follow.
-# The check for keys, a function in checks, then sends the head back again. Its finding names the files and not the keys.
+# examples/one-item with a planted fault. The review finds it, and a fix round and a second review follow.
 isolate
 env HOME=$WORK/home
 
@@ -36,15 +35,9 @@ exec beehestreal run 1 local --workflow one-item/workflow.star
 stdout 'item 1 finished'
 
 cmp calls.log expected-calls.log
-# The first fix got the finding of the review. The key check then stopped one candidate, so two gates ran, and the fix after it got the names of the files.
+# The fix got the finding of the review, and no value that the review saw.
 grep -count=1 '^greeting.txt: the greeting is wrong$' told.log
-grep -count=2 gate gates.log
-grep -count=1 ':key.txt$' told.log
-grep -count=1 ':pem.txt$' told.log
-grep -count=1 ':token.txt$' told.log
-! exec git -C origin show 1:key.txt
-! exec git -C origin show 1:pem.txt
-! exec git -C origin show 1:token.txt
+grep -count=1 gate gates.log
 exec git -C origin show 1:greeting.txt
 stdout 'hello'
 grep -count=1 '^pr create --draft' gh.log
@@ -57,8 +50,6 @@ defect
 plan
 implement
 sweep
-review
-fix
 review
 fix
 review

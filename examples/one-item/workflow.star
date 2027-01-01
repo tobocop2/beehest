@@ -15,22 +15,42 @@ STEPS = {
 # The most candidates of the review loop. Each one goes through the gate, the checks and a full review.
 ROUNDS = 3
 
-# The forms of the keys that no file may hold: an AWS access key id, a private key and a GitHub token.
+# The three forms of key that the check knows: an AWS access key id, a private key in PEM form and a classic GitHub token.
+# It finds no other form, such as a fine-grained token or a PGP private key block, and it reads no commit message.
 SECRETS = ["AKIA[0-9A-Z]{16}", "-----BEGIN [A-Z ]*PRIVATE KEY-----", "gh[pousr]_[A-Za-z0-9]{36}"]
 
+# Prints "<commit> <file>" for each file in which a commit of origin/$1..$2 adds a line that matches $3. A merge counts a line that no parent has.
+SCAN = r"""
+export LC_ALL=C
+added() {
+  git -c core.quotePath=false log -p -U0 --text --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --format='commit %h' "$@"
+}
+# The line scan-end reaches awk only when each git command ended well and grep passed on all of their output. With no scan-end, awk exits 2.
+{ added --no-merges -M "origin/$1..$2" && echo merges && added --merges -c "origin/$1..$2" && echo scan-end; } |
+  grep -a -E -e '^(commit |merges$|scan-end$|diff |\+\+\+ |@@)' -e "^\+.*($3)" |
+  awk '
+    BEGIN { mark = "+" }
+    $0 == "merges" { mark = "++"; next }
+    $0 == "scan-end" { whole = 1; next }
+    /^commit / { commit = $2; hunk = 0; next }
+    /^diff / { hunk = 0; next }
+    /^@@/ { hunk = 1; next }
+    !hunk && /^\+\+\+ / { file = substr($0, 7); sub(/\t$/, "", file); next }
+    hunk && index($0, mark) == 1 && !seen[commit " " file]++ { print commit " " file }
+    END { if (!whole) exit 2 }
+  '
+"""
+
 def secrets(check):
-    """A check of this project: no file of the head holds a key. The finding names the files and never the key, which the run would record.
-    The branch is on the remote before this check runs, so a key that it finds must also be revoked."""
-    patterns = []
-    for pattern in SECRETS:
-        patterns += ["-e", pattern]
-    found = command(name = "secrets", run = ["git", "grep", "-I", "-l", "-E"] + patterns + [check.head], at = "")
-    # git grep ends with code 1 when no file matches, and with a higher code when it cannot read.
-    if found.rc > 1:
-        fail("REFUSE: git grep could not read the head %s: %s" % (check.head, found.stderr.strip()))
-    if found.stdout == "":
-        return ""
-    return "These files hold a key. Remove each key. The history of the branch can still hold it, so the owner must also revoke it:\n" + found.stdout
+    """A check of this project: no commit of the item adds a line with a key, also when a later commit removes the line. A key that the base holds passes.
+    A hit stops the item: the branch is on the remote already, and no new commit takes a key out of its history. The text names commits and files, never the key, which the run would record."""
+    found = command(name = "secrets", run = ["sh", "-c", SCAN, "secrets", facts().base_branch, check.head, "|".join(SECRETS)], at = "")
+    # A signal gives rc -1, so only 0 passes.
+    if found.rc != 0:
+        fail("REFUSE: the key check could not read the commits of head %s (code %d): %s" % (check.head, found.rc, found.stderr.strip()))
+    if found.stdout != "":
+        fail("REFUSE: commits of this item add a line with a key. Revoke each key: the branch is on the remote, and its history keeps the key. Then close the pull request, delete the branch and start the item again with beehest resume, cancel and run. Commit and file:\n" + found.stdout)
+    return ""
 
 def main(item):
     # The push fails when the branch of the item holds commits that this run does not start with, so such an item stops before the first agent.
