@@ -400,7 +400,7 @@ func (e *Engine) planOne(ctx context.Context, in ItemInput, id string, taken []s
 	case found && !last.terminal():
 		return spawnedRun{}, openRunError(last, id, in.Project, e.version)
 	case found && last.failed():
-		return spawnedRun{}, failedError(last, id, e.version)
+		return spawnedRun{}, e.asClient().replacedFailure(failedError(last, id, e.version), last, id)
 	case found && last.Status.Status == dbos.WorkflowStatusSuccess && !again:
 		return spawnedRun{Item: id, Run: last.Status.ID}, nil
 	}

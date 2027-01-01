@@ -427,7 +427,7 @@ func TestStoreView_AMoveWhoseIDCannotBeWrittenOrReadIsAnError(t *testing.T) {
 	mark, _ := moveMarkOf(marked)
 
 	require.NoError(t, client.markMove("another", []dbos.WorkflowStatus{marked}))
-	_, err = view.underMove(marked, moveMark{Move: "another", To: mark.To})
+	_, err = view.asMoved(marked, moveMark{Move: "another", To: mark.To})
 	require.ErrorIs(t, err, errSpy, "the row with the mark of another move is read again")
 
 	path := filepath.Join(client.dir, moveIDName)

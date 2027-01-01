@@ -561,11 +561,25 @@ func (c *Client) requireResumable(item string, last run) error {
 		return fmt.Errorf("%w: %s is %s and only a cancelled or failed run resumes. %s", ErrWrongState, last.Status.ID, state, cmp.Or(next, refusedResumeStep(last, item))) //nolint:misspell // user-facing state word, same as runCancelled
 	}
 
+	if err := c.requireNotReplaced(item, last); err != nil {
+		return err
+	}
+
 	if last.Status.ApplicationVersion != c.version {
 		return strandedError(last, c.version)
 	}
 
 	return nil
+}
+
+// requireNotReplaced refuses the attempt last when a pass of its round came after it: the pass is the run of the round, and a pass does not resume.
+func (c *Client) requireNotReplaced(item string, last run) error {
+	meant, err := meantRun(c.store(), item)
+	if err != nil || !isPassRun(meant) {
+		return err
+	}
+
+	return fmt.Errorf("%w: pass %s came after %s, so that attempt does not resume. %s", ErrWrongState, meant.Status.ID, last.Status.ID, replacedStep(last, meant, item, c.version))
 }
 
 // reopenRun puts a canceled or failed run back to work. DBOS resumes a canceled run but ignores one that ended with an error: that one needs a rewind.
