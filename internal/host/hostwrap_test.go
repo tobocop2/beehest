@@ -100,6 +100,25 @@ func TestGuardedJob_AStateFolderWithLettersKeepsItsNameInEachShell(t *testing.T)
 	}
 }
 
+func TestGuardedJob_ADrainMarkerThatIsALinkToNothingHoldsTheJobBack(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("flock"); err != nil {
+		t.Skip("flock is not on PATH")
+	}
+
+	state := t.TempDir()
+	drain := filepath.Join(state, host.DrainMarker)
+	require.NoError(t, os.Symlink(filepath.Join(state, "nowhere"), drain))
+
+	// The command that a waiting job runs between two tries ends the drain.
+	command := "sleep() { rm -f " + model.ShellQuote(drain) + "; }\n"
+
+	out, err := inShell(t, "sh", command+host.GuardedJob{State: state, Unit: "u", Command: "echo ran"}.Script()).CombinedOutput()
+	require.NoError(t, err, string(out))
+	assert.Equal(t, "waiting for the end of the drain of this host\nran\n", string(out))
+}
+
 func TestGuardedJob_AWholeHostJobNamesItselfInBothLocksOfAFolderWithLetters(t *testing.T) {
 	t.Parallel()
 
