@@ -34,6 +34,9 @@ func vouched() map[string]bool {
 		"the fixed words of the rules that a base lacks": {
 			"protection.Missing(false)",
 		},
+		"the fixed words of the rules that keep a merge commit off a base": {
+			"banned(ban, base)",
+		},
 		"the fixed words that name the setting of the project": {
 			"noChecksHint", "maySkipHint", "startHint",
 		},

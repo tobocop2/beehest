@@ -116,6 +116,7 @@ func shapeDrivers() map[string]shapeDriver {
 	d["PostStatus"] = func(c context.Context, f *github.Forge) { sink(f.PostStatus(c, status)) }
 	d["ReadStatuses"] = func(c context.Context, f *github.Forge) { sink(f.ReadStatuses(c, shapeSHA, "beehest/gate")) }
 	d["Protection"] = func(c context.Context, f *github.Forge) { sink(f.Protection(c, "main")) }
+	d["MergeBans"] = func(c context.Context, f *github.Forge) { sink(f.MergeBans(c, "main")) }
 	d["CommitsAhead"] = func(c context.Context, f *github.Forge) { sink(f.CommitsAhead(c, "main", "topic")) }
 	d["MergeBranch"] = func(c context.Context, f *github.Forge) { sink(f.MergeBranch(c, "main", "topic")) }
 	d["MergePR"] = func(c context.Context, f *github.Forge) { sink(f.MergePR(c, 7, shapeSHA)) }

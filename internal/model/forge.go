@@ -764,6 +764,16 @@ type Protection struct {
 	DismissStale     bool
 }
 
+// MergeBan is one rule of a forge that keeps a merge commit off a branch.
+type MergeBan string
+
+// The bans: the repository allows no merge commit, a rule of the branch requires a linear history, and a pull request rule of the branch lists other merge methods only.
+const (
+	MergeBanRepository MergeBan = "repository"
+	MergeBanLinear     MergeBan = "linear-history"
+	MergeBanMethods    MergeBan = "merge-methods"
+)
+
 // Missing names what the protection lacks, in the order of a refusal: a pull request rule, the statuses ContextGate and ContextReview, and, when reviewed is
 // true, an approval count above 0 and the dismissal of stale approvals. A protection that lacks nothing returns nil.
 func (p Protection) Missing(reviewed bool) []string {
