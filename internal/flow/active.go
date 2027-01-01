@@ -19,7 +19,7 @@ func (e *Engine) Active() (bool, error) {
 	// The waits come before the list. A run that enters a wait after this can have a new child that the list lacks.
 	marked := e.marked()
 
-	rows, err := e.store().List(dbos.WithFilterName(itemName), dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusDelayed))
+	rows, err := e.store().List(dbos.WithFilterName(itemName), openFilter())
 	if err != nil {
 		return false, fmt.Errorf("list the open runs: %w", err)
 	}
@@ -40,6 +40,11 @@ func (e *Engine) Active() (bool, error) {
 	return false, nil
 }
 
+// openFilter keeps the runs that Active counts as open.
+func openFilter() dbos.ListWorkflowsOption {
+	return dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusDelayed)
+}
+
 // idsOf returns the ids of the rows.
 func idsOf(rows []dbos.WorkflowStatus) map[string]bool {
 	ids := make(map[string]bool, len(rows))
@@ -51,32 +56,61 @@ func idsOf(rows []dbos.WorkflowStatus) map[string]bool {
 }
 
 // waitsElsewhere reports whether the run has no work of its own: it only waits for its child runs, or it waits for a person. before is the wait of the run
-// before the list, or nil, and listed holds the ids of the open runs of the list. A watched run that ended is work for the run until the run reads it.
+// before the list, or nil, and listed holds the ids of the open runs of the list. A watched run that ended is work for the run until the run reads it,
+// and so is one that was opened again since. A run that asks has work while it has an open child run that the list lacks.
 func (e *Engine) waitsElsewhere(run string, before *childWait, listed map[string]bool) (bool, error) {
 	if now, _ := e.childWaits.Load(run); before != nil && now == before {
-		return e.allOpen(slices.DeleteFunc(slices.Clone(*before.watched.Load()), func(id string) bool { return listed[id] }))
+		return e.allMoving(slices.DeleteFunc(slices.Clone(*before.watched.Load()), func(id string) bool { return listed[id] }))
 	}
 
-	return e.asClient().waitsForAPerson(run)
+	asks, err := e.asClient().waitsForAPerson(run)
+	if err != nil || !asks {
+		return false, err
+	}
+
+	// The run can have started a child run and asked after the list.
+	return e.noChildBeyond(run, listed)
 }
 
-// allOpen reports whether each of the runs is still open. A run under a move is open, although the list of Active lacks it.
-func (e *Engine) allOpen(ids []string) (bool, error) {
+// noChildBeyond reports whether every open child run of the run is in listed.
+func (e *Engine) noChildBeyond(run string, listed map[string]bool) (bool, error) {
+	children, err := e.store().List(dbos.WithFilterParentWorkflowID(run), dbos.WithFilterName(itemName), openFilter())
+	if err != nil {
+		return false, fmt.Errorf("list the child runs of a run that asks: %w", err)
+	}
+
+	return !slices.ContainsFunc(children, func(child dbos.WorkflowStatus) bool { return !listed[child.ID] }), nil
+}
+
+// allMoving reports whether a live mover holds each of the runs. The list of Active lacks such a run, although it did not end.
+func (e *Engine) allMoving(ids []string) (bool, error) {
 	if len(ids) == 0 {
 		return true, nil // a filter with no id would list every run
 	}
 
-	rows, err := e.store().List(dbos.WithFilterWorkflowIDs(ids...))
+	view := e.store()
+
+	rows, err := view.Exact(dbos.WithFilterWorkflowIDs(ids...))
 	if err != nil {
 		return false, fmt.Errorf("read the child runs that a run waits for: %w", err)
 	}
 
-	// A call can name one run twice, so each id looks for its row.
-	ended := slices.ContainsFunc(ids, func(id string) bool {
-		return !slices.ContainsFunc(rows, func(row dbos.WorkflowStatus) bool { return row.ID == id && !(run{Status: row}).terminal() })
-	})
+	moving, err := view.allUnderMove(rows, ids)
+	if err != nil {
+		return false, fmt.Errorf("read the child runs that a run waits for: %w", err)
+	}
 
-	return !ended, nil
+	return moving, nil
+}
+
+// rowWithID returns the row of id, or a row with no status, which no move holds.
+func rowWithID(rows []dbos.WorkflowStatus, id string) dbos.WorkflowStatus {
+	at := slices.IndexFunc(rows, func(row dbos.WorkflowStatus) bool { return row.ID == id })
+	if at < 0 {
+		return dbos.WorkflowStatus{}
+	}
+
+	return rows[at]
 }
 
 // marked returns the wait of each run that only waits for its child runs.
