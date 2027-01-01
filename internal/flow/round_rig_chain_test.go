@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/model"
@@ -98,7 +99,7 @@ func (r *roundRig) followKey(t *testing.T, engine *Engine, item, key string) rou
 	owner := &answering{}
 
 	out := waitOn(t, waiting[runOutcome]{what: "the run of the round item to end", ch: done, wake: r.h.wake, settling: owner.due, steps: storeSteps(client.flow), read: func() (runOutcome, bool, error) {
-		r.answerOnce(t, client, owner)
+		r.answerOnce(t, askingClient{client}, owner)
 
 		return runOutcome{}, false, nil
 	}})
@@ -123,21 +124,30 @@ func (r *roundRig) awaitChain(t *testing.T, client *Client, owner *answering, ba
 	waitOn(t, r.chainWait(t, client, owner, base))
 }
 
-// chainWait is the wait of awaitChain. It reads the status after each announce of a question, on every guard tick while an answer is due, and once every stallEvery otherwise. Each read lists the runs of the store twice.
+// chainWait is the wait of awaitChain. It reads the runs after each announce of a question, on every guard tick while an answer is due, and once every stallEvery otherwise.
 // The guard counts the steps of every run of the store, so a chain that works slowly on a loaded host is not a hang.
 func (r *roundRig) chainWait(t *testing.T, client *Client, owner *answering, base string) waiting[struct{}] {
 	t.Helper()
 
 	return waiting[struct{}]{what: "the chain of passes to end", wake: r.h.wake, settling: owner.due, steps: func() (int, error) { return stepsOfStore(client.flow) }, read: func() (struct{}, bool, error) {
-		r.answerOnce(t, client, owner)
+		r.answerOnce(t, askingClient{client}, owner)
 
-		return struct{}{}, !chainRuns(passRunsOf(t, client, base)), nil
+		return struct{}{}, !chainRuns(t, client, base), nil
 	}}
 }
 
-// chainRuns reports whether a pass of the list runs or waits for its turn.
-func chainRuns(passes []RunInfo) bool {
-	return slices.ContainsFunc(passes, func(info RunInfo) bool { return info.State == runRunning || info.State == runQueued })
+// chainRuns reports whether a pass of the base runs or waits for its turn.
+func chainRuns(t *testing.T, client *Client, base string) bool {
+	t.Helper()
+
+	rows, err := askingClient{client}.itemRows()
+	require.NoError(t, err)
+
+	return slices.ContainsFunc(rows, func(row dbos.WorkflowStatus) bool {
+		state := stateOf(row.Status)
+
+		return passOfBase(base, row.ID) && (state == runRunning || state == runQueued)
+	})
 }
 
 // passRunsOf lists the pass runs of the base that the status shows, ordered by round and number.

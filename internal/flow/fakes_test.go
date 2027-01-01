@@ -1860,7 +1860,19 @@ func ownerAsks(t *testing.T, h *harness) waiting[struct{}] {
 		return guards%10 == 0
 	}
 
-	return waiting[struct{}]{what: "the open run to show a question", run: runOfClient(t, client), last: read.last, wake: h.wake, settling: settling, read: func() (struct{}, bool, error) {
+	// A wait that fails reads the whole status once more, so its report shows the runs as they are.
+	last := func() string {
+		read.next()
+
+		return read.last()
+	}
+
+	return waiting[struct{}]{what: "the open run to show a question", run: runOfClient(t, client), last: last, wake: h.wake, settling: settling, read: func() (struct{}, bool, error) {
+		asks, err := askingClient{client}.asks()
+		if err != nil || !asks {
+			return struct{}{}, false, nil
+		}
+
 		infos := read.next()
 
 		return struct{}{}, read.err == nil && len(infos) == 1 && infos[0].Question != "", nil
