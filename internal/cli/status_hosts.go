@@ -108,8 +108,8 @@ func cleanupText(low *host.DiskLow) string {
 		return "The project sets no cleanup_command"
 	case low.Cleanup == model.CleanupRunning:
 		return "The cleanup runs since " + clockOf(low.Started)
-	case low.Cleanup == model.CleanupBusy:
-		return "The cleanup waits until the jobs end"
+	case waitText(low.Cleanup) != "":
+		return waitText(low.Cleanup)
 	case low.Started == nil:
 		return "No run of the cleanup is on record. The next job starts it"
 	case !low.Recent:
@@ -119,6 +119,19 @@ func cleanupText(low *host.DiskLow) string {
 	default:
 		return fmt.Sprintf("The cleanup ended at %s with exit %d and did not free enough", clockOf(low.Ended), *low.Exit)
 	}
+}
+
+// waitText is the text of a state of the cleanup that has no times, and empty for each other state.
+func waitText(state model.CleanupState) string {
+	switch state {
+	case model.CleanupBusy:
+		return "The cleanup waits until the jobs end"
+	case model.CleanupUnreadable:
+		return "The record of the last cleanup cannot be read. The next job starts the cleanup"
+	case "", model.CleanupRunning, model.CleanupEnded, model.CleanupStopped, model.CleanupDrained, model.CleanupUnrecorded:
+	}
+
+	return ""
 }
 
 // nextRun says when the cleanup starts again after a run that is no longer the reason that the host is low.

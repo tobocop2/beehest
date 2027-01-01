@@ -319,19 +319,19 @@ func waitUntil(ctx context.Context, wait, poll time.Duration, check func(context
 }
 
 // EnsureUnused refuses when a process has dir as its working directory or holds a file open in it. sh is the command line of `sh` on the host.
-// A scan that fails counts as in use, because a process of another user hides its directory from the scan.
+// A user that the scan found is reported first. A scan that fails counts as in use, because a process of another user hides its directory from the scan.
 //
 // The scan covers the working directory, the executable and the open files of each process and of each of its threads.
 // /proc shows resolved paths, so one call on the host resolves dir (`readlink -f`) and scans for both the cleaned and the resolved path.
 // Nothing resolves on the machine of beehest.
 func EnsureUnused(ctx context.Context, sh proc.Runner, dir string) error {
 	result := sh.Run(ctx, unusedArgs(dir))
-	if result.ExitCode != 0 {
-		return fmt.Errorf("scan for users of %s: exit %d: %s: %w", dir, result.ExitCode, strings.TrimSpace(result.Stderr), ErrInUseRead)
-	}
-
 	if strings.TrimSpace(result.Stdout) != "" {
 		return fmt.Errorf("%w %s: stop it before the directory is deleted", ErrInUse, dir)
+	}
+
+	if result.ExitCode != 0 {
+		return fmt.Errorf("scan for users of %s: exit %d: %s: %w", dir, result.ExitCode, strings.TrimSpace(result.Stderr), ErrInUseRead)
 	}
 
 	return nil

@@ -79,7 +79,7 @@ func outcomeOf(run model.Cleanup) string {
 		return fmt.Sprintf("ended with exit %d and did not free enough", run.Exit) + readLog
 	case model.CleanupUnrecorded:
 		return "has no result on record. The disk or the runtime folder of the host user takes no write, or the host restarted or changed its clock"
-	case model.CleanupRunning, model.CleanupStopped:
+	case model.CleanupRunning, model.CleanupStopped, model.CleanupUnreadable:
 	}
 
 	return "was stopped before its end, after 10 minutes at the latest" + readLog

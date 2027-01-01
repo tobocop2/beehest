@@ -171,7 +171,9 @@ func holderRows() map[string]slotRow {
 
 		"a_holder_that_opens_the_slot_file_is_named": {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: map[string]string{"3": "SLOT1"}, info: other.info}}, wantPID: 4242},
 
-		"a_program_with_the_number_of_an_ended_holder_is_not_named": {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: other.opens, info: map[string]string{"3": "pos:\t0\n"}}}},
+		"a_program_of_another_user_that_started_after_the_take_is_not_named": {locks: flockOne, holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "900000000000"}}},
+		"a_holder_of_another_user_that_started_before_the_take_is_named":     {locks: flockOne, holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "100"}}, wantPID: 4242},
+		"a_program_with_the_number_of_an_ended_holder_is_not_named":          {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: other.opens, info: map[string]string{"3": "pos:\t0\n"}}}},
 
 		"the_first_holder_that_is_not_refuted_is_named": {locks: flockOne + "2: FLOCK  ADVISORY  WRITE 4243 KEY1 0 EOF\n", holders: map[int]*plannedHolder{4242: other}, wantPID: 4243},
 
