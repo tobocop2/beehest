@@ -197,6 +197,42 @@ func TestSandboxPlan_ASandboxReadFolderWithAGlobCharacterStopsTheStepAndNamesThe
 	assert.Contains(t, note, "Move the folder to a path with no glob character.")
 }
 
+func TestSandboxOverlap_APathAndAProtectedPathMeetByNameOrByTheEndOfALinkInBothDirections(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	at := func(name string) string { return filepath.Join(root, name) }
+	require.NoError(t, os.MkdirAll(at("vault/in"), 0o700))
+	require.NoError(t, os.MkdirAll(at("holder/key"), 0o700))
+	require.NoError(t, os.Mkdir(at("away"), 0o700))
+
+	for link, target := range map[string]string{"vault/out": "away", "holder/link": "away", "toVault": "vault/in", "toHolder": "holder"} {
+		require.NoError(t, os.Symlink(at(target), at(link)))
+	}
+
+	for name, row := range map[string]struct {
+		path, protected string
+		meet            bool
+	}{
+		"a link in the protected folder that leads out of it": {"vault/out", "vault", true},
+		"a folder that holds a protected link":                {"holder", "holder/link", true},
+		"a link into the protected folder":                    {"toVault", "vault", true},
+		"a link to a folder that holds the protected one":     {"toHolder", "holder/key", true},
+		"a folder beside the protected folder":                {"away", "vault", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			want := ""
+			if row.meet {
+				want = at(row.protected)
+			}
+
+			assert.Equal(t, want, overlap(at(row.path), []string{at("absent"), at(row.protected)}))
+		})
+	}
+}
+
 func TestSandboxPlan_ASandboxReadFolderThatHoldsOrLeadsToALoginStopsTheStep(t *testing.T) {
 	t.Parallel()
 
