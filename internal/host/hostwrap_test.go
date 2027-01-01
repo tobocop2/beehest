@@ -97,6 +97,25 @@ func TestGuardedJob_AStateFolderWithLettersKeepsItsNameInEachShell(t *testing.T)
 	}
 }
 
+func TestGuardedJob_ADrainMarkerThatIsALinkToNothingHoldsTheJobBack(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("flock"); err != nil {
+		t.Skip("flock is not on PATH")
+	}
+
+	state := t.TempDir()
+	drain := filepath.Join(state, host.DrainMarker)
+	require.NoError(t, os.Symlink(filepath.Join(state, "nowhere"), drain))
+
+	// The command that a waiting job runs between two tries ends the drain.
+	command := "sleep() { rm -f " + model.ShellQuote(drain) + "; }\n"
+
+	out, err := inShell(t, "sh", command+host.GuardedJob{State: state, Unit: "u", Command: "echo ran"}.Script()).CombinedOutput()
+	require.NoError(t, err, string(out))
+	assert.Equal(t, "waiting for the end of the drain of this host\nran\n", string(out))
+}
+
 func TestGuardedJob_AWholeHostJobNamesItselfInBothLocksOfAFolderWithLetters(t *testing.T) {
 	t.Parallel()
 
@@ -120,6 +139,27 @@ func TestGuardedJob_AWholeHostJobNamesItselfInBothLocksOfAFolderWithLetters(t *t
 			}
 		})
 	}
+}
+
+func TestGuardedJob_AWholeHostJobThatWaitsForItsSlotNamesTheSlot(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("flock"); err != nil {
+		t.Skip("flock is not on PATH")
+	}
+
+	state := t.TempDir()
+	job := host.GuardedJob{Slot: model.Slot{Class: "bench", Count: 1, Whole: true}, State: state, Unit: "u", Command: "true"}
+
+	// The two locks of the host are free and the slot is not. The wait between two tries ends the script.
+	prelude := "flock() { [ \"$2\" != 9 ]; }\nsleep() { exit 0; }\n"
+
+	out, err := inShell(t, "sh", prelude+job.Script()).CombinedOutput()
+	require.NoError(t, err, string(out))
+
+	marker, err := os.ReadFile(filepath.Join(state, "u"+host.WaitingSuffix)) //nolint:gosec // the path is inside the temporary folder of the test
+	require.NoError(t, err)
+	assert.Contains(t, string(marker), host.WaitsForSlot+" bench")
 }
 
 func TestGuardedJob_EachReasonOfTheWaitIsSaidOnce(t *testing.T) {

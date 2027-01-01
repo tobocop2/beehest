@@ -3,10 +3,12 @@ package proc
 import (
 	"bytes"
 	"strings"
+
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // droppedStart is the line that stands for the start of an output that is longer than the limit.
-const droppedStart = "[the start of the output is dropped: it is longer than the limit]"
+const droppedStart = model.DroppedStart
 
 // Tail is a writer that keeps the last limit bytes written to it. It holds at most twice the limit, so an endless output stays bounded.
 // Make one with NewTail; a Tail from the zero value keeps nothing.
@@ -45,13 +47,17 @@ func (t *Tail) Text() string {
 	return strings.ToValidUTF8(string(data), "")
 }
 
-// MarkedText returns Text, after a line that stands for what is dropped when the output is longer than the limit.
+// MarkedText returns Text, and for a longer output a line for what is dropped and then the end with no part of a token at its start.
 func (t *Tail) MarkedText() string {
-	if !t.Cut() {
+	switch {
+	case !t.Cut():
 		return string(t.data)
+	case len(t.data) > t.limit:
+		return droppedStart + "\n" + model.KeptEnd(string(t.data), t.limit)
 	}
 
-	return droppedStart + "\n" + t.Text()
+	// An earlier write dropped the byte before the text, so the first word can be a part of one.
+	return droppedStart + "\n" + model.AfterToken(t.Text())
 }
 
 // WholeLines returns the last limit bytes, or the whole output when it is not longer. A line of its own stands for what is dropped, also for the line that the limit cuts:

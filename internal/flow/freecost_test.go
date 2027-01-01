@@ -90,7 +90,7 @@ func TestFreeModel_OneUnpricedStepOfAnotherModelKeepsTheCostUnknown(t *testing.T
 	_, err := rig.run(t, modelsFlow(freeModel, unpricedModel, freeModel), "x")
 
 	require.ErrorContains(t, err, "the cost is unknown")
-	require.ErrorContains(t, err, "Declare the price of the model with price() in runners.star and restart beehest")
+	require.ErrorContains(t, err, "If the model has no price, declare it with price() in runners.star and restart beehest")
 	require.ErrorContains(t, err, "A price of 0 also covers earlier steps of that model")
 	assert.Len(t, rig.h.agents.seen(), 2)
 }

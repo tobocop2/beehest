@@ -33,7 +33,7 @@ pool(
 # The default is max_concurrent. 0 means that a waiting item keeps its place.
 # max_turns and max_budget_usd cap one agent run, in agentic turns and in dollars. 0 means no cap,
 # which is the default. A run that reaches a cap ends the step with the output stop. Both are optional.
-# Set max_budget_usd when you set one of the three caps below: a step that a crash or a stop of beehest ends then counts at this cap when beehest cannot count its tokens, and so does a step that the context cap ends when its CLI reports no cost after the stop (Claude Code from 2.1.346 reports it). Without it the cost of that step is unknown, and the next step does not start. Codex and Gemini have no option to cap the cost: with them, leave it at 0.
+# Set max_budget_usd when you set one of the three caps below: a step that a timeout, a cancel or a stop of beehest ends before it reports its whole cost, or whose CLI crashes after it named its session, then counts at this cap when beehest cannot count its tokens, and so does a step that the context cap ends when its CLI reports no cost after the stop (Claude Code from 2.1.346 reports it). Without it the cost of that step is unknown, and the next step does not start. Codex and Gemini have no option to cap the cost: with them, leave it at 0.
 # max_run_budget_usd caps the dollars that all agent steps of one item run spend, failed runs included. An agent step does not start when the sum is at or past
 # the cap, so the last step can pass it by its own cost (set max_budget_usd to limit that). A child workflow of the run starts its own sum.
 # max_tree_budget_usd caps the same sum for the root run and every run it spawns. A spawned run uses the cap of its root. A step that a cap stops waits:

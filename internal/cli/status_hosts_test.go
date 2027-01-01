@@ -232,6 +232,7 @@ func TestStatus_AHostUnderItsFloorSaysSoAndNamesTheCleanup(t *testing.T) {
 		"did not help": {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupEnded, Recent: true, Started: &at, Ended: &at, Exit: &exit}, "under the floor of 50G. The cleanup ended at 09:12 UTC with exit 0 and did not free enough", `"cleanup":"ended","recent":true,"started":"2026-12-08T09:12:00Z","ended":"2026-12-08T09:12:00Z","exit":0`},
 		"stopped":      {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupStopped, Recent: true, Started: &at}, "under the floor of 50G. The cleanup that started at 09:12 UTC was stopped and did not free enough", `"cleanup":"stopped"`},
 		"no run yet":   {host.DiskLow{FloorGB: 50, Command: true}, "under the floor of 50G. No run of the cleanup is on record. The next job starts it", `"cleanup_command":true}`},
+		"clock back":   {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupEnded, ClockBack: true, Started: &at, Ended: &at, Exit: &exit}, "under the floor of 50G. The last cleanup ended at 2026-12-08 09:12 UTC with exit 0. The clock of the host went back since then. It starts again with the next job", `"clock_went_back":true`},
 		"no start":     {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupRunning}, "under the floor of 50G. The cleanup runs since an unknown time", `"cleanup":"running"}`},
 	} {
 		t.Run(name, func(t *testing.T) {

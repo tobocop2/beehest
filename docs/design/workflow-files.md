@@ -1081,7 +1081,7 @@ A waiting lane is an open run. It holds a slot of the items queue and its login,
 - A run that this run did not spawn is refused with `run <id> is not a child of this run`. `gather` accepts only the runs that a `spawn` call of this run returned, including a run that `spawn` reused because it had finished. The check reads no store: the plan of each `spawn` is a recorded step, so a replay or a fork of this run lists the same runs. The dry run and `beehest check workflow` cannot see this, because the runs exist only at run time.
 - Each result has the fields `item`, `ok`, `error`, `merge`, `sent_back`, `closed`, `stopped`, `cost_usd`, `cost_estimated`, `cost_unknown`, `value`, `attempts` and `open`. `attempts` counts the runs of the item that this call waited for.
 - `cost_usd` is the spend of the child run and of every run below it, in dollars, as the run cap counts it. It holds each attempt of the run that `gather` or `first_of` started again, and an agent that a cancel stopped. The step reads it once, when the wait ends, and records it with the outcome, so a replay returns the same number.
-- `cost_estimated` is True when a part of that spend is an estimate. `cost_unknown` is True when a part of that spend has no price, so the real spend can be higher than `cost_usd`. An agent that still runs when the wait ends has no cost yet, so `cost_unknown` is True. With no cost cap for the call, an agent that a timeout, an idle timeout or a cancel stopped before it reported a cost or a token count adds 0, and `cost_unknown` does not show it ([the cost of an agent call](durable-loop.md#the-cost-of-an-agent-call)). A record that an older build made has neither mark, and both read False.
+- `cost_estimated` is True when a part of that spend is an estimate. `cost_unknown` is True when a part of that spend has no price, or when a step with no cost cap ended early with no dollars that beehest knows, so the real spend can be higher than `cost_usd`. An agent that still runs when the wait ends has no cost yet, so `cost_unknown` is True. With no cost cap for the call, a Codex, Gemini or OpenCode agent, or an agent that named no session, that a timeout, an idle timeout or a cancel stopped before it reported a cost or a token count adds 0, and `cost_unknown` does not show it ([the cost of an agent call](durable-loop.md#the-cost-of-an-agent-call)). A record that an older build made has neither mark, and both read False.
 - A run of `spawn` with retries left that failed does not end the wait and does not trigger `fail="raise"`. The call records the plan of the next attempts as one step, starts them, and waits again. A replay starts nothing twice.
 - `beehest resume` of a parent reopens only the last attempt of each item. An earlier attempt that a retry replaced stays failed, and the parent goes back to the start of the last attempt.
 - The wait is one recorded step that reads the rows of all the runs, so the record does not depend on the order in which the children end.
@@ -1156,6 +1156,8 @@ The retry route for a parent that failed in a `gather` is `beehest resume <paren
 1. Finds the step that started the failed child.
 2. Notes on the parent which children the raise canceled.
 3. Rewinds the parent to that step.
+
+A child that failed after the parent stopped its wait for it (`on_timeout="return"`) moves the parent back to no step, if the parent finished other work after that wait and no later `gather` or `first_of` took the end of the child. The parent opens that child again where it replays the `spawn`.
 
 `spawn` and `gather` then run again. The parent takes a fresh claim for the failed child, and opens the child again on the items queue of its depth. A child at depth 2 or 3 opens its own failed children in the same way.
 
@@ -1294,7 +1296,7 @@ beehest holds at most 16 MiB of each output stream of a program that runs on thi
 The returned struct also holds `stderr`, the second output stream of the program, apart from `stdout`.
 
 - A step with `host` has an empty `stderr`, and so has a dry run. The one exception is a host job whose log cannot be read: its `stderr` is one line that says so.
-- A host job that failed gives the end of its log as `stdout` (the last 16 KiB). A job that succeeded gives its log in the same way, so a workflow reads what the program printed. A log that cannot be read leaves `stdout` empty and says so on `stderr`, and `rc` still says how the job ended. The tail can start in the middle of a line.
+- A host job that failed gives the end of its log as `stdout` (the last 16 KiB). A job that succeeded gives its log in the same way, so a workflow reads what the program printed. A log that cannot be read leaves `stdout` empty and says so on `stderr`, and `rc` still says how the job ended. The tail can start in the middle of a line. A log of 16 KiB or more gives the line `The start of this output is cut.` and then the tail without its first word, so the output holds no part of a word.
 - The engine records `stderr` in the run database like `stdout`, so a program must not print a secret to either stream.
 - A run recorded before the field existed has no `stderr`. A workflow that reads it fails on a replay of that run.
 

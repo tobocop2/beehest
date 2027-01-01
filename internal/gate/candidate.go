@@ -43,13 +43,33 @@ func readMarkers(log string) map[string][]marker {
 		}
 
 		if name, read, ok := markerLine(line); ok {
-			read.output = strings.Trim(strings.Join(lines[start:i], "\n"), "\n")
+			read.output = markerOutput(lines[start:i], read.cut)
 			found[name] = append(found[name], read)
 			start = i + 1
 		}
 	}
 
 	return found
+}
+
+// markerOutput returns the output of a marker from the lines of its block, without the empty line that the job writes before it. The job cut a long output
+// at a count of bytes, so the first word of a cut one goes, unless the read of the log took it already and said that.
+func markerOutput(lines []string, cut bool) string {
+	if len(lines) > 0 && lines[0] == "" {
+		lines = lines[1:]
+	}
+
+	output := strings.Join(lines, "\n")
+	if cut {
+		rest, noted := strings.CutPrefix(output, cutNote)
+		if !noted {
+			rest = model.AfterToken(output)
+		}
+
+		output = rest
+	}
+
+	return strings.Trim(output, "\n")
 }
 
 // markerLine reads the step name, the code and the test counts of a marker line, and whether the line ends with cutWord. A false ok means that the line is
