@@ -61,14 +61,16 @@ func TestSandboxPlan_EachFolderOfSandboxReadIsNamedByItsPathAndByTheEndOfItsLink
 	require.NoError(t, os.Symlink("middle", chain))
 	require.NoError(t, os.Symlink(link, filepath.Join(r.home, "middle")))
 	require.NoError(t, os.Symlink(loop, loop))
-	r.lists("~/sdk", "~/my tools", "~/chain", "~/one.txt", "~/absent", "~/loop")
+	below := r.folder(t, "upreal/in")
+	require.NoError(t, os.Symlink("upreal", filepath.Join(r.home, "up")))
+	r.lists("~/sdk", "~/my tools", "~/chain", "~/one.txt", "~/absent", "~/loop", "~/up/in")
 
 	plan, note := r.planOf(t)
 
 	require.NotNil(t, plan, note)
 
 	want := []string{chain, filepath.Join(shell.RealPath(r.home), "middle"), link}
-	for _, folder := range []string{sdk, spaced, target} {
+	for _, folder := range []string{sdk, spaced, target, below} {
 		want = append(want, shell.RealPath(folder))
 	}
 
@@ -79,6 +81,22 @@ func TestSandboxPlan_EachFolderOfSandboxReadIsNamedByItsPathAndByTheEndOfItsLink
 	assert.NotContains(t, plan.ReadFolders, loop)
 	assert.Contains(t, plan.Read, file, "the sandbox still lists the file")
 	assert.NotContains(t, plan.DenyWrite, shell.RealPath(sdk), "a folder outside the work folder is no write path of any agent")
+}
+
+func TestSandboxPlan_TheFoldersOfSandboxReadKeepTheOrderOfTheListWithTheListedPathFirst(t *testing.T) {
+	t.Parallel()
+
+	r := newSandboxRig(t)
+	first, last := r.folder(t, "first"), filepath.Join(r.home, "last")
+	require.NoError(t, os.Symlink(first, last))
+	r.lists("~/last", "~/first")
+
+	plan, note := r.planOf(t)
+
+	require.NotNil(t, plan, note)
+	require.NotEmpty(t, plan.ReadFolders)
+	assert.Equal(t, last, plan.ReadFolders[0], "a message names the first path, which is the listed one")
+	assert.Len(t, plan.ReadFolders, len(slices.Compact(slices.Sorted(slices.Values(plan.ReadFolders)))), "each folder is there once")
 }
 
 func TestSandboxPlan_ASandboxReadPathInTheWorkFolderIsClosedToWritesAndTheRestIsNot(t *testing.T) {
