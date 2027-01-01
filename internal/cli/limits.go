@@ -54,13 +54,8 @@ func (f flowCommands) sayStartLimits(ctx context.Context, stderr io.Writer, cfg 
 // reads holds the usage read of each agent that reports one.
 func sayLimits(ctx context.Context, stderr io.Writer, cfg config.Config, reads map[model.Agent]func(context.Context, model.Runner) model.Reading) {
 	limited := limitedRunners(cfg, reads)
-	readings := pool.ReadAll(ctx, limited, func(ctx context.Context, runner model.Runner) model.Reading {
-		if read := reads[runner.Agent]; read != nil {
-			return read(ctx, runner)
-		}
+	readings := readRunners(ctx, limited, reads)
 
-		return model.Reading{}
-	})
 	if ctx.Err() != nil {
 		return
 	}
@@ -76,6 +71,17 @@ func sayLimits(ctx context.Context, stderr io.Writer, cfg config.Config, reads m
 			_, _ = fmt.Fprintf(stderr, "warning: %s\n", text)
 		}
 	}
+}
+
+// readRunners reads the usage of each runner. A runner whose agent reports none reads empty.
+func readRunners(ctx context.Context, runners []model.Runner, reads map[model.Agent]func(context.Context, model.Runner) model.Reading) map[string]model.Reading {
+	return pool.ReadAll(ctx, runners, func(ctx context.Context, runner model.Runner) model.Reading {
+		if read := reads[runner.Agent]; read != nil {
+			return read(ctx, runner)
+		}
+
+		return model.Reading{}
+	})
 }
 
 // limitedRunners are the runners of the config that have a limit: a cap on a usage that the agent reports, or on one that the engine counts.

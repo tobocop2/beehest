@@ -142,8 +142,7 @@ func (f flowCommands) launchServing(cmd *cobra.Command, flag string) (Runner, fu
 		return nil, nil, err
 	}
 
-	opts.Mode = flow.ModeServe
-	opts.Progress = cmd.ErrOrStderr()
+	opts.Mode, opts.Progress = flow.ModeServe, cmd.ErrOrStderr()
 
 	engine, err := f.startEngine(cmd.ErrOrStderr(), cfg, opts)
 	if err != nil {
