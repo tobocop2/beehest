@@ -319,7 +319,7 @@ The total counts in full, or in a larger part, when a cost of the session is in 
 | A timeout or a cancel ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_usd` is 0. |
 | The context cap ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_unknown` is true. |
 | A timeout, an idle timeout or the context cap stopped a Claude Code from 2.1.346, which wrote its cost after the stop | The run counts that cost, and `cost_estimated` is true (see [the cost of a stopped step](#the-cost-of-a-stopped-step)). |
-| A stopped run wrote a cost only before the stop | The run counts the higher of that cost and its cost cap, and `cost_estimated` is true. With no cap, the run counts that cost, and this rule adds no estimate mark. |
+| A stopped run wrote a cost only before the stop | The run counts the higher of that cost and its cost cap, and `cost_estimated` is true. With no cap, the run counts that cost, and this rule adds no estimate mark. When the engine stops before the step is on record, the sums show no estimate mark for this run. |
 | The model has no declared price and no row in the table | No estimate. `cost_unknown` is true, which is not the same as a cost of 0. |
 
 The three outputs `cost_usd`, `cost_estimated` and `cost_unknown` form one cost. Every place that shows, records or sums a cost carries all three: the step lines, the cost record of a failed run and the sum of the run. A sum that holds an estimate shows `(estimate)`. A sum that holds an unknown cost shows `(some cost unknown)`.
@@ -344,7 +344,7 @@ The count serves only when it is whole: each answer has a stop reason, no answer
 
 The count sees only the transcript as it is when the run ends. It does not see the fee of a web search, a call that the CLI does not write there, or an answer that the CLI had not written yet when the run was killed.
 
-After a stop or a crash of the engine, the next start of the step prices the newest lost run from the transcript before it looks at the caps, and writes it to the `spend` row. The row keeps its empty session, so the sums still show an estimate.
+After a stop or a crash of the engine, the next start of the step prices the newest lost run from the transcript before it looks at the caps, and writes it to the `spend` row. The row keeps its empty session, so the sums still show an estimate. It has no record of the model that the CLI named. So it checks only that the answers come from one model, and prices them as the model of the step.
 
 #### The cost of a stopped step
 
