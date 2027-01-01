@@ -39,9 +39,15 @@ func dashInTheCLocale(t *testing.T) {
 }
 
 // slotScripts are the two job scripts that take a slot, under the state folder.
-func slotScripts(state, command string) map[string]string {
+func slotScripts(t *testing.T, state, command string) map[string]string {
+	t.Helper()
+
 	slot := model.Slot{Class: "bench", Count: 1}
-	admission := host.Admission{TargetLoad: 1000}
+	// An idle load of the test's own, because not each machine has the file of the kernel.
+	load := filepath.Join(t.TempDir(), "loadavg")
+	require.NoError(t, os.WriteFile(load, []byte(idleLoad), 0o600))
+
+	admission := host.Admission{TargetLoad: 1000, LoadFile: load}
 	folder := model.ShellQuote(filepath.Join(state, host.SlotsFolder, slot.Class))
 	marker := model.ShellQuote(filepath.Join(state, "u"+host.WaitingSuffix))
 
@@ -55,8 +61,10 @@ func slotScripts(state, command string) map[string]string {
 func TestJobScripts_ASlotJobUnderAFolderWithLettersRunsInEachShell(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
+	for _, tool := range []string{"flock", "nproc", "awk"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " is not on PATH")
+		}
 	}
 
 	for _, shell := range []string{"dash", "bash"} {
@@ -66,7 +74,7 @@ func TestJobScripts_ASlotJobUnderAFolderWithLettersRunsInEachShell(t *testing.T)
 
 				state := lettersFolder(t, t.TempDir())
 
-				out, err := inShell(t, shell, slotScripts(state, "echo ran")[name]).CombinedOutput()
+				out, err := inShell(t, shell, slotScripts(t, state, "echo ran")[name]).CombinedOutput()
 				require.NoError(t, err, string(out))
 				assert.Equal(t, "ran\n", string(out))
 				assert.FileExists(t, filepath.Join(state, host.SlotsFolder, "bench", "1.lock"))
@@ -89,7 +97,7 @@ func TestSlotWrap_AWaitingJobUnderAFolderWithLettersWritesItsMarkerInEachShell(t
 			state := lettersFolder(t, t.TempDir())
 
 			// The slot is never free, and the wait between two tries ends the script.
-			script := "flock() { return 1; }\nsleep() { exit 0; }\n" + slotScripts(state, "echo ran")["a job of a scheduler's host"]
+			script := "flock() { return 1; }\nsleep() { exit 0; }\n" + slotScripts(t, state, "echo ran")["a job of a scheduler's host"]
 
 			out, err := inShell(t, shell, script).CombinedOutput()
 			require.NoError(t, err, string(out))
