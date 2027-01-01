@@ -358,6 +358,15 @@ def finish(item):
 	}
 }
 
+func TestPatch_MainFailedThatCannotBeRecordedFailsTheEndOfTheRun(t *testing.T) {
+	t.Parallel()
+
+	run, _ := outsideRun(t)
+	run.undos = []undoStep{{write: "a"}}
+
+	require.ErrorContains(t, run.markFailed(nil), "record the failure of main")
+}
+
 func TestReleaseStart_IsTheMarkOfAFailedMainOnlyWhenNoStepFollowsIt(t *testing.T) {
 	t.Parallel()
 
