@@ -47,8 +47,7 @@ func (t *Tail) Text() string {
 	return strings.ToValidUTF8(string(data), "")
 }
 
-// MarkedText returns Text, after a line that stands for what is dropped when the output is longer than the limit.
-// The text then starts with no part of a token, as model.KeptEnd gives it: a half of a secret has no known shape.
+// MarkedText returns Text, and for a longer output a line for what is dropped and then the end with no part of a token at its start.
 func (t *Tail) MarkedText() string {
 	switch {
 	case !t.Cut():

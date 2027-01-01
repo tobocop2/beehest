@@ -31,8 +31,7 @@ func secretValues(env map[string]string) []string {
 	return secrets
 }
 
-// judgedOutputs records the fields of a gate or a gate program that ran. It removes the secrets of the run from the report and from the output of each step,
-// also the end of a secret that a size limit left at the start of a line. It is the one way that the output of a gate gets into a record.
+// judgedOutputs is the one way that the output of a gate or a gate program gets into a record: its report and step outputs lose the secrets of the run.
 func (e *Engine) judgedOutputs(passed bool, head, tree, report string, steps []GateStep, required []string) map[string]any {
 	redact := agent.CutRedactor(secretValues(e.env)...)
 

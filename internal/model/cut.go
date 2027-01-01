@@ -5,8 +5,7 @@ import (
 	"unicode/utf8"
 )
 
-// KeptEnd returns the last limit bytes of text at most, with no part of a token at the start: when the limit cuts through a token, the rest of the token goes too.
-// A half of a token has no known shape, so no redactor finds it.
+// KeptEnd returns the last limit bytes of text at most, without the rest of a token that the limit cuts, because no redactor knows a half of a token.
 func KeptEnd(text string, limit int) string {
 	if len(text) <= limit {
 		return text

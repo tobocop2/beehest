@@ -112,8 +112,7 @@ func Redactor(secrets ...string) func(string) string {
 	return newRedactor(secrets...).redact
 }
 
-// CutRedactor returns the redactor of a text that a size limit can have cut. It does what Redactor does, and it also removes the end of a secret of secrets
-// that stands at the start of a line, where a cut leaves it, when MinSecretLen bytes or more of the secret are left.
+// CutRedactor is Redactor for a text that a size limit can have cut: it also removes an end of a secret, of MinSecretLen bytes or more, at the start of a line.
 func CutRedactor(secrets ...string) func(string) string {
 	r := newRedactor(secrets...)
 
