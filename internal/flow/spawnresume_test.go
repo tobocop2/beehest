@@ -169,6 +169,43 @@ func TestSpawnResume_ARunThatGoesOnCountsOnceForItsLogin(t *testing.T) {
 	assert.Empty(t, picks.busy["9"][1], "the open run of item 22 holds its login once, below the limit of two")
 }
 
+// The raise cancels item 22, and the resumed run opens it again after the plan of the call. Until then the store lists no open run with its login.
+func TestSpawnResume_AnEndedRunThatOpensAgainCountsForItsLogin(t *testing.T) {
+	t.Parallel()
+	// onStores adds Postgres only to a row of one place.
+	onStores(t, "one agent for each login", 1, func(t *testing.T, on func(*harness)) {
+		t.Helper()
+
+		h, works := newWorkRuns(t, 3)
+		on(h)
+
+		h.opts.PerLogin = 1
+		picks := busyPicks{fakeLogins: fakeLogins{login: testLogin, byItem: map[string]string{"22": "login-22"}}, mu: &sync.Mutex{}, busy: map[string][][]string{}}
+		file := writeFlow(t, spawnWorker+`def main(item):
+    a = spawn(items = ["21"], entry = "worker", name = "a")
+    b = spawn(items = ["22", "9"], entry = "worker", again = True, name = "b")
+    command(name = "hold", run = ["hold"])
+    gather(b.runs[1:], fail = "raise", name = "nine")
+    gather(a.runs + b.runs, fail = "raise", name = "fan")
+`)
+		engine := h.engineWith(t, func(e *Engine) { e.deps.Logins = picks })
+
+		_, err := engine.RunFile(testItem, testProject, file, modeOff())
+		require.ErrorContains(t, err, "did not finish")
+		waitOn(t, condition(func() bool { h.tick(t); return works.job.ended.Load() }))
+		require.NoError(t, h.client(t, testVersion).Resume(testItem))
+
+		last := acc933Last(t, engine, run.terminal)
+		require.Equal(t, runDone, stateOf(last.Status.Status), "error: %v", last.Status.Error)
+
+		picks.mu.Lock()
+		defer picks.mu.Unlock()
+
+		require.Len(t, picks.busy["9"], 2)
+		assert.Contains(t, picks.busy["9"][1], "login-22", "item 22 opens again with its login")
+	})
+}
+
 func TestSpawnResume_ASecondSpawnOfAnOpenItemIsStillRefused(t *testing.T) {
 	t.Parallel()
 

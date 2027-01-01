@@ -318,9 +318,10 @@ func (e *Engine) planSpawn(ctx context.Context, in ItemInput, ids []string, poli
 }
 
 // planItem plans one item of a spawn call: the open run of it that the call gets back, or the plan after the replace that the call asks for.
-// open says that the run is one that is open already.
+// open says that the run is open already. A run that ended and that the resumed run opens again is not open yet, so its login counts as taken.
 func (e *Engine) planItem(ctx context.Context, in ItemInput, id string, taken []string, policy workflow.OnOpen, again bool, by spawner) (one spawnedRun, open bool, err error) {
-	if one, open, err = e.ownOpenRun(in, id, policy, by); open || err != nil {
+	one, goesOn, open, err := e.ownOpenRun(in, id, policy, by)
+	if goesOn || err != nil {
 		return one, open, err
 	}
 
@@ -355,28 +356,28 @@ func (by spawner) goesOn(last run, policy workflow.OnOpen) (bool, error) {
 	return policy != workflow.OnOpenReplace, nil
 }
 
-// ownOpenRun is the run of the item that the spawning run, or a run that it was forked from, started, that its script does not hold and that goes on, and says whether there is one.
+// ownOpenRun is the run of the item that the spawning run, or a run that it was forked from, started, that its script does not hold and that goes on. goesOn says whether there is one, and open whether it is open now.
 // A resume goes back to an early step and plans the later spawn calls again. Their runs are open then, or the start opens them again.
 // With on_open="replace" an open run is replaced, as each open run is. An open run that another build stored is refused: no engine of this build starts it.
-func (e *Engine) ownOpenRun(in ItemInput, id string, policy workflow.OnOpen, by spawner) (spawnedRun, bool, error) {
+func (e *Engine) ownOpenRun(in ItemInput, id string, policy workflow.OnOpen, by spawner) (one spawnedRun, goesOn, open bool, err error) {
 	last, found, err := latestRun(e.store(), id)
 	if err != nil || !found || (!last.terminal() && last.Status.ApplicationVersion != e.version) ||
 		slices.ContainsFunc(by.returned, func(one spawnedRun) bool { return one.Run == last.Status.ID }) {
-		return spawnedRun{}, false, err
+		return spawnedRun{}, false, false, err
 	}
 
 	if on, err := by.goesOn(last, policy); err != nil || !on {
-		return spawnedRun{}, false, err
+		return spawnedRun{}, false, false, err
 	}
 
 	if own, err := e.owns(by.run, last.Status); err != nil || !own {
-		return spawnedRun{}, false, err
+		return spawnedRun{}, false, false, err
 	}
 
 	started, err := last.input()
-	one := spawnedRun{Item: id, Run: last.Status.ID, Login: started.Login, Start: true, Priority: uint(last.Status.Priority), StartLimited: e.startLimited(in)}
+	one = spawnedRun{Item: id, Run: last.Status.ID, Login: started.Login, Start: true, Priority: uint(last.Status.Priority), StartLimited: e.startLimited(in)}
 
-	return one, true, err
+	return one, true, !last.terminal(), err
 }
 
 // spawnCap is the deepest level at which a run of the project may start: its max_spawn_depth, at most the depth of the deepest items queue of the engine.
