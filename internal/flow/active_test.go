@@ -51,6 +51,9 @@ const nestedSleep = "def leaf(item):\n    sleep(\"1h\", name = \"nap\")\n\n" +
 	"def worker(item):\n    runs = spawn(items = [\"31\"], entry = \"leaf\", name = \"deep\")\n    first_of(runs = runs, name = \"deeper\")\n\n" +
 	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, name = \"next\")\n"
 
+const gatherWithTimeout = "def worker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    gather(runs, timeout = \"1h\", name = \"fan\")\n"
+
 // looks waits until the run of testItem has recorded a turn of the first_of call of name, so the call is in its wait.
 func looks(t *testing.T, engine *Engine, name string) {
 	t.Helper()
@@ -170,6 +173,24 @@ func TestActive_ARunThatWaitsOnTheClockIsActiveAndOneThatWaitsForAPersonIsNot(t 
 			activeIs(t, engine, row.active)
 		})
 	}
+}
+
+func TestActive_AGatherWithATimeoutWhoseChildAsksIsActive(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.flowIs(t, gatherWithTimeout)
+	engine := h.engine(t)
+
+	runInBackground(engine, testItem)
+	shows(t, h.client(t, testVersion), func(info RunInfo) bool { return info.Item == "21" && info.Question != "" })
+	waitOn(t, condition(func() bool {
+		steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+
+		return err == nil && slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return strings.HasSuffix(step.StepName, deadlineSuffix) })
+	}))
+
+	staysActive(t, engine)
 }
 
 func TestActive_AStartThatWaitsForItsDebounceWindowIsActive(t *testing.T) {

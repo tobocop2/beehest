@@ -98,9 +98,11 @@ func (e *Engine) onlyWaitsForChildren(run string, watched []string) (done func()
 	return func() { e.childWaits.Delete(run) }
 }
 
-// gatherAs is gather with the run marked as one that only waits for its child runs.
+// gatherAs is gather with the run marked as one that only waits for its child runs. A gather with a deadline waits on the clock too, so its run has no mark.
 func (e *Engine) gatherAs(ctx context.Context, run string, in ItemInput, refs []spawnedRun, rule gatherRule) (gathered, error) {
-	defer e.onlyWaitsForChildren(run, nil)()
+	if rule.end.IsZero() {
+		defer e.onlyWaitsForChildren(run, nil)()
+	}
 
 	return e.gather(ctx, in, refs, rule)
 }
