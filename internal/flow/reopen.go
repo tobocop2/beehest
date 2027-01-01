@@ -75,15 +75,15 @@ func releaseIndex(steps []dbos.StepInfo) int {
 	return slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return step.StepName == treeStepName })
 }
 
-// refusedRun is the number of step ids in a row with no record that a refused step leaves: its own record and its failure record.
-const refusedRun = 2
+// idsOfRefusedStep is the number of step ids in a row with no record that a refused step leaves: its own record and its failure record.
+const idsOfRefusedStep = 2
 
-// firstGap returns the first id of the first refusedRun or more step ids in a row with no record, else the length of the history.
+// firstGap returns the first id of the first idsOfRefusedStep or more step ids in a row with no record, else the length of the history.
 func firstGap(steps []dbos.StepInfo) int {
 	next := 0
 
 	for _, step := range steps {
-		if step.StepID-next >= refusedRun {
+		if step.StepID-next >= idsOfRefusedStep {
 			return next
 		}
 
@@ -612,17 +612,22 @@ func (c *Client) replayClosed(id, queue string) error {
 		return fmt.Errorf("read the steps of %s: %w", id, err)
 	}
 
-	next := 0
-	for _, step := range steps {
-		next = max(next, step.StepID+1)
-	}
-
-	from, err := c.keepAgents(id, steps, releaseStart(steps, next))
+	from, err := c.keepAgents(id, steps, releaseStart(steps, stepsEnd(steps)))
 	if err != nil {
 		return err
 	}
 
 	return c.rewindOnQueue(id, queue, from)
+}
+
+// stepsEnd is the place after the last recorded step of a run.
+func stepsEnd(steps []dbos.StepInfo) int {
+	end := 0
+	for _, step := range steps {
+		end = max(end, step.StepID+1)
+	}
+
+	return end
 }
 
 // rewindOnQueue rewinds the run to the step from and puts it on queue. When queue is empty, the run goes back to the queue of its row, or to the internal queue of DBOS when the row holds none.

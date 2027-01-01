@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"log/slog"
 	"net/url"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -289,8 +290,9 @@ func TestFollow_AWaitWhoseTimeIsOverOnTheClockWakes(t *testing.T) {
 	woken(t, wake)
 }
 
-func TestFollow_NothingStaysAfterItEnds(t *testing.T) {
-	t.Parallel()
+func TestFollow_NothingStaysAfterItEnds(t *testing.T) { //nolint:paralleltest // it stops the garbage collector of the process
+	// The garbage collector closes a connection that nobody holds. So it does not run here, and a connection that Follow leaves open stays.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 
 	database := storetest.NewPostgres(t)
 	s := openOn(t, database, t.TempDir())
@@ -302,8 +304,8 @@ func TestFollow_NothingStaysAfterItEnds(t *testing.T) {
 
 	stop() // returns only when Follow has returned, and Follow waits for its listener
 
-	// No wait here: a connection that nobody closes also ends, when the garbage collector finds it.
-	assert.Zero(t, listeners(t, raw(t, s)), "Follow closes its connection before it returns")
+	// The server drops a closed connection a moment after the client closes it, and later on a busy host.
+	require.Eventually(t, func() bool { return listeners(t, raw(t, s)) == 0 }, patience, time.Millisecond, "Follow closes its connection before it returns")
 	assert.Zero(t, out.lines("level="), "a stop is no outage")
 }
 

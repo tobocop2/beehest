@@ -306,7 +306,7 @@ func TestHostResult_AResumeRunsNoFinishedWorkAgainAfterAJobThatAnEarlierResumeRe
 
 				require.NoError(t, rig.client().Resume(testItem))
 				rig.endInHold()
-				require.Equal(t, 1, countSteps(rig.steps(), resumeStepName), "control: the run opened its job again")
+				require.Equal(t, 1, countSteps(rig.steps(), rewindStepName), "control: the run opened its job again")
 
 				rig.resumes()
 
@@ -340,7 +340,7 @@ func TestHostResult_AResumeRunsNoFinishedWorkAgainAfterAMergeThatAnEarlierResume
 
 			require.NoError(t, rig.client().Resume(testItem))
 			rig.endInHold()
-			require.Equal(t, 1, countSteps(rig.steps(), resumeStepName), "control: the run opened its merge again")
+			require.Equal(t, 1, countSteps(rig.steps(), rewindStepName), "control: the run opened its merge again")
 
 			rig.resumes()
 

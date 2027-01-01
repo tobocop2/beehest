@@ -30,6 +30,17 @@ advised note-1
 stdout 'item note-1 finished'
 ! stderr 'named project'
 
+# With no project named, run takes the project of the open run of the item. With no open run it names the projects.
+exec beehestreal item add review note-2 --title 'Second note' --body-file ../body.txt
+cp ../again ../verdicts
+rm ../calls.log
+! exec beehestreal run note-2 --workflow workflow.star
+stderr 'name one after the item'
+! exec beehestreal run note-2 review --workflow workflow.star
+exec beehestreal resume note-2
+! exec beehestreal run note-2 --workflow workflow.star
+stderr 'item note-2: this command named project review'
+
 # An item with no run has no project yet, so the refusal leaves the place for it.
 ! exec beehestreal resume note-9
 stderr 'start item note-9 with beehest run note-9 <project>'
@@ -42,3 +53,7 @@ changes
 changes
 -- approve --
 approve
+-- again --
+changes
+changes
+changes
