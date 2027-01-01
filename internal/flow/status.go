@@ -3,7 +3,6 @@ package flow
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -562,11 +561,25 @@ func (c *Client) requireResumable(item string, last run) error {
 		return fmt.Errorf("%w: %s is %s and only a cancelled or failed run resumes. %s", ErrWrongState, last.Status.ID, state, cmp.Or(next, refusedResumeStep(last, item))) //nolint:misspell // user-facing state word, same as runCancelled
 	}
 
+	if err := c.requireNotReplaced(item, last); err != nil {
+		return err
+	}
+
 	if last.Status.ApplicationVersion != c.version {
 		return strandedError(last, c.version)
 	}
 
 	return nil
+}
+
+// requireNotReplaced refuses the attempt last when a pass of its round came after it: the pass is the run of the round, and a pass does not resume.
+func (c *Client) requireNotReplaced(item string, last run) error {
+	meant, err := meantRun(c.store(), item)
+	if err != nil || !isPassRun(meant) {
+		return err
+	}
+
+	return fmt.Errorf("%w: pass %s came after %s, so that attempt does not resume. %s", ErrWrongState, meant.Status.ID, last.Status.ID, replacedStep(last, meant, item, c.version))
 }
 
 // reopenRun puts a canceled or failed run back to work. DBOS resumes a canceled run but ignores one that ended with an error: that one needs a rewind.
@@ -581,18 +594,17 @@ func (c *Client) reopenRun(last run) error {
 		return err
 	}
 
-	// A job of the run can fail after the give-up, and only a rewind reopens a failed job.
-	if last.pastRecoveries() {
+	if last.failedFirst() {
 		return c.reopen(last.Status.ID)
 	}
 
 	return c.resumeCanceled(last.Status.ID, "")
 }
 
-// claimFresh takes the claim of a new run under a timeout and saves its token for the run. A token that cannot be saved is given back.
+// claimFresh takes the claim of a new run with the key under a timeout and saves its token for the run. A token that cannot be saved is given back.
 // The token is saved after the take: the run is not in the store yet, and another run can get its id when this command stops.
-func (c *Client) claimFresh(ctx context.Context, project, item, id, again string) (string, error) {
-	owner, err := c.claimWith(ctx, project, item, rand.Text(), again)
+func (c *Client) claimFresh(ctx context.Context, project, item, id, key, again string) (string, error) {
+	owner, err := c.claimWith(ctx, project, item, key, again)
 	if err != nil {
 		return "", err
 	}

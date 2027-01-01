@@ -525,7 +525,7 @@ func TestPastSteps_AJobIsPastOnlyWhenTheRunTookItsEndAndFinishedAStep(t *testing
 	value := dbos.StepInfo{StepName: "command:job#1", Output: `{"class":"mutation"}`}
 	empty := dbos.StepInfo{StepName: takeStep, Output: `{"timed_out":true}`}
 	waited := dbos.StepInfo{StepName: "recv:w#1", Output: "{}"}
-	stopped := dbos.StepInfo{StepName: stepPrefix(kindHostTeardown, chainEndedLabel) + "1", Output: "{}"}
+	stopped := dbos.StepInfo{StepName: stepPrefix(kindHostTeardown, workflow.ChainEndedLabel) + "1", Output: "{}"}
 
 	for name, tc := range map[string]struct {
 		steps []dbos.StepInfo
