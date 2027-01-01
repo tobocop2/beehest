@@ -427,7 +427,7 @@ func TestShutdown_ADatabaseThatDoesNotAnswerIsLeftAfterAShortTimeAndTheOutputSay
 
 	began := time.Now()
 
-	require.NoError(t, engine.Shutdown(t.Context()))
+	require.ErrorIs(t, engine.Shutdown(t.Context()), errLeft, "a worker still waits for the database")
 	assert.Less(t, time.Since(began), soonBound, "the stop does not wait for each worker in turn")
 	assert.Contains(t, said.String(), "The open runs stay open")
 	assert.Zero(t, h.agents.running(), "the agent ended with the engine")

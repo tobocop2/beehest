@@ -1,0 +1,38 @@
+# An interrupt while beehest run opens its stores gives the text of a stopped run and no error of a store, here on SQLite.
+isolate
+! exec bd version
+! exec gh version
+
+example review-loop/project.star config/projects/orders.star
+exec beehestreal item add orders base-1 --title 'Base' --body-file body.txt
+
+# A first engine makes the stores and leaves the run open.
+! exec sh -c 'exec beehestreal run base-1 orders --workflow flow/wait.star 2>first.err' &first&
+waitstatus 'question of base-1'
+kill -INT first
+wait first
+
+# The interrupt arrives while the engine waits to open the inbox.
+inboxhold
+! exec sh -c 'exec beehestreal run base-1 orders --workflow flow/wait.star 2>held.err' &held&
+inboxwait
+kill -INT held
+exec sleep 1
+inboxrelease
+wait held
+grep '^beehest: stopped before the item finished: run beehest run again to continue it$' held.err
+! grep 'the start was stopped|open the state folder|inbox|context canceled' held.err
+! exists state/engine.info
+
+# The next run continues the open run.
+exec beehestreal run base-1 orders --workflow flow/wait.star &again&
+waitstatus 'question of base-1'
+exec beehestreal answer base-1 done
+wait again
+stdout 'item base-1 finished'
+
+-- body.txt --
+Wait.
+-- flow/wait.star --
+def main(item):
+    wait(name = "close", question = "question of " + item.id)

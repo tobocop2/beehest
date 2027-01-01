@@ -255,16 +255,12 @@ func (r *reaped) add(row groupRow, end rowEnd) {
 // It kills only a group that kill proves. A scope has a name that no other process has, so its stop needs no such check.
 // An error is the file that cannot be read or written. A scope that cannot stop is in reaped.failed, and does not stop the start.
 func (g *groups) reap(ctx context.Context) (reaped, error) {
-	data, err := os.ReadFile(g.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return reaped{}, nil
+	text, err := g.read()
+	if err != nil || text == "" {
+		return reaped{}, err
 	}
 
-	if err != nil {
-		return reaped{}, fmt.Errorf("read the agent process file: %w", err)
-	}
-
-	done, kept := g.reapRows(ctx, string(data))
+	done, kept := g.reapRows(ctx, text)
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -274,19 +270,41 @@ func (g *groups) reap(ctx context.Context) (reaped, error) {
 	return done, g.write()
 }
 
-// reapRows ends the row of each line of the file text and returns what it did, with the rows whose leader can still run. A line that does not parse is skipped.
+// read returns the text of the process file, empty when there is none.
+func (g *groups) read() (string, error) {
+	data, err := os.ReadFile(g.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("read the agent process file: %w", err)
+	}
+
+	return string(data), nil
+}
+
+// parseRows returns the row of each line of the file text. A line that does not parse is skipped.
+func parseRows(text string) []groupRow {
+	var rows []groupRow
+
+	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+		if row, ok := parseRow(line); ok {
+			rows = append(rows, row)
+		}
+	}
+
+	return rows
+}
+
+// reapRows ends the row of each line of the file text and returns what it did, with the rows whose leader can still run.
 func (g *groups) reapRows(ctx context.Context, text string) (reaped, []groupRow) {
 	var (
 		done reaped
 		kept []groupRow
 	)
 
-	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
-		row, ok := parseRow(line)
-		if !ok {
-			continue
-		}
-
+	for _, row := range parseRows(text) {
 		end := g.end(ctx, row)
 		done.add(row, end)
 

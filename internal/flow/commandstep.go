@@ -304,7 +304,7 @@ func (s *script) askTry(ctx context.Context, try string, request CommandRequest)
 		return nil, err
 	}
 
-	if refusal := s.askDefaultClass(request); refusal != nil {
+	if _, refusal := s.e.deps.Slots(request.Project, request.BuildHost, model.DefaultClass); refusal != nil {
 		return refusal, nil
 	}
 
@@ -330,17 +330,6 @@ func (s *script) tryStarted(try string) (bool, error) {
 	default:
 		return false, fmt.Errorf("read whether the try started: %w", err)
 	}
-}
-
-// askDefaultClass returns the refusal of the host when request is of the default class and the host does not take it.
-func (s *script) askDefaultClass(request CommandRequest) error {
-	if !s.inDefaultClass(request) {
-		return nil
-	}
-
-	_, err := s.e.deps.Slots(request.Project, request.BuildHost, model.DefaultClass)
-
-	return err
 }
 
 // inDefaultClass says whether request is a host job that names no slot class. A library build with no slots resolver has no classes.
