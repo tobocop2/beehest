@@ -44,6 +44,8 @@ type pastRig struct {
 	t      *testing.T
 	h      *harness
 	engine *Engine
+	// file is the workflow file of the run, and text is what start wrote in it.
+	file, text string
 	// change sets other collaborators for the next engine.
 	change func(*Deps)
 	end    string
@@ -124,7 +126,10 @@ func (r *pastRig) start(body string) <-chan runOutcome {
 
 	r.engine = launchedWith(r.t, r.h, r.change)
 
-	return runInBackground2(r.engine, writeFlow(r.t, "def main(item):\n"+body))
+	r.text = "def main(item):\n" + body
+	r.file = writeFlow(r.t, r.text)
+
+	return runInBackground2(r.engine, r.file)
 }
 
 // cancel cancels the run as a person does.

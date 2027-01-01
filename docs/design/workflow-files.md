@@ -1157,6 +1157,8 @@ The retry route for a parent that failed in a `gather` is `beehest resume <paren
 2. Notes on the parent which children the raise canceled.
 3. Rewinds the parent to that step.
 
+A child that failed after the parent stopped its wait for it (`on_timeout="return"`) moves the parent back to no step, if the parent finished other work after that wait and no later `gather` or `first_of` took the end of the child. The parent opens that child again where it replays the `spawn`.
+
 `spawn` and `gather` then run again. The parent takes a fresh claim for the failed child, and opens the child again on the items queue of its depth. A child at depth 2 or 3 opens its own failed children in the same way.
 
 The parent also opens each sibling again that the raise canceled while it was open, so that no child stays canceled and fails the next `gather`. The children that finished are reused, and the new `gather` reads the new outcome of each opened child.
