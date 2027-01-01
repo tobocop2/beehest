@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,4 +58,17 @@ func TestSlotWrap_OnlyTheJobThatTakesASlotStampsItsLockFile(t *testing.T) {
 	info, err = os.Stat(lock)
 	require.NoError(t, err)
 	assert.WithinDuration(t, time.Now(), info.ModTime(), time.Minute, "the take stamps the file")
+
+	took, err := os.ReadFile(filepath.Clean(lock))
+	require.NoError(t, err)
+
+	up, err := os.ReadFile("/proc/uptime")
+	require.NoError(t, err)
+
+	at, err := strconv.ParseFloat(strings.TrimSpace(string(took)), 64)
+	require.NoError(t, err, "the take writes the uptime of the host")
+
+	now, err := strconv.ParseFloat(strings.Fields(string(up))[0], 64)
+	require.NoError(t, err)
+	assert.InDelta(t, now, at, 60)
 }
