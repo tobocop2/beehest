@@ -271,7 +271,13 @@ func TestCommandRetries_ATryWhoseMarkCannotBeReadOrWrittenDoesNotStart(t *testin
 			h.slots = func(_, _, _ string) (SlotGrant, error) { return SlotGrant{Host: "box", Count: 1}, nil }
 
 			engine := h.engine(t)
-			units := newJobUnits(false, 1, 1, func() {
+
+			var units *jobUnits
+
+			units = newJobUnits(false, 1, 1, func() {
+				// The wait after a crash hook reports a pass. This call takes that answer, so the wait of the run gets the failure of the job.
+				units.wait()
+
 				if row.during != "" {
 					execStore(t, engine, row.during)
 				}
