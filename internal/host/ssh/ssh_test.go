@@ -592,7 +592,7 @@ func TestLog_AReadThatStartsInsideATokenStartsAtTheNextWord(t *testing.T) {
 	id, err := h.Submit(t.Context(), model.JobSpec{Name: "x", Command: "x"})
 	require.NoError(t, err)
 
-	said := " said the tool\n" + strings.Repeat(".", 16340)
+	said := " said the tool\n" + strings.Repeat(".", 16355)
 	m.Units[string(id)].Log = "token ghp_0123456789abcdefghij" + said
 
 	out, err := h.Log(t.Context(), id)
