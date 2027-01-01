@@ -84,7 +84,7 @@ const (
 // ended, and another program got its number.
 // A process that started after the last take of the slot is not named either: it got the number of the holder. The lock file holds the uptime of the
 // host at the take, and /proc/<pid>/stat holds the start of a process since the boot, so a step of the host clock changes neither. A lock file with no uptime,
-// as a job of an older build or a failed write leaves it, names no process whose descriptors cannot be read.
+// as a job of an older build or a failed write leaves it, names no running process whose descriptors cannot be read.
 // A job writes its marker again at each try, so a marker that is old is left by a job that no signal could end with its trap, and it names no wait.
 // The script changes into the work root and names each path from there, in ASCII. So no variable holds the work root and no redirect names it: dash 0.5.13
 // in the C locale can change a letter such as "ü" in the value of a variable that it sets from an argument, and in the target of a redirect.
@@ -121,7 +121,7 @@ num_of() { case $1 in '' | *[!0-9]*) return 1 ;; esac; }
 younger() {
 took=$(head -c 32 "$2" 2>/dev/null)
 took=${took%%.*}
-if ! num_of "$took"; then ! ls "$proc/$1/fd" >/dev/null 2>&1; return; fi
+if ! num_of "$took"; then test -d "$proc/$1" && ! ls "$proc/$1/fd" >/dev/null 2>&1; return; fi
 ticks=$(sed -n '1s/.*) //p' "$proc/$1/stat" 2>/dev/null | awk '{ print $20 }')
 hz=$(getconf CLK_TCK 2>/dev/null)
 num_of "$ticks" && num_of "$hz" || return 1
