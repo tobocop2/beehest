@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -105,6 +106,10 @@ func TestCleanup_AWorkRootWithLettersRunsItsCommandInEachShell(t *testing.T) {
 			text, err := os.ReadFile(filepath.Join(tools.root, ".beehest", "cleanup.log"))
 			require.NoError(t, err)
 			assert.Equal(t, "freed\n", string(text))
+
+			holder, err := os.ReadFile(filepath.Join(tools.root, ".beehest", host.SlotsFolder, host.WholeLock)) //nolint:gosec // the path is inside the temporary folder of the test
+			require.NoError(t, err)
+			assert.Equal(t, "beehest-cleanup\n", string(holder), "the lock of the whole host names the cleanup")
 		})
 	}
 }
