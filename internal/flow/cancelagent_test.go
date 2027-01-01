@@ -63,6 +63,7 @@ func openRunWithNoEngine(t *testing.T, h *harness) {
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
 	startOpenRun(t, h, engine, testItem, testProject)
+	waitOn(t, condition(func() bool { return asks(engine, testRun) }))
 	require.NoError(t, engine.Shutdown(t.Context()))
 }
 
