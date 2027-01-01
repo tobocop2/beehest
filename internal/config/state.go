@@ -2,7 +2,6 @@ package config
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -55,14 +54,10 @@ func CheckStateDir(dir string) error {
 		return err
 	}
 
-	if err = canMake(dir); err != nil {
-		return refuse("cannot create the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar)
-	}
-
-	return nil
+	return canMake(dir)
 }
 
-// canMake says why a run cannot make the folder dir, which is not there. It writes nothing.
+// canMake refuses the folder dir, which is not there, when a run cannot make it. It writes nothing.
 func canMake(dir string) error {
 	// The nearest name that is there decides. The root folder is there, so the walk ends.
 	path := dir
@@ -75,11 +70,13 @@ func canMake(dir string) error {
 	}
 
 	if _, err := os.Stat(path); err != nil {
-		return fmt.Errorf("%s is a link to nothing: %w", path, err)
+		return refuse("cannot create the state folder %s: %s is a link to nothing. Remove the link or create its target, or set %s.", dir, path, stateDirVar)
 	}
 
 	if err := unix.Access(path, unix.W_OK|unix.X_OK); err != nil {
-		return &fs.PathError{Op: "mkdir in", Path: path, Err: err}
+		denied := &fs.PathError{Op: "mkdir in", Path: path, Err: err}
+
+		return refuse("cannot create the state folder %s: %w. Check the parent folder, or set %s.", dir, denied, stateDirVar)
 	}
 
 	return nil

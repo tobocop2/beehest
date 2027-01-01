@@ -586,7 +586,7 @@ func TestDoctor_RefusesAStateFolderThatNoRunTakes(t *testing.T) {
 	require.NoError(t, os.Symlink(dangling+"-gone", dangling))
 
 	for name, tc := range map[string]struct{ state, want string }{
-		"a link to nothing":    {state: dangling, want: dangling + " is a link to nothing"},
+		"a link to nothing":    {state: dangling, want: dangling + " is a link to nothing. Remove the link or create its target"},
 		"not an absolute path": {state: "state", want: "BEEHEST_STATE_DIR=state is not an absolute path"},
 		"inside a source":      {state: filepath.Join(source, "state"), want: "inside the source folder"},
 	} {

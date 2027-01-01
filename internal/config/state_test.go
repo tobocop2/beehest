@@ -255,8 +255,8 @@ func TestCheckStateDir_RefusesAMissingFolderThatARunCannotMake(t *testing.T) {
 	for dir, why := range map[string]string{
 		filepath.Join(closed, "state"):        "mkdir in " + closed + ": permission denied",
 		filepath.Join(closed, "a", "state"):   "mkdir in " + closed + ": permission denied",
-		dangling:                              dangling + " is a link to nothing",
-		filepath.Join(dangling, "a", "state"): dangling + " is a link to nothing",
+		dangling:                              dangling + " is a link to nothing. Remove the link or create its target, or set BEEHEST_STATE_DIR.",
+		filepath.Join(dangling, "a", "state"): dangling + " is a link to nothing. Remove the link or create its target, or set BEEHEST_STATE_DIR.",
 	} {
 		err := config.CheckStateDir(dir)
 		require.ErrorIs(t, err, config.ErrRefused, dir)
