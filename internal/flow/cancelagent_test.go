@@ -49,6 +49,11 @@ func stopAgent(t *testing.T, pid int) {
 	requireDies(t, pid)
 }
 
+// stores makes a harness for each store of the workflow runs.
+func stores() map[string]func(*testing.T) *harness {
+	return map[string]func(*testing.T) *harness{"sqlite": newHarness, "postgres": postgresHarness}
+}
+
 // openRunWithNoEngine leaves the test item with an open run that holds its claim, and no engine.
 func openRunWithNoEngine(t *testing.T, h *harness) {
 	t.Helper()
@@ -113,36 +118,42 @@ func TestCancel_TheItemStaysWhileTheAgentOfTheCanceledRunStillRuns(t *testing.T)
 func TestSweepCancels_TheItemOfALeftAgentGoesBackAfterTheAgentEnds(t *testing.T) {
 	t.Parallel()
 
-	shown := &safeBuffer{}
-	h := newHarness(t)
-	h.opts.Progress = shown
-	tree := realTree(t, h)
-	cancelAndStop(t, h, testItem)
+	for store, open := range stores() {
+		t.Run(store, func(t *testing.T) {
+			t.Parallel()
 
-	engine := h.opened(t)
-	pid, row := leaveAgent(t, engine.dir)
-	engine.procs.rows = []groupRow{row}
-	told := fmt.Sprintf("run item-12-r1 is canceled, and an agent of item 12 that an earlier start of beehest left still runs. The worktree and the claim of item 12 stay until that process ends. Stop the process of that agent (process %d) to free them", pid)
-	mark, set := markOn(t, engine.ctx, testRun)
-	require.True(t, set)
+			shown := &safeBuffer{}
+			h := open(t)
+			h.opts.Progress = shown
+			tree := realTree(t, h)
+			cancelAndStop(t, h, testItem)
 
-	engine.sweepOne(t.Context(), mark.attempt(testRun), false)
-	engine.sweepOne(t.Context(), mark.attempt(testRun), false)
+			engine := h.opened(t)
+			pid, row := leaveAgent(t, engine.dir)
+			engine.procs.rows = []groupRow{row}
+			told := fmt.Sprintf("run item-12-r1 is canceled, and an agent of item 12 that an earlier start of beehest left still runs. The worktree and the claim of item 12 stay until that process ends. Stop the process of that agent (process %d) to free them", pid)
+			mark, set := markOn(t, engine.ctx, testRun)
+			require.True(t, set)
 
-	assert.Equal(t, 1, strings.Count(shown.String(), told), "a tick says it once: %s", shown.String())
-	assert.Empty(t, h.life.releasedBy())
-	assert.DirExists(t, tree)
+			engine.sweepOne(t.Context(), mark.attempt(testRun), false)
+			engine.sweepOne(t.Context(), mark.attempt(testRun), false)
 
-	engine.sweepCancels()
+			assert.Equal(t, 1, strings.Count(shown.String(), told), "a tick says it once: %s", shown.String())
+			assert.Empty(t, h.life.releasedBy())
+			assert.DirExists(t, tree)
 
-	assert.Equal(t, 2, strings.Count(shown.String(), told), "a start says it again")
+			engine.sweepCancels()
 
-	stopAgent(t, pid)
-	engine.sweepCancels()
+			assert.Equal(t, 2, strings.Count(shown.String(), told), "a start says it again")
 
-	assert.Equal(t, []string{"owner-12"}, h.life.releasedBy())
-	assert.NoDirExists(t, tree)
-	assert.False(t, markedOn(t, engine.ctx, testRun))
+			stopAgent(t, pid)
+			engine.sweepCancels()
+
+			assert.Equal(t, []string{"owner-12"}, h.life.releasedBy())
+			assert.NoDirExists(t, tree)
+			assert.False(t, markedOn(t, engine.ctx, testRun))
+		})
+	}
 }
 
 func TestSweepCancels_TheClaimOfAHeldRunGoesBackAlsoAfterANewerRunStarted(t *testing.T) {
@@ -176,31 +187,37 @@ func TestSweepCancels_TheClaimOfAHeldRunGoesBackAlsoAfterANewerRunStarted(t *tes
 func TestCancel_WithNoEngineTheItemOfALeftAgentStays(t *testing.T) {
 	t.Parallel()
 
-	shown := &safeBuffer{}
-	h := newHarness(t)
-	h.opts.Progress = shown
-	tree := realTree(t, h)
-	openRunWithNoEngine(t, h)
+	for store, open := range stores() {
+		t.Run(store, func(t *testing.T) {
+			t.Parallel()
 
-	client := h.client(t, testVersion)
-	pid, _ := leaveAgent(t, client.dir)
+			shown := &safeBuffer{}
+			h := open(t)
+			h.opts.Progress = shown
+			tree := realTree(t, h)
+			openRunWithNoEngine(t, h)
 
-	require.NoError(t, client.Cancel(testItem))
+			client := h.client(t, testVersion)
+			pid, _ := leaveAgent(t, client.dir)
 
-	assert.Contains(t, shown.String(), fmt.Sprintf("Stop the process of that agent (process %d) to free them. The next beehest run stops that process if it can, and gives them back", pid))
-	assert.Empty(t, h.life.releasedBy())
-	assert.DirExists(t, tree)
-	assert.NotEmpty(t, h.beats.seen())
-	mark, set := markOn(t, client.flow, testRun)
-	require.True(t, set)
-	assert.True(t, mark.Held)
+			require.NoError(t, client.Cancel(testItem))
 
-	stopAgent(t, pid)
-	h.engine(t)
+			assert.Contains(t, shown.String(), fmt.Sprintf("Stop the process of that agent (process %d) to free them. The next beehest run stops that process if it can, and gives them back", pid))
+			assert.Empty(t, h.life.releasedBy())
+			assert.DirExists(t, tree)
+			assert.NotEmpty(t, h.beats.seen())
+			mark, set := markOn(t, client.flow, testRun)
+			require.True(t, set)
+			assert.True(t, mark.Held)
 
-	waitOn(t, condition(func() bool { return !markedOn(t, client.flow, testRun) }))
-	assert.Equal(t, []string{"owner-12"}, h.life.releasedBy())
-	assert.NoDirExists(t, tree)
+			stopAgent(t, pid)
+			h.engine(t)
+
+			waitOn(t, condition(func() bool { return !markedOn(t, client.flow, testRun) }))
+			assert.Equal(t, []string{"owner-12"}, h.life.releasedBy())
+			assert.NoDirExists(t, tree)
+		})
+	}
 }
 
 func TestCancel_WithNoEngineAProcessFileThatCannotBeReadKeepsTheItem(t *testing.T) {

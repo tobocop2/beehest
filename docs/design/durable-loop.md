@@ -848,7 +848,7 @@ DBOS does not kill child processes, so a crash leaves them. At the next start, `
 
 On each tick, the process also stops the agents of each run that is now canceled, then releases its worktree and claim. This is how a `cancel` from another process takes effect.
 
-The release waits while an agent lives that can use the worktree: an agent that the engine runs for the canceled run, an agent of the item that did not stop, and an agent that an earlier engine left. While it waits, the engine renews the claim, the cancel mark stays, and the terminal names the process to stop. The release follows when that process ends. A `cancel` with no engine reads `agents.pgid`: if a process of the item runs, it keeps the worktree and the claim, and the next `beehest run` stops that process if it can, then gives them back. A command that the claim refuses meanwhile names the process too.
+The release waits while an agent lives that can use the worktree: an agent that the engine runs for the canceled run, an agent of the item that did not stop, and an agent that an earlier engine left. While it waits, the engine renews the claim, the cancel mark stays, and the terminal names the process to stop. The release follows when that process ends. A `cancel` with no engine reads `agents.pgid`: if a process of the item runs, it keeps the worktree and the claim, and the next `beehest run` stops that process if it can, then gives them back. The claim gets one more lease there. Only a running engine renews it after that, so the claim ends after five minutes if no `beehest run` follows. A command that the claim refuses meanwhile names the process too.
 
 The release runs beside the tick, so a slow tracker delays no renewal and no scan. Every release call has a timeout (30 seconds).
 
