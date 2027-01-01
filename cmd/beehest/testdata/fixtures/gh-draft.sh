@@ -34,5 +34,6 @@ case "$*" in
     printf %s "[{\"data\":{\"repository\":{\"list\":{\"totalCount\":$total,\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":null},\"nodes\":[$rows]}}}}]" ;;
   "api graphql "*authorAssociation*) printf %s '{"data":{"repository":{"issueOrPullRequest":{"authorAssociation":"OWNER"}}}}' ;;
   "auth token"*) echo fake-token ;;
+  "label list "* | "workflow list "*) ;; # gh prints nothing when a list is empty
   *) echo '[]' ;;
 esac

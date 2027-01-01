@@ -57,3 +57,25 @@ func TestDecode_KeepsTheCauseReachable(t *testing.T) {
 	var syntax *json.SyntaxError
 	require.ErrorAs(t, err, &syntax)
 }
+
+func TestDecodeList_ReadsNoTextAsNoRowsAndStaysStrictOtherwise(t *testing.T) {
+	t.Parallel()
+
+	for _, none := range []string{"", "\n", "[]"} {
+		got, err := model.DecodeList[int]("gh list", none)
+		require.NoError(t, err)
+		require.Empty(t, got)
+	}
+
+	got, err := model.DecodeList[int]("gh list", "[1]\n")
+	require.NoError(t, err)
+	require.Equal(t, []int{1}, got)
+
+	for _, bad := range []string{"null", "{", "[1] x"} {
+		_, err = model.DecodeList[int]("gh list", bad)
+		require.Error(t, err, bad)
+	}
+
+	_, err = model.Decode[[]int]("gh view", "")
+	require.Error(t, err, "a read of one value with no text stays a fault")
+}

@@ -242,27 +242,38 @@ func (s *Store) hold(ctx context.Context, id string, held bool) error {
 	return nil
 }
 
-// ensureLabel creates the label when the repository has none of that name, because gh refuses to add a label that does not exist. GitHub compares label names without case.
+// ensureLabel creates the label when the repository has none of that name, because gh refuses to add a label that does not exist.
 func (s *Store) ensureLabel(ctx context.Context, name string) error {
-	done := s.run.Run(ctx, []string{"label", argList, argRepo, s.repo, "--search", name, argJSON, "name", argLimit, strconv.Itoa(labelPage)})
-	if done.ExitCode != 0 {
-		return store.Refuse("REFUSE: cannot list the labels of %s", s.repo)
+	found, err := s.hasLabel(ctx, name)
+	if err != nil || found {
+		return err
 	}
 
-	labels, err := model.Decode[[]ghLabel]("gh label list", done.Stdout)
-	if err != nil {
-		return store.Unreadable(err)
-	}
-
-	if slices.ContainsFunc(labels, func(l ghLabel) bool { return strings.EqualFold(l.Name, name) }) {
+	if done := s.run.Run(ctx, []string{"label", "create", name, argRepo, s.repo}); done.ExitCode == 0 {
 		return nil
 	}
 
-	if done = s.run.Run(ctx, []string{"label", "create", name, argRepo, s.repo}); done.ExitCode != 0 {
-		return store.Refuse("REFUSE: cannot create the label %q in %s", name, s.repo)
+	// gh refuses a label that exists, and another run can create it between the list and the create.
+	if found, err = s.hasLabel(ctx, name); err == nil && found {
+		return nil
 	}
 
-	return nil
+	return store.Refuse("REFUSE: cannot create the label %q in %s", name, s.repo)
+}
+
+// hasLabel reports whether the repository has a label of that name. GitHub compares label names without case.
+func (s *Store) hasLabel(ctx context.Context, name string) (bool, error) {
+	done := s.run.Run(ctx, []string{"label", argList, argRepo, s.repo, "--search", name, argJSON, "name", argLimit, strconv.Itoa(labelPage)})
+	if done.ExitCode != 0 {
+		return false, store.Refuse("REFUSE: cannot list the labels of %s", s.repo)
+	}
+
+	labels, err := model.DecodeList[ghLabel]("gh label list", done.Stdout)
+	if err != nil {
+		return false, store.Unreadable(err)
+	}
+
+	return slices.ContainsFunc(labels, func(l ghLabel) bool { return strings.EqualFold(l.Name, name) }), nil
 }
 
 // step runs one gh issue command when run is true.
