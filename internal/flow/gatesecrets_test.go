@@ -14,22 +14,46 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// gateRecords runs the flow text with the gate result of the harness and returns the recorded steps of the run as one JSON text.
+// gateRecords runs the flow text with the gate result of the harness and returns what the store holds after it: the view of the steps of the run,
+// and the output and the steps of every workflow.
 func gateRecords(t *testing.T, h *harness, text string) string {
 	t.Helper()
 
 	h.flowIs(t, text)
+	engine := h.engine(t)
 
-	_, err := h.engine(t).Run(testItem, testProject)
+	_, err := engine.Run(testItem, testProject)
 	require.NoError(t, err)
 
-	records, err := h.client(t, testVersion).Steps(testRun)
+	view, err := h.client(t, testVersion).Steps(testRun)
 	require.NoError(t, err)
+
+	raw, err := json.Marshal(view)
+	require.NoError(t, err)
+
+	return string(raw) + storedRecords(t, engine)
+}
+
+// storedRecords returns the output and the recorded steps of every workflow of the engine as one text.
+func storedRecords(t *testing.T, engine *Engine) string {
+	t.Helper()
+
+	rows, err := dbos.ListWorkflows(engine.ctx, dbos.WithFilterLoadOutput(true))
+	require.NoError(t, err)
+
+	var records []any
+
+	for _, row := range rows {
+		steps, err := dbos.GetWorkflowSteps(engine.ctx, row.ID)
+		require.NoError(t, err)
+
+		records = append(records, row.Output, steps)
+	}
 
 	raw, err := json.Marshal(records)
 	require.NoError(t, err)
 
-	return string(raw)
+	return fmt.Sprintf("%v", records) + string(raw)
 }
 
 func TestGateSecrets_TheRecordOfAGreenOrARedGateHoldsNoSecret(t *testing.T) {
@@ -102,23 +126,7 @@ func TestGateSecrets_TheRecordOfALostGateJobHoldsNoSecret(t *testing.T) {
 	_, err := engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow(lostGateBody)), modeOff())
 	require.ErrorContains(t, err, "proof=stopped")
 
-	rows, err := dbos.ListWorkflows(engine.ctx, dbos.WithFilterLoadOutput(true))
-	require.NoError(t, err)
-
-	var records []any
-
-	for _, row := range rows {
-		steps, err := dbos.GetWorkflowSteps(engine.ctx, row.ID)
-		require.NoError(t, err)
-
-		records = append(records, row.Output, steps)
-	}
-
-	raw := fmt.Sprintf("%v", records)
-	marshaled, err := json.Marshal(records)
-	require.NoError(t, err)
-
-	raw += string(marshaled)
+	raw := storedRecords(t, engine)
 
 	assert.Contains(t, raw, "the link said [redacted]")
 	assert.Contains(t, raw, "the host said [redacted]")
