@@ -417,26 +417,34 @@ func (e *Engine) canceledRows(local []*attempt) (map[string]bool, error) {
 	return marked, nil
 }
 
-// giveBackWhenEnded waits until the workflow function of the run has returned, then gives the item back. A stop of the tick ends the wait.
+// giveBackWhenEnded waits until the workflow function of the run has returned and no agent of the run lives, then gives the item back. A stop of the tick ends the wait.
 // A run that is canceled and not released at the stop keeps its cancel mark, and the next start gives it back.
 func (e *Engine) giveBackWhenEnded(a *attempt, stop <-chan struct{}) {
 	defer e.cancels.finish(a)
 
 	select {
 	case <-a.ended:
-		e.giveBack(context.WithoutCancel(e.ctx), a)
 	case <-stop:
+		return
+	}
+
+	ctx := context.WithoutCancel(e.ctx)
+	if e.awaitAgentEnd(ctx, a, stop) {
+		e.giveBack(ctx, a)
 	}
 }
 
 // giveBack removes the worktree of a canceled item and releases the claim of the attempt.
 // The files of the run go only while they name the token of the attempt: a resume can take the item once the release frees it.
+// A release that another holder refuses is not tried again: this attempt has no claim to give back.
 func (e *Engine) giveBack(ctx context.Context, a *attempt) {
 	owner, err := e.asClient().giveHeld(ctx, a)
 	if err != nil {
 		e.logger.WarnContext(ctx, "cannot release the canceled item", "item", a.in.Item, "error", err)
 
-		return
+		if !claimHeld(err) {
+			return
+		}
 	}
 
 	e.forgetAttempt(a.id, owner)

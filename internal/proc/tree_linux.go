@@ -165,7 +165,7 @@ func (h platformHooks) cancelScope(ctx context.Context, cmd *exec.Cmd, unit stri
 }
 
 // scopeArgs returns the arguments of systemd-run: the scope with its cap when the tree has one, then the command. A command with its own environment starts through env, so that no variable
-// of this process reaches it, also none that systemd-run itself needs. A command with the environment of this process inherits it, so that no value of it shows in an argument list. expands is true for a systemd-run that expands the words of the command.
+// of this process reaches it, also none that systemd-run itself needs. A command with the environment of this process inherits it, so that no value of it shows in an argument list, except the invocation ID of systemd. expands is true for a systemd-run that expands the words of the command.
 func scopeArgs(expands bool, unit, binary string, args []string, tree Tree) []string {
 	inner := inEnvironment(tree.Env, append([]string{binary}, args...))
 
