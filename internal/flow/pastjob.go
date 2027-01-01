@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -26,10 +25,9 @@ const (
 // A resume leaves these steps as they are, so finished work never runs again.
 func pastSteps(steps []dbos.StepInfo) map[int]bool {
 	past := map[int]bool{}
-	work := workOf(steps)
 
-	for i := range work {
-		for _, one := range work[i : i+pastAt(work[i:])] {
+	for i := range steps {
+		for _, one := range steps[i : i+pastAt(steps[i:])] {
 			past[one.StepID] = true
 		}
 	}
@@ -39,32 +37,32 @@ func pastSteps(steps []dbos.StepInfo) map[int]bool {
 
 // pastAt counts the steps of the job or of the empty take that steps starts with. It is 0 when steps starts with neither, or when the run is not past it.
 func pastAt(steps []dbos.StepInfo) int {
-	later := steps[1:]
-
 	switch {
 	case startsJob(steps[0]):
-		end := 1 + waitsOf(later, steps[0].ChildWorkflowID)
-		if wentOn(steps[end-1], steps[end:]) {
-			return end
+		later := workOf(steps[1:])
+
+		end := waitsOf(later, steps[0].ChildWorkflowID)
+		if wentOn(steps[end], later[end:]) {
+			return end + 1
 		}
-	case tookNothing(steps[0]) && wentOnEmpty(later):
+	case tookNothing(steps[0]) && wentOnEmpty(workOf(steps[1:])):
 		return 1
 	}
 
 	return 0
 }
 
-// workOf returns the steps before the end of the work of the run: the failure of its main, the cancel of its gates for a lost claim, or its release.
-// The undos and finish of a failed run take no end of a job or of a wait, so their steps do not count as work after it.
-func workOf(steps []dbos.StepInfo) []dbos.StepInfo {
-	at := slices.IndexFunc(steps, func(step dbos.StepInfo) bool {
-		return slices.Contains([]string{mainFailedStep, treeStepName, gateCutStepName}, step.StepName)
+// workOf returns the steps of later that are work of the same function: the steps before the failure of main, the stop of the host after a failed finish, the cancel of the gates for a lost claim, or the release.
+// later holds the steps after a job, a wait or the start of a child. So the undos and finish of a failed run are no work after a step of main, and they are work after an earlier step of finish.
+func workOf(later []dbos.StepInfo) []dbos.StepInfo {
+	at := slices.IndexFunc(later, func(step dbos.StepInfo) bool {
+		return slices.Contains([]string{mainFailedStep, treeStepName, gateCutStepName}, step.StepName) || strings.HasPrefix(step.StepName, stepPrefix(kindHostTeardown, chainEndedLabel))
 	})
 	if at < 0 {
-		return steps
+		return later
 	}
 
-	return steps[:at]
+	return later[:at]
 }
 
 // startsJob reports whether the step starts a gate, a merge or a host job.
@@ -126,13 +124,8 @@ func finishedOne(steps []dbos.StepInfo) bool {
 	return slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return step.Error == nil })
 }
 
-// recordsCall reports whether the step is the record of a whole call of a builtin: its name ends in the number of the call. The name of a part of a call goes on after that number.
-func recordsCall(step dbos.StepInfo) bool {
-	_, number, _ := strings.Cut(step.StepName, "#")
-	_, err := strconv.Atoi(number)
-
-	return err == nil
-}
+// recordsCall reports whether the step is the record of a whole call of a builtin. The name of a part of a call goes on after the number of the call.
+func recordsCall(step dbos.StepInfo) bool { return callName.MatchString(step.StepName) }
 
 // recordsJob reports whether the step is the record of a command call that ran as a host job. Only such a record names a slot class.
 func recordsJob(step dbos.StepInfo) bool {

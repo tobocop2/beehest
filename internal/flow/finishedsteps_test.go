@@ -22,6 +22,7 @@ def w(item):
 var takenEnds = map[string]struct{ call, rest string }{
 	"a first_of that ended empty": {call: `    first_of(topics = ["go"], timeout = "1s", name = "w")`},
 	"a recv that ended empty":     {call: `    recv(topic = "go", timeout = "1s", name = "w")`},
+	"a recv with any label":       {call: `    recv(topic = "go", timeout = "1s", name = "fix #12\nnext")`},
 	"a wait with no answer":       {call: `    wait(name = "ask", question = "Go?", timeout = "1s")`},
 	"a gate that passed":          {call: `    gate(name = "g")`},
 	"a command that finished":     {call: slotJob},
@@ -241,6 +242,93 @@ def finish(item):
 	})
 }
 
+func TestFinishedSteps_AResumeKeepsWhatAFinishWentOnFromAfterAFailedMain(t *testing.T) {
+	t.Parallel()
+
+	const endsWell = "ended well"
+
+	for kind, call := range map[string]string{
+		"a refused slot command":     asValue(slotJob),
+		"a refused host command":     asValue(hostJob),
+		"a recv that ended empty":    `    recv(topic = "go", timeout = "1s", name = "w")`,
+		"a child that was left open": takenEnds["a child that the run left open"].call,
+	} {
+		for _, end := range []string{endsFailed, endsCanceled, endsWell} {
+			t.Run(kind+", finish "+end, func(t *testing.T) {
+				t.Parallel()
+
+				onBothStores(t, func(t *testing.T, h *harness) {
+					t.Helper()
+
+					rig, late := takenRig(t, h, end)
+					rig.job = refusals["the claim is lost"]
+
+					last := `    command(name = "hold", run = ["hold"])`
+					if end == endsWell {
+						last = "    pass"
+					}
+
+					done := rig.start(`    fail("main broke")
+
+def finish(item):
+` + call + `
+    command(name = "local", run = ["local"])
+` + last + "\n" + lateChild)
+
+					if end == endsWell {
+						require.ErrorContains(t, receive(t, done).err, "main broke")
+						close(late)
+						require.NoError(t, rig.engine.Shutdown(t.Context()))
+					} else {
+						receive(t, rig.holding)
+						close(late)
+						rig.endInHold()
+					}
+
+					before := rig.ran()
+					require.Equal(t, 1, before["local"], "control: finish finished a step after the call")
+
+					require.NoError(t, rig.client().Resume(testItem))
+
+					again := acc933Last(t, launchedWith(t, h, rig.change), run.terminal)
+					require.ErrorContains(t, again.Status.Error, "main broke")
+
+					ran := rig.ran()
+					assert.Equal(t, 1, ran["local"], "the finished step of finish does not run again")
+					assert.Equal(t, before["job"], ran["job"], "the refusal stays the value that finish took")
+					assert.Equal(t, 2*before["hold"], ran["hold"])
+				})
+			})
+		}
+	}
+}
+
+func TestFinishedSteps_ARepairedMainEndsARunWhoseFinishRecordedAStep(t *testing.T) {
+	t.Parallel()
+
+	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
+		rig := newPastRigOn(t, h, endsFailed, nil)
+		done := rig.start(`    command(name = "local", run = ["local"])
+    fail("main broke")
+
+def finish(item):
+    command(name = "bye", run = ["bye"])
+`)
+		require.ErrorContains(t, receive(t, done).err, "main broke")
+		require.NoError(t, rig.engine.Shutdown(t.Context()))
+
+		acc933Write(t, rig.file, strings.Replace(rig.text, `fail("main broke")`, "pass", 1))
+		require.NoError(t, rig.client().ResumeOnThisFile(testItem))
+
+		last := acc933Last(t, launchedWith(t, h, rig.change), run.terminal)
+		require.Equal(t, runDone, stateOf(last.Status.Status), "error: %v", last.Status.Error)
+		assert.Equal(t, map[string]int{"local": 1, "bye": 1}, rig.ran(), "no finished step runs again")
+		assert.Equal(t, 1, countSteps(rig.steps(), mainFailedStep), "the history keeps the mark")
+	})
+}
+
 func TestPatch_MainFailedKeepsARunThatStartedItsFinishBeforeThePatch(t *testing.T) {
 	t.Parallel()
 
@@ -367,6 +455,14 @@ func TestPatch_MainFailedThatCannotBeRecordedFailsTheEndOfTheRun(t *testing.T) {
 	require.ErrorContains(t, run.markFailed(nil), "record the failure of main")
 }
 
+func TestPatch_MainFailedThatCannotBeReadFailsTheEndOfTheRun(t *testing.T) {
+	t.Parallel()
+
+	run, _ := outsideRun(t)
+
+	require.ErrorContains(t, run.passMark(), "read the recorded failure of main")
+}
+
 func TestReleaseStart_IsTheMarkOfAFailedMainOnlyWhenNoStepFollowsIt(t *testing.T) {
 	t.Parallel()
 
@@ -425,6 +521,11 @@ func TestPastSteps_AJobIsPastOnlyWhenTheRunTookItsEndAndFinishedAStep(t *testing
 	other := dbos.StepInfo{StepName: resultStepName, ChildWorkflowID: "other", Output: "{}"}
 	work := dbos.StepInfo{StepName: "command:x#1", Output: "{}"}
 	failed := dbos.StepInfo{StepName: "command:x#1", Error: errFake}
+	mark := dbos.StepInfo{StepName: mainFailedStep}
+	value := dbos.StepInfo{StepName: "command:job#1", Output: `{"class":"mutation"}`}
+	empty := dbos.StepInfo{StepName: takeStep, Output: `{"timed_out":true}`}
+	waited := dbos.StepInfo{StepName: "recv:w#1", Output: "{}"}
+	stopped := dbos.StepInfo{StepName: stepPrefix(kindHostTeardown, chainEndedLabel) + "1", Output: "{}"}
 
 	for name, tc := range map[string]struct {
 		steps []dbos.StepInfo
@@ -439,6 +540,13 @@ func TestPastSteps_AJobIsPastOnlyWhenTheRunTookItsEndAndFinishedAStep(t *testing
 		"the work follows the failure of main":           {[]dbos.StepInfo{start, passed, {StepName: mainFailedStep}, work}, 0},
 		"the work follows the cancel for a lost claim":   {[]dbos.StepInfo{start, passed, {StepName: gateCutStepName}, work}, 0},
 		"the work follows the start of the release":      {[]dbos.StepInfo{start, passed, {StepName: treeStepName}, work}, 0},
+		"only finish went on after a refusal as a value": {[]dbos.StepInfo{start, refused, value, mark, work}, 0},
+		"finish went on after a refusal as a value":      {[]dbos.StepInfo{mark, start, refused, value, work}, 2},
+		"a refused job ended finish":                     {[]dbos.StepInfo{work, mark, start, refused, {StepName: treeStepName}}, 0},
+		"only finish went on after an empty wait":        {[]dbos.StepInfo{empty, waited, mark, work}, 0},
+		"finish went on after an empty wait":             {[]dbos.StepInfo{mark, empty, waited, work}, 1},
+		"the engine stopped the host after finish":       {[]dbos.StepInfo{empty, waited, stopped}, 0},
+		"finish went on before that stop":                {[]dbos.StepInfo{empty, waited, work, stopped}, 1},
 		"control: the same work with no cancel is taken": {[]dbos.StepInfo{start, passed, work, {StepName: gateCutStepName}}, 2},
 	} {
 		for i := range tc.steps {
@@ -446,6 +554,26 @@ func TestPastSteps_AJobIsPastOnlyWhenTheRunTookItsEndAndFinishedAStep(t *testing
 		}
 
 		assert.Len(t, pastSteps(tc.steps), tc.want, name)
+	}
+}
+
+func TestRecordsCall_ReadsTheNameOfAWholeCallWithAnyLabel(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string]bool{
+		"recv#1":                        true,
+		"recv:go#1":                     true,
+		"recv:a/b#1":                    true,
+		"recv:fix #12#1":                true,
+		"recv:one\ntwo#1":               true,
+		"wait:ask#1/clear1":             false,
+		"wait:fix #12#1/clear1":         false,
+		"gather:fan#1" + deadlineSuffix: false,
+		"gate:stop":                     false,
+		takeStep:                        false,
+		sleepStep:                       false,
+	} {
+		assert.Equal(t, want, recordsCall(dbos.StepInfo{StepName: name}), name)
 	}
 }
 

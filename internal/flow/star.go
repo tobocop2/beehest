@@ -93,7 +93,11 @@ func (e *Engine) playScript(s *script, sources *workflow.Sources, fields map[str
 	}
 
 	// A failed run undoes its finished writes. A stop, a cancel and a success undo nothing.
-	if err != nil && s.ctx.Err() == nil {
+	switch {
+	case s.ctx.Err() != nil:
+	case err == nil:
+		err = s.passMark()
+	default:
 		markErr := s.markFailed(sources)
 
 		undone, undoErr := s.undoAll()
@@ -117,6 +121,15 @@ func (s *script) markFailed(sources *workflow.Sources) error {
 
 	if _, err := dbos.Patch(s.ctx, mainFailedPatch); err != nil {
 		return fmt.Errorf("record the failure of main: %w", err)
+	}
+
+	return nil
+}
+
+// passMark moves the run past the recorded failure of its main. A replay on a repaired file meets that record when main no longer fails, and the recorded steps of finish follow it.
+func (s *script) passMark() error {
+	if err := dbos.DeprecatePatch(s.ctx, mainFailedPatch); err != nil {
+		return fmt.Errorf("read the recorded failure of main: %w", err)
 	}
 
 	return nil
