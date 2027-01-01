@@ -305,6 +305,7 @@ func TestLaunch_AStopEndsTheWaitForTheTakeoverAndResumesNoRun(t *testing.T) {
 	assert.GreaterOrEqual(t, time.Since(began), reached, "the launch was at its wait when the stop came")
 	require.NoError(t, engine.Shutdown(t.Context()))
 	require.ErrorIs(t, err, ErrStartStopped)
+	require.ErrorIs(t, err, errStoppedAtLaunch)
 	assert.True(t, OnlyStartStopped(err), "%v", err)
 	assert.Len(t, h.agents.seen(), 1, "the stopped start resumed no run")
 

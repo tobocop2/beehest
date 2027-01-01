@@ -32,6 +32,9 @@ const (
 // errLostAtLaunch ends a launch whose engine lost the database before it resumed the runs. Shutdown returns the reason.
 var errLostAtLaunch = errors.New("the engine did not resume the open runs")
 
+// errStoppedAtLaunch ends a launch that its caller stopped.
+var errStoppedAtLaunch = errors.New("the engine was stopped before it ran anything")
+
 // Lost returns the channel that closes when this engine lost its Postgres database, to another engine or for too long. The caller stops the engine then, and Shutdown returns the reason.
 func (e *Engine) Lost() <-chan struct{} { return e.holder.Lost() }
 
@@ -62,7 +65,7 @@ func (e *Engine) mayResume() error {
 	}
 
 	if isClosed(e.startStop) {
-		return &stoppedStep{failure: errLostAtLaunch}
+		return &stoppedStep{failure: errStoppedAtLaunch}
 	}
 
 	return nil
