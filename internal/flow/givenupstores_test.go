@@ -80,7 +80,7 @@ func (c *storeCase) start(t *testing.T) *Engine {
 	c.next(t)
 
 	engine := started(t, c.harness)
-	t.Cleanup(func() { _ = engine.Shutdown(context.WithoutCancel(t.Context())) })
+	t.Cleanup(func() { assert.NoError(t, engine.Shutdown(context.WithoutCancel(t.Context()))) })
 
 	return engine
 }
