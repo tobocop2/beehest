@@ -63,7 +63,7 @@ For one quick task, your agent is enough. For work that needs a process, use bee
 - [Why beehest](#why-beehest): what it adds to the tools you know.
 - [What it looks like](#what-it-looks-like): one short workflow, step by step.
 - [The building blocks](#the-building-blocks): the steps that a workflow calls.
-- [Quickstart](#quickstart): install and run it.
+- [Get started](#get-started): install it, and use it from your agent.
 - [What beehest takes off your agent](#what-beehest-takes-off-your-agent): for developers who already run agent loops.
 - [What it connects to](#what-it-connects-to): agents, forges, work trackers and build hosts.
 - [Examples](#examples): eleven workflows to copy.
@@ -248,33 +248,16 @@ For the arguments and the results, see [building blocks](docs/building-blocks.md
 </details>
 <!-- blocks:end -->
 
-## Quickstart
-
-You need [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex), the [Gemini CLI](https://github.com/google-gemini/gemini-cli) or [OpenCode](https://opencode.ai), logged in, and a git repository. Codex and Gemini are new, see [status](#status).
+## Get started
 
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
-# or, on macOS and Linux: curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh
-# on Arch Linux, use the line above: the AUR package beehest-bin comes with the first stable release
-# or, with Go 1.27 or later, for releases after 0.1.0-alpha.13: go install github.com/tobocop2/beehest/cmd/beehest@latest
-# or, with Docker or Nix: see docs/getting-started.md
-
-cd ~/work/myrepo                  # the top folder of your git repository
-beehest init --agent claude       # writes runners.star, the project file, workflow.star and prompts/
-beehest doctor                    # checks the tools and the login
-
-beehest check workflow --dry-run  # walk the workflow, no agent calls
-beehest item add myrepo fix-login --title "Fix the login" --body-file task.md
-beehest run fix-login             # no --workflow: run reads workflow.star in this folder
+curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh   # macOS and Linux
 ```
 
-The result is a branch named `fix-login` in your repository. If the run is interrupted, run the same command again. If it fails, run `beehest resume fix-login` and then `beehest run fix-login`: the run goes on from its last finished step. To start a new run instead, run `beehest cancel fix-login` and then `beehest run fix-login`. `beehest status` lists the runs and the questions that wait for you.
+[Getting started](docs/getting-started.md) has the other ways to install, the setup of a repository and the first run.
 
-With Codex, Gemini or OpenCode, name a model: `beehest init --agent codex --model <name>`. To see the names, type `/model` in Codex or Gemini, or run `opencode models`.
-
-`beehest init` sets no dollar cap. To limit what a run spends, set `agents(max_run_budget_usd = 5)` in `runners.star`: a run that has spent that much starts no new step. With Claude Code or OpenCode, set `max_budget_usd` too: it caps one step, and it lets the run cap count a step that a crash ended. Do not set it with Codex or Gemini, because the step then does not start. With these two, the run cap also needs the price of your model in a [`price(...)`](docs/design/configuration.md#price) line. A [round](docs/design/durable-loop.md#a-round-needs-a-cap) does not start until you set `max_week_budget_usd`. With a local model or a subscription, you can set `allow_uncapped_rounds = True` instead.
-
-[Getting started](docs/getting-started.md) explains what `beehest init` writes, the runner for each agent, and the `repo` setting that a project with a GitHub, Forgejo or Gitea forge needs.
+After the setup, you can start runs, follow them and answer their questions from the chat of your agent: [Claude Code](docs/claude-code-plugin.md), [Codex](docs/codex-commands.md) or [OpenCode](docs/opencode-commands.md).
 
 ## What beehest takes off your agent
 
@@ -330,7 +313,7 @@ beehest is under construction, and the workflow API changes without notice.
 
 ## Learn more
 
-- [`docs/getting-started.md`](docs/getting-started.md): install options, what `beehest init` writes, and the runner for each agent.
+- [`docs/getting-started.md`](docs/getting-started.md): install options, the first run, what `beehest init` writes, and the runner for each agent.
 - [`docs/why-beehest.md`](docs/why-beehest.md): the comparison with a central agent, the token cost, and the failures behind the design.
 - [`docs/architecture.md`](docs/architecture.md): the packages, the durable loop, and the reasons for DBOS and Starlark.
 - [`docs/claude-code-plugin.md`](docs/claude-code-plugin.md): `/beehest:run`, `/beehest:status` and the other slash commands for Claude Code.

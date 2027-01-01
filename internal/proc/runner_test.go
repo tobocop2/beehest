@@ -292,6 +292,14 @@ func TestStartTime_ReadsALiveProcessAndRefusesAMissingOne(t *testing.T) {
 	require.ErrorIs(t, err, proc.ErrNoProcess)
 }
 
+func TestLives_IsTrueForAProcessOfAnyUserAndFalseForNone(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, proc.Lives(os.Getpid()))
+	assert.True(t, proc.Lives(1), "the first process of the system")
+	assert.False(t, proc.Lives(1<<22))
+}
+
 func TestGroupLives_IsTrueUntilTheLastProcessOfTheGroupEnds(t *testing.T) {
 	t.Parallel()
 

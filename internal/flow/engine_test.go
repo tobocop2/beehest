@@ -206,7 +206,7 @@ func TestRun_FailuresNameTheStepAndKeepTheRelease(t *testing.T) {
 		{"the_agent_times_out", func(h *harness) {
 			h.agents.result = func(AgentRequest) agent.Result { return agent.Result{Outcome: agent.OutcomeTimedOut, ExitCode: -1} }
 		}, "ended as timed-out", []string{"claim:12", "release:12"}},
-		{"the_claim_fails", func(h *harness) { h.life.failing["claim"] = true }, "claim of item 12", []string{"claim:12"}},
+		{"the_claim_fails", func(h *harness) { h.life.failing["claim"] = true }, "claim of item 12", []string{"claim:12", "release:12"}},
 		{"the_release_fails", func(h *harness) { h.life.failing["release"] = true }, "release of item 12", []string{"claim:12", "release:12"}},
 	}
 
@@ -353,7 +353,7 @@ func TestEngine_PinsTheApplicationVersionToTheBuildVersion(t *testing.T) {
 	_, err := engine.Run(testItem, testProject)
 	require.NoError(t, err)
 
-	assert.Equal(t, "v1.2.3-pinned+core23.agent21.tracker6.forge23.land18.gate10.host1.round10.inbox1", dbos.GetApplicationVersion(engine.ctx), "the build version and one version for each step module")
+	assert.Equal(t, "v1.2.3-pinned+core23.agent22.tracker6.forge23.land18.gate10.host1.round10.inbox1", dbos.GetApplicationVersion(engine.ctx), "the build version and one version for each step module")
 
 	infos, err := harness.client(t, "v1.2.3-pinned").Status()
 	require.NoError(t, err)

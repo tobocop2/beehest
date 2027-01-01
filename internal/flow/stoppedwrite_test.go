@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -206,6 +207,9 @@ func TestSpend_TheEngineStopsInTimeWhileTheEndWriteOfAStoppedStepIsBlocked(t *te
 
 		run.held.release()
 		require.Error(t, <-run.ran, "a step that a timeout stopped fails its run")
+
+		// The first stop left the step at its write, and the step writes to the state folder until it ends. A second stop of the library waits for that end.
+		require.NoError(t, dbos.Shutdown(run.engine.ctx, time.Minute))
 
 		// The cleanup of the rig stops the engine again, and the engine answers with the error of its first stop.
 		run.engine.downErr = nil

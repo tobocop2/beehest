@@ -228,7 +228,7 @@ func (e *Engine) phaseSteps(ctx dbos.Context, in PhaseInput) (PhaseOutput, error
 
 // slottedPhase waits for a trusted claim of its run, looks at the caps, then runs the agent as a step; a cap stop ends it with the stop and no agent run.
 func (e *Engine) slottedPhase(ctx dbos.Context, slot *agentSlot, in PhaseInput) (PhaseOutput, error) {
-	claim, holder, err := e.awaitClaim(ctx, in)
+	claim, _, err := e.awaitClaim(ctx, in)
 	if err != nil {
 		return PhaseOutput{}, err
 	}
@@ -244,7 +244,7 @@ func (e *Engine) slottedPhase(ctx dbos.Context, slot *agentSlot, in PhaseInput) 
 
 	in, earlier := in.correcting(cmp.Or(lost, in.Limited))
 
-	return e.agentStep(ctx, claim, holder, slot, in, earlier)
+	return e.agentStep(ctx, claim, slot, in, earlier)
 }
 
 // correcting returns the input and the earlier run of a start, with later the lost or limited run that the start follows.
@@ -259,19 +259,19 @@ func (in PhaseInput) correcting(later *LostRun) (PhaseInput, *LostRun) {
 	return in, in.Refused.then(later)
 }
 
-// agentStep runs the agent of the phase as a step, under the claim of the attempt holder. The record of a failed step holds its output and its error, so the cost of the failed run is in the record.
+// agentStep runs the agent of the phase as a step, under the claim of its run. The record of a failed step holds its output and its error, so the cost of the failed run is in the record.
 // lost is the lost or limited run that the start follows, or nil.
-func (e *Engine) agentStep(ctx dbos.Context, claim context.Context, holder *attempt, slot *agentSlot, in PhaseInput, lost *LostRun) (PhaseOutput, error) { //nolint:revive // ctx of the workflow first, then the context of the claim
+func (e *Engine) agentStep(ctx dbos.Context, claim context.Context, slot *agentSlot, in PhaseInput, lost *LostRun) (PhaseOutput, error) { //nolint:revive // ctx of the workflow first, then the context of the claim
 	return runStep(e, ctx, agentStepName, func(c context.Context) (PhaseOutput, error) {
-		return e.runAgent(c, claim, holder, slot, in, lost)
+		return e.runAgent(c, claim, slot, in, lost)
 	})
 }
 
 // runAgent starts the agent of one phase under the context of the claim of its run, and waits for it, at most the stop limit after the agent was told to stop.
 // The agent dies with its process group when the claim ends, or when the phase is canceled, times out or ends. A loss of the claim either comes first, and the
 // start finds its context done, or comes after, and the end of the context kills the group: no lock and no list of groups to kill on a loss.
-// ctx is the context of the step, which saves each session id that the agent names. holder is the attempt whose claim the agent runs under: its process rows are its own.
-func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, slot *agentSlot, in PhaseInput, lost *LostRun) (PhaseOutput, error) {
+// ctx is the context of the step, which saves each session id that the agent names.
+func (e *Engine) runAgent(ctx, claim context.Context, slot *agentSlot, in PhaseInput, lost *LostRun) (PhaseOutput, error) {
 	agentCtx, cancel := context.WithCancelCause(claim)
 	defer cancel(nil)
 
@@ -280,12 +280,14 @@ func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, slot *age
 	defer e.noticeAgentStop(agentCtx, in)()
 
 	return e.endOrStopLimit(agentCtx, slot, func() (PhaseOutput, error) {
-		return e.runPlaced(ctx, agentCtx, holder, slot, in, lost)
+		return e.runPlaced(ctx, agentCtx, slot, in, lost)
 	})
 }
 
-// runPlaced runs the agent of a phase that has its slot, and judges its end.
-func (e *Engine) runPlaced(ctx, agentCtx context.Context, holder *attempt, slot *agentSlot, in PhaseInput, lost *LostRun) (PhaseOutput, error) {
+// runPlaced runs the agent of a phase that has its slot, and judges its end. The process rows belong to this one agent run, so they stay until it returns,
+// also when the attempt of its item ended before.
+func (e *Engine) runPlaced(ctx, agentCtx context.Context, slot *agentSlot, in PhaseInput, lost *LostRun) (PhaseOutput, error) {
+	holder := &attempt{in: ItemInput{Item: in.Item, Project: in.Project}}
 	defer e.endGroups(holder)
 
 	data, execution, err := e.prepareAgent(ctx, in)
@@ -321,7 +323,7 @@ func (e *Engine) noticeAgentStop(ctx context.Context, in PhaseInput) func() {
 		case <-ended:
 		case <-e.ctx.Done():
 		case <-time.After(e.stopLimit() / stopNoticePart):
-			e.progress.say("the agent of item %s in run %s was told to stop and still runs. The agent steps behind it wait for its end. %s after the order to stop, a step with no other place ends with an error. Stop the process of that agent to go on", in.Item, in.Run, e.stopLimit())
+			e.progress.say("the agent of item %s in run %s was told to stop and still runs. The agent steps behind it wait for its end. %s after the order to stop, a step of the same item, or a step with no other place, ends with an error. Stop the process of that agent to go on", in.Item, in.Run, e.stopLimit())
 		}
 	})
 
@@ -587,8 +589,7 @@ func (s *sessionSaver) finish() {
 	<-s.done
 }
 
-// recordGroup returns the function that writes the process group of an agent, or of a server of its CLI, to the process file with its scope, under the attempt
-// whose claim the agent runs under.
+// recordGroup returns the function that writes the process group of an agent, or of a server of its CLI, to the process file with its scope, as a row of a.
 // A failed write is logged. The file serves the next start of beehest run: the next worker kills the groups that a crash left.
 func (e *Engine) recordGroup(ctx context.Context, a *attempt, in PhaseInput) func(pid int, unit string) {
 	return func(pid int, unit string) {
@@ -598,7 +599,7 @@ func (e *Engine) recordGroup(ctx context.Context, a *attempt, in PhaseInput) fun
 	}
 }
 
-// dropGroup returns the function that removes the row of a server which the run stopped before the attempt ended. A failed write is logged.
+// dropGroup returns the function that removes the row of a server which the run stopped before the agent ended. A failed write is logged.
 func (e *Engine) dropGroup(ctx context.Context, a *attempt, in PhaseInput) func(pid int) {
 	return func(pid int) {
 		if err := e.procs.drop(a, pid); err != nil {
@@ -626,7 +627,7 @@ func (e *Engine) noteLeft(ctx context.Context) context.Context {
 	})
 }
 
-// endGroups forgets the process groups of one attempt in the process file.
+// endGroups forgets the process groups of a in the process file.
 func (e *Engine) endGroups(a *attempt) {
 	if err := e.procs.release(a); err != nil {
 		e.logger.Warn("cannot update the agent process file", "error", err)

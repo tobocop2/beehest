@@ -311,10 +311,6 @@ func (o *childOpener) openHeld(ctx context.Context, id string) (bool, error) {
 		return false, err
 	}
 
-	if err := o.dropDead(ctx, row); err != nil {
-		return false, err
-	}
-
 	opts, err := o.write(row)
 	if err != nil {
 		return false, err
@@ -331,26 +327,6 @@ func (o *childOpener) requireOpenRun() error {
 	}
 
 	return err
-}
-
-// dropDead gives back the claim that an open of this run took before the engine stopped. The child did not start, so nothing else gives it back.
-func (o *childOpener) dropDead(ctx context.Context, row dbos.WorkflowStatus) error {
-	stamp, err := openedStampOf(row)
-	if err != nil || !stamp.stopped(o.note.Run, row) {
-		return err
-	}
-
-	saved, err := savedOwner(o.client.dir, row.ID)
-	if err != nil {
-		return err
-	}
-
-	in, err := run{Status: row}.input()
-	if err != nil {
-		return err
-	}
-
-	return o.client.dropClaim(ctx, in.Project, in.Item, row.ID, saved)
 }
 
 // filesOf reads the files that the child is pinned to.

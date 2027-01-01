@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,11 +19,15 @@ import (
 	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
-// failingRunsRead fails each read that asks whether a later run took the place of a given-up one. No count of reads picks it.
-type failingRunsRead struct{ dbos.Context }
+// failingRunsRead fails each read of runs that the function with the suffix from makes while armed is set. No count of reads picks it.
+type failingRunsRead struct {
+	dbos.Context
+	from  string
+	armed *atomic.Bool
+}
 
 func (f failingRunsRead) ListWorkflows(_ dbos.Client, opts ...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) {
-	if calledFrom("flow.replaced") {
+	if f.armed.Load() && calledFrom(f.from) {
 		return nil, errors.New("the store failed")
 	}
 
