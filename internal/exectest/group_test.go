@@ -18,8 +18,18 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 )
 
+// The cases run in a test copy: a test run that was started with hangups or interrupts ignored hands that to the held program, which then answers.
 func TestGroupStop_AProgramInTheGroupOfTheCommandDiesAndOneOutsideAnswers(t *testing.T) {
 	t.Parallel()
+
+	if _, copied := exectest.InTestCopy(); !copied {
+		out, err := exectest.TestCopy(t.Context(), t.Name(), t.TempDir()).CombinedOutput()
+
+		require.NoError(t, err, string(out))
+		require.Contains(t, string(out), "--- PASS: "+t.Name())
+
+		return
+	}
 
 	for name, test := range map[string]struct {
 		own  string
