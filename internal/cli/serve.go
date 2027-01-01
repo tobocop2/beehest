@@ -129,6 +129,9 @@ func (f flowCommands) launchServing(cmd *cobra.Command, flag string) (Runner, fu
 		return nil, nil, err
 	}
 
+	// The engine goes on with each open round.
+	f.sayStartLimits(cmd.ErrOrStderr(), cfg, opts)
+
 	return engine, release, nil
 }
 

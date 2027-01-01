@@ -83,3 +83,11 @@ func TestUserOf_AnItemWithNoRunUsesNoOtherRun(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, user)
 }
+
+func TestIsRoundRun_OnlyARunOfARoundItem(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, IsRoundRun(testRoundRun))
+	assert.False(t, IsRoundRun(testRun))
+	assert.False(t, IsRoundRun(""))
+}

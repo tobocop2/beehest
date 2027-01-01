@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/pool"
 )
@@ -32,6 +33,20 @@ func countsUsage(cfg config.Config, agent model.Agent) bool {
 // countedWarning is what a command with no engine says about a login whose usage the engine counts.
 func countedWarning(login string) string {
 	return "cannot read the usage of login " + login + " here, so beehest cannot say whether it is under its limits: the engine counts it from its ledger"
+}
+
+// sayRoundLimits is sayLimits for a command that starts the items, when one of them is a round item.
+func (f flowCommands) sayRoundLimits(stderr io.Writer, cfg config.Config, opts flow.Options, items ...string) {
+	if slices.ContainsFunc(items, model.IsRoundItem) {
+		f.sayStartLimits(stderr, cfg, opts)
+	}
+}
+
+// sayStartLimits is sayLimits with the usage reads of the factory. A factory with none says nothing.
+func (f flowCommands) sayStartLimits(stderr io.Writer, cfg config.Config, opts flow.Options) {
+	if f.factory.Logins != nil {
+		sayLimits(f.ctx, stderr, cfg, f.factory.Logins(opts))
+	}
 }
 
 // sayLimits writes one warning for each login of the config that is at or over a limit now, or whose usage cannot be read. It stops nothing.

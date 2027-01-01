@@ -227,6 +227,8 @@ type fakeSteering struct {
 	during       func()
 	// forkErr is what Fork returns as its error.
 	forkErr error
+	// forked is the run id that Fork returns. Empty means item-12-r2.
+	forked string
 	// failed and failedErr are what FailedRuns returns. filters lists the filter of each call.
 	failed    []flow.FailedRun
 	failedErr error
