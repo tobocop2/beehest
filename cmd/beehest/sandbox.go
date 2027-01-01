@@ -506,10 +506,14 @@ func writablePath(path, home, dir string, closed []string) (string, string) {
 	return real, ""
 }
 
-// overlap returns the protected path that full is, is inside, or holds, or "" when there is none.
+// overlap returns the protected path that full is, is inside, or holds, or "" when there is none. It tests both directions as within does, and resolves
+// full once, because a loop of links is slow to resolve.
 func overlap(full string, protected []string) string {
+	real := shell.RealPath(full)
+
 	for _, secret := range protected {
-		if within(secret, full) || within(full, secret) {
+		place := shell.RealPath(secret)
+		if inside(secret, full) || inside(full, secret) || inside(place, real) || inside(real, place) {
 			return secret
 		}
 	}
