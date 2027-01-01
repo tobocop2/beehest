@@ -112,9 +112,17 @@ func TestShutdown_TheStateFolderStaysLockedUntilTheWorkThatTheStopLeftHasEnded(t
 	}
 }
 
-// A step that is no agent, command, gate or merge keeps its run open, and no list of left calls names it.
-func TestShutdown_TheStateFolderStaysLockedUntilARunThatOutlivedTheStopHasEnded(t *testing.T) {
-	t.Parallel()
+// endlessRun is an engine whose run waits in a comment step that no cancel ends, until free.
+type endlessRun struct {
+	h       *harness
+	engine  *Engine
+	file    string
+	entered <-chan struct{}
+	free    func()
+}
+
+func newEndlessRun(t *testing.T) endlessRun {
+	t.Helper()
 
 	h, f := prHarness(t)
 	held := &heldComment{forge: f, entered: make(chan struct{}, 1), hold: make(chan struct{})}
@@ -122,26 +130,83 @@ func TestShutdown_TheStateFolderStaysLockedUntilARunThatOutlivedTheStopHasEnded(
 	t.Cleanup(free)
 
 	engine := launchedWith(t, h, func(deps *Deps) { deps.Forge = held })
-	runInBackground2(engine, writeFlow(t, bodyFlow(`pr_comment(text = "x", key = "k", name = "c")`)))
-	receive(t, held.entered)
+	file := writeFlow(t, bodyFlow(`pr_comment(text = "x", key = "k", name = "c")`))
 
-	err := engine.Shutdown(t.Context())
+	return endlessRun{h: h, engine: engine, file: file, entered: held.entered, free: free}
+}
+
+// requireStopLeavesTheRun stops the engine and fails unless the stop returns at its limit, says that work is left and keeps the folder locked.
+func (r endlessRun) requireStopLeavesTheRun(t *testing.T) {
+	t.Helper()
+
+	stopped := make(chan error, 1)
+
+	go func() { stopped <- r.engine.Shutdown(context.Background()) }()
+
+	select {
+	case err := <-stopped:
+		require.ErrorIs(t, err, errLeft)
+	case <-time.After(3 * shutdownTimeout):
+		require.Fail(t, "the stop waits without a limit")
+	}
+
 	// The cleanup of the harness stops the engine again, and gets the result of the first stop.
-	engine.downErr = nil
+	r.engine.downErr = nil
 
-	require.ErrorIs(t, err, errLeft)
-	require.EqualError(t, engine.outliving.left(), errLeft.Error(), "only the run goes on")
+	require.EqualError(t, r.engine.outliving.left(), errLeft.Error(), "only the run goes on")
 
-	_, err = NewEngine(t.Context(), h.opts, h.deps())
+	_, err := NewEngine(t.Context(), r.h.opts, r.h.deps())
 	require.ErrorIs(t, err, ErrStateBusy, "the run can still write into the state folder")
+}
 
-	free()
+// locked reports whether an engine still holds the state folder.
+func (r endlessRun) locked() bool {
+	running, err := engineRuns(r.engine.dir)
 
-	soon(t, func() bool {
-		running, err := engineRuns(engine.dir)
+	return err != nil || running
+}
 
-		return err == nil && !running
-	}, "the folder is free when the run has ended")
+// A step that is no agent, command, gate or merge keeps its run open, and no list of left calls names it.
+func TestShutdown_TheStateFolderStaysLockedUntilARunThatOutlivedTheStopHasEnded(t *testing.T) {
+	t.Parallel()
+
+	run := newEndlessRun(t)
+
+	// No call waits for this run, as for a run that the launch resumed.
+	in, err := pinnedInput(run.engine.checker, testItem, testProject, run.file, modeOff())
+	require.NoError(t, err)
+	_, err = run.engine.joinOrStart(in)
+	require.NoError(t, err)
+	receive(t, run.entered)
+
+	run.requireStopLeavesTheRun(t)
+	run.free()
+	soon(t, func() bool { return !run.locked() }, "the folder is free when the run has ended")
+}
+
+// A call of run waits as long as its run, so the stop of beehest run must not wait for the call when the run goes on.
+func TestShutdown_TheCallOfARunThatGoesOnHoldsTheStateFolderAndNotTheStop(t *testing.T) {
+	t.Parallel()
+
+	run := newEndlessRun(t)
+	called := runInBackground2(run.engine, run.file)
+	receive(t, run.entered)
+
+	// This call stands for one at its last read of the store.
+	run.engine.callers.Add(1)
+
+	lastReadEnds := sync.OnceFunc(run.engine.callers.Done)
+	t.Cleanup(lastReadEnds)
+
+	run.requireStopLeavesTheRun(t)
+	assert.Empty(t, called, "the call waits for its run")
+
+	run.free()
+	receive(t, called)
+	staysTrue(t, run.locked, "the folder is locked until the last call has returned")
+
+	lastReadEnds()
+	soon(t, func() bool { return !run.locked() }, "the folder is free when the last call has returned")
 }
 
 func TestOutliving_TheErrorNamesOnlyTheCallsThatGoOn(t *testing.T) {

@@ -129,12 +129,16 @@ func (e *Engine) endWork(ctx context.Context, gone <-chan struct{}) (<-chan stru
 }
 
 // endRuns cancels the runs and waits in the background for them, for the side work and for the callers.
+// A caller waits as long as its run, so the wait for the callers has an end only when the runs ended in time.
 func (e *Engine) endRuns(settled <-chan struct{}) *runsEnd {
 	runs := &runsEnd{}
 	runs.done = inBackground(func() {
 		runs.err = dbos.Shutdown(e.ctx, shutdownTimeout)
 		<-settled
-		e.callers.Wait()
+
+		if runs.err == nil {
+			e.callers.Wait()
+		}
 	})
 
 	return runs
@@ -148,6 +152,8 @@ func (e *Engine) quietAfter(runs *runsEnd) <-chan struct{} {
 		if runs.err != nil {
 			// The first wait reached its limit. This one returns when the runs have ended, and its error names nothing new.
 			_ = dbos.Shutdown(e.ctx, leftWait) //nolint:errcheck // see above
+
+			e.callers.Wait()
 		}
 
 		// Only a run starts such a call, so none starts after the end of the runs.
