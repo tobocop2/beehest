@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -835,20 +836,29 @@ func TestRun_WithNoProjectNamedAndNoOpenRunOfAProjectOfTheConfigItIsRefused(t *t
 		open    bool
 		project string
 		err     error
+		named   []string
+		bare    bool
 		want    string
 	}{
-		"no open run":                       {want: "the config holds 2 projects: name one after the item: p, q"},
-		"a run of a project that is gone":   {open: true, project: "gone", want: "name one after the item: p, q"},
+		"no open run":                     {want: "the config holds 2 projects: name one after the item: p, q"},
+		"a run of a project that is gone": {open: true, project: "gone", want: "name one after the item: p, q"},
 		"an open run that cannot be read": {err: errFake, want: "fake failure"},
+		"a named project that no file has takes no project of the open run": {open: true, project: "p", named: []string{"other"}, want: `"other"`},
+		"a config with no project reads no open run":                        {err: errFake, bare: true, want: "the config holds no project"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			rig := newRig(t)
-			writeConfig(t, rig.dir, "projects/q.star", validProject)
+			if test.bare {
+				require.NoError(t, os.Remove(filepath.Join(rig.dir, "projects", "p.star")))
+			} else {
+				writeConfig(t, rig.dir, "projects/q.star", validProject)
+			}
+
 			rig.steering.openRun, rig.steering.openProject, rig.steering.openErr = test.open, test.project, test.err
 
-			code, _, stderr := rig.execute(t.Context(), "run", "12")
+			code, _, stderr := rig.execute(t.Context(), append([]string{"run", "12"}, test.named...)...)
 
 			assert.Equal(t, 1, code)
 			assert.Contains(t, stderr, test.want)
