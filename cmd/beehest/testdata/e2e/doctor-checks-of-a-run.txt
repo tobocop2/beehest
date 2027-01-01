@@ -3,6 +3,8 @@ isolate
 # The script has one project, with a writer. The runners and the project of the shared setup need programs that it does not have.
 rm config/runners.star config/projects/shop.star
 env HOME=$WORK/home
+# ls lists the folders below. The stand-ins of the script stay first on PATH.
+env PATH=$PATH${:}/usr/bin${:}/bin
 env TMPDIR=$WORK/tmp
 mkdir tmp
 

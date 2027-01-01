@@ -24,7 +24,7 @@ func runRefusal(t *testing.T, m machine, env map[string]string) string {
 	rig := newRig(t)
 	rig.dir, rig.env = m.config, env
 
-	code, _, stderr := rig.execute(t.Context(), "run", "item", "p")
+	code, _, stderr := rig.execute(t.Context(), "run", "12", "p")
 	require.Equal(t, 1, code, stderr)
 	require.Zero(t, rig.engines, "the start ends before the engine")
 
