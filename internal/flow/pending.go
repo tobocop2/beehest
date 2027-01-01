@@ -228,20 +228,30 @@ func (e *Engine) sweepOne(ctx context.Context, a *attempt, atStart bool) {
 		e.logger.WarnContext(ctx, "cannot read a canceled run", "run", a.id, "error", err)
 	case state.canceled && state.marked && e.keptForAgent(ctx, a, atStart):
 		// The mark stays, so the next tick looks again.
-	case (state.superseded && !state.held) || (!state.canceled && (atStart || !state.open)):
+	case state.dropped(atStart):
 		e.warnOn(underOwners(e.dir, func() error { return removeOwnedMark(viewOf(dbos.WithoutCancel(e.ctx), e.dir), a.id, a.owner) }), a.id)
 	case !state.canceled:
 		// beehest cancel sets the mark before it cancels the run, so the cancel may still come.
 	case !state.marked:
 		// An earlier give-back released the run, or a later cancel marked it again. The next tick reads the mark of a later cancel.
 	default:
-		// The engine stopped after the cancel and before the run woke, so no live wait turned off the queued merge.
-		if err := disarmCanceled(ctx, e.store().List, e.deps.Merge, a.id); err != nil {
-			e.logger.WarnContext(ctx, "cannot turn off the queued merge of a canceled run", "run", a.id, "error", err)
-		}
-
-		e.giveBack(ctx, a)
+		e.giveBackSwept(ctx, a)
 	}
+}
+
+// giveBackSwept gives back the canceled run of a mark.
+func (e *Engine) giveBackSwept(ctx context.Context, a *attempt) {
+	// The engine stopped after the cancel and before the run woke, so no live wait turned off the queued merge.
+	if err := disarmCanceled(ctx, e.store().List, e.deps.Merge, a.id); err != nil {
+		e.logger.WarnContext(ctx, "cannot turn off the queued merge of a canceled run", "run", a.id, "error", err)
+	}
+
+	e.giveBack(ctx, a)
+}
+
+// dropped reports whether the mark goes with no give-back. A mark whose give-back waited for an agent outlives a newer run.
+func (m markRun) dropped(atStart bool) bool {
+	return (m.superseded && !m.held) || (!m.canceled && (atStart || !m.open))
 }
 
 // keptForAgent reports whether an agent keeps the run of a mark from its give-back. It says so at a start, and when a tick sees it for the first time.
@@ -275,14 +285,22 @@ func (e *Engine) markState(a *attempt) (state markRun, err error) {
 	newer := newerThan(a.id, a.in.Item, rows)
 
 	for _, row := range rows {
-		state.canceled = state.canceled || (row.ID == a.id && row.Status == dbos.WorkflowStatusCancelled)
-		state.marked = state.marked || (row.ID == a.id && holdsMark(row, a.owner))
-		state.held = state.held || (row.ID == a.id && heldMark(row, a.owner))
-		state.open = state.open || (row.ID == a.id && !run{Status: row}.terminal())
 		state.superseded = state.superseded || newer(row)
+
+		if row.ID == a.id {
+			state.readOwn(row, a.owner)
+		}
 	}
 
 	return state, nil
+}
+
+// readOwn reads what the row of the run of the mark says.
+func (m *markRun) readOwn(row dbos.WorkflowStatus, owner string) {
+	m.canceled = row.Status == dbos.WorkflowStatusCancelled
+	m.marked = holdsMark(row, owner)
+	m.held = heldMark(row, owner)
+	m.open = !run{Status: row}.terminal()
 }
 
 // holdsMark reports whether the row holds a cancel mark with the claim token owner. A mark that cannot be read is none.

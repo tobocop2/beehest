@@ -136,7 +136,7 @@ func (e *Engine) sayHeld(ctx context.Context, a *attempt, agent *agentSlot) {
 // awaitAgentEnd returns true when no agent keeps the canceled attempt from its give-back, and false when the tick stops first.
 // It says what it waits for after the same part of the stop limit as the step of the agent.
 func (e *Engine) awaitAgentEnd(ctx context.Context, a *attempt, stop <-chan struct{}) bool {
-	since, told := time.Now(), false
+	notice := time.After(e.stopLimit() / stopNoticePart)
 
 	for {
 		agent, _ := e.heldForAgent(ctx, a)
@@ -144,15 +144,11 @@ func (e *Engine) awaitAgentEnd(ctx context.Context, a *attempt, stop <-chan stru
 			return true
 		}
 
-		if !told && time.Since(since) >= e.stopLimit()/stopNoticePart {
-			told = true
-
-			e.sayHeld(ctx, a, agent)
-		}
-
 		select {
 		case <-stop:
 			return false
+		case <-notice:
+			e.sayHeld(ctx, a, agent)
 		case <-time.After(cmp.Or(e.deps.Clock.Poll, tickInterval)):
 		}
 	}
