@@ -246,6 +246,52 @@ func TestCommandRetries_ATryWithAJobWaitsForItAfterTheConfigStopsTheDefaultClass
 	}
 }
 
+func TestCommandRetries_ATryWhoseMarkCannotBeReadOrWrittenDoesNotStart(t *testing.T) {
+	t.Parallel()
+
+	const (
+		noWrite = `CREATE TRIGGER no_mark BEFORE INSERT ON workflow_events WHEN NEW.key LIKE 'beehest.asked:%' BEGIN SELECT RAISE(FAIL, 'no write'); END`
+		// A value that is no JSON, under the key of try 2.
+		noRead = `INSERT INTO workflow_events (workflow_uuid, key, value, serialization)
+			SELECT workflow_uuid, substr(key, 1, length(key) - 1) || '2', 'bm90anNvbg==', serialization FROM workflow_events WHERE key LIKE 'beehest.asked:%'`
+	)
+
+	for name, row := range map[string]struct {
+		before, during string
+		jobs           int
+		want           string
+	}{
+		"the mark cannot be written": {before: noWrite, want: "record that the try starts"},
+		"the mark cannot be read":    {during: noRead, jobs: 1, want: "read whether the try started"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			h.slots = func(_, _, _ string) (SlotGrant, error) { return SlotGrant{Host: "box", Count: 1}, nil }
+
+			engine := h.engine(t)
+			units := newJobUnits(false, 1, 1, func() {
+				if row.during != "" {
+					execStore(t, engine, row.during)
+				}
+			})
+			units.install(h)
+
+			if row.before != "" {
+				execStore(t, engine, row.before)
+			}
+
+			text := "command(run = [\"fetch\"], host = \"build\", retries = 1, backoff = \"1ms\", name = \"fetch\")\n"
+
+			_, err := engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow(text)), modeOff())
+
+			require.ErrorContains(t, err, row.want)
+			assert.Len(t, units.startedKeys(), row.jobs, "a try with no answer starts no job")
+		})
+	}
+}
+
 func uniqueOf(keys []string) map[string]bool {
 	seen := map[string]bool{}
 	for _, key := range keys {
