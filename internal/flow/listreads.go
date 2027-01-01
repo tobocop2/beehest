@@ -90,6 +90,7 @@ type listedPull struct {
 
 // listedRun is the last run of one item in the result of run_read. Value is the JSON value of a done run, and null for any other.
 // StopCode is the exit code of the stop of a stopped run, and 0 for any other.
+// Waiting is true for a running item that waits for a person, and GavePlace for one that gave its place in the items queue back.
 type listedRun struct {
 	Item       string          `json:"item"`
 	State      string          `json:"state"`
@@ -97,6 +98,8 @@ type listedRun struct {
 	StopStep   string          `json:"stop_step"`
 	StopReason string          `json:"stop_reason"`
 	StopCode   int             `json:"stop_code"`
+	Waiting    bool            `json:"waiting"`
+	GavePlace  bool            `json:"gave_place"`
 }
 
 // listedMerged is one pull request of the result of pr_merged. Closing is an empty list, never null.
@@ -162,7 +165,7 @@ func runReadOutputs(views []runView, free int) map[string]any {
 	runs := make([]listedRun, len(views))
 
 	for i, view := range views {
-		runs[i] = listedRun{Item: view.Item, State: view.State, Value: view.Value, StopStep: view.StopStep, StopReason: view.StopReason, StopCode: view.StopCode}
+		runs[i] = listedRun{Item: view.Item, State: view.State, Value: view.Value, StopStep: view.StopStep, StopReason: view.StopReason, StopCode: view.StopCode, Waiting: view.Waiting, GavePlace: view.GavePlace}
 	}
 
 	return map[string]any{runsField: runs, "free": free}
