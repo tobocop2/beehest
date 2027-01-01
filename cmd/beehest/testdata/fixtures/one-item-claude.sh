@@ -52,13 +52,16 @@ case $step in
         { printf '\000\n'; private_key; } > pem.bin
         printf '%s%s\n' ghp_ 0123456789abcdefghij0123456789abcdef > 'a token.txt' ;;
       merge | evil)
+        # In the merge case the branch and a newer base change one file, and the base adds a key of its own to it. The merge diff then shows that line.
+        if [ "$mode" = merge ]; then
+          { echo branch; cat notes.txt; } > notes.new
+          mv notes.new notes.txt
+          git add notes.txt
+          private_key >> "@WORK@/origin/notes.txt"
+          git -C "@WORK@/origin" add notes.txt
+        fi
         git add greeting.txt
         git commit -q -m 'add the greeting'
-        # The base moves on, in the merge case with a key of its own.
-        if [ "$mode" = merge ]; then
-          private_key > "@WORK@/origin/newbase.pem"
-          git -C "@WORK@/origin" add newbase.pem
-        fi
         git -C "@WORK@/origin" commit -q --allow-empty -m newer
         git fetch -q origin
         git merge -q --no-ff --no-commit origin/main

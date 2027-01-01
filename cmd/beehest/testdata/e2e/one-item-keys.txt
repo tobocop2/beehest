@@ -7,6 +7,8 @@ exec git -C origin add readme.txt Makefile .gitignore
 # The base holds a key already. It is spelled from two parts here.
 exec sh -c 'printf "%s%s\n" "-----BEGIN RSA PRIVATE" " KEY-----" > origin/old.pem'
 exec git -C origin add old.pem
+exec sh -c 'printf "%s\n" one two three four five six seven eight nine > origin/notes.txt'
+exec git -C origin add notes.txt
 exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
 
 example one-item/workflow.star
@@ -67,7 +69,9 @@ cp merge mode
 exec beehestreal item add local 4 --title 'Add a second greeting' --body-file body.txt
 exec beehestreal run 4 local --workflow one-item/workflow.star
 stdout 'item 4 finished'
-exec git -C origin show 4:newbase.pem
+exec git -C origin show 4:notes.txt
+stdout '^branch$'
+stdout 'PRIVATE KEY'
 
 # A key that the merge commit itself adds is found.
 rm pull/title pull/body
@@ -75,7 +79,7 @@ cp evil mode
 exec beehestreal item add local 5 --title 'Add a third greeting' --body-file body.txt
 ! exec beehestreal run 5 local --workflow one-item/workflow.star
 stderr ' merged\.pem'
-! stderr 'newbase\.pem'
+! stderr ' notes\.txt'
 
 ! grep '^pr merge' gh.log
 
