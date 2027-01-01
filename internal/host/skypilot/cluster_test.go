@@ -261,10 +261,6 @@ func (c *fakeCluster) runSSH(args []string) model.CommandResult {
 func (c *fakeCluster) runHead(words []string) model.CommandResult {
 	switch words[0] {
 	case "test":
-		if words[1] == "-e" && !c.draining {
-			return model.CommandResult{ExitCode: 1}
-		}
-
 		return ok("")
 	case "df":
 		if c.mode == hosttest.UnreadableDisk {
@@ -291,6 +287,10 @@ func (c *fakeCluster) runShell(words []string) model.CommandResult {
 		c.draining = true
 
 		return ok("")
+	}
+
+	if strings.Contains(words[2], "there()") && !c.draining {
+		return model.CommandResult{ExitCode: 1}
 	}
 
 	if !strings.Contains(words[2], "tail -c") {

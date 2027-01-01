@@ -292,6 +292,8 @@ func (e *Engine) lostProof(ctx context.Context, project string, lost LostJob) (m
 	}
 
 	proof, err := e.deps.Hosts.LostProof(ctx, project, lost.Host, lost.Job)
+	proof.Note = e.redact(proof.Note)
+
 	if err != nil {
 		return proof, fmt.Errorf("read the proof that the lost job %s on host %s can no longer run: %w", lost.Job, lost.Host, err)
 	}

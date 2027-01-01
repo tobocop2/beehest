@@ -175,3 +175,28 @@ func TestHostCommand_TheSweepKeepsAFolderWhoseJobCannotBeRead(t *testing.T) {
 	assert.True(t, exists(link), "a link stays")
 	assert.True(t, exists(locked), "a folder that cannot be read stays")
 }
+
+func TestHostCommand_TheSweepRemovesADeadCloneUnderAFolderWithLettersInDash(t *testing.T) {
+	t.Parallel()
+
+	dash, err := exec.LookPath("dash")
+	if err != nil {
+		t.Skip("dash is not on PATH")
+	}
+
+	m := newSweepMachine(t)
+	m.home = filepath.Join(m.home, "ü ł € 語")
+	require.NoError(t, os.Mkdir(m.home, 0o750))
+	m.env = append(m.env, "HOME="+m.home, "LC_ALL=C")
+
+	dead := filepath.Join(m.home, "beehest-gate-dead-"+headA)
+	require.NoError(t, os.Mkdir(dead, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dead, ".beehest-job"), nil, 0o600))
+
+	cmd := exec.CommandContext(t.Context(), dash, "-c", m.command("next", "true")) //nolint:gosec // the command is the one the code under test composes
+	cmd.Dir, cmd.Env = m.home, m.env
+
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+	assert.NoDirExists(t, dead, "a folder with the marker and a free lock is removed")
+}

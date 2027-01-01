@@ -538,7 +538,7 @@ func (h *Host) lostWarnings() host.ScanOption {
 	return host.WithLostWarnings(h.link.Runner("sh"), h.log)
 }
 
-// Log returns the end of the log of a job, at most logTailBytes bytes. It reads only a job of the cluster that the job id names.
+// Log returns the end of the log of a job: at most logTailBytes bytes of it, as model.LogEnd gives them. It reads only a job of the cluster that the job id names.
 func (h *Host) Log(ctx context.Context, id model.JobID) (string, error) {
 	job, err := parseJobID(id)
 	if err != nil {
@@ -550,7 +550,9 @@ func (h *Host) Log(ctx context.Context, id model.JobID) (string, error) {
 		return "", err
 	}
 
-	return h.link.Remote(ctx, "tail", "sh", "-c", tailShell, "sh", path, strconv.Itoa(logTailBytes))
+	read, err := h.link.Remote(ctx, "tail", "sh", "-c", tailShell, "sh", path, strconv.Itoa(logTailBytes))
+
+	return model.LogEnd(read, logTailBytes), err
 }
 
 // LogPath returns the path of the log of a job on the head node.
@@ -612,7 +614,7 @@ func (h *Host) Resume(ctx context.Context) error {
 
 // draining reports whether the marker file of Drain exists on the head node.
 func (h *Host) draining(ctx context.Context) (bool, error) {
-	result := h.link.Exec(ctx, "test", "-e", drainMarker)
+	result := h.link.Exec(ctx, "sh", "-c", host.ThereScript+`there "$1"`, "sh", drainMarker)
 	if err := h.link.Drop(result); err != nil {
 		return false, err
 	}
@@ -624,7 +626,7 @@ func (h *Host) draining(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 
-	return false, link.Failure("test", result)
+	return false, link.Failure("drain marker", result)
 }
 
 // readings asks the head node whether the host drains and how much disk is free. The cluster is up.

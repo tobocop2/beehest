@@ -506,14 +506,16 @@ func (q *Queue) lostWarnings() host.ScanOption {
 // logTailBytes is the most bytes that Log reads from the end of the log of a job.
 const logTailBytes = 16384
 
-// Log returns the end of the log of a job, at most logTailBytes bytes.
+// Log returns the end of the log of a job: at most logTailBytes bytes of it, as model.LogEnd gives them.
 func (q *Queue) Log(ctx context.Context, id model.JobID) (string, error) {
 	job, err := parseJobID(id)
 	if err != nil {
 		return "", err
 	}
 
-	return q.link.Remote(ctx, "tail", "tail", "-c", strconv.Itoa(logTailBytes), logName(job.ID))
+	read, err := q.link.Remote(ctx, "tail", "tail", "-c", strconv.Itoa(logTailBytes), logName(job.ID))
+
+	return model.LogEnd(read, logTailBytes), err
 }
 
 // LogPath returns the path of the log of a job: Slurm writes it in the login folder, which is the work root.
