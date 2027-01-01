@@ -67,6 +67,9 @@ const (
 // userTempName is the name of the folder of the user in the root of the temporary folders. The uid is in base 36 to keep the path short.
 func userTempName(uid int) string { return tempPrefix + strconv.FormatInt(int64(uid), 36) }
 
+// StepTemps is the folder of the user that holds the temporary folders of the sandboxed runs.
+func StepTemps() string { return filepath.Join(shortTemp, userTempName(os.Getuid())) }
+
 // UsageTempRoot is the folder of the user in root (the zero value is /tmp) that holds the temporary folders of usage reads. A usage read keeps its own folder, so the
 // runs, which share one set of folders, never remove the folder of a read that is live.
 func UsageTempRoot(root string) string {

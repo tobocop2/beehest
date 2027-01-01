@@ -38,12 +38,13 @@ func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, logi
 	closed, err := worktree.ClosedPaths(ctx, git, dir, home)
 	identity := a.identity(ctx, git)
 
-	if note := cmp.Or(refusedNote(err), login.readNote(plan.Read, home, plan.Deny), stateNote(home, plan.Deny, login, request.DataFile), workNote(dir, request.NoEdits), login.workNote(home, dir), identityNote(identity, dir, git.ConfigFile())); note != "" {
+	if note := cmp.Or(refusedNote(err), login.readNote(plan.Read, home, plan.Deny), folderNote(plan.ReadFolders, a.stepWrites(request, dir)), stateNote(home, plan.Deny, login, request.DataFile), workNote(dir, request.NoEdits), login.workNote(home, dir), identityNote(identity, dir, git.ConfigFile())); note != "" {
 		return agent.SandboxPlan{}, note
 	}
 
-	plan.GitDirs, plan.Read, plan.ReadDirs = sharedGitDirs(a.repos, dir), withData(plan.Read, request.DataFile), dataFolder(request.DataFile)
 	plan.DenyWrite, plan.DenyWritePatterns = writeLists(dir, closed, request.DataFile, request.NoEdits, a.repos)
+	plan = readOnly(plan)
+	plan.GitDirs, plan.Read, plan.ReadDirs = sharedGitDirs(a.repos, dir), withData(plan.Read, request.DataFile), dataFolder(request.DataFile)
 	plan.Network, plan.Identity = request.Sandbox.Network, identity
 
 	return plan, ""
@@ -55,9 +56,10 @@ const noHomeNote = "beehest cannot find the home folder, so the sandbox cannot d
 // readPlan is the part of a sandbox plan that the project and the runner give, for any step: what the shell reads and what it never reads.
 func (a agents) readPlan(name, home string, login loginPlaces, dir string) agent.SandboxPlan {
 	project := a.projects[name]
+	read := expandAll(project.SandboxRead, home)
 
 	return agent.SandboxPlan{
-		Work: dir, Read: expandAll(project.SandboxRead, home), Deny: withSocket(login.closed(home, project.SandboxDeny), a.env[model.SSHAgentVar]),
+		Work: dir, Read: read, ReadFolders: readFolders(read), Deny: withSocket(login.closed(home, project.SandboxDeny), a.env[model.SSHAgentVar]),
 		DenyPatterns: envPatterns(dir), DenyPatternsExcept: model.EnvOpenNames(), Developer: a.developer,
 	}
 }

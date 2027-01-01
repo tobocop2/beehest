@@ -1,0 +1,148 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/check/shell"
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/model"
+)
+
+// ownAdapter is an adapter whose CLI makes its own sandbox.
+type ownAdapter struct{ launchingAdapter }
+
+func (ownAdapter) Profile() agent.Profile { return agent.Profile{Binary: "own", Sandbox: true} }
+
+// lists sets the sandbox_read paths of the project p of the rig.
+func (r *sandboxRig) lists(paths ...string) {
+	r.f.agents.projects = map[string]config.Project{"p": {Project: model.Project{Name: "p", Sandbox: model.SandboxOn, SandboxRead: paths}}}
+}
+
+// planOf runs a sandboxed step and returns its plan, or nil and the note of a step that did not start.
+func (r *sandboxRig) planOf(t *testing.T) (*agent.SandboxPlan, string) {
+	t.Helper()
+
+	r.f.spec.Sandbox = nil
+	req := request()
+	req.Sandbox = &model.Sandbox{}
+
+	got, err := r.f.agents.Run(t.Context(), req)
+	require.NoError(t, err)
+
+	return r.f.spec.Sandbox, got.Note
+}
+
+// folder makes a folder in the home folder of the rig.
+func (r *sandboxRig) folder(t *testing.T, name string) string {
+	t.Helper()
+
+	path := filepath.Join(r.home, name)
+	require.NoError(t, os.MkdirAll(path, 0o700))
+
+	return path
+}
+
+func TestSandboxPlan_EachFolderOfSandboxReadIsNamedByItsPathAndByTheEndOfItsLinks(t *testing.T) {
+	t.Parallel()
+
+	r := newSandboxRig(t)
+	sdk, spaced, target := r.folder(t, "sdk"), r.folder(t, "my tools"), r.folder(t, "real")
+	link, file := filepath.Join(r.home, "link"), filepath.Join(r.home, "one.txt")
+	require.NoError(t, os.Symlink(target, link))
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	r.lists("~/sdk", "~/my tools", "~/link", "~/one.txt", "~/absent")
+
+	plan, note := r.planOf(t)
+
+	require.NotNil(t, plan, note)
+
+	want := []string{link}
+	for _, folder := range []string{sdk, spaced, target} {
+		want = append(want, shell.RealPath(folder))
+	}
+
+	assert.Subset(t, plan.ReadFolders, want)
+	assert.NotContains(t, plan.ReadFolders, file, "a file is no folder")
+	assert.NotContains(t, plan.ReadFolders, r.home, "the folder of a file stays closed")
+	assert.NotContains(t, plan.ReadFolders, filepath.Join(r.home, "absent"))
+	assert.Contains(t, plan.Read, file, "the sandbox still lists the file")
+	assert.NotContains(t, plan.DenyWrite, shell.RealPath(sdk), "a folder outside the work folder is no write path of any agent")
+}
+
+func TestSandboxPlan_ASandboxReadPathInTheWorkFolderIsClosedToWritesAndTheRestIsNot(t *testing.T) {
+	t.Parallel()
+
+	r := newSandboxRig(t)
+	work := shell.RealPath(r.work)
+	require.NoError(t, os.Mkdir(filepath.Join(work, "inner"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(work, "one.txt"), nil, 0o600))
+	require.NoError(t, os.Symlink("inner", filepath.Join(work, "link")))
+	r.lists(filepath.Join(r.work, "link"), filepath.Join(r.work, "one.txt"), filepath.Join(r.work, "absent"))
+
+	plan, note := r.planOf(t)
+
+	require.NotNil(t, plan, note)
+	assert.Subset(t, plan.DenyWrite, []string{filepath.Join(work, "inner"), filepath.Join(work, "one.txt")})
+	assert.Contains(t, plan.DenyWritePatterns, filepath.Join(work, "one.txt"), "the rule of a file has no tail")
+	assert.False(t, slices.ContainsFunc(plan.DenyWrite, func(path string) bool { return filepath.Base(path) == "absent" }))
+	assert.NotContains(t, plan.DenyWrite, work)
+}
+
+func TestSandboxPlan_ASandboxReadFolderThatTheStepWritesInStopsTheStep(t *testing.T) {
+	t.Parallel()
+
+	r := newSandboxRig(t)
+	link := filepath.Join(r.home, "link")
+	require.NoError(t, os.Symlink(filepath.Dir(r.work), link))
+
+	for _, bad := range []string{r.work, filepath.Dir(r.work), link, filepath.Dir(agent.StepTemps())} {
+		r.lists(bad)
+
+		plan, note := r.planOf(t)
+
+		assert.Nil(t, plan, bad)
+		assert.Contains(t, note, "where a step writes", bad)
+		assert.Contains(t, note, "List only the folders in it that the step reads.", bad)
+	}
+}
+
+func TestSandboxPlan_ASandboxReadFolderWithAGlobCharacterStopsTheStepAndNamesTheNextStep(t *testing.T) {
+	t.Parallel()
+
+	r := newSandboxRig(t)
+	bad := r.folder(t, "to[o]ls")
+	r.lists(bad)
+
+	plan, note := r.planOf(t)
+
+	assert.Nil(t, plan)
+	assert.Contains(t, note, "The sandbox_read folder "+bad+" holds a glob character, [")
+	assert.Contains(t, note, "Move the folder to a path with no glob character.")
+}
+
+func TestSandboxPlan_ASandboxReadFolderThatHoldsOrLeadsToALoginStopsTheStep(t *testing.T) {
+	t.Parallel()
+
+	r := newSandboxRig(t)
+	holder := r.folder(t, "holder")
+	require.NoError(t, os.Symlink(r.folder(t, ".ssh"), filepath.Join(r.home, "link")))
+	require.NoError(t, os.Symlink(r.home, filepath.Join(r.work, "home")))
+
+	r.f.agents.runners = append(r.f.agents.runners, model.Runner{Name: "other", Agent: "fake", ConfigDir: r.folder(t, "holder/login")})
+
+	for _, bad := range []string{holder, filepath.Join(r.home, "link"), filepath.Join(r.work, "home")} {
+		r.lists(bad)
+
+		plan, note := r.planOf(t)
+
+		assert.Nil(t, plan, bad)
+		assert.Contains(t, note, "The project lists the sandbox_read path "+bad, bad)
+	}
+}

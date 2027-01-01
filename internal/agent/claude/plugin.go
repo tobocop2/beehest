@@ -3,7 +3,6 @@ package claude
 import (
 	"maps"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -57,18 +56,8 @@ func (p plugin) readDirs() []string {
 }
 
 // confine returns the plan with the plugin folder readable and closed to writes, so the agent reads the skills and cannot change them.
-// The folder is a working directory, as the folder of the data file is: the CLI blocks the reads outside the working directories, for the Read tool
-// and the shell, and an allow rule does not lift that block. The write deny of the sandbox and the Edit deny rule keep it read only.
 func (p plugin) confine(plan agent.SandboxPlan) agent.SandboxPlan {
-	if p.dir == "" {
-		return plan
-	}
-
-	plan.ReadDirs = slices.Concat(plan.ReadDirs, p.readDirs())
-	plan.Read = slices.Concat(plan.Read, p.readDirs())
-	plan.DenyWrite = slices.Concat(plan.DenyWrite, p.readDirs())
-
-	return plan
+	return readOnlyDirs(plan, p.readDirs())
 }
 
 // withFiles returns the launch files with the manifest of the plugin added.

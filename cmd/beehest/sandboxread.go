@@ -1,0 +1,192 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/check/shell"
+	"github.com/tobocop2/beehest/internal/cli"
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/model"
+)
+
+// readFolders returns each folder among the sandbox_read paths, by the path that the project lists and by the path that its links lead to, once each.
+func readFolders(read []string) []string {
+	var folders []string
+
+	for _, path := range read {
+		if isFolder(path) {
+			folders = append(folders, path, shell.RealPath(path))
+		}
+	}
+
+	slices.Sort(folders)
+
+	return slices.Compact(folders)
+}
+
+func isFolder(path string) bool {
+	info, err := os.Stat(path)
+
+	return err == nil && info.IsDir()
+}
+
+// readInWork returns the real path of each folder and of each file among the sandbox_read paths that lies in the work folder, where a step may write.
+func readInWork(dir string, read []string) (folders, files []string) {
+	work := shell.RealPath(dir)
+
+	for _, path := range read {
+		real := shell.RealPath(path)
+
+		switch {
+		case !inside(work, real):
+		case isFolder(real):
+			folders = append(folders, real)
+		case isFile(real):
+			files = append(files, real)
+		}
+	}
+
+	return folders, files
+}
+
+// readOnly returns the plan with each sandbox_read path in the work folder closed to writes.
+func readOnly(plan agent.SandboxPlan) agent.SandboxPlan {
+	folders, files := readInWork(plan.Work, plan.Read)
+	plan.DenyWrite = slices.Concat(plan.DenyWrite, folders, files)
+	plan.DenyWritePatterns = slices.Concat(plan.DenyWritePatterns, files)
+
+	return plan
+}
+
+// stepWrites returns the places where the step of request writes in the work folder dir, and those where a step of any project writes.
+func (a agents) stepWrites(request flow.AgentRequest, dir string) []string {
+	return a.writePlaces(slices.Concat([]string{dir}, sharedGitDirs(a.repos, dir), outputWrites(request))...)
+}
+
+// writePlaces returns the places where a step of any project writes, and the places of more. An empty place is left out.
+func (a agents) writePlaces(more ...string) []string {
+	return slices.DeleteFunc(append(more, a.clones.Repos, agent.StepTemps()), func(place string) bool { return place == "" })
+}
+
+// folderNote says why a sandbox_read folder cannot be closed to writes, or returns "" when each can. places are the places where the step writes.
+func folderNote(folders, places []string) string {
+	for _, folder := range folders {
+		if note := globNote("The sandbox_read folder "+folder, folder, "Move the folder"); note != "" {
+			return note
+		}
+
+		for _, place := range places {
+			if within(folder, place) {
+				return fmt.Sprintf("The project lists the sandbox_read path %s, which is or holds %s, where a step writes. No step may write to a sandbox_read path. The step did not start. "+
+					"List only the folders in it that the step reads.", folder, place)
+			}
+		}
+	}
+
+	return ""
+}
+
+// unreadPaths says of each sandbox_read path that is no folder why an agent that has a sandbox of its own cannot read it.
+func unreadPaths(read []string) []string {
+	var texts []string
+
+	for _, path := range read {
+		switch {
+		case isFolder(path):
+		case isFile(path):
+			texts = append(texts, fmt.Sprintf("sandbox_read lists the file %s. A gate and a command can read it, and the tools of the agent cannot. "+
+				"To let the agent read it, list its folder %s. A listed folder opens everything in it for reading, so first move the file to a folder with no private file.", path, filepath.Dir(path)))
+		default:
+			texts = append(texts, fmt.Sprintf("sandbox_read lists %s, which beehest cannot find on this machine, so no step can read it. Make the folder, or remove the path.", path))
+		}
+	}
+
+	return texts
+}
+
+// ownSandbox reports whether the agent of the adapter makes its own sandbox, which opens folders and no single file.
+func ownSandbox(adapter agent.Adapter) bool {
+	return adapter != nil && adapter.Profile().Sandbox && !adapter.Profile().Confine
+}
+
+// unread returns the texts of unreadPaths for the steps of the project on the runner, and none for an agent that beehest confines.
+func (a agents) unread(name, home string, runner model.Runner) []string {
+	if !ownSandbox(a.adapter(runner.Agent)) {
+		return nil
+	}
+
+	return unreadPaths(expandAll(a.projects[name].SandboxRead, home))
+}
+
+// readRefusal says why no sandboxed step of the project starts on the runner for its sandbox_read paths, or returns "".
+func (a agents) readRefusal(name, home string, runner model.Runner) string {
+	adapter := a.adapter(runner.Agent)
+	folder, unknown := a.configFolder(runner, adapter)
+	login := a.loginsOf(runner.Name, adapter, folder)
+	box := a.readPlan(name, home, login, "")
+
+	return cmp.Or(unknown, login.readNote(box.Read, home, box.Deny), folderNote(box.ReadFolders, a.writePlaces()))
+}
+
+// stepsOf returns what judges the sandbox_read paths of the projects with the runners and the state folder of a run. It starts no step.
+func (a adapters) stepsOf(cfg config.Config, env map[string]string) agents {
+	steps := agents{projects: cfg.Projects, runners: cfg.Runners, adapter: a.agent, env: env, home: os.UserHomeDir}
+
+	if a.state != nil {
+		if state, err := a.state(); err == nil {
+			steps.clones.Repos = reposFolder(state)
+		}
+	}
+
+	return steps
+}
+
+// sandboxedProjects returns the names of the projects that have the sandbox on, in order.
+func sandboxedProjects(cfg config.Config) []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(cfg.Projects)), func(name string) bool { return !cfg.Projects[name].SandboxByDefault() })
+}
+
+// sandboxRead returns the check that the config check makes of the sandbox_read paths of each project, with the rules that a step applies at its start.
+func sandboxRead(table adapters, env map[string]string) cli.SandboxRead {
+	return func(cfg config.Config) (config.Problems, []string) {
+		steps := table.stepsOf(cfg, env)
+
+		home, err := steps.home()
+		if err != nil {
+			return nil, nil // every command that needs the home folder refuses without it
+		}
+
+		return steps.readReport(cfg, home)
+	}
+}
+
+// readReport returns each refusal and each unread path of the sandboxed steps of the projects, in name order, once each.
+func (a agents) readReport(cfg config.Config, home string) (config.Problems, []string) {
+	var (
+		refused config.Problems
+		unread  []string
+	)
+
+	for _, name := range sandboxedProjects(cfg) {
+		for _, runner := range oneOfEachAgent(cfg.Runners) {
+			if note := a.readRefusal(name, home, runner); note != "" {
+				refused = append(refused, fmt.Errorf("project %s: %s", name, note))
+
+				break
+			}
+
+			for _, text := range a.unread(name, home, runner) {
+				unread = append(unread, fmt.Sprintf("project %s: %s", name, text))
+			}
+		}
+	}
+
+	return refused, unread
+}

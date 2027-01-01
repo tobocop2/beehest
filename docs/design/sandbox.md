@@ -48,8 +48,20 @@ The project file also takes these keys. Each path is absolute or starts with `~/
 
 | Key | Meaning |
 |---|---|
-| `sandbox_read` | Extra paths that the shell can read. |
+| `sandbox_read` | Extra paths that a step can read and cannot write. For a Claude step, list folders (see [The paths of `sandbox_read`](#the-paths-of-sandbox_read)). |
 | `sandbox_deny` | Extra credential paths. |
+
+### The paths of `sandbox_read`
+
+A Claude step reads each folder of the list, with the shell and with the Read tool. It cannot write to one, also through a link and also when the folder lies in the work folder.
+
+- **A listed folder opens everything in it for reading.** This includes a `.env` file in it, because the `.env*` patterns cover only the work folder. List a folder that holds no private file. The credential paths stay closed.
+- **The tools of the agent cannot read a single file of the list.** Claude Code opens a path outside the work folder only as a folder. A gate and a `command` step can read the file. To let the agent read it, list its folder.
+- A link in a listed folder opens nothing outside the list. When the listed path is a link to a folder, the step reads the folder through the link and through its real path.
+- The files of a listed folder are data. The step does not load the settings, hooks, skills, commands, subagents, MCP servers or memory files (`CLAUDE.md`) of the folder. The agent can read these files as text.
+- A path that does not exist opens nothing, and the step starts without it.
+
+`beehest check config` and `beehest doctor` print a warning for a single file and for a path that does not exist, when the project has the sandbox on and a runner of Claude. They apply the rules of [Refused paths](#refused-paths) as the step does.
 
 ### The record
 
@@ -85,23 +97,25 @@ In the sandbox, gh cannot read its config, and no forge credential may reach the
 
 ### Isolation flags
 
-The adapter passes three flags, and `--add-dir <data folder>` for a step with a data file:
+The adapter passes three flags, and `--add-dir` for the folder of a data file and for each `sandbox_read` folder:
 
 | Flag | Effect |
 |---|---|
 | `--setting-sources ""` | Loads no user, project or local settings file, so a planted `excludedCommands`, allow rule or hook has no effect. |
 | `--strict-mcp-config` | Loads no MCP server, because a local server runs with the access of the owner. |
 | `--disallowedTools WebFetch WebSearch Agent Task Workflow` | Removes the two tools that ignore the domain list, and the tools that start a subagent. A step with `subagents = True` keeps the last three (see [Subagents of a step](agent-runs.md#subagents-of-a-step)). |
-| `--add-dir <folder>` | Makes the folder of the data file a working directory, so the file tools and the shell read it. The CLI reference says the flag adds "additional working directories for Claude to read and edit files". |
+| `--add-dir <folder>` | Makes the folder a working directory, so the file tools and the shell read it. The sandbox and the permission rules deny the write. The CLI reference says the flag adds "additional working directories for Claude to read and edit files". |
 
 It passes one `--settings` JSON that holds the sandbox object, and the permission rules.
+
+Claude Code loads skills, commands, subagents and some settings from a folder of `--add-dir`. The empty `--setting-sources` stops that. It loads the memory files of such a folder only when `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` is on, so the adapter sets the variable to `0`.
 
 ### The sandbox object and the permission rules
 
 - The sandbox object sets `enabled`, `failIfUnavailable` and `allowUnsandboxedCommands: false`.
 - The base denies the home folder. `denyRead` holds `~/`. `allowRead` holds only the work folder, the shared git directory, the `sandbox_read` paths, the env file, the data file and the output file of the step. Outside the home folder, the sandbox reads every path that is not a credential path.
 - The network list sets `allowedDomains` with `strictAllowlist`.
-- The permission rules set `blockReadsOutsideWorkingDirectories`, deny the write of the data folder, and deny `WebFetch` and `WebSearch`. For a step with outputs, they allow `Read` and `Edit` of the output file alone.
+- The permission rules set `blockReadsOutsideWorkingDirectories`, deny the write of the data folder and of each `sandbox_read` folder, and deny `WebFetch` and `WebSearch`. For a step with outputs, they allow `Read` and `Edit` of the output file alone.
 
 The adapter does not set `excludedCommands`, `allowLocalBinding`, `allowAllUnixSockets` or `allowAppleEvents`. It sets no `allowWrite` list, so it never puts the shared git directory in it. Claude Code makes it writable for a linked work tree and keeps `hooks` and `config` read-only, and an explicit entry could open them.
 
@@ -147,6 +161,13 @@ A `sandbox_read` path is refused, when the project loads and when the step start
 
 - is `/`, the home folder or a folder above it;
 - equals, holds or lies inside a credential path or a `.env` file.
+
+An agent step also does not start when a `sandbox_read` folder:
+
+- is or holds a place where a step writes: the work folder, the shared git directory, the folder of an output file, the folder of the clones in the state folder, or the folder of the temporary folders. The folder could not stay closed to writes;
+- has a character in its path that Claude Code reads as a pattern, such as `*` or `[`.
+
+`beehest check config` reports the refusals that do not depend on the item.
 
 ### Write denies for hooks and git
 
