@@ -70,15 +70,20 @@ func (a Asked) pick(text string) (choice, reason string, err error) {
 	}
 
 	if IsCode(word) {
-		fault := "the code " + word + " belongs to another question"
-		if a.hasLettersOf(word) {
-			fault = "the question has no choice with the code " + word
-		}
-
-		return "", "", fmt.Errorf("%w: %s. %s", errRefusedAnswer, fault, a.howToAnswer())
+		return "", "", a.refusedCode(word)
 	}
 
 	return a.chosenBy(text), "", nil
+}
+
+// refusedCode refuses a code that picks no choice of this wait.
+func (a Asked) refusedCode(word string) error {
+	fault := "the code " + word + " belongs to another question"
+	if a.hasLettersOf(word) {
+		fault = "the question has no choice with the code " + word
+	}
+
+	return fmt.Errorf("%w: %s. %s", errRefusedAnswer, fault, a.howToAnswer())
 }
 
 // hasLettersOf reports whether a code has the letters of the codes of this wait.
