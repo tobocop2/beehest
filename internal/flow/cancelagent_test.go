@@ -291,12 +291,13 @@ func TestRun_AHeldClaimNamesTheProcessOfTheAgent(t *testing.T) {
 func TestRun_ANewRunOfTheItemWaitsForTheAgentOfTheCanceledRun(t *testing.T) {
 	t.Parallel()
 
+	// The give-back follows the end of the agent by up to one poll of the engine, so only a run that no give-back can reach has a short release time.
 	tests := map[string]struct {
-		limit   time.Duration
-		refused bool
+		limit, release time.Duration
+		refused        bool
 	}{
 		"before the stop limit": {limit: 20 * time.Second},
-		"after the stop limit":  {limit: 300 * time.Millisecond, refused: true},
+		"after the stop limit":  {limit: 300 * time.Millisecond, release: 200 * time.Millisecond, refused: true},
 	}
 
 	for name, tt := range tests {
@@ -312,7 +313,7 @@ func TestRun_ANewRunOfTheItemWaitsForTheAgentOfTheCanceledRun(t *testing.T) {
 			h.agents.gate = gate
 			engine := launchedWith(t, h, func(deps *Deps) {
 				deps.Lifecycle = life
-				deps.Clock.Release = 200 * time.Millisecond
+				deps.Clock.Release = tt.release
 				deps.Agents = agentFunc(func(ctx context.Context, request AgentRequest) (agent.Result, error) {
 					return h.agents.Run(context.WithoutCancel(ctx), request)
 				})
@@ -338,8 +339,8 @@ func TestRun_ANewRunOfTheItemWaitsForTheAgentOfTheCanceledRun(t *testing.T) {
 			}
 
 			told := "Run item-12-r2 of the item waits for its end before it takes the item"
-			waitOn(t, condition(func() bool { return strings.Contains(shown.String(), told) }))
-			assert.Empty(t, second, "the new run waits for the agent of the canceled run")
+			waitOn(t, condition(func() bool { return strings.Contains(shown.String(), told) || len(second) > 0 }))
+			require.Empty(t, second, "the new run waits for the agent of the canceled run")
 			assert.Equal(t, 1, life.claimsTaken(), "the new run made no take yet")
 
 			endAgent()
