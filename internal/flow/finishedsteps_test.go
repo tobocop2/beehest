@@ -12,6 +12,12 @@ import (
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
+// lateChild is the entry of an item run that fails only after its parent gave up on it. Its second call ends well.
+const lateChild = `
+def w(item):
+    command(name = "slow", run = ["slow"])
+`
+
 // takenEnds are calls whose end the run takes without a failure, each with the functions that the workflow file needs beside main.
 var takenEnds = map[string]struct{ call, rest string }{
 	"a first_of that ended empty": {call: `    first_of(topics = ["go"], timeout = "1s", name = "w")`},
@@ -19,6 +25,10 @@ var takenEnds = map[string]struct{ call, rest string }{
 	"a wait with no answer":       {call: `    wait(name = "ask", question = "Go?", timeout = "1s")`},
 	"a gate that passed":          {call: `    gate(name = "g")`},
 	"a command that finished":     {call: slotJob},
+	"a child that the run left open": {
+		call: `    gather(spawn(items = ["21"], entry = "w", name = "fan").runs, timeout = "1s", on_timeout = "return", name = "fan")`,
+		rest: lateChild,
+	},
 }
 
 // resumeWays are the ways in which a person resumes a run. Each sets up what the next engine needs.
@@ -199,6 +209,36 @@ def finish(item):
 			})
 		})
 	}
+}
+
+func TestFinishedSteps_AResumeWaitsAgainForAnOpenChildWhenOnlyFinishWentOn(t *testing.T) {
+	t.Parallel()
+
+	const deadline = "gather:fan#1" + deadlineSuffix
+
+	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
+		rig, late := takenRig(t, h, endsFailed)
+		done := rig.start(`    got = gather(spawn(items = ["21"], entry = "w", name = "fan").runs, timeout = "1s", on_timeout = "return", name = "fan")
+    if got.results[0].open:
+        fail("STILL OPEN")
+
+def finish(item):
+    command(name = "bye", run = ["bye"])
+` + lateChild)
+		require.ErrorContains(t, receive(t, done).err, "STILL OPEN")
+		close(late)
+		waitOn(t, condition(func() bool { return childStatus(t, rig.engine, "21") == dbos.WorkflowStatusError }))
+		require.NoError(t, rig.engine.Shutdown(t.Context()))
+
+		waited := waitDeadlineOf(t, rig.steps(), deadline)
+
+		require.NoError(t, rig.client().Resume(testItem))
+		acc933Last(t, launchedWith(t, h, rig.change), run.terminal)
+		assert.NotEqual(t, waited, waitDeadlineOf(t, rig.steps(), deadline), "the resumed run waits for the child again")
+		assert.Equal(t, 2, rig.ran()["slow"], "the child runs again")
+	})
 }
 
 func TestPatch_MainFailedKeepsARunThatStartedItsFinishBeforeThePatch(t *testing.T) {

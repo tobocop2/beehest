@@ -107,6 +107,20 @@ func wentOnEmpty(later []dbos.StepInfo) bool {
 	return at >= 0 && finishedOne(later[at+1:])
 }
 
+// wentOnWithout reports whether the run finished a step while it held no end of the child run of the item. later holds the steps after the start of the child.
+// A wait that gave up on an open child recorded no end of it. The run opens such a child again where it replays the start, and no step has to run again for it.
+func wentOnWithout(later []dbos.StepInfo, item string) bool {
+	for i, step := range slices.Backward(later) {
+		for _, one := range outcomesOf(step) {
+			if one.Item == item {
+				return one.Open && finishedOne(later[i+1:])
+			}
+		}
+	}
+
+	return finishedOne(later)
+}
+
 // finishedOne reports whether one of the steps ended with no error.
 func finishedOne(steps []dbos.StepInfo) bool {
 	return slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return step.Error == nil })

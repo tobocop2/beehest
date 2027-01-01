@@ -935,6 +935,8 @@ A resume can go back to a step before a call that finished, for example to the s
 
 The resume goes back no further than it must. For a child item that failed, it goes back to the step after the last agent call that finished before the run read the failure of the child. The calls before that step are not walked at all, so a changed prompt starts no new agent for them. This is no guard for the cost: a run that read the failure before its agent calls walks them, and the cost is right there too.
 
+If a wait left the child open (`on_timeout = "return"`) and the run finished other work after it, a later failure of that child sends the run back to no step. The run opens the child again where it replays the `spawn`.
+
 #### The loss record
 
 The engine renews the lease of the claim on the item at each tick. When a run continues in a new engine, the engine reads the last renewal of that lease from the claim store before its own first renewal. The loss is the time from the start mark to that renewal. The engine keeps no file for this.
