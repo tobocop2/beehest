@@ -8,13 +8,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
 func TestReadLoad_ACleanupRecordThatCannotBeReadIsReportedAndIsNotARun(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	for name, plant := range map[string]func(record string) error{
 		"a link to nothing":   func(record string) error { return os.Symlink(record+".gone", record) },
