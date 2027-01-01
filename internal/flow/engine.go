@@ -498,24 +498,28 @@ func (o ownStores) close() error {
 func (e *Engine) openStores(ctx context.Context, opts Options, state store) (ownStores, error) {
 	holder, err := holdDatabase(ctx, opts.Database, e.deps.Clock.GiveUp, e.logger, e.outage.over)
 	if err != nil {
-		return ownStores{}, err
+		return ownStores{}, StartFailure(ctx, err)
 	}
 
 	held, err := ledger.Open(ctx, opts.Database, state.dir)
 	if err != nil {
-		holder.release()
-
-		return ownStores{}, err
+		return ownStores{}, giveUpStores(ctx, holder, err)
 	}
 
 	box, err := inbox.Open(ctx, opts.Database, state.dir)
 	if err != nil {
-		holder.release()
-
-		return ownStores{}, errors.Join(err, held.Close())
+		return ownStores{}, errors.Join(giveUpStores(ctx, holder, err), held.Close())
 	}
 
 	return ownStores{ledger: held, inbox: box, holder: holder}, nil
+}
+
+// giveUpStores gives up the lock after a store did not open. It marks the failure first, so a stop that arrives during the release does not count.
+func giveUpStores(ctx context.Context, holder *engineLock, err error) error {
+	err = StartFailure(ctx, err)
+	holder.release()
+
+	return err
 }
 
 // open opens the ledger, the inbox and the workflow store. The engine does not take the cancel of ctx.
@@ -540,7 +544,7 @@ func (e *Engine) open(ctx context.Context, opts Options, state store) error {
 func (e *Engine) openWorkflows(ctx context.Context, opts Options, state store, held *ledger.Ledger) error {
 	setup, err := engineConfig(ctx, opts, state, e.logger)
 	if err != nil {
-		return err
+		return StartFailure(ctx, err)
 	}
 
 	flowCtx, err := dbos.NewContext(context.WithoutCancel(ctx), setup)
@@ -550,7 +554,7 @@ func (e *Engine) openWorkflows(ctx context.Context, opts Options, state store, h
 
 	// The check reads on the context of the start, so a stop of the start ends it.
 	if err := refuseUnrecordedPass(ctx, viewOf(dbos.From(flowCtx, ctx), state.dir), held, opts.Database); err != nil {
-		return errors.Join(err, dbos.Shutdown(flowCtx, shutdownTimeout))
+		return errors.Join(StartFailure(ctx, err), dbos.Shutdown(flowCtx, shutdownTimeout))
 	}
 
 	e.ctx = flowCtx

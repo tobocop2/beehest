@@ -32,6 +32,7 @@ const (
 	e2eUserManagerCondition = "usermanager"
 	e2eSandboxCondition     = "sandbox"
 	e2eDashFaultCondition   = "dashfault"
+	e2eRootCondition        = "root"
 	e2eHostRuntimeVariable  = "HOST_XDG_RUNTIME_DIR"
 	e2eHostSystemdRunDir    = "HOST_SYSTEMD_RUN_DIR"
 )
@@ -58,8 +59,11 @@ func hostRuntimeDir() string {
 // e2eCondition answers the conditions of a script that testscript does not know.
 // "dashfault" is true under a dash that changes non-ASCII names.
 // "postgres" is true when BEEHEST_TEST_POSTGRES names a server. "usermanager" is true when systemd-run and the user bus of the test user exist.
+// "root" is true when root runs the tests, so a folder with no write permission stops nothing.
 func e2eCondition(name string) (bool, error) {
 	switch name {
+	case e2eRootCondition:
+		return os.Geteuid() == 0, nil
 	case e2ePostgresCondition:
 		return config.ProcessEnv()[storetest.PostgresVariable] != "", nil
 	case e2eUserManagerCondition:
