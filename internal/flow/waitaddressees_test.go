@@ -106,7 +106,7 @@ func TestWait_AnAnswerOutsideTheChoicesIsRefused(t *testing.T) {
 	waitOn(t, ownerAsks(t, harness))
 	waitOn(t, waiting[struct{}]{what: "the run to show who it asks", run: runOfEngine(t, engine), read: func() (struct{}, bool, error) { return struct{}{}, askedOf(t, client) != nil, nil }})
 
-	require.ErrorContains(t, client.Reply(testItem, Reply{From: "ana", Text: "maybe"}), `"maybe" is not one of the choices. The open question is`)
+	require.ErrorContains(t, client.Reply(testItem, Reply{From: "ana", Text: "maybe"}), `"maybe" is not one of the choices. Answer with`)
 	assert.Empty(t, askedOf(t, client).Heard)
 
 	require.NoError(t, client.Reply(testItem, Reply{From: "ana", Text: "yes"}))
@@ -166,7 +166,7 @@ func TestWait_AnAnswerWithNoNamesNeedsNoName(t *testing.T) {
 	waitOn(t, ownerAsks(t, harness))
 	waitOn(t, waiting[struct{}]{what: "the run to show who it asks", run: runOfEngine(t, engine), read: func() (struct{}, bool, error) { return struct{}{}, askedOf(t, client) != nil, nil }})
 
-	require.ErrorContains(t, client.Reply(testItem, Reply{Text: "c"}), `"c" is not one of the choices. The open question is`)
+	require.ErrorContains(t, client.Reply(testItem, Reply{Text: "c"}), `"c" is not one of the choices. Answer with`)
 	require.ErrorContains(t, client.Reply(testItem, Reply{From: "ana", Text: "b"}), "this wait names no people")
 	require.NoError(t, client.Reply(testItem, Reply{Text: "b"}))
 

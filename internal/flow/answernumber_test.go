@@ -62,7 +62,7 @@ func TestReply_ANumberPicksTheChoiceAndTheNoteReachesTheNextAgentStep(t *testing
 
 	refused := client.Reply(testItem, Reply{Text: "3", Note: "never stored"})
 	require.ErrorIs(t, refused, errRefusedAnswer)
-	require.Regexp(t, `: "3" is not one of the choices\. The open question is "Ship it\?"\. Answer with 1-[a-z]{4} \(yes\) or 2-[a-z]{4} \(no, not yet\)\.$`, refused.Error())
+	require.Regexp(t, `: "3" is not one of the choices\. Answer with 1-[a-z]{4} \(yes\) or 2-[a-z]{4} \(no, not yet\)\. The open question is "Ship it\?"\.$`, refused.Error())
 	choice, err := client.Answer(testItem, Reply{Text: "2", Note: "only after the release", Key: strings.Repeat("k", 64)})
 	require.NoError(t, err)
 	require.Equal(t, "no, not yet", choice)

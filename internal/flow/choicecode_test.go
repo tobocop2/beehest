@@ -72,15 +72,40 @@ func TestPick_ReadsACodeWithItsReason(t *testing.T) {
 	}
 }
 
-func TestPick_RefusesACodeOfAnotherQuestionAndShowsTheOpenOne(t *testing.T) {
+func TestPick_RefusesACodeThatPicksNothingAndShowsHowToAnswer(t *testing.T) {
 	t.Parallel()
 
-	asked := Asked{Question: "Ship it?", Choices: []string{"yes", "no, not yet"}, Codes: []string{"1-kfmt", "2-kfmt"}}
+	coded := []string{"1-kfmt", "2-kfmt"}
+	withCodes := `Answer with 1-kfmt (yes) or 2-kfmt (no, not yet). The open question is "Ship it?".`
 
-	_, _, err := asked.pick("2-bcdr because")
-	require.ErrorIs(t, err, errRefusedAnswer)
-	require.EqualError(t, err, errRefusedAnswer.Error()+
-		`: the code 2-bcdr belongs to another question. The open question is "Ship it?". Answer with 1-kfmt (yes) or 2-kfmt (no, not yet).`)
+	for name, test := range map[string]struct {
+		codes      []string
+		text, want string
+	}{
+		"code_of_another_question": {codes: coded, text: "2-bcdr because", want: "the code 2-bcdr belongs to another question. " + withCodes},
+		"number_with_no_choice":    {codes: coded, text: "3-KFMT", want: "the question has no choice with the code 3-KFMT. " + withCodes},
+		// A wait that an older build opened stores no codes.
+		"wait_with_no_codes": {text: "1-kfmt", want: `the code 1-kfmt belongs to another question. Answer with yes or no, not yet. The open question is "Ship it?".`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			asked := Asked{Question: "Ship it?", Choices: []string{"yes", "no, not yet"}, Codes: test.codes}
+
+			_, _, err := asked.pick(test.text)
+			require.ErrorIs(t, err, errRefusedAnswer)
+			require.EqualError(t, err, errRefusedAnswer.Error()+": "+test.want)
+		})
+	}
+}
+
+func TestRefuses_AWaitWithNoCodesListsItsChoices(t *testing.T) {
+	t.Parallel()
+
+	asked := Asked{Question: "Ship it?", Choices: []string{"yes", "no"}}
+
+	require.EqualError(t, asked.refuses("", "later"),
+		errRefusedAnswer.Error()+`: "later" is not one of the choices. Answer with yes or no. The open question is "Ship it?".`)
 }
 
 // codedOpen waits until the run asks on a wait other than past, and returns what it asks.

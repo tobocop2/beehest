@@ -54,7 +54,7 @@ func IsCode(word string) bool {
 
 // pick reads the text of an answer to a wait with choices, and returns the choice and the reason that the text gives after a code.
 // A text that is a choice stands for itself. A first word that is a code of this wait names its choice. A number alone names the choice by its place.
-// A code of another question is refused. Any other text returns unchanged.
+// A code of another question is refused, and so is a code of this question with a number that no choice has. Any other text returns unchanged.
 func (a Asked) pick(text string) (choice, reason string, err error) {
 	if len(a.Choices) == 0 || slices.Contains(a.Choices, text) {
 		return text, "", nil
@@ -70,18 +70,35 @@ func (a Asked) pick(text string) (choice, reason string, err error) {
 	}
 
 	if IsCode(word) {
-		return "", "", fmt.Errorf("%w: the code %s belongs to another question. %s", errRefusedAnswer, word, a.howToAnswer())
+		fault := "the code " + word + " belongs to another question"
+		if a.hasLettersOf(word) {
+			fault = "the question has no choice with the code " + word
+		}
+
+		return "", "", fmt.Errorf("%w: %s. %s", errRefusedAnswer, fault, a.howToAnswer())
 	}
 
 	return a.chosenBy(text), "", nil
 }
 
-// howToAnswer shows the open question and the code of each choice.
+// hasLettersOf reports whether a code has the letters of the codes of this wait.
+func (a Asked) hasLettersOf(code string) bool {
+	if len(a.Codes) == 0 {
+		return false
+	}
+
+	_, letters, _ := strings.Cut(a.Codes[0], "-")
+
+	return strings.HasSuffix(strings.ToLower(code), "-"+letters)
+}
+
+// howToAnswer shows the code of each choice and then the open question, which can be long.
+// A wait that an older build opened stores no codes, so its choices stand alone.
 func (a Asked) howToAnswer() string {
-	options := make([]string, len(a.Codes))
+	options := slices.Clone(a.Choices)
 	for i, code := range a.Codes {
 		options[i] = fmt.Sprintf("%s (%s)", code, a.Choices[i])
 	}
 
-	return fmt.Sprintf("The open question is %q. Answer with %s.", a.Question, strings.Join(options, " or "))
+	return fmt.Sprintf("Answer with %s. The open question is %q.", strings.Join(options, " or "), a.Question)
 }
