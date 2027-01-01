@@ -524,11 +524,15 @@ func (e *Engine) claim(ctx dbos.Context, in ItemInput) (string, time.Time, error
 	return owner, took, err
 }
 
-// take claims the item for the run id, and returns the token and the time of the take. It waits for the release of an earlier attempt of the item first, as a replace starts the next attempt before the engine released the one it canceled.
+// take claims the item for the run id, and returns the token and the time of the take. It waits for the agent and the release of an earlier attempt of the item first, as a replace starts the next attempt before the engine released the one it canceled.
 // A run whose resume holds the claim makes no take, or its own resume would refuse it: take returns the token of the resume and no time.
 func (e *Engine) take(ctx context.Context, in ItemInput, id string) (string, time.Time, error) {
 	if saved, err := savedOwner(e.dir, id); err != nil || saved != "" {
 		return saved, time.Time{}, err
+	}
+
+	if err := e.awaitOldAgent(ctx, in.Project, in.Item, id); err != nil {
+		return "", time.Time{}, err
 	}
 
 	if err := e.awaitRelease(ctx, in.Item, id); err != nil {

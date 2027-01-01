@@ -100,7 +100,7 @@ func (c *Client) claimWith(ctx context.Context, project, item, key, again string
 	}
 
 	if err != nil {
-		return "", fmt.Errorf("%s of item %s: %w. If a canceled run holds the claim, the next beehest run frees it. Then run %s again", model.StepClaim, item, err, again)
+		return "", fmt.Errorf("%s of item %s: %w%s If a canceled run holds the claim, the next beehest run frees it. Then run %s again", model.StepClaim, item, err, fullStop(err), again)
 	}
 
 	return owner, nil
@@ -175,19 +175,7 @@ func (c *Client) giveUnrecorded(ctx context.Context, id string) error {
 		return err
 	}
 
-	return c.releaseOwn(ctx, in, c.give.Lifecycle.Owner(in.claimKey(id)))
-}
-
-// releaseOwn gives the claim of the owner on the item back, under a timeout. An item that another owner holds is no error: this owner has no claim to give back.
-func (c *Client) releaseOwn(ctx context.Context, in ItemInput, owner string) error {
-	bound, cancel := c.give.limit(context.WithoutCancel(ctx))
-	defer cancel()
-
-	if err := c.give.Lifecycle.Release(bound, in.Project, in.Item, owner); err != nil && !claimHeld(err) {
-		return fmt.Errorf("%s of item %s: %w", model.StepRelease, in.Item, err)
-	}
-
-	return nil
+	return c.give.release(context.WithoutCancel(ctx), in.Project, in.Item, c.give.Lifecycle.Owner(in.claimKey(id)))
 }
 
 // giveUnstarted gives back the claim of a run that failed before its work began, and nothing else.

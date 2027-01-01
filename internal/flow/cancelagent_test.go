@@ -259,9 +259,10 @@ func TestRun_AHeldClaimNamesTheProcessOfTheAgent(t *testing.T) {
 		refused error
 		named   bool
 	}{
-		"a held claim with a left agent": {left: true, refused: held, named: true},
-		"a held claim with no agent":     {refused: held},
-		"another refusal":                {left: true, refused: errors.New("the store is away")},
+		"a held claim with a left agent":       {left: true, refused: held, named: true},
+		"a held claim with no agent":           {refused: held},
+		"a refusal that ends with a full stop": {left: true, refused: &claim.Error{Code: claim.CodeHeld, Message: "Do not touch it."}, named: true},
+		"another refusal":                      {left: true, refused: errors.New("the store is away")},
 	}
 
 	for name, tt := range tests {
@@ -282,8 +283,88 @@ func TestRun_AHeldClaimNamesTheProcessOfTheAgent(t *testing.T) {
 
 			require.ErrorContains(t, err, tt.refused.Error())
 			assert.Equal(t, tt.named, strings.Contains(err.Error(), "An agent of item 12 runs"), err.Error())
+			assert.NotContains(t, err.Error(), "..")
 		})
 	}
+}
+
+func TestRun_ANewRunOfTheItemWaitsForTheAgentOfTheCanceledRun(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		limit   time.Duration
+		refused bool
+	}{
+		"before the stop limit": {limit: 20 * time.Second},
+		"after the stop limit":  {limit: 300 * time.Millisecond, refused: true},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			shown := &safeBuffer{}
+			h := newHarness(t)
+			h.opts.Progress = shown
+			h.jobStop = tt.limit
+			life := &freshLife{fakeLifecycle: h.life, claims: sharedClaims(t, "x")[0]}
+			gate := make(chan struct{})
+			h.agents.gate = gate
+			engine := launchedWith(t, h, func(deps *Deps) {
+				deps.Lifecycle = life
+				deps.Clock.Release = 200 * time.Millisecond
+				deps.Agents = agentFunc(func(ctx context.Context, request AgentRequest) (agent.Result, error) {
+					return h.agents.Run(context.WithoutCancel(ctx), request)
+				})
+			})
+			endAgent := sync.OnceFunc(func() { close(gate) })
+			t.Cleanup(endAgent)
+			first := runInBackground(engine, testItem)
+			waitOn(t, condition(func() bool { return h.agents.running() == 1 }))
+			require.NoError(t, h.client(t, testVersion).Cancel(testItem))
+			h.tick(t)
+			require.Error(t, receive(t, first).err)
+
+			if tt.refused {
+				time.Sleep(2 * tt.limit) // the agent passes the stop limit
+			}
+
+			second := runInBackground(engine, testItem)
+
+			if tt.refused {
+				require.ErrorContains(t, receive(t, second).err, "An agent of item 12 runs")
+
+				return
+			}
+
+			told := "Run item-12-r2 of the item waits for its end before it takes the item"
+			waitOn(t, condition(func() bool { return strings.Contains(shown.String(), told) }))
+			assert.Empty(t, second, "the new run waits for the agent of the canceled run")
+			assert.Equal(t, 1, life.claimsTaken(), "the new run made no take yet")
+
+			endAgent()
+
+			waitOn(t, condition(func() bool { return life.claimsTaken() == 2 }))
+		})
+	}
+}
+
+func TestSweepCancels_AGiveBackThatAnotherHolderRefusesEnds(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	tree := realTree(t, h)
+	cancelAndStop(t, h, testItem)
+	h.life.failing["release"] = true
+	h.life.failErr = &claim.Error{Code: claim.CodeHeld, Message: "item 12 is claimed"}
+	engine := h.opened(t)
+
+	engine.sweepCancels()
+	engine.sweepCancels()
+
+	assert.False(t, markedOn(t, engine.ctx, testRun), "the mark of a claim that another holder has is gone")
+	assert.Equal(t, []string{"owner-12"}, h.life.releasedBy(), "the give-back does not repeat")
+	assert.NoDirExists(t, tree)
 }
 
 func TestAwaitAgentEnd_AStopOfTheEngineEndsTheWaitForAnAgentThatRuns(t *testing.T) {

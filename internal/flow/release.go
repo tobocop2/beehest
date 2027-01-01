@@ -166,14 +166,19 @@ func (d ReleaseDeps) giveBack(ctx context.Context, logger *slog.Logger, project,
 		return treeErr
 	}
 
+	return errors.Join(treeErr, d.release(ctx, project, item, owner))
+}
+
+// release gives the claim of the owner on the item back, under a timeout. An item that another owner holds is no error: this owner has no claim to give back.
+func (d ReleaseDeps) release(ctx context.Context, project, item, owner string) error {
 	bounded, cancel := d.limit(ctx)
 	defer cancel()
 
-	if err := d.Lifecycle.Release(bounded, project, item, owner); err != nil {
-		return errors.Join(treeErr, fmt.Errorf("%s of item %s: %w", model.StepRelease, item, err))
+	if err := d.Lifecycle.Release(bounded, project, item, owner); err != nil && !claimHeld(err) {
+		return fmt.Errorf("%s of item %s: %w", model.StepRelease, item, err)
 	}
 
-	return treeErr
+	return nil
 }
 
 // giveTree removes the worktree of the item, unless user names another run. A worktree that stays is logged with the reason.

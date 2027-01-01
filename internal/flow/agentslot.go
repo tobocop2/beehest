@@ -295,9 +295,17 @@ func (e *Engine) waitBehind(slot, before *agentSlot, wait *itemWait) error {
 	}
 }
 
-// waitForItem says on the terminal what the step of slot waits for, a part of the stop limit after the start of the wait (stopNoticePart), and returns the
-// error of the wait at the stop limit.
+// waitForItem says on the terminal what the step of slot waits for, and returns the error of the wait at the stop limit.
 func (e *Engine) waitForItem(slot, before *agentSlot, wait *itemWait) error {
+	if e.tellWait(before, wait, "The next agent step of the item, in run "+slot.run+", waits for its end") < e.stopLimit() {
+		return nil
+	}
+
+	return e.programRuns(slot.run, "%s after a wait of %s, so this agent step does not start beside it. %s", before.state(), e.stopLimit(), before.named())
+}
+
+// tellWait returns how long the wait for the agent before lasts. It says on the terminal once what waits for the agent, a part of the stop limit after the start of the wait (stopNoticePart).
+func (e *Engine) tellWait(before *agentSlot, wait *itemWait, who string) time.Duration {
 	if wait.since.IsZero() {
 		wait.since = time.Now()
 	}
@@ -307,14 +315,10 @@ func (e *Engine) waitForItem(slot, before *agentSlot, wait *itemWait) error {
 	if !wait.told && waited >= limit/stopNoticePart {
 		wait.told = true
 
-		e.progress.say("%s. The next agent step of the item, in run %s, waits for its end, for at most %s. %s to go on", before.state(), slot.run, limit, before.named())
+		e.progress.say("%s. %s, for at most %s. %s to go on", before.state(), who, limit, before.named())
 	}
 
-	if waited < limit {
-		return nil
-	}
-
-	return e.programRuns(slot.run, "%s after a wait of %s, so this agent step does not start beside it. %s", before.state(), limit, before.named())
+	return waited
 }
 
 // agentReturn is how the body of an agent step ended.
