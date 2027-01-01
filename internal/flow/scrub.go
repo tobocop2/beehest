@@ -31,8 +31,9 @@ func secretValues(env map[string]string) []string {
 	return secrets
 }
 
-// judgedOutputs is the one way that the output of a gate or a gate program gets into a record: its report and step outputs lose the secrets of the run.
-func (e *Engine) judgedOutputs(passed bool, head, tree, report string, steps []GateStep, required []string) map[string]any {
+// judgedOutputs is the one way that the output of a gate or a gate program gets into a record: its report, its step outputs and the command that ran lose
+// the secrets of the run.
+func (e *Engine) judgedOutputs(passed bool, head, tree, command, report string, steps []GateStep, required []string) map[string]any {
 	redact := agent.CutRedactor(secretValues(e.env)...)
 
 	clean := slices.Clone(steps)
@@ -40,7 +41,14 @@ func (e *Engine) judgedOutputs(passed bool, head, tree, report string, steps []G
 		clean[i].Output = redact(clean[i].Output)
 	}
 
-	return gateOutputs(passed, head, tree, redact(report), clean, required)
+	report = redact(report)
+	outputs := gateOutputs(passed, head, tree, report, clean, required)
+
+	if !passed {
+		outputs[failureField] = gateFailure(head, redact(command), clean, report)
+	}
+
+	return outputs
 }
 
 // secretNames returns the names of the variables of env that mark a secret and hold a value, sorted.

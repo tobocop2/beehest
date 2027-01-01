@@ -260,10 +260,11 @@ class GateResult:
     host_loss = None
     host_losses = None
     step = None
+    failure = None
 
 
 def gate(run: list = None, host: str = None, timeout: str = None, head: str = None, base: str = None, pin_base: str = None, at: str = None, name: str = None) -> GateResult:
-    """Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses and step. The gate passes when every step passes, or when the program exits with 0.
+    """Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses, step and failure. The gate passes when every step passes, or when the program exits with 0.
 
     Args:
         run: the program to run as the gate, as a list of text. The gate passes when the program exits with 0. No value runs the gate of the project.

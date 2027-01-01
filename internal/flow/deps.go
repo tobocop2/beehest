@@ -123,6 +123,8 @@ type GateResult struct {
 	// Host and Log are the build host of the gate and the path of the log of its job there, or empty for a gate that keeps no log file.
 	Host string `json:"build_host,omitempty"`
 	Log  string `json:"log,omitempty"`
+	// Failure says what failed in a recorded result, see gateFailure. It is empty for a gate that passed and for the result of a gate itself.
+	Failure string `json:"failure,omitempty"`
 	// StepTests is the test counts by step name in a recorded result. The result of a gate itself carries them on its steps.
 	StepTests map[string]*gatepkg.TestCount `json:"step_tests,omitempty"`
 }

@@ -16,7 +16,7 @@ env: Read a variable of the engine environment. The value is recorded, so a repl
 facts: Return the facts of the project of the run as a struct.
 first_of: Wait for the first of an ended run, a message on a listed topic, or the timeout. Return kind, run, outcome, runs and message.
 forbidden_patterns: Return the positions of the forbid_text patterns that a line of the text matches, counted from 1.
-gate: Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses and step. The gate passes when every step passes, or when the program exits with 0.
+gate: Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses, step and failure. The gate passes when every step passes, or when the program exits with 0.
 gather: Wait for the runs that spawn or round_pass returned and return results, one outcome for each run in call order. With fail "raise", the call fails after the first failed run.
 hand_off: Run the guards of merge on each pull request, mark it ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected, deferred, note and moved hold data. It lands nothing itself.
 host_teardown: Stop the build host that this chain launched and return down and reason.

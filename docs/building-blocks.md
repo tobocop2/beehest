@@ -84,7 +84,7 @@ Returns: `stdout`, `stderr`, `rc`, `attempts`, `error`.
 
 ### gate
 
-Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses and step. The gate passes when every step passes, or when the program exits with 0.
+Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses, step and failure. The gate passes when every step passes, or when the program exits with 0.
 
 ```starlark
 gate()
@@ -101,7 +101,7 @@ gate()
 | `at` | text |  |  | the head that a pr_fetch of this run returned. The gate tests that commit and reports it. Any other commit is refused, and so is a call with run and host. After a pr_fetch, a gate needs at. An empty text tests the item folder. |
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 
-Returns: `passed`, `head`, `tree`, `report`, `steps`, `required`, `host_loss`, `host_losses`, `step`.
+Returns: `passed`, `head`, `tree`, `report`, `steps`, `required`, `host_loss`, `host_losses`, `step`, `failure`.
 
 Needs a repository, unless `run` is given.
 
