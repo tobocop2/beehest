@@ -780,7 +780,18 @@ func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, o
 
 	refreshStubs(stderr, f.modules, cfg.Dir)
 
-	err = engine.Launch()
+	if err := f.launchToRun(stderr, engine, signals); err != nil {
+		return err
+	}
+
+	err = f.continueOrStart(stdout, engine, item, project, file, startsOf(cfg, project, opts)...)
+
+	return exitStatus(stderr, err, f.stopListening(engine))
+}
+
+// launchToRun launches the engine, and stops it when the launch ends with an error. The first signal has stopped a stopped launch, so the next one ends that stop.
+func (f flowCommands) launchToRun(stderr io.Writer, engine Runner, signals <-chan os.Signal) error {
+	err := engine.Launch()
 	if flow.OnlyStartStopped(err) {
 		return exitStatus(stderr, errInterrupted, stopEngine(f.ctx, engine, signals, 1))
 	}
@@ -789,9 +800,7 @@ func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, o
 		return errors.Join(err, engine.Shutdown(f.ctx))
 	}
 
-	err = f.continueOrStart(stdout, engine, item, project, file, startsOf(cfg, project, opts)...)
-
-	return exitStatus(stderr, err, f.stopListening(engine))
+	return nil
 }
 
 // takeover returns the options of the start that continues the run with this id, which a join waited for: it joins that run, cancels nothing and holds nothing back.

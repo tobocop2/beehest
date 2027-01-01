@@ -181,8 +181,6 @@ func slowStopOfAStoppedLaunch(t *testing.T, command []string, signals ...syscall
 		for _, sig := range signals {
 			signalSelf(t, sig)
 			<-ctx.Done()
-			// A signal that the process has not taken yet hides the next one of its kind.
-			time.Sleep(100 * time.Millisecond)
 		}
 	}
 
@@ -215,7 +213,7 @@ func TestStart_ASecondSignalDuringTheLaunchEndsTheStop(t *testing.T) { //nolint:
 		"two terminations":          {syscall.SIGTERM, syscall.SIGTERM},
 		"a hangup and an interrupt": {syscall.SIGHUP, syscall.SIGINT},
 	} {
-		for _, command := range [][]string{{"serve"}, {"run", "12"}} { //nolint:paralleltest // a signal reaches every running command
+		for _, command := range [][]string{{"serve"}, {"run", "12"}} {
 			t.Run(command[0]+" "+name, func(t *testing.T) {
 				rig, done := slowStopOfAStoppedLaunch(t, command, signals...)
 				t.Cleanup(func() { close(rig.runner.slow) })
@@ -233,7 +231,7 @@ func TestStart_TheSignalThatStoppedTheLaunchDoesNotEndTheStop(t *testing.T) { //
 		"two hangups":               {syscall.SIGHUP, syscall.SIGHUP},
 		"an interrupt and a hangup": {syscall.SIGINT, syscall.SIGHUP},
 	} {
-		for _, command := range [][]string{{"serve"}, {"run", "12"}} { //nolint:paralleltest // a signal reaches every running command
+		for _, command := range [][]string{{"serve"}, {"run", "12"}} {
 			t.Run(command[0]+" "+name, func(t *testing.T) {
 				rig, done := slowStopOfAStoppedLaunch(t, command, signals...)
 				t.Cleanup(func() { close(rig.runner.slow) })
