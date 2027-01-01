@@ -262,6 +262,7 @@ func TestReadHosts_AHostUnderItsFloorSaysWhatItsCleanupDoes(t *testing.T) {
 		"the cleanup ended":   {run: model.Cleanup{State: model.CleanupEnded, Started: started, Ended: ended, Exit: exit}, command: true, want: host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupEnded, Started: &started, Ended: &ended, Exit: &exit}},
 		"a recent run":        {run: model.Cleanup{State: model.CleanupStopped, Recent: true, Started: started}, command: true, want: host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupStopped, Recent: true, Started: &started}},
 		"the cleanup stopped": {run: model.Cleanup{State: model.CleanupStopped, Started: started}, command: true, want: host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupStopped, Started: &started}},
+		"a run after now":     {run: model.Cleanup{State: model.CleanupStopped, Ahead: true, Started: started}, command: true, want: host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupStopped, Started: &started, ClockBack: true}},
 	} {
 		load := reading(0.1, 0, tc.held...)
 		load.Disk, load.Cleanup = model.DiskReading{FreeBytes: 10 * gb, Readable: true}, tc.run

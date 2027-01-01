@@ -47,10 +47,10 @@ func TestSlurmBuild_TheHostWritesItsLostWarningsToTheLogOfTheRun(t *testing.T) {
 const vanishingSSH = `#!/bin/sh
 words=$(printf '%s ' "$@" | tr -d "'")
 case "$words" in
+*cat-file*) exit 4 ;;
 *"find -H"*) printf '/home/lane/job/tree/.git\0' ;;
 *refs/stash*|*"worktree list"*) ;;
 *for-each-ref*) [ -e "$0.listed" ] || { : >"$0.listed"; printf 'commit\t1111111111111111111111111111111111111111\t\t\trefs/heads/main\n'; } ;;
-*cat-file*) exit 4 ;;
 *--get-regexp*|*"test -e"*) exit 1 ;;
 *pwd*) echo /home/lane ;;
 esac

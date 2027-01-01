@@ -987,7 +987,7 @@ func fetchWord(src jobSource, head string, program bool) string {
 // A folder with no marker (a job that has not locked it yet, or an unknown folder), a link, or a folder that cannot be opened stays. The word never fails the job.
 // The arguments are the quoted work root and the clone prefix.
 const sweepWord = `( for bh_d in %s/%s*/; do bh_d=${bh_d%%/}; [ -d "$bh_d" ] && [ ! -L "$bh_d" ] && [ -f "$bh_d/` + model.JobMarker + `" ] || continue; ` +
-	`( flock -n 8 && rm -rf -- "$bh_d/tree" && rm -rf -- "$bh_d" ) 8<"$bh_d"; done; : )`
+	`( cd "$bh_d" && { flock -n 8 && rm -rf -- "$bh_d/tree" && rm -rf -- "$bh_d"; } 8<. ); done; : )`
 
 // deleteWords delete the folder of a job: first the clone in it, then the rest with the job marker. rm deletes the files of one folder in any order.
 // The marker and the lock tell the look at the end of another job that this job answers for the clone (see host.BankAfterJob), so the marker outlives the clone.

@@ -87,15 +87,16 @@ func outcomeOf(run model.Cleanup) string {
 
 // DiskLow says why a host under its disk floor stays closed. Command is false when the project sets no cleanup command.
 // Cleanup is the state of the command: running, waiting for the jobs of the host, ended or stopped. It is empty when the host has no record of a run.
-// Recent is false for a run that is so long ago that the next job starts another one.
+// Recent is false for a run that is so long ago that the next job starts another one. ClockBack is true for a run that is dated after the clock of the host.
 type DiskLow struct {
-	FloorGB int                `json:"floor_gb"`
-	Command bool               `json:"cleanup_command"`
-	Cleanup model.CleanupState `json:"cleanup,omitempty"`
-	Recent  bool               `json:"recent,omitempty"`
-	Started *time.Time         `json:"started,omitempty"`
-	Ended   *time.Time         `json:"ended,omitempty"`
-	Exit    *int               `json:"exit,omitempty"`
+	FloorGB   int                `json:"floor_gb"`
+	Command   bool               `json:"cleanup_command"`
+	Cleanup   model.CleanupState `json:"cleanup,omitempty"`
+	Recent    bool               `json:"recent,omitempty"`
+	Started   *time.Time         `json:"started,omitempty"`
+	Ended     *time.Time         `json:"ended,omitempty"`
+	Exit      *int               `json:"exit,omitempty"`
+	ClockBack bool               `json:"clock_went_back,omitempty"`
 }
 
 // diskLowOf is the floor of the host and the last run of its cleanup, and nil for a host that has its floor.
@@ -122,6 +123,8 @@ func (low *DiskLow) setRun(load model.HostLoad) {
 	}
 
 	low.Cleanup, low.Recent, low.Started, low.Ended = run.State, run.Recent, knownTime(run.Started), knownTime(run.Ended)
+	low.ClockBack = run.Ahead
+
 	if run.State == model.CleanupEnded {
 		low.Exit = &run.Exit
 	}
