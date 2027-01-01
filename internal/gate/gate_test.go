@@ -156,7 +156,7 @@ func TestRun_ALocalGateThatExitsNonZeroFailsWithItsOutput(t *testing.T) {
 func TestRun_TheReportKeepsTheTailOfALongOutput(t *testing.T) {
 	t.Parallel()
 
-	long := strings.Repeat("x", 40000) + "THE-END"
+	long := strings.Repeat(".", 40000) + "THE-END"
 	g := build(&fakeShell{output: long, code: 1}, &fakeTree{states: []gate.State{clean(headA)}}, &fakeRemote{})
 
 	got, err := g.Run(context.Background(), gate.Request{Project: project("local"), Dir: "/w"})
@@ -233,7 +233,7 @@ func TestRun_ARedGateKeepsItsResultAndItsReportSaysWhatChanged(t *testing.T) {
 func TestSettle_ALongReportKeepsTheNoteOfTheChangeAndSaysThatItIsCut(t *testing.T) {
 	t.Parallel()
 
-	got, err := gate.Settle("/w", gate.Result{Report: strings.Repeat("a", 16384)}, clean(headA), clean(headB))
+	got, err := gate.Settle("/w", gate.Result{Report: strings.Repeat(".", 16384)}, clean(headA), clean(headB))
 
 	require.NoError(t, err)
 	assert.Len(t, got.Report, 16384)
