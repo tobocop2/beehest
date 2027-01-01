@@ -68,7 +68,7 @@ func (Adapter) Profile() agent.Profile {
 		SkillLine:  func(name string) string { return "/" + pluginName + ":" + name },
 		TurnsFlag:  "--max-turns",
 		BudgetFlag: "--max-budget-usd",
-		Windows:    usageWindows(),
+		Windows:    usageWindows(), Answers: sessionAnswers,
 		Sandbox:    true,
 		MinVersion: minSandboxVersion,
 		Binds:      []string{".git", ".git/hooks", ".claude", ".claude/hooks", ".claude/settings.json", ".claude/settings.local.json"},

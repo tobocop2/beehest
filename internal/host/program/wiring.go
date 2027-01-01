@@ -40,7 +40,7 @@ type Wiring struct {
 	JobEnv []string
 	// Host builds the host that the build host of a project names.
 	Host func(project model.Project) (host.Host, error)
-	// Scoped says whether a command step runs in a systemd user scope, which stops the processes that the step leaves behind. Nil means that no step does.
+	// Scoped says whether a command step and a gate with no sandbox run in a systemd user scope, which stops the processes that the step leaves behind. Nil means that no step does.
 	Scoped func() bool
 }
 
@@ -53,7 +53,7 @@ func New(cfg config.Config, wiring Wiring) Programs {
 
 		Checkout: wiring.Checkout,
 		Clone:    cloneOf(cfg, wiring),
-		Local:    LocalRunner(wiring.Repository, gitexec.NewRepositories(wiring.Repos, wiring.Git)),
+		Local:    LocalRunner(wiring.Repository, gitexec.NewRepositories(wiring.Repos, wiring.Git), wiring.Scoped),
 
 		Exec: reaperOf(wiring.Scoped),
 
@@ -84,7 +84,7 @@ func cloneOf(cfg config.Config, wiring Wiring) func(ctx context.Context, h host.
 	}
 }
 
-// reaperOf returns the Exec function of the programs: a command step stops its leftovers when it runs in a systemd user scope.
+// reaperOf returns the runner of a program that stops its leftovers when it runs in a systemd user scope.
 func reaperOf(scoped func() bool) func(proc.ExecRunner) proc.Runner {
 	return func(spec proc.ExecRunner) proc.Runner {
 		spec.Reap = scoped != nil && scoped()
@@ -94,14 +94,15 @@ func reaperOf(scoped func() bool) func(proc.ExecRunner) proc.Runner {
 }
 
 // LocalRunner returns the runner of a program of a project with the environment of the process. A git call runs with the hooks of the repository off,
-// with the git of the project (see worktree.GitOf), and it is local (see gitexec).
-func LocalRunner(repository func(project string) bool, found gitexec.Repositories) func(project, binary, dir string, timeout time.Duration) proc.Runner {
+// with the git of the project (see worktree.GitOf), and it is local (see gitexec). Any other program stops its leftovers when scoped says that it
+// runs in a systemd user scope. A nil scoped means never.
+func LocalRunner(repository func(project string) bool, found gitexec.Repositories, scoped func() bool) func(project, binary, dir string, timeout time.Duration) proc.Runner {
 	return func(project, binary, dir string, timeout time.Duration) proc.Runner {
 		if gitexec.IsGit(binary) {
 			return worktree.GitOf(repository, project, found).Runner(dir, timeout)
 		}
 
-		return proc.ExecRunner{Binary: binary, Dir: dir, Timeout: timeout, Job: true}
+		return reaperOf(scoped)(proc.ExecRunner{Binary: binary, Dir: dir, Timeout: timeout, Job: true})
 	}
 }
 

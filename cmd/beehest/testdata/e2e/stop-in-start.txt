@@ -1,0 +1,40 @@
+# An interrupt while beehest serve opens its stores is a stop as any other, here on SQLite.
+isolate
+! exec bd version
+! exec gh version
+
+# A first engine makes the stores.
+exec sh -c 'exec beehestmain serve 2>first.err' &first&
+waitline first.err 'the engine runs'
+kill -INT first
+wait first
+
+# The interrupt arrives while the engine waits to open the inbox. The command ends with code 0 and prints nothing.
+inboxhold
+exec sh -c 'exec beehestmain serve 2>held.err' &held&
+inboxwait
+kill -INT held
+exec sleep 1
+inboxrelease
+wait held
+! grep . held.err
+! exists state/engine.info
+
+# A second engine starts at once.
+exec sh -c 'exec beehestmain serve 2>again.err' &again&
+waitline again.err 'the engine runs'
+kill -INT again
+wait again
+
+# A stopped start whose cleanup fails says so and ends with an error: the state folder takes no delete.
+[root] stop 'root deletes from a folder that takes no delete'
+inboxhold
+! exec sh -c 'exec beehestmain serve 2>failed.err' &failed&
+inboxwait
+chmod 500 state
+kill -INT failed
+exec sleep 1
+inboxrelease
+wait failed
+chmod 700 state
+grep 'remove engine.info: .*permission denied' failed.err

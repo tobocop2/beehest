@@ -17,8 +17,11 @@ type Spend struct {
 	Unknown    bool    `json:"cost_unknown,omitempty"`
 	Counted    bool    `json:"tokens_counted,omitempty"`
 	Unreadable bool    `json:"-"`
-	// Partial is true for a run that beehest stopped with no closing cost: Cost is then only a lower bound.
+	// Partial is true for a run with no report of its whole cost: one that beehest stopped after an earlier report, or one with no result line
+	// whose count of tokens is not whole or has no price. Cost is then only a lower bound.
 	Partial bool `json:"-"`
+	// Firm is, in a sum that is estimated, the dollars that are no estimate. Rough gives the rest.
+	Firm float64 `json:"-"`
 
 	Tokens
 }
@@ -36,7 +39,21 @@ func LowerCap(global, step float64) float64 {
 	return min(global, step)
 }
 
+// Rough is the dollars of the spend that are an estimate or a cost cap, and no reported cost.
+func (s Spend) Rough() float64 {
+	if !s.Estimated {
+		return 0
+	}
+
+	return s.Cost - s.Firm
+}
+
 // Plus is the sum of two spends: the dollars and the tokens add, and each mark is set when either side sets it.
 func (s Spend) Plus(other Spend) Spend {
-	return Spend{Cost: s.Cost + other.Cost, Tokens: s.Add(other.Tokens), Counted: s.Counted || other.Counted, Estimated: s.Estimated || other.Estimated, Unknown: s.Unknown || other.Unknown, Unreadable: s.Unreadable || other.Unreadable}
+	sum := Spend{Cost: s.Cost + other.Cost, Tokens: s.Add(other.Tokens), Counted: s.Counted || other.Counted, Estimated: s.Estimated || other.Estimated, Unknown: s.Unknown || other.Unknown, Unreadable: s.Unreadable || other.Unreadable}
+	if sum.Estimated {
+		sum.Firm = sum.Cost - s.Rough() - other.Rough()
+	}
+
+	return sum
 }

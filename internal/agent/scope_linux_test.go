@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
 
 // scopeUnit is the scope name that the tests give to a run.
@@ -28,11 +30,23 @@ const scopeUnit = "p2e-agent-scope"
 func installScope(t *testing.T, records string) {
 	t.Helper()
 
-	run := "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/run.log\"\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n"
+	run := "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/run.log\"\n" + proctest.StandingScopes(t, records) +
+		"while [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n"
 	ctl := "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/ctl.log\"\n"
 
 	require.NoError(t, exectest.Write(filepath.Join(records, "systemd-run"), run))
 	require.NoError(t, exectest.Write(filepath.Join(records, "systemctl"), ctl))
+}
+
+// standingScope makes the scope of a unit stand, as the systemd-run of installScope does, for an enforcer that starts its command without systemd-run.
+func standingScope(t *testing.T, records string) func(unit string) {
+	t.Helper()
+
+	text := proctest.StandingScopes(t, records)
+
+	return func(unit string) {
+		assert.NoError(t, exec.CommandContext(t.Context(), "sh", "-c", text, "sh", "--unit="+unit).Run()) //nolint:gosec // the text of the test helper
+	}
 }
 
 // callsOf returns the calls that a fake of installScope logged to the file name, or none when it never ran.
@@ -196,8 +210,9 @@ func TestRun_AServedRunNamesEachScopeThatDoesNotStop(t *testing.T) { //nolint:pa
 }
 
 func TestRun_AModelsServerWhoseScopeDoesNotStopKeepsTheStepFromStarting(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	f, _ := confined(t, "")
+	f, enforcer := confined(t, "")
 	installScope(t, f.records)
+	enforcer.onScope = standingScope(t, f.records)
 	f.spec.Scope, f.spec.Model = scopeUnit, "p/m"
 	withServer(t, f, map[string]string{"models": "p/m http://127.0.0.1:9999/v1\n"})
 	require.NoError(t, exectest.Write(filepath.Join(f.records, "systemctl"), "#!/bin/sh\necho 'Access denied' >&2\nexit 1\n"))
@@ -280,6 +295,7 @@ func TestRun_AServerThatLosesItsPortHasItsScopeStoppedBeforeTheNextServer(t *tes
 func TestRun_AReplacedServerWhoseScopeDoesNotStopIsNotReportedAsReplaced(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f, enforcer := confined(t, "")
 	installScope(t, f.records)
+	enforcer.onScope = standingScope(t, f.records)
 	f.spec.Scope = scopeUnit
 	withServer(t, f, nil)
 	require.NoError(t, exectest.Write(filepath.Join(f.records, "systemctl"), "#!/bin/sh\necho 'Access denied' >&2\nexit 1\n"))

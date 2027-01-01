@@ -179,10 +179,25 @@ func (p Programs) Shell(ctx context.Context, project, dir, command string, limit
 	result := p.Local(project, "sh", dir, limit).Run(proc.WithKeptEnd(ctx, model.ReportLimit), []string{"-c", command})
 
 	if result.TimedOut {
-		return result.Stdout + result.Stderr, model.ExitTimedOut
+		return shellOutput(result), model.ExitTimedOut
 	}
 
-	return result.Stdout + result.Stderr, result.ExitCode
+	return shellOutput(result), result.ExitCode
+}
+
+// shellOutput is what a shell command printed, and then the setup failure of its run, such as a systemd user scope that did not start or did not stop.
+// Each line of the failure is a comment line, so that a caller that parses the output skips it, as the read of a pin file does.
+func shellOutput(result model.CommandResult) string {
+	text := result.Stdout + result.Stderr
+	if result.SetupErr == nil {
+		return text
+	}
+
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+
+	return text + "# beehest: " + strings.ReplaceAll(result.SetupErr.Error(), "\n", "\n# ") + "\n"
 }
 
 // Resolve gives the declared cluster for the choice of a run. Without a Declared function the choice stands as it is.

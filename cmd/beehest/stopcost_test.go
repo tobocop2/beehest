@@ -67,13 +67,13 @@ func TestAgents_ACostFromBeforeTheStopOfAnOlderCLIIsPartial(t *testing.T) {
 	assert.True(t, result.Partial)
 }
 
-func TestAgents_AStoppedRunWithNoCostIsNotPartial(t *testing.T) {
+func TestAgents_AStoppedRunWithNoCostAndNoTranscriptIsPartial(t *testing.T) {
 	t.Parallel()
 
 	result := stoppedCost(t, "2.1.285", "")
 
 	assert.Zero(t, result.Cost)
-	assert.False(t, result.Partial)
+	assert.True(t, result.Partial)
 }
 
 func TestStopMarks(t *testing.T) {

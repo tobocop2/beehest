@@ -2,6 +2,7 @@ package program
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -61,4 +62,35 @@ func TestShell_StartsNothingWhenTheDiskIsUnderTheFloor(t *testing.T) {
 	require.Equal(t, 1, code)
 	assert.Equal(t, errFake.Error()+"\n", out)
 	assert.NoFileExists(t, ran, "the command did not start")
+}
+
+// fixedResult is a runner that runs nothing and gives the result it holds.
+type fixedResult model.CommandResult
+
+func (r fixedResult) Run(context.Context, []string) model.CommandResult {
+	return model.CommandResult(r)
+}
+
+func TestShell_ASetupFailureIsInTheOutputAndKeepsTheExitCode(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		result model.CommandResult
+		out    string
+		code   int
+	}{
+		"after output with no newline": {model.CommandResult{Stdout: "ran", SetupErr: errFake}, "ran\n# beehest: " + errFake.Error() + "\n", 0},
+		"after a full line":            {model.CommandResult{Stdout: "ran\n", ExitCode: 3, SetupErr: errFake}, "ran\n# beehest: " + errFake.Error() + "\n", 3},
+		"with no output":               {model.CommandResult{ExitCode: proc.ExitCapFailed, SetupErr: errFake}, "# beehest: " + errFake.Error() + "\n", proc.ExitCapFailed},
+		"after a timeout":              {model.CommandResult{Stdout: "half\n", TimedOut: true, SetupErr: errFake}, "half\n# beehest: " + errFake.Error() + "\n", model.ExitTimedOut},
+		"with a failure of two lines":  {model.CommandResult{SetupErr: errors.Join(errFake, errFake)}, "# beehest: " + errFake.Error() + "\n# " + errFake.Error() + "\n", 0},
+		"none":                         {model.CommandResult{Stdout: "ran", ExitCode: 1}, "ran", 1},
+	} {
+		runs := Programs{Local: func(string, string, string, time.Duration) proc.Runner { return fixedResult(tc.result) }}
+
+		out, code := runs.Shell(t.Context(), "p", "/tree", "true", time.Minute)
+
+		assert.Equal(t, tc.out, out, name)
+		assert.Equal(t, tc.code, code, name)
+	}
 }

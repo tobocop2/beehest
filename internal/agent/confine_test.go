@@ -50,6 +50,9 @@ func (openCodeLike) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.
 
 // startingEnforcer starts the command of the runner as it is, in its own process group, and keeps what the runner asked of it. It confines nothing.
 type startingEnforcer struct {
+	// onScope gets the scope name of each start. Nil means that no test needs it.
+	onScope func(unit string)
+
 	plan sandbox.Plan
 	port int
 	cmd  sandbox.Command
@@ -75,6 +78,10 @@ func (*startingEnforcer) Run(context.Context, sandbox.Plan, int, sandbox.Command
 func (e *startingEnforcer) Start(ctx context.Context, plan sandbox.Plan, port int, cmd sandbox.Command) (*exec.Cmd, error) {
 	e.plan, e.port, e.cmd = plan, port, cmd
 	e.calls, e.plans, e.ports = append(e.calls, cmd), append(e.plans, plan), append(e.ports, port)
+
+	if e.onScope != nil {
+		e.onScope(cmd.Scope)
+	}
 
 	var configHome string
 

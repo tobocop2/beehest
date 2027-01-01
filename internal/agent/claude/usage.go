@@ -239,7 +239,7 @@ func ask(ctx context.Context, binary string, env []string, timeout time.Duration
 		return model.Unknown("cannot start claude: " + err.Error())
 	}
 
-	reading, found, waitErr := run.exchange()
+	reading, found, waitErr := run.exchange(ctx)
 	if found {
 		return reading
 	}
@@ -248,13 +248,13 @@ func ask(ctx context.Context, binary string, env []string, timeout time.Duration
 }
 
 // exchange sends the request, reads the answer and waits for the CLI. It returns the reading, whether the CLI answered, and the error of the wait.
-func (s started) exchange() (model.Reading, bool, error) {
+func (s started) exchange(ctx context.Context) (model.Reading, bool, error) {
 	// A CLI that quit without reading the request breaks this write. Its exit code says why, so the error is not the answer.
 	_, _ = io.WriteString(s.stdin, usageRequest()) //nolint:errcheck // see above
 
 	reading, found := converse(s.stdout)
 
-	return reading, found, reap(s.child, !found)
+	return reading, found, reap(ctx, s.child, !found)
 }
 
 // unanswered returns the reason a CLI gave no answer.
@@ -275,9 +275,10 @@ func unanswered(ctx context.Context, waitErr error, stderr string, timeout time.
 	return model.Unknown(noAnswer)
 }
 
-// reap ends the read: it kills the group of the CLI and waits for it. A child that holds no pipe must not outlive the read.
+// reap ends the read: it kills the group of the CLI and waits for it. A child that holds no pipe must not outlive the read. What the kill leaves goes to the
+// function of proc.WithLeft in ctx.
 // With grace, a CLI that closed its output gets a moment to exit on its own first, so that its exit code is its own.
-func reap(cmd *exec.Cmd, grace bool) error {
+func reap(ctx context.Context, cmd *exec.Cmd, grace bool) error {
 	done := make(chan error, 1)
 
 	go func() { done <- cmd.Wait() }()
@@ -285,14 +286,14 @@ func reap(cmd *exec.Cmd, grace bool) error {
 	if grace {
 		select {
 		case err := <-done:
-			_ = proc.KillGroup(cmd) //nolint:errcheck // ESRCH means nothing was left to kill
+			_ = proc.KillGroupNoted(ctx, cmd) //nolint:errcheck // ESRCH means nothing was left to kill
 
 			return err
 		case <-time.After(exitGrace):
 		}
 	}
 
-	_ = proc.KillGroup(cmd) //nolint:errcheck // ESRCH means nothing was left to kill
+	_ = proc.KillGroupNoted(ctx, cmd) //nolint:errcheck // ESRCH means nothing was left to kill
 
 	return <-done
 }

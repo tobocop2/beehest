@@ -139,18 +139,23 @@ type freeRunCost struct {
 }
 
 // brokenPromise returns the run when it was on the free fallback of its call and its CLI reported dollars, and nil otherwise.
-// An estimate that beehest made is no report. The dollars that a CLI wrote after a stop are one, although the caps count them as an estimate.
 func (in PhaseInput) brokenPromise(result agent.Result) *freeRunCost {
-	dollars := result.ReportedAfterStop
-	if !result.Estimated {
-		dollars = result.Cost
-	}
-
+	dollars := reportedDollars(result)
 	if !in.OnFallback || !(dollars > 0) {
 		return nil
 	}
 
 	return &freeRunCost{Login: in.Login, Model: in.Model, Dollars: dollars}
+}
+
+// reportedDollars is the dollars that the CLI itself wrote for the run, or 0. An estimate that beehest made is no report. The dollars that a CLI wrote
+// after a stop are one, although the caps count them as an estimate.
+func reportedDollars(result agent.Result) float64 {
+	if result.Estimated {
+		return result.ReportedAfterStop
+	}
+
+	return result.Cost
 }
 
 // PhaseOutput records how the agent of a phase ended. Session, Transcript, Text, Skills and Violations describe the session that ended.
@@ -232,6 +237,8 @@ func (e *Engine) slottedPhase(ctx dbos.Context, slot *agentSlot, in PhaseInput) 
 	if err != nil {
 		return PhaseOutput{}, err
 	}
+
+	e.priceLost(ctx, in)
 
 	if check, err := e.lookAtCaps(ctx, in); err != nil || check.Stop != nil {
 		return PhaseOutput{CapStop: check.Stop}, err
@@ -365,7 +372,7 @@ func (e *Engine) prepareAgent(ctx context.Context, in PhaseInput) (string, strin
 func (e *Engine) finishAgent(ctx context.Context, in PhaseInput, execution string, lost *LostRun, result agent.Result, runErr error) (PhaseOutput, error) {
 	out, err := e.judgePhase(ctx, in, result, runErr)
 	out.ResumeOf, out.Execution = lost.session(), execution
-	out = e.settleSpend(in, out)
+	out = e.settleSpend(in, out, reportedDollars(result))
 	e.endSpend(ctx, execution, in, out)
 
 	return out, err
