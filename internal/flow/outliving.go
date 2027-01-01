@@ -10,7 +10,7 @@ import (
 )
 
 // errLeft is the error of a stop that did not wait for all work of its engine.
-var errLeft = errors.New("the stop left work that had not ended, and no other engine starts on this state folder before that work or this process ends")
+var errLeft = errors.New("the stop left work that had not ended, and no other engine starts on this state folder or its database before that work or this process ends")
 
 // outliving holds the calls that can go on after the end of their run, because the run returns at the stop limit. Such a call still writes into the state folder.
 type outliving struct {

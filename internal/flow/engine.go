@@ -332,6 +332,8 @@ type Engine struct {
 	progress *progress
 	// openAtLaunch holds the ids of the item runs that were open at the last Launch. A run in it that ended since was resumed by this engine.
 	openAtLaunch map[string]bool
+	// reasonSaid is true after a launch returned why this engine lost its database.
+	reasonSaid atomic.Bool
 	// starts orders the start of a run against the shutdown: a start holds it for reading, and the shutdown takes it to set stopped.
 	starts  sync.RWMutex
 	stopped bool
