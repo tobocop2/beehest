@@ -1,5 +1,7 @@
 # doctor makes the checks of the writer token that a run makes, prints no token, and leaves the state folder as it is, also beside a running engine.
 isolate
+# The script has one project, with a writer. The runners and the project of the shared setup need programs that it does not have.
+rm config/runners.star config/projects/shop.star
 env HOME=$WORK/home
 env TMPDIR=$WORK/tmp
 mkdir tmp

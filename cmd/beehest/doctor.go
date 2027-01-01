@@ -78,7 +78,8 @@ func doctorWriters(ctx context.Context, cfg config.Config, env map[string]string
 		defer func() { err = errors.Join(err, os.RemoveAll(folder)) }()
 	}
 
-	table := newAdapters(proc.NewExecRunner("bd", ""), func() (string, error) { return config.StateDir(env) }, env)
+	// The start of the writers asks for no state folder, so the table gets none.
+	table := newAdapters(proc.NewExecRunner("bd", ""), nil, env)
 	table.writers.owner.quiet = []string{quietGh}
 
 	return table.startWriters(ctx, cfg, flow.Options{StateDir: folder, Env: env})
