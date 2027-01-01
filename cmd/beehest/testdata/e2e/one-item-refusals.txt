@@ -33,7 +33,7 @@ exec beehestreal check workflow one-item/workflow.star
 exec beehestreal item add local 1 --title 'Add a greeting' --body-file body.txt
 cp empty mode
 ! exec beehestreal run 1 local --workflow one-item/workflow.star
-stderr 'item 1 has no change against main to review'
+stderr 'item 1 has no commit to review beyond main'
 ! grep '^pr create' gh.log
 
 # The check must not take a head that git cannot read for a clean one.

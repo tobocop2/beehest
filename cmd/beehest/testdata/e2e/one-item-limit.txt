@@ -46,7 +46,7 @@ grep -count=1 '^pr create --draft' gh.log
 ! grep '^pr ready' gh.log
 
 # The message tells how to start the item again. The new run starts with the commits of the branch and adds none, and it reviews them in the same pull request.
-! exec beehestreal resume 1
+exec beehestreal resume 1
 exec beehestreal cancel 1
 rm mode
 exec beehestreal run 1 local --workflow one-item/workflow.star

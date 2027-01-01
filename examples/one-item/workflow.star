@@ -25,10 +25,11 @@ def secrets(check):
     for pattern in SECRETS:
         patterns += ["-e", pattern]
     found = command(name = "secrets", run = ["git", "grep", "-I", "-l", "-E"] + patterns + [check.head], at = "")
-    if found.rc == 1:
-        return ""
-    if found.rc != 0:
+    # git grep ends with code 1 when no file matches, and with a higher code when it cannot read.
+    if found.rc > 1:
         fail("REFUSE: git grep could not read the head %s: %s" % (check.head, found.stderr.strip()))
+    if found.stdout == "":
+        return ""
     return "These files hold a key. Remove each key. The history of the branch can still hold it, so the owner must also revoke it:\n" + found.stdout
 
 def main(item):
@@ -49,10 +50,10 @@ def main(item):
     # The sweep goes on in the session of the implement step: it reads its own diff and repairs what it finds, before anybody else reads it.
     sweep = agent(name = "sweep", prompt = "prompts/sweep.md", model = implement_model, resume = implement.session, inputs = {"item": item, "base": base})
     capped(sweep, "sweep", item)
-    # A run that starts on the commits of an earlier run can add none, so the question is what the branch changes, not what this run committed.
-    change = command(name = "change", run = ["git", "diff", "--quiet", "origin/%s...%s" % (base, sweep.head_sha)], at = "")
-    if change.rc != 1:
-        fail("REFUSE: the branch of item %s has no change against %s to review (git diff ended with code %d). %s" % (item.id, base, change.rc, restart_steps(item)))
+    # A run that starts on the commits of an earlier run can add none, so the question is what the branch holds, not what this run committed.
+    ahead = command(name = "ahead", run = ["git", "rev-list", "--count", "origin/%s..%s" % (base, sweep.head_sha)], at = "")
+    if ahead.rc != 0 or ahead.stdout.strip() == "0":
+        fail("REFUSE: the branch of item %s has no commit to review beyond %s (git rev-list ended with code %d). %s" % (item.id, base, ahead.rc, restart_steps(item)))
 
     push(name = "push", branch = item.id, head = sweep.head_sha, expect = "")
     draft = pr_open(name = "draft", title = item.title, body = item.body, base = base)
