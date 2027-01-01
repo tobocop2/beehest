@@ -282,7 +282,7 @@ When `host.disk_wait_minutes` is above zero, a job under the floor reads the dis
 
 ##### Free inodes
 
-A file system can have free space and no free inode, and then no new file can be made there. The read of the disk runs `df -P -i` after `df -P -k` in the same call, and a file system with no free inode counts as under the floor. The refusal says to delete files, because a lower floor changes nothing. A file system that reports no inodes, as btrfs does, sets no limit. A `df` with no inode table, as on macOS, sets none either.
+A file system can have free space and no free inode, and then no new file can be made there. The read of the disk runs `df -P -i` after `df -P -k` in the same call, and a file system with no free inode counts as under the floor. The refusal says to delete files, because a lower floor changes nothing. A file system that reports no inodes, as btrfs does, sets no limit. beehest reads the inode table of GNU and busybox `df`, so a host with another `df`, as on macOS, has no inode check.
 
 ##### The temporary folder
 

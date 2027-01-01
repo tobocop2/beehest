@@ -16,7 +16,7 @@ import (
 type FreeSpace func(ctx context.Context, folder string) (uint64, error)
 
 // DfFree returns the FreeSpace that runs `df -P -k <folder>` with the runner of df and reads the answer with ParseFreeBytes. It then runs
-// `df -P -i <folder>`: a file system with no free inode is an ErrDiskLow. A df with no inode table sets no limit.
+// `df -P -i <folder>`: a file system with no free inode is an ErrDiskLow. Only the inode table of GNU and busybox is read.
 func DfFree(df proc.Runner) FreeSpace {
 	return func(ctx context.Context, folder string) (uint64, error) {
 		result := df.Run(ctx, []string{"-P", "-k", folder})
