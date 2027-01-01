@@ -64,6 +64,31 @@ func TestE2EWaits_AScriptThatStartsLateGivesUpBeforeTestscriptStopsIt(t *testing
 	assert.Equal(t, start.Add(80*time.Second), e2eScriptEnd(start, start, deadline))
 }
 
+func TestE2EWaits_TheSetupCountsALateStartFromTheStartOfTheRun(t *testing.T) {
+	t.Parallel()
+
+	deadline, limited := t.Deadline()
+	if !limited {
+		return
+	}
+
+	// The run started twice as long ago as the time that is left, so the share of the whole run ends a wait before the share of the script does.
+	start := time.Now().Add(-2 * time.Until(deadline))
+	params := waitProbe(t, func(ts *testscript.TestScript) {
+		left := time.Until(deadline)
+		want := time.Until(e2eScriptEnd(start, time.Now(), deadline))
+		bound := e2eWaitingFor(ts, "a fact", nil).bound
+
+		// The share of the script alone is four fifths of the time that is left. The share of the run is five eighths.
+		if (bound-want).Abs() > left/20 || bound >= left*7/10 {
+			ts.Fatalf("a wait lasts %s of %s, and it must last %s", bound, left, want)
+		}
+	})
+	params.Setup = e2eSetupSince(start)
+
+	testscript.Run(t, params)
+}
+
 func TestE2EWaits_AScriptWithoutTheDeadlineOfATestWaitsForTheGuardTime(t *testing.T) {
 	t.Parallel()
 
