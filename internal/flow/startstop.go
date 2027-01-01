@@ -33,14 +33,7 @@ func CutStopped(err error) (stopped bool, rest error) {
 	case *stoppedStep:
 		return true, nil
 	case interface{ Unwrap() []error }:
-		var kept []error
-
-		for _, part := range one.Unwrap() {
-			cut, left := CutStopped(part)
-			kept, stopped = append(kept, left), stopped || cut
-		}
-
-		rest = errors.Join(kept...)
+		stopped, rest = cutEach(one.Unwrap())
 	default:
 		stopped, rest = CutStopped(errors.Unwrap(err))
 	}
@@ -50,6 +43,18 @@ func CutStopped(err error) (stopped bool, rest error) {
 	}
 
 	return true, rest
+}
+
+// cutEach reports whether one of the errors holds the failure of a stopped step, and joins what CutStopped leaves of each.
+func cutEach(parts []error) (stopped bool, rest error) {
+	kept := make([]error, 0, len(parts))
+
+	for _, part := range parts {
+		cut, left := CutStopped(part)
+		kept, stopped = append(kept, left), stopped || cut
+	}
+
+	return stopped, errors.Join(kept...)
 }
 
 // OnlyStartStopped reports whether each error in err is the failure of a stopped step. An error of the cleanup beside one gives false.
