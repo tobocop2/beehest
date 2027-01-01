@@ -22,7 +22,7 @@ The lock ends when no run is active and when `beehest serve` ends, however it en
 
 ## Stop and restart
 
-SIGINT, SIGHUP and SIGTERM stop the engine once and exit with code 0. The open runs stay open, and the next engine resumes them. A second SIGINT or SIGTERM during the stop exits at once with code 130. If the Postgres database does not answer, the stop takes up to about 20 seconds and says that the open runs stay open. A SIGINT or SIGHUP that was ignored when `beehest` started, as under `nohup`, stops nothing.
+SIGINT, SIGHUP and SIGTERM stop the engine once and exit with code 0. The open runs stay open, and the next engine resumes them. A second SIGINT or SIGTERM during the stop exits at once with code 130. If the Postgres database does not answer, the stop takes up to about 20 seconds and says that the open runs stay open. A SIGINT or SIGHUP that was ignored when `beehest` started, as under `nohup`, stops nothing. A closed terminal or ssh session sends SIGHUP and so stops serve: use `nohup` or a service to keep it running.
 
 If another engine holds the state folder, `beehest serve` exits with code 1 and says: "another beehest engine owns this state folder". On Postgres, one engine also owns the database. If another engine holds the database, even from another state folder, `beehest serve` exits with code 1 and says: "another engine holds this database". If the launch fails, it also exits with code 1.
 
