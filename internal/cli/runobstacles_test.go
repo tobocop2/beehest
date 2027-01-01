@@ -63,7 +63,7 @@ func TestResume_UnderAServeSaysThatTheServeContinuesTheRun(t *testing.T) {
 	code, stdout, stderr := rig.execute(t.Context(), "resume", "12")
 
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, "The run of item 12 is queued and beehest serve continues it. Run beehest run 12 p to wait for its result.\n", stdout)
+	assert.Equal(t, "The run of item 12 is queued and beehest serve continues it. Run beehest status to see its result.\n", stdout)
 }
 
 func TestResume_SaysThatTheRunIsQueuedAndNamesTheNextCommand(t *testing.T) {

@@ -176,7 +176,7 @@ A job on a build host runs each command in the same way and writes the line `bee
 
 The report of a red gate list holds the output of each failed step, under its name and its exit code, wherever the step stands in the log. This holds for a gate on this machine and for a gate on a build host. The failed steps share the limit of the report, and a short output leaves its room to the longer ones. When the limit cuts an output, its first line says so. The report of a job also names the steps that gave no result, and it gives the end of the log when a failed step has no output. A gate with one command on this machine, and a log whose step lines name no failed step, give the end of the output.
 
-The record of a green gate holds what each step printed, and its report holds the same outputs under the names of the steps, on this machine and on a build host. A host that cannot give the log leaves both empty, and the gate stays green.
+The record of a green gate holds what each step printed, and its report holds the same outputs under the names of the steps, on this machine and on a build host. On a build host, both come from the end of the job log, so an early step can have no output. A host that cannot give the log leaves both empty, and the gate stays green.
 
 The step commands also write to the log, so a step line is a reading and not proof.
 

@@ -232,7 +232,7 @@ func (m *manyResume) resumeAll(out io.Writer, client Steering, runs []flow.Faile
 // eachQueuedLine is queuedLine for the runs that resume --failed reopened.
 func eachQueuedLine(client Steering) string {
 	if client.ServeContinues() {
-		return "Each resumed run is queued and beehest serve continues it. Run beehest run <item> <project> to wait for the result of one."
+		return "Each resumed run is queued and beehest serve continues it. Run beehest status to see the results."
 	}
 
 	return "Each resumed run is queued. Run beehest run <item> <project> for each one to continue it."
