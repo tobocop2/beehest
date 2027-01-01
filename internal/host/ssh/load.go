@@ -95,7 +95,7 @@ pwd -P >/dev/null || die login "exit $?"
 case $1 in '') set -- . ;; *) set -- "./${1#\~/}" ;; esac ;;
 esac
 test -d "$1" && cd "$1" || die root "$1 is not a folder"
-d=./` + stateFolder
+d=./` + stateFolder + `
 canceled() {
 if test -e "$d/$1` + canceledSuffix + `"; then echo ` + canceledWord + `; fi
 }
