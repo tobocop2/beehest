@@ -46,7 +46,7 @@ func TestEndCall_AWriteThatReachesTheLimitFailsAndTheRowKeepsItsBound(t *testing
 			t.Fatal("the write did not end at its limit")
 		}
 
-		bound, cost := Sum{Dollars: 5, Estimated: true}, Sum{Dollars: 2}
+		bound, cost := Sum{Dollars: 5, Rough: 5}, Sum{Dollars: 2}
 		assertTreeSum(t, held, bound)
 
 		release()

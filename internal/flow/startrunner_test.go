@@ -37,7 +37,7 @@ func TestStartRunner_APastThatCannotBeReadStopsTheCallAndIsReadAgain(t *testing.
 	s := &script{e: engine, ctx: whole}
 
 	engine.ctx = &failingRead{Context: whole, at: 1}
-	_, chosen, err := s.nextStart(agentArgs{}, PhaseInput{})
+	_, chosen, err := s.nextStart("", agentArgs{}, PhaseInput{})
 	require.ErrorContains(t, err, "the store failed")
 	assert.False(t, chosen)
 

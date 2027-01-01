@@ -41,7 +41,7 @@ func TestSpendRows_APanicOfTheDatabaseLeavesNoMarkAndNoLock(t *testing.T) {
 
 	capped := aCall("c1", "t", "12", "agent:fix#1", epoch)
 	capped.Bound = sql.NullFloat64{Float64: 5, Valid: true}
-	bound := Sum{Dollars: 5, Estimated: true}
+	bound := Sum{Dollars: 5, Rough: 5}
 
 	t.Run("in_the_write_of_a_start", func(t *testing.T) {
 		t.Parallel()
@@ -115,5 +115,5 @@ func TestRelease_TheSumsCountTheRowOfTheExecutionAsItIs(t *testing.T) {
 	held.Release("c1")
 	held.Release("c1")
 
-	assertTreeSum(t, held, Sum{Dollars: 5, Estimated: true})
+	assertTreeSum(t, held, Sum{Dollars: 5, Rough: 5})
 }

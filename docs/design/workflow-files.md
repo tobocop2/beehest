@@ -78,7 +78,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `recv` | Safe. | The deadline and the take of the message are recorded steps. A stop during the wait records no take, so the message stays on the inbox and the resumed run takes it. |
 | `stream` | Safe. | The deadline and the read are recorded steps. A resume returns the recorded entries and the cursor, and a crash inside the read runs it again from the same cursor. |
 | `wait` | Safe. | The deadline and the take of the answer are recorded steps. A resume waits only the time left, and a stop during the wait loses no answer. |
-| `sleep` | Safe. It rests on the library. | The wake time is the record of a DBOS sleep. A test stops the engine in the middle of a sleep, and the resumed run sleeps only the time left. |
+| `sleep` | Safe. | The wake time is a record of the run. A test stops the engine in the middle of a sleep, and the resumed run sleeps only the time left. |
 | `write` with `read_back` | Safe. | The read-back runs first and finds a write that is done. |
 | `write` with no `read_back` | Parks. The run records the step `<name>/begin` before the program. A resume that finds the begin record and no record of the step asks the owner for `rerun`, `done` or `stop`. | Neither beehest nor the forge can tell if the outside system dropped the repeat. `rerun` runs the program with the same key. `done` returns `skipped` true and rc 0, and runs nothing. `stop` fails the run. A write that failed and then resumed does not park: the rewind cuts the begin record. |
 | `write` undo | The undo is a recorded step named `undo:<write step>`. A crash during the undos runs the one that has no record again with the same key. | The undo must be safe when nothing happened (see `undo`). A repeat after the effect depends on the program. |
@@ -126,8 +126,8 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `pr_merge
 `sleep(duration, name="")` pauses the run for the duration and returns a struct with one field, `slept`: the seconds that this execution slept.
 
 - `duration` is required text, such as `"90s"` or `"10m"`. It must be above zero. `beehest check workflow` and the run both refuse zero, a negative value, text that is no duration, and a missing duration.
-- The sleep is the durable sleep of the workflow library. The library records the wake time. A run that stops during the sleep and continues later sleeps only the time left, and a wake time in the past ends the sleep at once.
-- The call records the steps `sleep:<name>#<n>/start` (a marker with no value) and `sleep:<name>#<n>`, with the library record `DBOS.sleep` between them. The marker tells the call from the other sleeps of the engine. `beehest status` shows `sleeps until <time>` for a run that is in the sleep.
+- The sleep is the durable sleep of the engine. The engine records the wake time and waits for it in parts, each at most one poll long, so a sleep of the machine does not make the wait late by more than a part. A clock that is set forward ends the sleep early, because the engine cannot tell it from a sleep of the machine. A run that stops during the sleep and continues later sleeps only the time left, and a wake time in the past ends the sleep at once.
+- The call records the steps `sleep:<name>#<n>/start` (a marker with no value) and `sleep:<name>#<n>`, with the record of the wake time, `DBOS.sleep`, between them. The marker tells the call from the other sleeps of the engine. `beehest status` shows `sleeps until <time>` for a run that is in the sleep.
 - A cancel of the run ends the sleep, as it ends a wait.
 - A dry run sleeps no time. The call records its marker step `sleep:<name>#<n>/start` and returns `slept` 0, and the record `DBOS.sleep` does not appear. A dry run ends `wait` and `recv` at once in the same way (see `beehest check workflow`).
 - `sleep` records `slept` once, so a replay returns the first value. After a stop in the middle of the sleep, `slept` is the time that the second execution slept.
@@ -348,7 +348,7 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 
 `remote_branch(id, name)` reads the branch of the item on the remote and returns `branch`, `found`, `sha`, `held` and `unread`.
 
-- `held` is true when the next run of the item starts with the commit `sha`: when the clone of the item has the branch of the item, that branch has the commit, and else the base has it. A round item starts from its base alone.
+- `held` is true when the next run of the item starts with the commit `sha`: when the clone of the item has the branch of the item, that branch has the commit, and else the base has it. For the item of the run, the base is the base of the run. For another item, it is the base of the last run of that item, and the base branch of the project when it has no run. A `spawn` can then give it another base. A round item starts from its base alone.
 - The call reads the branches of the remote once. The call makes the push repository of the project if it is missing, and only when the branch is there does it also make a missing clone of the project and fetch the base into that clone. It makes no clone of an item. When the branch is there and the free space is under `host.disk_floor_gb`, it makes no clone of the project, fetches nothing and gives `unread`.
 - A remote that cannot be read gives `unread` true and `found` false. The run log says why, and the run goes on.
 - The read is a recorded step. A run that passed this place with an earlier version of the engine keeps no read: it gets `found` false and records nothing. A project with no repository refuses the call. In a dry run, a branch that is found has `held` true.
@@ -551,7 +551,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A review has `author`, `bot`, `foreign`, `state`, `commit`, `text` and `submitted_at`. A review with no text has an empty `text`.
 - `state` is `"unresolved"` (the default), `"resolved"` or `"all"`. `authors` is a list of logins. The call compares a login without letter case and without a trailing `[bot]`, so one name works for threads and for reviews.
 - A thread stays when its `state` matches and its first comment passes the author rule. With `authors` empty, every author passes. With `authors` set, only a listed login passes. With `bots` false, a bot login is dropped unless `authors` lists it. `bots` is true by default, because the merge counts the threads of a bot.
-- `omitted` is the number of threads that the filter dropped. `unresolved` is the number of unresolved threads of the whole pull request. It is the number that the merge counts.
+- `omitted` is the number of threads that the filter dropped. `unresolved` is the number of unresolved threads of the whole pull request, without the threads that [`merge_holders`](trust.md#whose-reviews-hold-a-merge) sets aside. It is the number that the merge counts.
 - `bot` is true when the forge types the author as a bot, or when the login ends in `[bot]`. Forgejo has no bot type, so only the suffix counts there.
 - When the run may not hold foreign text, `text` is empty on each foreign comment and each foreign review (see [trust](trust.md)). Forgejo prints no association, so on such a run a comment and a review from Forgejo have no text, except a review with which the owner approved and the rows of an account in `trusted_authors`.
 - A pull request with more than 100 threads is refused, never cut. A forge that fails the read fails the step. An item with no pull request gives `found` false and empty lists.
@@ -576,7 +576,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - `checks` lists every check. A check is a struct with `name`, `workflow`, `state`, `conclusion`, `link` and `engine`. `state` is `pass`, `fail`, `pending`, `skipping` or `cancel`, the same words on every forge. `conclusion` is the raw text of the forge, such as `SUCCESS` or `failure`.
 - `engine` is true for a status that the engine posts itself, `beehest/gate` and `beehest/review`. The engine posts `beehest/gate` as pending while its own gate runs, so a workflow that waited for it inside the gate would wait for itself. A listed check with `engine` true is not counted in `total`, `passed`, `failed`, `pending` or `skipped`, and it has no effect on `state`. Test `engine` to tell the engine statuses from the CI.
 - A row is a status of the engine only when the row itself is a bare commit status that the account of the writer role of the project posted. The decision is made for each row, not for each name. A check run names a workflow or a link, and the statuses of the engine name neither, so a check run is never the engine's own, whatever its name. The call reads the newest status of each engine name on the head, and a bare row is the engine's own when that status has the writer account as its creator. A row with an engine name from any other account, or a check run with that name, counts like any check, and a failing one makes `state` a failure, even when the writer also posted a status with that name. Where the project has no writer role, or the forge cannot read statuses or its own login, the call has no poster and the name alone decides. The row is then matched by name only, and a check that another account names `beehest/gate` is hidden from the count.
-- A canceled run of another event than the pull request is listed in `checks` and is not counted when a `pull_request` run of the same check passed, or when the forge does not require it and the head has a run of the pull request. A `pull_request_target` run starts neither case. A failed or running check of any event counts. A name in `require` is always required. [The merge](merge.md#checks) applies the same rule.
+- A canceled run of another event than the pull request is listed in `checks` and is not counted when a `pull_request` run of the same check passed, or when the forge does not require it and the head has a run of the pull request. A `pull_request_target` run starts neither case. A run that this rule would leave out is counted all the same when its job reached its time limit: its state is `fail`, although GitHub reports it as canceled. The same holds when its annotations cannot be read. A failed or running check of any event counts. A name in `require` is always required. [The merge](merge.md#checks) applies the same rule.
 - An engine row never satisfies `require`. A name that only an engine row has is in `missing`.
 - `state` of the result is `pending` when `moved` is true, else `failure` when `failed` is above 0, else `pending` when `pending` is above 0, `missing` is not empty, `total` is 0 or every counted check is skipped, else `success`. A failure outranks a pending check, so a fix loop starts at the first failure. `failed` counts `fail` and `cancel`.
 - `require` is a list of check names that must be present. `missing` lists each name that no counted check has, and each name whose counted checks are all skipped. One check of the name that ran is enough, because a workflow can skip one of two jobs with the same name. A name that is missing leaves `state` pending, because CI posts its checks a few seconds after a push.
@@ -670,7 +670,7 @@ The four steps that post public text (`item_create`, `item_comment`, `pr_comment
 
 ### `preflight`
 
-`preflight(head, base, stacked_on, id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `ok`, `stop`, `code` and `reason`. `id` is an item id, as for `pr_read`; the call refuses any other text before it reads.
+`preflight(head, base, id, name, stacked_on)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `ok`, `stop`, `code` and `reason`. `id` is an item id, as for `pr_read`; the call refuses any other text before it reads.
 
 It checks, in this order:
 
@@ -1018,6 +1018,8 @@ Nobody merges their own work, and our pull requests merge only on an approval th
 
 `spawn(items, entry="main", base="", retries=0, on_open="join", again=false, name="")` starts each item as its own run of the same workflow file, and returns `runs`, a list of structs with the fields `item` and `run`.
 
+- To gather the runs of two `spawn` calls, join their lists: `gather(first.runs + second.runs)`. A `+` with the result of `spawn` itself is refused.
+
 - With `on_open="replace"`, `spawn` cancels the open run of an item with its children, as `beehest cancel` does, and starts the next attempt. The parent of the canceled run reads its end at once. `spawn` still refuses a failed run, an open run of another project, and an item that a run above the call executes. The default `on_open="join"` refuses an open run, as below. The cancel is part of the recorded plan of the call, so a replay cancels nothing again.
 
 - `spawn` takes no `debounce`: the DBOS debouncer has no priority and no queue for each call, and a spawned child has both. The window is an option of `beehest run --debounce`.
@@ -1079,7 +1081,7 @@ A waiting lane is an open run. It holds a slot of the items queue and its login,
 - A run that this run did not spawn is refused with `run <id> is not a child of this run`. `gather` accepts only the runs that a `spawn` call of this run returned, including a run that `spawn` reused because it had finished. The check reads no store: the plan of each `spawn` is a recorded step, so a replay or a fork of this run lists the same runs. The dry run and `beehest check workflow` cannot see this, because the runs exist only at run time.
 - Each result has the fields `item`, `ok`, `error`, `merge`, `sent_back`, `closed`, `stopped`, `cost_usd`, `cost_estimated`, `cost_unknown`, `value`, `attempts` and `open`. `attempts` counts the runs of the item that this call waited for.
 - `cost_usd` is the spend of the child run and of every run below it, in dollars, as the run cap counts it. It holds each attempt of the run that `gather` or `first_of` started again, and an agent that a cancel stopped. The step reads it once, when the wait ends, and records it with the outcome, so a replay returns the same number.
-- `cost_estimated` is True when a part of that spend is an estimate. `cost_unknown` is True when a part of that spend has no price, so the real spend can be higher than `cost_usd`. An agent that still runs when the wait ends has no cost yet, so `cost_unknown` is True. With no cost cap for the call, an agent that a timeout, an idle timeout or a cancel stopped before it reported a cost or a token count adds 0, and `cost_unknown` does not show it ([the cost of an agent call](durable-loop.md#the-cost-of-an-agent-call)). A record that an older build made has neither mark, and both read False.
+- `cost_estimated` is True when a part of that spend is an estimate. `cost_unknown` is True when a part of that spend has no price, or when a step with no cost cap ended early with no dollars that beehest knows, so the real spend can be higher than `cost_usd`. An agent that still runs when the wait ends has no cost yet, so `cost_unknown` is True. With no cost cap for the call, a Codex, Gemini or OpenCode agent, or an agent that named no session, that a timeout, an idle timeout or a cancel stopped before it reported a cost or a token count adds 0, and `cost_unknown` does not show it ([the cost of an agent call](durable-loop.md#the-cost-of-an-agent-call)). A record that an older build made has neither mark, and both read False.
 - A run of `spawn` with retries left that failed does not end the wait and does not trigger `fail="raise"`. The call records the plan of the next attempts as one step, starts them, and waits again. A replay starts nothing twice.
 - `beehest resume` of a parent reopens only the last attempt of each item. An earlier attempt that a retry replaced stays failed, and the parent goes back to the start of the last attempt.
 - The wait is one recorded step that reads the rows of all the runs, so the record does not depend on the order in which the children end.
@@ -1154,6 +1156,8 @@ The retry route for a parent that failed in a `gather` is `beehest resume <paren
 1. Finds the step that started the failed child.
 2. Notes on the parent which children the raise canceled.
 3. Rewinds the parent to that step.
+
+A child that failed after the parent stopped its wait for it (`on_timeout="return"`) moves the parent back to no step, if the parent finished other work after that wait and no later `gather` or `first_of` took the end of the child. The parent opens that child again where it replays the `spawn`.
 
 `spawn` and `gather` then run again. The parent takes a fresh claim for the failed child, and opens the child again on the items queue of its depth. A child at depth 2 or 3 opens its own failed children in the same way.
 
@@ -1240,7 +1244,7 @@ With `at = tested.head`, where `tested` is the result of a `gate` of the same ru
 
 - A step with no `max_new_processes` has no cap. A step with `host` cannot set it.
 - An agent run and a gate command in the sandbox take no cap. On Linux, with `agents.reap_leftovers` true, an agent run, a gate command in the sandbox and a command step in the sandbox also run in a scope that has no cap. The scope stops when the run or the command ends. On a host where no scope starts, they keep the process group kill only. If the scope of one command in the sandbox does not start after scopes started for the run, the step reports that the sandbox did not start the command, and names the fix.
-- A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. On a host where no scope starts (no systemd user bus), the step also keeps the process group kill, and the log holds one warning for agent steps, command steps and sandboxed gates. A step with `max_new_processes` fails there. A command step that runs on another host takes no scope on this machine.
+- A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. On a host where no scope starts (no systemd user bus), the step also keeps the process group kill, and the log holds one warning for agent steps, command steps and gates. A step with `max_new_processes` fails there. A gate with the sandbox off runs in the same kind of scope as such a command step. A command step that runs on another host takes no scope on this machine.
 - A program that starts a process past the cap fails. When it fails and its output shows a failed start (the text "Resource temporarily unavailable", "Cannot fork" or "fork: retry:"), the output ends with a line that names `max_new_processes`.
 - `beehest check workflow` refuses a literal value that is not a whole number in range.
 
@@ -1292,7 +1296,7 @@ beehest holds at most 16 MiB of each output stream of a program that runs on thi
 The returned struct also holds `stderr`, the second output stream of the program, apart from `stdout`.
 
 - A step with `host` has an empty `stderr`, and so has a dry run. The one exception is a host job whose log cannot be read: its `stderr` is one line that says so.
-- A host job that failed gives the end of its log as `stdout` (the last 16 KiB). A job that succeeded gives its log in the same way, so a workflow reads what the program printed. A log that cannot be read leaves `stdout` empty and says so on `stderr`, and `rc` still says how the job ended. The tail can start in the middle of a line.
+- A host job that failed gives the end of its log as `stdout` (the last 16 KiB). A job that succeeded gives its log in the same way, so a workflow reads what the program printed. A log that cannot be read leaves `stdout` empty and says so on `stderr`, and `rc` still says how the job ended. The tail can start in the middle of a line. A log of 16 KiB or more gives the line `The start of this output is cut.` and then the tail without its first word, so the output holds no part of a word.
 - The engine records `stderr` in the run database like `stdout`, so a program must not print a secret to either stream.
 - A run recorded before the field existed has no `stderr`. A workflow that reads it fails on a replay of that run.
 
@@ -1305,7 +1309,8 @@ The returned struct also holds `stderr`, the second output stream of the program
 | `failure` | `"raise"` (the default) or `"return"`. |
 
 - A try that exits with a code that is not zero, and not in `stop_on_rc`, starts again until the retries are spent. A code in `stop_on_rc` is never retried.
-- An error of the step, such as a program that cannot start, also starts again. A cancel and a lost host are never retried.
+- An error of the step also starts again. A cancel is never retried, and neither is an error that no retry can cure, such as a lost host or an output longer than beehest holds.
+- A program that is not found is no error of the step. The try ends with a code that is not zero (127 with no sandbox), so the first rule applies to it.
 - The result has the field `attempts`, the number of tries. After the last try, `rc` is the code of that try.
 - Each try of a call with `retries` is a recorded step `<call>/try<n>`, and the wait before the next try is a durable sleep. The step of the call records the result after the last try. A replay reads the records and runs no try again. A crash during try n resumes at try n, after the rest of its wait, and never runs an earlier try. A call with no `retries` is one step.
 - After the last try fails with an error, the error of that try is the error of the call.

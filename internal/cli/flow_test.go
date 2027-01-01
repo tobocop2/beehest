@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -53,6 +54,8 @@ type fakeRunner struct {
 	// continues lists the run id that each RunFile call waited for.
 	continues []string
 	shutdowns int
+	// activeHang holds each Active call until it is closed.
+	activeHang chan struct{}
 	// shutdownCtx is the context of the last Shutdown call.
 	shutdownCtx context.Context //nolint:containedctx // the test reads which context the command passed
 	// launched is closed by Launch. started is closed by the first Shutdown. slow holds Shutdown until it is closed.
@@ -63,6 +66,10 @@ type fakeRunner struct {
 	lost chan struct{}
 	// onLaunch runs at the start of Launch.
 	onLaunch func()
+	// active and activeErr are what Active returns, and reads counts its calls.
+	active    bool
+	activeErr error
+	reads     int
 }
 
 func (r *fakeRunner) Launch() error {
@@ -101,6 +108,36 @@ func (r *fakeRunner) RunFile(item, project, file string, options ...flow.RunOpti
 
 // Lost gives the channel that a test closes to take the database from the engine.
 func (r *fakeRunner) Lost() <-chan struct{} { return r.lost }
+
+func (r *fakeRunner) Active() (bool, error) {
+	r.mu.Lock()
+	r.reads++
+	hang := r.activeHang
+	r.mu.Unlock()
+
+	if hang != nil {
+		<-hang
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.active, r.activeErr
+}
+
+func (r *fakeRunner) setActive(active bool, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.active, r.activeErr = active, err
+}
+
+func (r *fakeRunner) activeReads() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.reads
+}
 
 // Shutdown releases a blocked Run, as a real engine shutdown ends the run it holds.
 func (r *fakeRunner) Shutdown(ctx context.Context) error {
@@ -141,10 +178,12 @@ func (r *fakeRunner) count() int {
 }
 
 type fakeSteering struct {
-	poll      *flow.PollOutput
-	pollErr   error
-	notSched  string
-	notSchedE error
+	// openProject is the project of the open run.
+	openProject string
+	poll        *flow.PollOutput
+	pollErr     error
+	notSched    string
+	notSchedE   error
 	// schedules and schedulesErr are what Schedules returns.
 	schedules    []flow.ScheduleInfo
 	schedulesErr error
@@ -191,6 +230,8 @@ type fakeSteering struct {
 	during       func()
 	// forkErr is what Fork returns as its error.
 	forkErr error
+	// forked is the run id that Fork returns. Empty means item-12-r2.
+	forked string
 	// failed and failedErr are what FailedRuns returns. filters lists the filter of each call.
 	failed    []flow.FailedRun
 	failedErr error
@@ -296,6 +337,9 @@ func (s *fakeSteering) CheckStart(_ context.Context, item, project, file string,
 	return s.startRefusal
 }
 
+// RunCommand names the project p for every item and run.
+func (s *fakeSteering) RunCommand(id string) string { return "beehest run " + id + " p" }
+
 // OpenRun returns the open run that the test set: a pinned file, or openRun with the stored mode openMode. The mode is the one that the real function gives.
 func (s *fakeSteering) OpenRun(_ string) (flow.OpenRun, error) {
 	if err := cmp.Or(s.pinnedErr, s.openErr); err != nil {
@@ -306,7 +350,7 @@ func (s *fakeSteering) OpenRun(_ string) (flow.OpenRun, error) {
 		return flow.OpenRun{}, nil
 	}
 
-	return flow.OpenRun{Open: true, Run: s.openID, File: s.pinned, Sandbox: flow.ItemInput{Project: "p", Sandbox: s.openMode}.UsedSandbox(), Delayed: s.openDelayed, Pass: s.openPass}, nil
+	return flow.OpenRun{Open: true, Run: s.openID, Project: s.openProject, File: s.pinned, Sandbox: flow.ItemInput{Project: "p", Sandbox: s.openMode}.UsedSandbox(), Delayed: s.openDelayed, Pass: s.openPass}, nil
 }
 
 func (s *fakeSteering) Status() ([]flow.RunInfo, error) { return s.infos, s.err }
@@ -512,6 +556,8 @@ type flowRig struct {
 	interruptIgnored bool
 	// hangupStops is what the command line gets when SIGHUP was not ignored at the start.
 	hangupStops bool
+	// logins is the usage read of each agent for the warning at the start of a round. It is nil, and so the build reads none, unless a test sets it.
+	logins map[model.Agent]func(context.Context, model.Runner) model.Reading
 }
 
 func newRig(t *testing.T) *flowRig {
@@ -532,7 +578,15 @@ func newRig(t *testing.T) *flowRig {
 }
 
 func (rig *flowRig) factory() cli.Flow {
+	var logins func(flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading
+	if rig.logins != nil {
+		logins = func(flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading {
+			return rig.logins
+		}
+	}
+
 	return cli.Flow{
+		Logins: logins,
 		Now:    func() time.Time { return statusNow },
 		Engine: rig.engine,
 		Client: func(_ context.Context, _ config.Config, opts flow.Options) (cli.Steering, error) {
@@ -760,6 +814,96 @@ func TestRun_TheProjectIsNamedOrTheOnlyOneAndNeverGuessed(t *testing.T) {
 			for _, want := range test.wantErr {
 				assert.Contains(t, stderr, want)
 			}
+		})
+	}
+}
+
+func TestRun_WithNoProjectNamedItTakesTheProjectOfTheOpenRun(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	writeConfig(t, rig.dir, "projects/q.star", validProject)
+	rig.steering.openRun, rig.steering.openProject = true, "q"
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, []string{"12@q"}, rig.runner.items)
+}
+
+func TestRun_WithNoProjectNamedAndNoOpenRunOfAProjectOfTheConfigItIsRefused(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		open    bool
+		project string
+		err     error
+		named   []string
+		bare    bool
+		down    bool
+		want    string
+	}{
+		"a store that cannot be opened":   {down: true, want: "fake failure"},
+		"no open run":                     {want: "the config holds 2 projects: name one after the item: p, q"},
+		"a run of a project that is gone": {open: true, project: "gone", want: "name one after the item: p, q"},
+		"an open run that cannot be read": {err: errFake, want: "fake failure"},
+		"a named project that no file has takes no project of the open run": {open: true, project: "p", named: []string{"other"}, want: `"other"`},
+		"a config with no project reads no open run":                        {err: errFake, bare: true, want: "the config holds no project"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			if test.bare {
+				require.NoError(t, os.Remove(filepath.Join(rig.dir, "projects", "p.star")))
+			} else {
+				writeConfig(t, rig.dir, "projects/q.star", validProject)
+			}
+
+			rig.steering.openRun, rig.steering.openProject, rig.steering.openErr = test.open, test.project, test.err
+			if test.down {
+				rig.clientOf = func() error { return errFake }
+			}
+
+			code, _, stderr := rig.execute(t.Context(), append([]string{"run", "12"}, test.named...)...)
+
+			assert.Equal(t, 1, code)
+			assert.Contains(t, stderr, test.want)
+			assert.Empty(t, rig.runner.items)
+		})
+	}
+}
+
+func TestRun_ARunThatDoesNotFinishSaysItsProjectWhenTheConfigHoldsMore(t *testing.T) {
+	t.Parallel()
+
+	const said = "item 12: this command named project p. The config holds 2 projects"
+
+	for name, test := range map[string]struct {
+		extra bool
+		set   func(*flowRig)
+		args  []string
+		says  bool
+	}{
+		"a failed run":     {true, func(r *flowRig) { r.runner.runErr = errFake }, []string{"run", "12", "p"}, true},
+		"a stopped run":    {true, func(r *flowRig) { r.runner.stopped = &flow.Stopped{Step: "check", RC: 2} }, []string{"run", "12", "p"}, true},
+		"a finished run":   {true, func(*flowRig) {}, []string{"run", "12", "p"}, false},
+		"the only project": {false, func(r *flowRig) { r.runner.runErr = errFake }, []string{"run", "12"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			if test.extra {
+				writeConfig(t, rig.dir, "projects/q.star", validProject)
+			}
+
+			test.set(rig)
+
+			_, _, stderr := rig.execute(t.Context(), test.args...)
+
+			assert.Equal(t, test.says, strings.Contains(stderr, "this command named project"), stderr)
+			assert.Equal(t, test.says, strings.Contains(stderr, said), stderr)
 		})
 	}
 }

@@ -495,7 +495,7 @@ Needs a forge.
 
 ### pr_checks
 
-Read the checks and the commit statuses of the head of the pull request of the item, or of pull request pr, and return number, head, state, moved, total, passed, failed, pending, skipped, missing and checks. The state is "success", "failure" or "pending". A head whose checks are all skipped is pending, unless vars.allow_no_checks is true. The call reads once and never waits. A status that the engine posts has engine true and is not counted. A canceled run of another event than the pull request, such as the push of a tag, is listed and not counted when a pull_request run of the same check passed, or when the forge does not require it and the pull request has a run of its own. A row is the engine's own only when it is a bare commit status with an engine name that the account of the writer role posted. A check run, which names a workflow or a link, never is, whatever its name, and a row with that name from another account counts like any check. Where the project has no writer role or the forge reports no poster, the name alone decides. An item with no pull request is an error.
+Read the checks and the commit statuses of the head of the pull request of the item, or of pull request pr, and return number, head, state, moved, total, passed, failed, pending, skipped, missing and checks. The state is "success", "failure" or "pending". A head whose checks are all skipped is pending, unless vars.allow_no_checks is true. The call reads once and never waits. A status that the engine posts has engine true and is not counted. A canceled run of another event than the pull request, such as the push of a tag, is listed and not counted when a pull_request run of the same check passed, or when the forge does not require it and the pull request has a run of its own. A canceled run whose job reached its time limit counts as failed, and so does a canceled run whose annotations cannot be read. A row is the engine's own only when it is a bare commit status with an engine name that the account of the writer role posted. A check run, which names a workflow or a link, never is, whatever its name, and a row with that name from another account counts like any check. Where the project has no writer role or the forge reports no poster, the name alone decides. An item with no pull request is an error.
 
 ```starlark
 pr_checks()
@@ -759,9 +759,9 @@ preflight()
 |---|---|---|---|---|
 | `head` | text |  |  | the full 40-character commit id that the caller expects. A pull request with another head stops with head moved. An empty value checks nothing, and a value of another length is refused. |
 | `base` | text |  |  | the base branch that the caller gated against. A pull request that targets another branch stops with base changed. An empty value checks nothing. |
-| `stacked_on` | text |  |  | the branch of the open parent of a stacked pull request. A pull request that targets it passes the check of base too, because the forge moves the pull request to base when the parent merges. The call reads it only with base. |
 | `id` | text |  |  | the id of the item whose pull request the call reads. It is the item of the run when left out. |
 | `name` | text |  |  | the suffix of the name of the step in the record. |
+| `stacked_on` | text |  |  | the branch of the open parent of a stacked pull request. A pull request that targets it passes the check of base too, because the forge moves the pull request to base when the parent merges. The call reads it only with base. |
 
 Returns: `ok`, `stop`, `code`, `reason`.
 
@@ -1059,7 +1059,7 @@ closing_references(text)
 
 ### round_pass
 
-Read the pass of this run and the open runs of its round. Return round, number, id, held, seen, acked, posted and runs. It runs only in a round item.
+Read the pass of this run and the open runs of its round. Return round, number, id, held, seen, acked, posted and runs. It runs only in a round item. For a project with a writer entry in credentials, the first pass fails on a base branch that does not require a pull request and the statuses beehest/gate and beehest/review. The first pass also fails on a base branch that does not accept a merge commit.
 
 ```starlark
 round_pass()
@@ -1195,7 +1195,7 @@ env(name)
 
 ### now
 
-Return the wall clock as RFC 3339 text in UTC, with whole seconds.
+Return the time as RFC 3339 text in UTC, with whole seconds. A dry run has a clock of its own, which starts on 2030-01-02.
 
 ```starlark
 now()

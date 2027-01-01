@@ -86,6 +86,8 @@ type Project struct {
 	Credentials map[Role]Credential
 	// TrustedAuthors is the accounts whose items, pull requests and comments count as the owner's. A project that sets none has nil.
 	TrustedAuthors TrustedAuthors `json:",omitempty"`
+	// MergeHolders names whose reviews and review threads hold the merge of a pull request of the owner. Empty means every account. A forge that cannot tell the accounts apart refuses the start.
+	MergeHolders MergeHolders `json:",omitempty"`
 
 	// Vars are the free settings of the workflow of the project, as the file wrote them. The engine reads two keys, ci_once (CIOnceVar) and allow_no_checks (AllowNoChecksVar), and no other. The values are JSON values:
 	// nil, bool, string, json.Number, []any and map[string]any. A project that sets none has nil.

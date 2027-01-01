@@ -40,4 +40,4 @@ Use `make`, never the underlying tools, for the checks. `make check` mirrors CI.
 
 ## Task tracking
 
-Every code change has a beads issue. Create it before the work and close it when the gate is green (`bd create`, `bd update <id> -s in_progress`, `bd close <id>`).
+For the owner's own findings and fixes, create a bead before the work and close it when the gate is green (`bd create`, `bd update <id> -s in_progress`, `bd close <id>`). Work on an issue that somebody else filed on GitHub stays on GitHub. See "Git and workflow".

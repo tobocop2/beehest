@@ -48,7 +48,7 @@ func TestProjectGit_AProjectThatTheConfigDoesNotHoldRunsNoGitInAFolderNoCloneKno
 		require.ErrorIs(t, got.SetupErr, gitexec.ErrUnknownRepository, "%s: a project the config does not hold counts as one with a repository", name)
 	}
 
-	got := program.LocalRunner(repositoryOf(plainProject()), found)("ghost", "git", dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
+	got := program.LocalRunner(repositoryOf(plainProject()), found, nil)("ghost", "git", dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
 	require.ErrorIs(t, got.SetupErr, gitexec.ErrUnknownRepository, "the project gate head read of a project the config does not hold is pinned")
 }
 

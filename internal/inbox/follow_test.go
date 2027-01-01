@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"log/slog"
 	"net/url"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -289,8 +290,9 @@ func TestFollow_AWaitWhoseTimeIsOverOnTheClockWakes(t *testing.T) {
 	woken(t, wake)
 }
 
-func TestFollow_NothingStaysAfterItEnds(t *testing.T) {
-	t.Parallel()
+func TestFollow_NothingStaysAfterItEnds(t *testing.T) { //nolint:paralleltest // it stops the garbage collector of the process
+	// The garbage collector closes a connection that nobody holds. So it does not run here, and a connection that Follow leaves open stays.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 
 	database := storetest.NewPostgres(t)
 	s := openOn(t, database, t.TempDir())
@@ -302,8 +304,8 @@ func TestFollow_NothingStaysAfterItEnds(t *testing.T) {
 
 	stop() // returns only when Follow has returned, and Follow waits for its listener
 
-	// No wait here: a connection that nobody closes also ends, when the garbage collector finds it.
-	assert.Zero(t, listeners(t, raw(t, s)), "Follow closes its connection before it returns")
+	// The server drops a closed connection a moment after the client closes it, and later on a busy host.
+	require.Eventually(t, func() bool { return listeners(t, raw(t, s)) == 0 }, patience, time.Millisecond, "Follow closes its connection before it returns")
 	assert.Zero(t, out.lines("level="), "a stop is no outage")
 }
 
@@ -437,4 +439,48 @@ func runFollow_ADroppedNoticeWakesTheWaitAtTheNextSafetyReadAndNoWaitThatTookThe
 	defer release()
 
 	asleep(t, took)
+}
+
+// The connection that listens is outside the pool, with an address that can hold the settings of the pool.
+func TestFollow_AnAddressWithTheSettingsOfAPoolListens(t *testing.T) {
+	t.Parallel()
+
+	plain := storetest.NewPostgres(t)
+	address, err := url.Parse(plain.URL())
+	require.NoError(t, err)
+
+	query := address.Query()
+	query.Set("pool_max_conns", "4")
+	query.Set("pool_min_conns", "1")
+	address.RawQuery = query.Encode()
+
+	database, err := config.ParseDatabase(address.String())
+	require.NoError(t, err)
+	t.Cleanup(database.Close)
+
+	s := openOn(t, database, t.TempDir())
+	wake := subscribed(t, s)
+	out, _ := follow(t, s, Beat{Every: time.Hour, Safety: time.Hour, Now: time.Now})
+
+	woken(t, wake) // the wake of every wait when the connection listens
+	assert.Zero(t, out.lines("level="))
+}
+
+func TestFollow_AnAddressWithABadSettingOfThePoolIsLoggedWithoutThePassword(t *testing.T) {
+	t.Parallel()
+
+	const password = "hunter2"
+
+	bad := url.URL{Scheme: "postgres", User: url.UserPassword("user", password), Host: "127.0.0.1:1", Path: "/none", RawQuery: "pool_max_conns=many"}
+	database, err := config.ParseDatabase(bad.String())
+	require.NoError(t, err)
+
+	s := At(database, t.TempDir())
+	out, stop := follow(t, s, Beat{Every: fastBeat, Safety: time.Hour, Now: time.Now})
+
+	require.Eventually(t, func() bool { return out.lines("lost the connection") == 1 }, patience, time.Millisecond)
+	stop()
+
+	assert.Regexp(t, "lost the connection[^\n]*pool_max_conns", out.text.String())
+	assert.Zero(t, out.lines(password))
 }

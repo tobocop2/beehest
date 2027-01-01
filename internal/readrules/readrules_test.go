@@ -72,6 +72,7 @@ var rules = map[string]rule{
 	"cmd/beehest.approvalReads.Committers":    {Proof: landProof, Needle: "Committers"},
 	"cmd/beehest.approvalReads.Reviews":       {Proof: landProof, Needle: "Reviews"},
 	"internal/merge.Protections.Protection":   {Proof: "TestRun_AFailedReadOfTheProtectionDefersAProjectWithCredentials", Needle: "err"},
+	"internal/merge.BanReads.MergeBans":       {Exempt: "a failed read refuses nothing: the round logs it and goes on, and the forge still enforces its rules at the merge (TestRoundWrites_AFailedReadOfTheMergeRulesIsInTheLogAndRefusesNothing)"},
 	"internal/merge.Ancestry.Compare":         {Proof: "TestRun_AnAncestryThatCannotBeReadFailsTheItem", Needle: "ancestryErr"},
 	"internal/forge.Ancestry.Compare":         {NotHeld: ancestryHeld},
 	"internal/landing.ProofReads.Compare":     {Proof: batchProof, Needle: "compareErr"},
@@ -145,6 +146,7 @@ var rules = map[string]rule{
 	// Methods that start, create or record something. The error is the result of the action, not a read that a guard depends on.
 	"internal/agent.Caller.Call":          {Exempt: doesWork},
 	"internal/cli.Runner.RunFile":         {Exempt: doesWork},
+	"internal/cli.Runner.Active":          {Proof: "TestServe_HoldsTheSleepLockOnlyWhileARunIsActive", Needle: "the store does not answer"},
 	"internal/cli.HostDrains.Drain":       {Exempt: doesWork},
 	"internal/cli.HostDrains.Resume":      {Exempt: doesWork},
 	"internal/cli.Starting.JoinRun":       {Exempt: doesWork},
@@ -159,6 +161,7 @@ var rules = map[string]rule{
 	"internal/flow.hostKeeper.Up":         {Exempt: doesWork},
 	"internal/flow.writer.Create":         {Exempt: doesWork},
 	"internal/flow.treeMaker.Ensure":      {Exempt: doesWork},
+	"internal/flow.treeMaker.RemoteHeads": {Proof: "TestRemoteBranch_AReadOfTheRemoteThatFailsGivesUnreadAndNotFound", Needle: "headsErr"},
 	"internal/flow.treeMaker.Holds":       {Exempt: "the read only decides a stop; a clone that cannot be read gives no stop (TestClaimStop_ARemoteThatCannotBeReadIsNoStop)"},
 	"internal/forge.Opener.CreatePR":      {Exempt: doesWork},
 	"internal/forge.Syncer.MergeBranch":   {Exempt: doesWork},

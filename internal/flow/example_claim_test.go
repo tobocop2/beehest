@@ -46,7 +46,7 @@ func TestExampleClaim_AFailedClaimStartsNoAgent(t *testing.T) {
 
 	require.ErrorIs(t, err, errFake)
 	assert.Empty(t, rig.h.agents.seen(), "a run that holds no claim starts no agent, so a store that cannot be read fails closed")
-	assert.Empty(t, rig.h.life.releasedBy(), "a claim that was not taken is not released")
+	assert.Equal(t, []string{testOwner + testItem}, rig.h.life.releasedBy(), "the store can have taken the claim before the error, so the run gives back its own token and no other")
 }
 
 func TestExampleClaim_TheItemIsReleasedWhenAStepOfTheExampleFails(t *testing.T) {

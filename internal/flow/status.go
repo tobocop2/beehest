@@ -21,6 +21,7 @@ import (
 	"github.com/tobocop2/beehest/internal/inbox"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/step"
+	trackerstore "github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -139,7 +140,9 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 
 	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, uncappedRound: opts.UncappedRound, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, database: opts.Database, places: newPlaceStore(opts.Database, state.dir), inbox: inbox.At(opts.Database, state.dir), configDigest: opts.ConfigDigest, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
 	if err := client.connect(ctx, state); err != nil {
-		return nil, errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), state.log.Close())
+		failed := trackerstore.AdviseWorkflowFile(ctx, opts.Database, state.dir, fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())))
+
+		return nil, errors.Join(failed, state.log.Close())
 	}
 
 	return client, nil
@@ -530,22 +533,13 @@ func (c *Client) resumeRun(item string) (string, error) {
 	return last.Status.ID, nil
 }
 
-// claimAndReopen puts the run back to work under a fresh claim, while probe.lock is held. The run replays its recorded claim step, whose claim was released, so the claim comes first.
+// claimAndReopen puts the run back to work under a fresh claim, while probe.lock is held.
 func (c *Client) claimAndReopen(item string, last run) error {
-	project, owner, err := c.takeClaim(context.Background(), item, last)
-	if err != nil {
-		return err
-	}
-
-	if err := c.reopenRun(last); err != nil {
-		return errors.Join(err, c.dropClaim(context.Background(), project, item, last.Status.ID, owner))
-	}
-
-	return nil
+	return c.underClaim(context.Background(), item, last, func() error { return c.reopenRun(last) })
 }
 
-// dropClaim gives back a claim that Resume took for run id, when the run did not reopen, and removes the token it saved: a gate waits for the reopen of a run that has one.
-// An empty owner means Resume took none.
+// dropClaim gives back a claim that was taken for run id, when the run did not open, and removes the token that was saved: a gate waits for the reopen of a run that has one.
+// An empty owner is the claim of a fork whose run claims by itself.
 func (c *Client) dropClaim(ctx context.Context, project, item, id, owner string) error {
 	if owner == "" {
 		return nil
@@ -576,7 +570,7 @@ func (c *Client) requireResumable(item string, last run) error {
 }
 
 // reopenRun puts a canceled or failed run back to work. DBOS resumes a canceled run but ignores one that ended with an error: that one needs a rewind.
-// A given-up run needs a rewind too: a job of the run can fail after the give-up, and only a rewind reopens a failed job.
+// A given-up run needs a rewind too. A run that was given up before its cancel gets its canceled gates and jobs back first: a rewind does not reopen them.
 func (c *Client) reopenRun(last run) error {
 	if last.Status.Status == dbos.WorkflowStatusError || last.givenUp() {
 		return c.reopen(last.Status.ID)
@@ -587,43 +581,20 @@ func (c *Client) reopenRun(last run) error {
 		return err
 	}
 
+	// A job of the run can fail after the give-up, and only a rewind reopens a failed job.
+	if last.pastRecoveries() {
+		return c.reopen(last.Status.ID)
+	}
+
 	return c.resumeCanceled(last.Status.ID, "")
 }
 
-// takeClaim takes a fresh claim on the item of a run and saves its token for the run. The run reads that token in place of the recorded one.
-// A run whose claim step has no result takes no claim here: the step runs again and claims, so the owner is empty.
-// Another resume can have run the run to its end since last was read, and that end frees the claim. So the run is read again once the claim is held, and a run that changed gives the claim back.
-func (c *Client) takeClaim(ctx context.Context, item string, last run) (project, owner string, err error) {
-	project, err = last.project()
-	if err != nil {
-		return "", "", err
-	}
-
-	recorded, err := recordedClaim(c.flow, last.Status.ID)
-	if err == nil && recorded != "" {
-		owner, err = c.claimFresh(ctx, project, item, last.Status.ID, "beehest resume "+item)
-	}
-
-	if err != nil {
-		return project, "", err
-	}
-
-	if err := c.requireSameEnd(last.Status); err != nil {
-		return project, "", errors.Join(err, c.dropClaim(ctx, project, item, last.Status.ID, owner))
-	}
-
-	return project, owner, nil
-}
-
-// claimFresh takes the claim under a timeout and saves its token for the run. A token that cannot be saved is given back.
-// again is the command that the error tells the owner to run once the claim is free.
+// claimFresh takes the claim of a new run under a timeout and saves its token for the run. A token that cannot be saved is given back.
+// The token is saved after the take: the run is not in the store yet, and another run can get its id when this command stops.
 func (c *Client) claimFresh(ctx context.Context, project, item, id, again string) (string, error) {
-	bound, cancel := c.give.limit(context.WithoutCancel(ctx))
-	defer cancel()
-
-	owner, err := c.give.Lifecycle.Claim(bound, project, item, rand.Text())
+	owner, err := c.claimWith(ctx, project, item, rand.Text(), again)
 	if err != nil {
-		return "", fmt.Errorf("%s of item %s: %w. If a canceled run holds the claim, the next beehest run frees it. Then run %s again", model.StepClaim, item, err, again)
+		return "", err
 	}
 
 	if err := saveOwner(c.dir, id, owner); err != nil {
@@ -666,7 +637,7 @@ func nothingToCancel(r run) error {
 
 	if state == runDone {
 		if settled, result, err := settledOf(r.Status); err == nil && settled == runStopped {
-			return fmt.Errorf("%w: %s is %s and has nothing to cancel. Fix the cause, then run beehest run %s to start a new attempt", ErrWrongState, r.Status.ID, settled, result.Item)
+			return fmt.Errorf("%w: %s is %s and has nothing to cancel. Fix the cause, then run %s to start a new attempt", ErrWrongState, r.Status.ID, settled, runCommand(result.Item, projectOf(r)))
 		}
 	}
 
@@ -985,14 +956,9 @@ func (c *Client) releaseUnowned(ctx context.Context, a *attempt) error {
 }
 
 // giveBack releases the worktree and the claim of a canceled attempt with its token, then removes the files of the run that hold that token.
-// A run that never claimed has nothing to give back.
 func (c *Client) giveBack(ctx context.Context, a *attempt) error {
-	owner, err := releaseOwner(c.flow, a)
-	if err == nil {
-		err = c.giveOwned(ctx, a, owner)
-	}
-
-	if err != nil && !errors.Is(err, errNoOwner) {
+	owner, err := c.giveHeld(ctx, a)
+	if err != nil {
 		return err
 	}
 
@@ -1010,6 +976,8 @@ type OpenRun struct {
 	Open bool
 	// Run is the id of the run.
 	Run string
+	// Project is the project of the run.
+	Project string
 	// File is the workflow file that the run pinned. It is empty when the run uses no file.
 	File string
 	// Sandbox is the mode that the run uses, as ItemInput.UsedSandbox says.
@@ -1039,7 +1007,7 @@ func (c *Client) OpenRun(item string) (OpenRun, error) {
 	in, err := last.input()
 	_, _, isPass := passOfRun(last.Status.ID)
 
-	return OpenRun{Open: true, Run: last.Status.ID, File: in.File, Sandbox: in.UsedSandbox(), Delayed: last.delayed(), Pass: isPass}, err
+	return OpenRun{Open: true, Run: last.Status.ID, Project: in.Project, File: in.File, Sandbox: in.UsedSandbox(), Delayed: last.delayed(), Pass: isPass}, err
 }
 
 // latest returns the newest run of an item, and refuses a run that another version of beehest started.
@@ -1075,7 +1043,7 @@ func (e *runAsItemError) Unwrap() error { return errNoRun }
 
 // noRunError is the error of an id that has no run as an item. An id of a run in the store gets the state of that run and its item.
 func noRunError(client storeView, id string) error {
-	none := fmt.Errorf("%w: start item %s with beehest run %s", errNoRun, id, id)
+	none := fmt.Errorf("%w: start item %s with beehest run %s <project>", errNoRun, id, id)
 	if !runIDForm.MatchString(id) {
 		return none
 	}

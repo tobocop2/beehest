@@ -1164,6 +1164,7 @@ func TestDryFakes_AnswerWithoutTouchingAnything(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, renewed.IsZero())
 
+	assert.Equal(t, dryOwner, dryLifecycle{}.Owner("key"))
 	require.NoError(t, dryLifecycle{}.Release(ctx, "p", "1", "o"))
 	require.NoError(t, dryWriter{}.SetStatus(ctx, "p", "1", ""))
 	require.NoError(t, dryWriter{}.Comment(ctx, "p", "1", "k", "t"))

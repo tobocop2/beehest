@@ -159,14 +159,14 @@ func describe(filter flow.FailedFilter) string {
 // resumeMany lists the failed runs that fit the filter and resumes each one through the resume of a single item.
 // It prints one line for each run and goes on after a refusal. A dry run prints the lines and resumes nothing.
 // A run whose input cannot be read is named on errOut and left alone, and the command exits with an error after it resumes the others.
-func (m *manyResume) resumeMany(out, errOut io.Writer, client Steering, filter flow.FailedFilter) error {
+func (m *manyResume) resumeMany(out, errOut io.Writer, client Steering, filter flow.FailedFilter) (resumed []string, err error) {
 	runs, unreadable, err := client.FailedRuns(filter)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if len(runs) == 0 && len(unreadable) == 0 {
-		return fmt.Errorf("%w: %s. Run beehest status to see the runs", errNoFailed, describe(filter))
+		return nil, fmt.Errorf("%w: %s. Run beehest status to see the runs", errNoFailed, describe(filter))
 	}
 
 	reportUnreadable(errOut, unreadable)
@@ -174,12 +174,12 @@ func (m *manyResume) resumeMany(out, errOut io.Writer, client Steering, filter f
 	if m.dryRun {
 		listOnly(out, runs)
 
-		return failedOutcome(0, len(unreadable), len(runs))
+		return nil, failedOutcome(0, len(unreadable), len(runs))
 	}
 
-	refused := m.resumeAll(out, client, runs)
+	refused, resumed := m.resumeAll(out, client, runs)
 
-	return failedOutcome(refused, len(unreadable), len(runs))
+	return resumed, failedOutcome(refused, len(unreadable), len(runs))
 }
 
 // reportUnreadable names each failed run whose input cannot be read, one line on errOut: the run id and the reason.
@@ -213,24 +213,27 @@ func listOnly(out io.Writer, runs []flow.FailedRun) {
 	_, _ = fmt.Fprintf(out, "%d would resume\n", len(runs))
 }
 
-// resumeAll resumes each run in turn, prints the counts, and returns how many runs refused.
-func (m *manyResume) resumeAll(out io.Writer, client Steering, runs []flow.FailedRun) int {
+// resumeAll resumes each run in turn, prints the counts, and returns how many runs refused and the items that resumed.
+func (m *manyResume) resumeAll(out io.Writer, client Steering, runs []flow.FailedRun) (refused int, resumed []string) {
 	tally := tallyResumes{}
-	refused := countRefused(runs, func(failed flow.FailedRun) bool {
+	refused = countRefused(runs, func(failed flow.FailedRun) bool {
 		return tally.resume(out, client, failed, m.onThisBuild, m.onThisFile)
 	})
 
-	_, _ = fmt.Fprintf(out, "%d resumed, %d skipped, %d refused\n", tally.resumed, tally.skipped, refused)
+	_, _ = fmt.Fprintf(out, "%d resumed, %d skipped, %d refused\n", len(tally.resumed), tally.skipped, refused)
 
-	if tally.resumed > 0 {
-		_, _ = fmt.Fprintln(out, "Each resumed run is queued. Run beehest run <item> for each one to continue it.")
+	if len(tally.resumed) > 0 {
+		_, _ = fmt.Fprintln(out, "Each resumed run is queued. Run beehest run <item> <project> for each one to continue it.")
 	}
 
-	return refused
+	return refused, tally.resumed
 }
 
 // tallyResumes counts the runs that resumed and the runs that another process had already resumed.
-type tallyResumes struct{ resumed, skipped int }
+type tallyResumes struct {
+	resumed []string // the items of the runs that resumed
+	skipped int
+}
 
 // resume resumes one failed run, prints its line, and reports whether it did not refuse. A run in the wrong state is skipped: another process resumed it after the list.
 // A run that resumed prints the id that the resume returned, which is the newest run of the item when the resume read it, and so may differ from the id of the list.
@@ -239,7 +242,7 @@ func (t *tallyResumes) resume(out io.Writer, client Steering, failed flow.Failed
 
 	switch {
 	case err == nil:
-		t.resumed++
+		t.resumed = append(t.resumed, failed.Item)
 
 		printFailed(out, reopened(failed, id), "resumed")
 	case errors.Is(err, flow.ErrWrongState):

@@ -293,8 +293,8 @@ $(FLOW_RUN_TARGETS): test-run-flow-%:
 	[ ! -r $(REPORT_DIR)/junit-flow-$*.xml ] || sh scripts/flow-shards.sh share $(REPORT_DIR)/junit-flow-$*.xml "flow shard $*" $(GO_TEST_TIMEOUT) || [ $$rc -ne 0 ] || exit 1; \
 	exit $$rc
 
-test-examples:  ## Run the tests of the examples folder alone (a local loop; make test runs them too)
-	go test -race -count=1 -timeout 120s ./examples/...
+test-examples:  ## Run the tests of the examples alone (a local loop; make test runs them too)
+	go test -race -count=1 -timeout 120s ./exampletest/... ./examples/...
 
 coverage:  ## Enforce the coverage gate on coverage.out, the flow profiles and the cmd profiles (run make test first)
 	@bad=0; for s in $(FLOW_SHARDS); do [ -s coverage-flow-$$s.out ] || { echo "make coverage: coverage-flow-$$s.out is missing or empty, so shard $$s of make test did not finish (a timeout or a build failure). Run make test again." >&2; bad=1; }; done; for s in $(CMD_SHARDS); do [ -s coverage-cmd-$$s.out ] || { echo "make coverage: coverage-cmd-$$s.out is missing or empty, so part $$s of the cmd/beehest tests did not finish. Run make test again." >&2; bad=1; }; done; [ $$bad -eq 0 ]

@@ -44,6 +44,8 @@ type pastRig struct {
 	t      *testing.T
 	h      *harness
 	engine *Engine
+	// file is the workflow file of the run, and text is what start wrote in it.
+	file, text string
 	// change sets other collaborators for the next engine.
 	change func(*Deps)
 	end    string
@@ -124,7 +126,10 @@ func (r *pastRig) start(body string) <-chan runOutcome {
 
 	r.engine = launchedWith(r.t, r.h, r.change)
 
-	return runInBackground2(r.engine, writeFlow(r.t, "def main(item):\n"+body))
+	r.text = "def main(item):\n" + body
+	r.file = writeFlow(r.t, r.text)
+
+	return runInBackground2(r.engine, r.file)
 }
 
 // cancel cancels the run as a person does.
@@ -306,7 +311,7 @@ func TestHostResult_AResumeRunsNoFinishedWorkAgainAfterAJobThatAnEarlierResumeRe
 
 				require.NoError(t, rig.client().Resume(testItem))
 				rig.endInHold()
-				require.Equal(t, 1, countSteps(rig.steps(), resumeStepName), "control: the run opened its job again")
+				require.Equal(t, 1, countSteps(rig.steps(), rewindStepName), "control: the run opened its job again")
 
 				rig.resumes()
 
@@ -340,7 +345,7 @@ func TestHostResult_AResumeRunsNoFinishedWorkAgainAfterAMergeThatAnEarlierResume
 
 			require.NoError(t, rig.client().Resume(testItem))
 			rig.endInHold()
-			require.Equal(t, 1, countSteps(rig.steps(), resumeStepName), "control: the run opened its merge again")
+			require.Equal(t, 1, countSteps(rig.steps(), rewindStepName), "control: the run opened its merge again")
 
 			rig.resumes()
 
@@ -432,6 +437,24 @@ func TestHostResult_AResumeOfACanceledRunWaitsAgainForAProgramThatEndedTheRun(t 
 	}
 }
 
+// pausedGate starts its program only after release is closed. It calls started at each call of Run.
+type pausedGate struct {
+	gate
+	started func()
+	release <-chan struct{}
+}
+
+func (g pausedGate) Run(ctx context.Context, project, item, host string, job GateJob) (GateResult, error) {
+	g.started()
+
+	select {
+	case <-g.release:
+		return g.gate.Run(ctx, project, item, host, job)
+	case <-ctx.Done():
+		return GateResult{}, ctx.Err()
+	}
+}
+
 func TestHostResult_AResumeOfACanceledRunRunsARefusedGateAgain(t *testing.T) {
 	t.Parallel()
 
@@ -447,18 +470,28 @@ func TestHostResult_AResumeOfACanceledRunRunsARefusedGateAgain(t *testing.T) {
 				rig.h.gate.results, rig.h.gate.err = []GateResult{{Passed: true}}, refused
 
 				reached := rig.holdOpenAfter(func(steps []dbos.StepInfo) bool { return countSteps(steps, resultStepName) == 1 })
-				rig.change = func(deps *Deps) {
-					if !read {
-						deps.Clock.Result = refusedResultPoll
-					}
+				started, release := make(chan struct{}), make(chan struct{})
+				begun := sync.OnceFunc(func() { close(started) })
+				open := sync.OnceFunc(func() { close(release) })
+				rig.change = func(deps *Deps) { deps.Gate = pausedGate{gate: deps.Gate, started: begun, release: release} }
+
+				if read {
+					open()
 				}
+
 				rig.start(`    gate(name = "g")
     command(name = "after", run = ["after"])
 `)
 
 				if read {
 					receive(t, reached)
+					rig.cancel()
 				} else {
+					receive(t, started)
+					// The cancel takes the run alone, not its gate, so the run has ended before the gate has a result that it can read.
+					require.NoError(t, dbos.CancelWorkflow(rig.client().flow, testRun))
+					rig.h.tick(t)
+					open()
 					waitOn(t, condition(func() bool {
 						rows := lostGateRows(t, rig.engine)
 
@@ -466,7 +499,6 @@ func TestHostResult_AResumeOfACanceledRunRunsARefusedGateAgain(t *testing.T) {
 					}))
 				}
 
-				rig.cancel()
 				require.NoError(t, rig.engine.Shutdown(t.Context()))
 
 				require.Equal(t, read, countSteps(rig.steps(), resultStepName) == 1, "control: the run read the refusal only when the test says so")

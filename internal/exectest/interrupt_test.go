@@ -15,10 +15,28 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 )
 
-// The test is not parallel: it changes what the whole test process does on SIGINT.
-func TestTakeInterrupt_AStandInCanTrapSIGINTAlsoWhenTheTestProcessIgnoresIt(t *testing.T) { //nolint:paralleltest // it changes the signals of the process
+// ignoresInterrupt is the argument that makes the test below the process that ignores SIGINT.
+const ignoresInterrupt = "ignores-interrupt"
+
+// A reset does not undo an ignore for the programs that start later, so only a child of the test process ignores SIGINT.
+func TestTakeInterrupt_AStandInCanTrapSIGINTAlsoWhenTheTestProcessIgnoresIt(t *testing.T) {
+	t.Parallel()
+
+	if flag.Arg(0) != ignoresInterrupt {
+		args := []string{"-test.run=^" + t.Name() + "$", "-test.v"}
+		// The coverage of the child counts with the coverage of this process when both write to one folder.
+		if dir := flag.Lookup("test.gocoverdir").Value.String(); dir != "" {
+			args = append(args, "-test.gocoverdir="+dir)
+		}
+
+		out, err := exec.CommandContext(t.Context(), os.Args[0], append(args, ignoresInterrupt)...).CombinedOutput() //nolint:gosec // this test program with its own test name
+		require.NoError(t, err, string(out))
+		assert.Contains(t, string(out), "--- PASS: "+t.Name())
+
+		return
+	}
+
 	signal.Ignore(os.Interrupt)
-	t.Cleanup(func() { signal.Reset(os.Interrupt) })
 
 	trap := func() string {
 		out, err := exec.CommandContext(t.Context(), "sh", "-c", "trap 'echo trapped' INT; kill -INT $$; echo end").Output()

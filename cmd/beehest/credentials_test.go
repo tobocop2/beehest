@@ -109,6 +109,23 @@ func TestWritersStart_ARefusedCredentialStopsTheStartAndNamesTheProject(t *testi
 	require.ErrorContains(t, err, "want 600")
 }
 
+func TestAdaptersStarted_ARefusedCredentialCarriesTheStopOnlyWhenTheStartWasStopped(t *testing.T) {
+	t.Parallel()
+
+	cfg, opts := writerHome(t)
+	loosen(t, opts.Env["HOME"])
+
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+
+	_, err := adapters{writers: &writers{}}.started(t.Context(), cfg, opts)
+	require.ErrorContains(t, err, "project p: the writer credential")
+	require.NotErrorIs(t, err, flow.ErrStartStopped)
+
+	_, err = adapters{writers: &writers{}}.started(stopped, cfg, opts)
+	assert.ErrorIs(t, err, flow.ErrStartStopped)
+}
+
 func TestWritersStart_AStateFolderThatCannotHoldTheConfigFolderStopsTheStart(t *testing.T) {
 	t.Parallel()
 
@@ -162,6 +179,7 @@ func TestWriters_AProjectWithNoCredentialsRunsGhWithTheLoginOfTheOwnerAndOneWith
 	_, err = roles.runner(model.Project{Name: "p", Credentials: map[model.Role]model.Credential{model.RoleWriter: {File: "f"}}})
 	require.ErrorIs(t, err, reach.ErrNotLoaded)
 	require.ErrorContains(t, err, "project p")
+	require.ErrorContains(t, err, "Only a running engine loads them, so this command cannot use them")
 }
 
 func TestWriters_TheGhRunnerOfAProjectWithCredentialsGetsOnlyItsRoleEnvironment(t *testing.T) {

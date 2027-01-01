@@ -236,7 +236,7 @@ func TestProjectGate_ATreeWithUncommittedChangesIsRefusedAndTheGateNeverRuns(t *
 func TestProjectGate_ALocalGateThatFailsKeepsTheTailOfItsOutput(t *testing.T) {
 	t.Parallel()
 
-	long := strings.Repeat("a", model.ReportLimit) + "the findings"
+	long := strings.Repeat(".", model.ReportLimit) + "the findings"
 	calls := &gateCalls{}
 	gate := projectGate{
 		projects: localProject(),

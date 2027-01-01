@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -241,7 +242,7 @@ func TestGivenUp_ARoundThatIsGivenUpNamesAResumeThatStartsIt(t *testing.T) {
 }
 
 // unrecorded leaves one run of testItem open, gives it the status of a given-up run, and starts an engine that records nothing until the test asks.
-func unrecorded(t *testing.T, h *harness, logged *bytes.Buffer) *Engine {
+func unrecorded(t *testing.T, h *harness, logged *bytes.Buffer, changes ...func(*Engine)) *Engine {
 	t.Helper()
 
 	leftOpen(t, h, testItem, 1)
@@ -249,7 +250,13 @@ func unrecorded(t *testing.T, h *harness, logged *bytes.Buffer) *Engine {
 	// The library stamps the completion time with the status, and the mark of a give-up is that time.
 	storeExec(t, h, fmt.Sprintf("UPDATE workflow_status SET status = '%s', completed_at = %d WHERE workflow_uuid = '%s'", dbos.WorkflowStatusMaxRecoveryAttemptsExceeded, time.Now().UnixMilli(), testRun))
 
-	return h.engineWith(t, func(e *Engine) { e.logger = newLogger(logged, runRedactor(nil)) })
+	return h.engineWith(t, func(e *Engine) {
+		e.logger = newLogger(logged, runRedactor(nil))
+
+		for _, change := range changes {
+			change(e)
+		}
+	})
 }
 
 // recordedRows records the given-up runs and returns the runs that have a notice row.
@@ -317,11 +324,30 @@ func TestGivenUp_AProjectWithNoNotifyGetsTheReleaseOnce(t *testing.T) {
 func TestGivenUp_AReleaseThatFailsIsLoggedAndTheNoticeStays(t *testing.T) {
 	t.Parallel()
 
-	for name, fail := range map[string]func(t *testing.T, h *harness){
-		"the claim store": func(_ *testing.T, h *harness) { h.life.failing["release"] = true },
-		"the saved token": func(t *testing.T, h *harness) {
-			t.Helper()
-			require.NoError(t, os.MkdirAll(ownerPath(h.opts.StateDir, testRun), 0o700))
+	for name, test := range map[string]struct {
+		// changes break the store of the engine before it starts, and spoil breaks a file or the claim store after it.
+		changes []func(*Engine)
+		spoil   func(t *testing.T, h *harness)
+		logged  string
+		// tried is the token of each release that reached the claim store.
+		tried []string
+	}{
+		"the claim store": {
+			spoil:  func(_ *testing.T, h *harness) { h.life.failing["release"] = true },
+			logged: errFake.Error(),
+			tried:  []string{testOwner + testItem},
+		},
+		"the saved token": {
+			spoil: func(t *testing.T, h *harness) {
+				t.Helper()
+				require.NoError(t, os.MkdirAll(ownerPath(h.opts.StateDir, testRun), 0o700))
+			},
+			logged: "read the claim of run " + testRun,
+		},
+		"the recorded token": {
+			changes: []func(*Engine){func(e *Engine) { e.ctx = &stepsOfOneFail{Context: e.ctx, id: testRun} }},
+			spoil:   func(*testing.T, *harness) {},
+			logged:  "read the steps of " + testRun,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -330,11 +356,13 @@ func TestGivenUp_AReleaseThatFailsIsLoggedAndTheNoticeStays(t *testing.T) {
 			var logged bytes.Buffer
 
 			h := noticeHarness(t)
-			engine := unrecorded(t, h, &logged)
-			fail(t, h)
+			engine := unrecorded(t, h, &logged, test.changes...)
+			test.spoil(t, h)
 
 			assert.Equal(t, []string{testRun}, recordedRows(t, engine))
 			assert.Contains(t, logged.String(), "cannot release the item of a run that was given up")
+			assert.Contains(t, logged.String(), test.logged)
+			assert.Equal(t, test.tried, h.life.releasedBy(), "a run whose token cannot be read releases no claim")
 			require.NoError(t, engine.Shutdown(t.Context()))
 		})
 	}
@@ -350,7 +378,7 @@ func TestGivenUp_ARunThatNeverClaimedLogsNoFailedRelease(t *testing.T) {
 	execStore(t, engine, "DELETE FROM operation_outputs WHERE workflow_uuid = '"+testRun+"'")
 
 	assert.Equal(t, []string{testRun}, recordedRows(t, engine))
-	assert.Empty(t, h.life.released)
+	assert.Equal(t, []string{testOwner + testItem}, h.life.releasedBy(), "the run can have taken a claim that it did not record")
 	assert.NotContains(t, logged.String(), "cannot release")
 	require.NoError(t, engine.Shutdown(t.Context()))
 }
@@ -379,6 +407,30 @@ func TestGivenUp_AStoreOrALedgerThatFailsIsLoggedAndTheNextLookRecords(t *testin
 			require.NoError(t, engine.Shutdown(t.Context()))
 		})
 	}
+
+	t.Run("the run under the lock", func(t *testing.T) {
+		t.Parallel()
+
+		var logged bytes.Buffer
+
+		var failing atomic.Bool
+
+		h := noticeHarness(t)
+		engine := unrecorded(t, h, &logged, func(e *Engine) {
+			e.ctx = failingRunsRead{Context: e.ctx, from: "flow.(*Engine).workflowRow", armed: &failing}
+		})
+		failing.Store(true)
+
+		assert.Empty(t, recordedRows(t, engine))
+		assert.Contains(t, logged.String(), "read the workflow "+testRun)
+		assert.Empty(t, h.life.releasedBy(), "a run that cannot be read again keeps its claim")
+
+		failing.Store(false)
+
+		assert.Equal(t, []string{testRun}, recordedRows(t, engine))
+		assert.NotEmpty(t, h.life.releasedBy())
+		require.NoError(t, engine.Shutdown(t.Context()))
+	})
 }
 
 func TestGivenUp_ALedgerThatFailsLeavesTheGiveUpForTheNextLook(t *testing.T) {
@@ -419,14 +471,17 @@ func TestGivenUp_ARunWhoseItemCannotBeListedIsLeftForTheNextLook(t *testing.T) {
 
 	var logged bytes.Buffer
 
+	var failing atomic.Bool
+
 	h := noticeHarness(t)
-	engine := unrecorded(t, h, &logged)
-	whole := engine.ctx
-	engine.ctx = failingRunsRead{Context: whole}
+	engine := unrecorded(t, h, &logged, func(e *Engine) {
+		e.ctx = failingRunsRead{Context: e.ctx, from: "flow.replaced", armed: &failing}
+	})
+	failing.Store(true)
 
 	assert.Empty(t, recordedRows(t, engine))
 
-	engine.ctx = whole
+	failing.Store(false)
 
 	assert.Contains(t, logged.String(), "list the runs of item "+testItem)
 	assert.Equal(t, []string{testRun}, recordedRows(t, engine))
@@ -520,4 +575,68 @@ func TestGivenUp_ARunThatFailedKeepsItsOwnError(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, view.Error, "the disk is full")
 	assert.NotContains(t, view.Error, givenUpNoteText)
+}
+
+// canceledAfterGiveUp leaves a run that the library gave up, whose agent job then failed, and that a person canceled.
+func canceledAfterGiveUp(t *testing.T, c *storeCase) *Client {
+	t.Helper()
+
+	c.open(t, testItem)
+	c.outOfAttempts(t, testRun)
+	c.agents.hangAt = 0
+	c.agents.err = errFake
+
+	engine := c.start(t)
+	soon(t, func() bool {
+		return c.status(t, testRun) == dbos.WorkflowStatusMaxRecoveryAttemptsExceeded &&
+			c.count(t, "SELECT COUNT(*) FROM %sworkflow_status WHERE parent_workflow_id = '"+testRun+"' AND status = 'ERROR'") > 0
+	}, "the run is given up and its agent job failed")
+	require.NoError(t, engine.Shutdown(t.Context()))
+
+	c.next(t)
+	client := c.client(t, testVersion)
+	require.NoError(t, client.Cancel(testItem))
+
+	c.agents.err = nil
+
+	return client
+}
+
+// endsAfterRestart starts an engine and waits for the run to end with success.
+func endsAfterRestart(t *testing.T, c *storeCase) {
+	t.Helper()
+
+	engine := c.start(t)
+	soon(t, func() bool { return c.status(t, testRun) == dbos.WorkflowStatusSuccess }, "the resumed run ends")
+	require.NoError(t, engine.Shutdown(t.Context()))
+}
+
+// reopenAsParent reopens the run as the parent that started it does.
+func reopenAsParent(t *testing.T, client *Client, opts ...dbos.RewindWorkflowOption) {
+	t.Helper()
+
+	rows, err := client.store().Exact(dbos.WithFilterWorkflowIDs(testRun), dbos.WithFilterLoadInput(true))
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.NoError(t, client.reopenClaimed(t.Context(), rows[0], opts...))
+}
+
+func TestGivenUp_ACanceledRunWhoseAgentJobFailedResumesAndEnds(t *testing.T) {
+	t.Parallel()
+
+	onNoticeStores(t, func(t *testing.T, c *storeCase) {
+		t.Helper()
+		require.NoError(t, canceledAfterGiveUp(t, c).Resume(testItem))
+		endsAfterRestart(t, c)
+	})
+}
+
+func TestGivenUp_ACanceledChildRunThatAParentReopensRunsItsFailedAgentJobAgain(t *testing.T) {
+	t.Parallel()
+
+	onNoticeStores(t, func(t *testing.T, c *storeCase) {
+		t.Helper()
+		reopenAsParent(t, canceledAfterGiveUp(t, c))
+		endsAfterRestart(t, c)
+	})
 }

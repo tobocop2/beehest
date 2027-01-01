@@ -14,6 +14,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/step"
 )
 
@@ -43,8 +44,8 @@ const stopOnRC = "stop_on_rc"
 // unrecordedStep names the step that an open run is in when it has recorded no row for it yet: a command records its row when it ends.
 const unrecordedStep = "step in progress"
 
-// callName matches the name of the DBOS step that a builtin call records: `<builtin>[:label]#<n>`.
-var callName = regexp.MustCompile(`^([a-z_]+)(:.*)?#[0-9]+$`)
+// callName matches the name of the DBOS step that a builtin call records: `<builtin>[:label]#<n>`. The label is free text, so it can hold a number sign and a line break.
+var callName = regexp.MustCompile(`(?s)^([a-z_]+)(:.*)?#[0-9]+$`)
 
 // StepLine is one step of a run, as the per-run view shows it. The fields after Error are the ones that decide the flow. A field the step does not have is empty.
 type StepLine struct {
@@ -86,8 +87,10 @@ type StepLine struct {
 	CapStop *CapStop `json:"cap_stop,omitempty"`
 	// LimitWait is set while the step waits for a provider limit to reset.
 	LimitWait *LimitWait `json:"limit_wait,omitempty"`
-	Verdict   string     `json:"verdict,omitempty"`
-	Head      string     `json:"head,omitempty"`
+	// UsageWait is set while the step waits for a login with room under the usage caps.
+	UsageWait *model.UsageWait `json:"usage_wait,omitempty"`
+	Verdict   string           `json:"verdict,omitempty"`
+	Head      string           `json:"head,omitempty"`
 	// Rewrote is set when the commit the agent started on is not in the history of its head: the agent amended, squashed or reset.
 	Rewrote bool       `json:"rewrote,omitempty"`
 	Passed  *bool      `json:"passed,omitempty"`
@@ -697,7 +700,20 @@ func unfinishedLine(records, pending []dbos.StepInfo, state RunState, open bool,
 		line.State, line.Seconds = string(state), spanSeconds(line.Started, now)
 	}
 
-	return []StepLine{line}
+	return []StepLine{line.withUsageWait(records, open)}
+}
+
+// withUsageWait marks the line of an open run that sleeps until a login has room. A line named for the sleep takes a name that says what it waits for.
+func (l StepLine) withUsageWait(records []dbos.StepInfo, open bool) StepLine {
+	if !open {
+		return l
+	}
+
+	if l.UsageWait = usageWaitOf(records); l.UsageWait != nil && l.Name == sleepStep {
+		l.Name = usageWaitLine
+	}
+
+	return l
 }
 
 // runningLine is the line of a step that runs and has recorded nothing yet.

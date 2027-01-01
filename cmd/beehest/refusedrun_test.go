@@ -106,7 +106,7 @@ func (r refusedRig) leaveOpen(version, text string, args []string) {
 		code <- got
 	}()
 
-	require.NoError(r.t, until(func() (bool, error) {
+	require.NoError(r.t, until(r.t, func() (bool, error) {
 		switch opts := engine.Load(); {
 		case len(code) == 1:
 			return true, nil
@@ -141,11 +141,12 @@ func (r refusedRig) holdsOpen(opts flow.Options, item string) (bool, error) {
 type heldEngine struct {
 	cli.Runner
 
+	t     *testing.T
 	other func() (bool, error)
 }
 
 func (e heldEngine) RunFile(item, project, file string, options ...flow.RunOption) (flow.ItemResult, error) {
-	if err := until(e.other); err != nil {
+	if err := until(e.t, e.other); err != nil {
 		return flow.ItemResult{}, err
 	}
 
@@ -167,7 +168,7 @@ func (r refusedRig) besideOther(step string, args []string) (code int, stderr st
 
 		engine, err := open(ctx, cfg, opts)
 
-		return heldEngine{Runner: engine, other: func() (bool, error) { return strings.Contains(errout.String(), started), nil }}, err
+		return heldEngine{Runner: engine, t: r.t, other: func() (bool, error) { return strings.Contains(errout.String(), started), nil }}, err
 	}
 	code, _ = r.beehest(r.t.Context(), e2eVersion, flows, &errout, args...)
 

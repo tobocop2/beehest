@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/roundcut"
@@ -15,7 +17,68 @@ import (
 
 // roundWrites runs the forge writes of a round as the writer role of the project: the forge of a project is built with the runner of its role, so each call
 // carries the token of the writer and never the login of the owner. A forge that lacks a call that a write needs is an error.
-type roundWrites struct{ pulls pulls }
+type roundWrites struct {
+	pulls pulls
+	// log gives the logger of the engine, for a read of the base that failed and does not stop the round.
+	log func() *slog.Logger
+}
+
+// BaseRules refuses the base of a round that lacks a rule that a merge needs, or that does not accept a merge commit.
+// A project with no credentials posts no status, so it needs no rule. Its merges are merge commits too, so the second check is for every project with a forge.
+func (r roundWrites) BaseRules(ctx context.Context, project, base, again string) error {
+	found, err := r.pulls.projectOf(project)
+	if err != nil {
+		return err
+	}
+
+	if found.HasWriter() {
+		if err = r.requiredRules(ctx, found.Project, base, again); err != nil {
+			return err
+		}
+	}
+
+	if found.Forge == "" {
+		return nil
+	}
+
+	return r.mergeCommits(ctx, found.Project, base, again)
+}
+
+// requiredRules refuses a base that lacks a rule that a project with credentials needs.
+func (r roundWrites) requiredRules(ctx context.Context, project model.Project, base, again string) error {
+	built, err := r.pulls.forge(project)
+	if err != nil {
+		return err
+	}
+
+	return merge.RefuseBase(ctx, opened{built}, base, string(project.Forge), again)
+}
+
+// mergeCommits refuses a base that does not accept a merge commit. A read that fails goes to the log and refuses nothing: the forge still enforces its own rules at the merge.
+// A forge that has no such read is not checked.
+func (r roundWrites) mergeCommits(ctx context.Context, project model.Project, base, again string) error {
+	bans, err := r.mergeBans(ctx, project, base)
+	if err != nil {
+		r.log().WarnContext(ctx, "not every rule on merge commits of the base is known. The round goes on. If the base accepts no merge commit, each merge fails later", "project", project.Name, "base", base, "error", err)
+	}
+
+	return merge.RefuseMergeBans(base, bans, again)
+}
+
+// mergeBans reads the rules that keep a merge commit off the base, when the forge can.
+func (r roundWrites) mergeBans(ctx context.Context, project model.Project, base string) ([]model.MergeBan, error) {
+	built, err := r.pulls.forge(project)
+	if err != nil {
+		return nil, err
+	}
+
+	reads, ok := built.(merge.BanReads)
+	if !ok {
+		return nil, nil
+	}
+
+	return reads.MergeBans(ctx, base)
+}
 
 // Sync merges the trunk into the sync branch of the round and opens the sync pull request.
 func (r roundWrites) Sync(ctx context.Context, project string, req roundsync.Request) (roundsync.Result, error) {

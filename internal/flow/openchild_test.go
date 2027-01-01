@@ -232,7 +232,10 @@ func TestOpenChild_AKilledEngineLeavesNoClaimInTheWay(t *testing.T) {
 		require.NoError(t, stopped.Shutdown(t.Context()))
 		require.Equal(t, "rewind "+childOne, gate.wrote[2])
 
-		_, err := dead.client.claimFresh(t.Context(), testProject, "21", childOne, "the test")
+		child, err := dead.client.row(childOne)
+		require.NoError(t, err)
+
+		_, _, err = dead.client.takeClaim(t.Context(), "21", run{Status: child})
 		require.NoError(t, err)
 
 		rig.engine = rig.h.engineWith(t, func(e *Engine) {

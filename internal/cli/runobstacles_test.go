@@ -62,7 +62,7 @@ func TestResume_SaysThatTheRunIsQueuedAndNamesTheNextCommand(t *testing.T) {
 	code, stdout, stderr := rig.execute(t.Context(), "resume", "12")
 
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, "The run of item 12 is queued. Run beehest run 12 to continue it.\n", stdout)
+	assert.Equal(t, "The run of item 12 is queued. Run beehest run 12 p to continue it.\n", stdout)
 
 	code, _, stderr = rig.execute(t.Context(), "run", "12")
 	assert.Equal(t, 0, code, "the command that the line names runs: %s", stderr)

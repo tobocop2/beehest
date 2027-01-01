@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,6 +17,9 @@ import (
 
 // cancelAttribute names the attribute of a run that holds its cancel mark.
 const cancelAttribute = "cancel"
+
+// cancelIDAttribute names the attribute of a run that holds the random id of its last cancel. It stays when the cancel mark goes, so no two resumes with a cancel between them get the same token.
+const cancelIDAttribute = "cancel_id"
 
 // A cancel mark is an attribute of a run. It holds the item and the project of the run, and the claim token the run held at the cancel.
 // beehest cancel sets it before it cancels the run. The mark ends when the release of the worktree and the claim ends.
@@ -48,9 +52,9 @@ func cancelMarkOf(row dbos.WorkflowStatus) (cancelMark, bool, error) {
 	return mark, set, nil
 }
 
-// markCancel sets the cancel mark of a run, and the closed mark when one is given. The attribute update is one write on the row of the run, so it works on a run that is open, canceled or ended.
+// markCancel sets the cancel mark and a new cancel id of a run, and the closed mark when one is given. The attribute update is one write on the row of the run, so it works on a run that is open, canceled or ended.
 func markCancel(client dbos.Client, id string, mark cancelMark, closed ...closedMark) error {
-	attributes := map[string]any{cancelAttribute: mark}
+	attributes := map[string]any{cancelAttribute: mark, cancelIDAttribute: rand.Text()}
 	for _, ended := range closed {
 		attributes[closedAttribute] = ended
 	}
@@ -62,7 +66,7 @@ func markCancel(client dbos.Client, id string, mark cancelMark, closed ...closed
 	return nil
 }
 
-// clearCancel removes the cancel mark of a run.
+// clearCancel removes the cancel mark of a run and leaves its cancel id.
 func clearCancel(client dbos.Client, id string) error {
 	if err := dbos.SetWorkflowAttributes(client, id, map[string]any{cancelAttribute: nil}, dbos.WithMergeAttributes()); err != nil {
 		return fmt.Errorf("clear the cancel mark of run %s: %w", id, err)

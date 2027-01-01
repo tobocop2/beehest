@@ -126,6 +126,16 @@ func (c Clones) fetchRemote(ctx context.Context, project, remote, branch, ref st
 
 // Heads returns the lines of git ls-remote --heads for the address of the project, which the engine reads from the project file or the forge. The call runs in the push repository of the project, so no setting of the clone config reaches it. The caller holds the lock of the clone, as WithTree does.
 func (c Clones) Heads(ctx context.Context, project string) (string, error) {
+	return c.heads(ctx, project, c.Open)
+}
+
+// RemoteHeads is Heads for a caller that does not hold the lock of the clone. It takes the lock to open the push repository, and the read of the remote holds none.
+func (c Clones) RemoteHeads(ctx context.Context, project string) (string, error) {
+	return c.heads(ctx, project, c.OpenLocked)
+}
+
+// heads reads the branches of the remote in the push repository that open returns.
+func (c Clones) heads(ctx context.Context, project string, open func(ctx context.Context, project, remote string) (Push, error)) (string, error) {
 	found, err := c.Project(project)
 	if err != nil {
 		return "", err
@@ -136,7 +146,7 @@ func (c Clones) Heads(ctx context.Context, project string) (string, error) {
 		return "", err
 	}
 
-	repo, err := c.Open(ctx, project, remote)
+	repo, err := open(ctx, project, remote)
 	if err != nil {
 		return "", err
 	}

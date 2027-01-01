@@ -580,6 +580,25 @@ func TestPlaceOnHost_AHostUnderItsFloorIsCleanedWhileTheGateGoesToAnother(t *tes
 	}
 }
 
+func TestPlaceOnHost_TheLogNamesTheFiguresOfEachReadyHostThatDidNotGetTheGate(t *testing.T) {
+	t.Parallel()
+
+	h, hosts := placeHarness(t, []string{"A", "B", "C", "D"})
+	hosts.shown = map[string]host.Candidate{"A": atLoad(0.5), "B": atLoad(0.25), "C": {Ready: true, Over: true}, "D": {Ready: true, Reserved: true}}
+
+	var out bytes.Buffer
+
+	engine := h.opened(t)
+	engine.logger = slog.New(slog.NewTextHandler(&out, nil))
+	in := ExclusiveInput{Kind: kindGate, Project: "demo", Hosts: []string{"A", "B", "C", "D"}, HostKey: hostKeyPrefix + "A", SlotCount: 1}
+
+	chosen, err := engine.rankHosts(t.Context(), in, jobsOn())
+	require.NoError(t, err)
+	require.Equal(t, "B", chosen.Host)
+
+	assert.Contains(t, out.String(), `other_ready="[A: free_slots=1 load_per_core=0.50 C: free_slots=1 load_per_core=unknown over_limits D: free_slots=1 load_per_core=unknown reserved]"`)
+}
+
 func TestPlaceOnHost_TheLogSaysWhyTheGateWentToItsHostAndWhyEachOtherHostWasLeftOut(t *testing.T) {
 	t.Parallel()
 

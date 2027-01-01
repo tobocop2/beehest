@@ -25,6 +25,8 @@ type ruleAnswer struct {
 		Approvals    int  `json:"required_approving_review_count"`
 		Threads      bool `json:"required_review_thread_resolution"`
 		DismissStale bool `json:"dismiss_stale_reviews_on_push"`
+		// MergeMethods are the merge methods that a pull request rule allows. None means that the rule limits no method.
+		MergeMethods []string `json:"allowed_merge_methods"`
 	} `json:"parameters"`
 }
 
@@ -106,9 +108,9 @@ func checkStatus(status model.CommitStatus) error {
 // A branch that no rule matches has an empty protection.
 // https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch
 func (f *Forge) Protection(ctx context.Context, branch string) (model.Protection, error) {
-	rules, err := readPages[ruleAnswer](ctx, f, "rules/branches/"+escapeSegments(branch))
+	rules, err := f.rulesOf(ctx, branch)
 	if err != nil {
-		return model.Protection{}, forge.Refusal("cannot read the rules of the branch "+branch, err)
+		return model.Protection{}, err
 	}
 
 	protection := model.Protection{RequiredStatuses: []string{}}
@@ -126,6 +128,16 @@ func (f *Forge) Protection(ctx context.Context, branch string) (model.Protection
 	}
 
 	return protection, nil
+}
+
+// rulesOf reads the rules that apply to a branch, from every ruleset that matches it.
+func (f *Forge) rulesOf(ctx context.Context, branch string) ([]ruleAnswer, error) {
+	rules, err := readPages[ruleAnswer](ctx, f, "rules/branches/"+escapeSegments(branch))
+	if err != nil {
+		return nil, forge.Refusal("cannot read the rules of the branch "+branch, err)
+	}
+
+	return rules, nil
 }
 
 // addTo adds the contexts of a required statuses rule to the list, once each.

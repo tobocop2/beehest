@@ -92,8 +92,23 @@ type fakeAgents struct {
 	audits []AgentRequest
 	// audit answers the domain audit: the output hold, and how the agent ended. A nil audit holds nothing.
 	audit func(AgentRequest) (string, agent.Outcome)
+	// countLost answers the price of a lost start, when it is set.
+	countLost func(session string, since time.Time) (float64, bool)
 	// fill stands for the module fill of the real runner: it runs before the agent starts, and before the engine reads the start of the tracked files.
 	fill func()
+}
+
+// CountLost prices a lost start with countLost. With none set it cannot count.
+func (a *fakeAgents) CountLost(_ context.Context, _, _, session string, since time.Time) (float64, bool) {
+	a.mu.Lock()
+	count := a.countLost
+	a.mu.Unlock()
+
+	if count == nil {
+		return 0, false
+	}
+
+	return count(session, since)
 }
 
 // sayAll gives each entry of said to the request, as the agent says it.
@@ -567,6 +582,9 @@ type fakeLifecycle struct {
 	failing  map[string]bool
 	takes    map[string]int
 	released []string
+	// owners is the token of each key, and named counts the tokens of each item.
+	owners map[string]string
+	named  map[string]int
 	// deadlines is the deadline of the context of each release that had one, in order.
 	deadlines []time.Time
 	// failErr replaces errFake as the error of a failing step.
@@ -618,13 +636,43 @@ func (l *fakeLifecycle) expiries() int {
 	return l.expired
 }
 
-// Claim returns testOwner+item for the first take of an item and a numbered token for each later take.
-func (l *fakeLifecycle) Claim(_ context.Context, project, item, _ string) (string, error) {
+// Owner returns testOwner+item for the first key of an item and a numbered token for each later key. A key that names no run is of no item.
+func (l *fakeLifecycle) Owner(key string) string {
+	_, id, _ := strings.Cut(key, "/"+runPrefix)
+	item, _ := itemOfRun(runPrefix + id)
+
+	return l.ownerOf(item, key)
+}
+
+func (l *fakeLifecycle) ownerOf(item, key string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if owner := l.owners[key]; owner != "" {
+		return owner
+	}
+
+	if l.owners == nil {
+		l.owners, l.named = map[string]string{}, map[string]int{}
+	}
+
+	l.named[item]++
+	l.owners[key] = testOwner + item
+
+	if number := l.named[item]; number > 1 {
+		l.owners[key] = fmt.Sprintf("%s%s#%d", testOwner, item, number)
+	}
+
+	return l.owners[key]
+}
+
+// Claim takes the item for the owner of the key, and counts the take.
+func (l *fakeLifecycle) Claim(_ context.Context, project, item, key string) (string, error) {
 	if l.onClaim != nil {
 		l.onClaim()
 	}
 
-	err := l.step("claim", project, item)
+	owner, err := l.ownerOf(item, key), l.step("claim", project, item)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -635,11 +683,7 @@ func (l *fakeLifecycle) Claim(_ context.Context, project, item, _ string) (strin
 
 	l.takes[item]++
 
-	if l.takes[item] == 1 {
-		return testOwner + item, err
-	}
-
-	return fmt.Sprintf("%s%s#%d", testOwner, item, l.takes[item]), err
+	return owner, err
 }
 
 func (l *fakeLifecycle) Release(ctx context.Context, project, item, owner string) error {
@@ -2547,6 +2591,11 @@ func (f fakeTrees) Heads(ctx context.Context, _ string) (string, error) {
 	}
 
 	return string(out), f.headsErr
+}
+
+// RemoteHeads is Heads: the fake takes no lock.
+func (f fakeTrees) RemoteHeads(ctx context.Context, project string) (string, error) {
+	return f.Heads(ctx, project)
 }
 
 func (f fakeTrees) Holds(context.Context, string, string, string, string) (bool, error) {

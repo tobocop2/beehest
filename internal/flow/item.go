@@ -114,12 +114,10 @@ func (e *Engine) item(parent dbos.Context, in ItemInput) (ItemResult, error) {
 // runItem runs one item: claim, the steps of its workflow file, release.
 func (e *Engine) runItem(parent dbos.Context, in ItemInput) (ItemResult, error) {
 	return e.track(withStateID(parent, in.StateID), in, func(ctx dbos.Context, a *attempt) (ItemResult, error) {
-		if err := e.awaitStart(ctx, in); err != nil {
-			return ItemResult{}, err
-		}
-
 		opened, taken, err := e.begin(ctx, in)
 		if err != nil {
+			e.giveUnstarted(ctx, a, err)
+
 			return ItemResult{}, err
 		}
 
@@ -184,7 +182,7 @@ func (e *Engine) replayCut(ctx dbos.Context, a *attempt, taken claimTake, workEr
 		return workErr
 	}
 
-	return fmt.Errorf("the workflow file ends before the step %s, which the run of item %s already recorded. Put the steps before it back in the file. %s", next, a.in.Item, newFileStep(workflowID(ctx), a.in.Item))
+	return fmt.Errorf("the workflow file ends before the step %s, which the run of item %s already recorded. Put the steps before it back in the file. %s", next, a.in.Item, newFileStep(workflowID(ctx), a.in.Item, a.in.Project))
 }
 
 // nextRecorded returns the name of the first step that an earlier process recorded after the step that a replayed run reached, or "" when there is none.
@@ -246,7 +244,7 @@ func (e *Engine) workHolding(ctx dbos.Context, a *attempt, opened opening, taken
 	result, err := e.workTrusted(ctx, a, opened, taken)
 
 	// The run asks for its claim here, so the claim is forgotten after it.
-	e.stopLostGates(ctx, a.id, a.in.Item)
+	e.stopLostGates(ctx, a.id, a.in.Item, a.in.Project)
 
 	return result, err
 }
@@ -264,7 +262,7 @@ func (e *Engine) workTrusted(ctx dbos.Context, a *attempt, opened opening, taken
 
 	result, err := e.runStar(ctx, a.in, opened, start)
 
-	if _, lost := e.claimed(a.id, a.in.Item); lost != nil {
+	if _, lost := e.claimed(a.id, a.in.Item, a.in.Project); lost != nil {
 		return result, lost
 	}
 
@@ -295,7 +293,7 @@ func (e *Engine) trustClaim(ctx context.Context, a *attempt, taken claimTake) er
 	}
 
 	if gateCut(steps, -1) >= 0 {
-		return e.lostError(a.id, a.in.Item, "the engine that lost it canceled the gates of the run and stopped before the run ended")
+		return e.lostError(a.id, a.in.Item, a.in.Project, "the engine that lost it canceled the gates of the run and stopped before the run ended")
 	}
 
 	if releaseIndex(steps) < 0 {
@@ -324,7 +322,7 @@ func (e *Engine) firstTrust(ctx context.Context, a *attempt, taken claimTake) er
 		return err
 	}
 
-	_, err := e.claimed(a.id, a.in.Item)
+	_, err := e.claimed(a.id, a.in.Item, a.in.Project)
 
 	return err
 }
@@ -489,10 +487,14 @@ func (e *Engine) release(ctx dbos.Context, in ItemInput, owner string) error {
 	return errors.Join(treeErr, e.lifecycle(ctx, model.StepRelease, releaseClaim, in.Project, in.Item))
 }
 
-// begin reads who wrote the item, then claims it. A foreign item that the run may not hold ends the run before the claim.
+// begin waits for the start limit, reads who wrote the item, then claims it. A foreign item that the run may not hold ends the run before the claim.
 // A login in the input, from a spawn or the queue, is the login of every agent step that names no runner.
 // A run with no login in its input picks one at its first agent step, and a resumed run replays that pick.
 func (e *Engine) begin(ctx dbos.Context, in ItemInput) (opening, claimTake, error) {
+	if err := e.awaitStart(ctx, in); err != nil {
+		return opening{}, claimTake{}, err
+	}
+
 	foreignHost, err := e.origin(ctx, in)
 	if err != nil {
 		return opening{}, claimTake{}, err
@@ -505,24 +507,36 @@ func (e *Engine) begin(ctx dbos.Context, in ItemInput) (opening, claimTake, erro
 
 // claim takes the claim of an item and returns its owner token and the time the take began. A resumed or forked run replays this step, makes no take and waits for nothing, so its time is zero.
 // A run that stops after the take and before the record of this step runs the step again. The take has the same key then, so it gets the same token and the claim that the run holds already.
-// The take waits for the release of an earlier attempt of the item first, as a replace starts the next attempt before the engine released the one it canceled.
 func (e *Engine) claim(ctx dbos.Context, in ItemInput) (string, time.Time, error) {
 	var took time.Time
 
-	recorded, err := runStep(e, ctx, string(model.StepClaim), func(c context.Context) (string, error) {
-		if err := e.awaitRelease(c, in.Item, workflowID(ctx)); err != nil {
-			return "", err
-		}
+	recorded, err := runStep(e, ctx, string(model.StepClaim), func(c context.Context) (owner string, err error) {
+		owner, took, err = e.take(c, in, workflowID(ctx))
 
-		took = e.deps.Clock.now()
-
-		return e.deps.Lifecycle.Claim(c, in.Project, in.Item, in.claimKey(workflowID(ctx)))
+		return owner, err
 	})
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("%s of item %s: %w", model.StepClaim, in.Item, err)
 	}
 
 	owner, err := e.ownerOf(ctx, in, recorded)
+
+	return owner, took, err
+}
+
+// take claims the item for the run id, and returns the token and the time of the take. It waits for the release of an earlier attempt of the item first, as a replace starts the next attempt before the engine released the one it canceled.
+// A run whose resume holds the claim makes no take, or its own resume would refuse it: take returns the token of the resume and no time.
+func (e *Engine) take(ctx context.Context, in ItemInput, id string) (string, time.Time, error) {
+	if saved, err := savedOwner(e.dir, id); err != nil || saved != "" {
+		return saved, time.Time{}, err
+	}
+
+	if err := e.awaitRelease(ctx, in.Item, id); err != nil {
+		return "", time.Time{}, err
+	}
+
+	took := e.deps.Clock.now()
+	owner, err := e.deps.Lifecycle.Claim(ctx, in.Project, in.Item, in.claimKey(id))
 
 	return owner, took, err
 }

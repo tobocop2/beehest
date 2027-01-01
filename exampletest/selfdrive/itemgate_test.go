@@ -90,7 +90,10 @@ func gateRepo() map[string]string {
 		"cmd/beehest/e2e_test.go":                       "package main\n\nfunc TestScripts(t *testing.T) {}\n\nfunc TestOther(t *testing.T) {}\n",
 		"cmd/beehest/testdata/e2e/mutation-results.txt": "exec sh scripts/mutation-pr.sh\n",
 		"cmd/beehest/testdata/e2e/serve.txt":            "exec beehest serve\n",
-		"examples/use_test.go":                          "package examples_test\n",
+		"exampletest/use_test.go":                       "package examples_test\n",
+		"exampletest/local/local_test.go":               "package local_test\n",
+		"exampletest/remediation/remediation_test.go":   "package remediation_test\n",
+		"examples/remediation/tools/brief/brief.go":     "package brief\n",
 		"docs/design.md":                                "text\n",
 		"scripts/check-aur.sh":                          calledScript,
 		"scripts/check-aur-test.sh":                     calledScript,
@@ -189,7 +192,7 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 		"a_package_runs_whole": {
 			change: map[string]string{"internal/gate/gate.go": "package gate // new\n"},
 			want:   []string{wholeCommand, "-timeout 18m ./internal/gate\n"},
-			never:  []string{"./internal/flow", "./examples", "TestScan", "TestOther"},
+			never:  []string{"./internal/flow", "./exampletest", "TestScan", "TestOther"},
 		},
 		"a_go_file_in_testdata_runs_the_package_above_it": {
 			change: map[string]string{"internal/gate/testdata/fix.go": "package fix // new\n"},
@@ -206,7 +209,17 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 		},
 		"a_file_of_an_example_runs_the_command": {
 			change: map[string]string{"examples/notes.md": "text\n"},
-			want:   []string{wholeCommand, "-timeout 18m ./examples\n"},
+			want:   []string{wholeCommand, "-timeout 18m ./exampletest\n"},
+		},
+		"a_file_of_one_example_runs_the_tests_of_its_folder": {
+			change: map[string]string{"examples/local/prompts/review.md": "text\n"},
+			want:   []string{wholeCommand, "-timeout 18m ./exampletest/local\n"},
+			never:  []string{"./exampletest/remediation"},
+		},
+		"a_go_file_of_the_tools_does_not_run_the_tests_of_the_example": {
+			change: map[string]string{"examples/remediation/tools/brief/brief.go": "package brief // new\n"},
+			want:   []string{wholeCommand, "-timeout 18m ./examples/remediation/tools/brief\n"},
+			never:  []string{"./exampletest"},
 		},
 		"the_whole_command_runs_a_changed_end_to_end_script_once": {
 			change: map[string]string{"cmd/beehest/main.go": "package main // new\n", "cmd/beehest/testdata/e2e/serve.txt": "exec beehest serve --new\n"},
@@ -238,7 +251,7 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 		},
 		"a_document_runs_the_checks_of_the_examples": {
 			change: map[string]string{"docs/design.md": "new\n"},
-			want:   []string{"-timeout 18m ./examples\n"},
+			want:   []string{"-timeout 18m ./exampletest\n"},
 			never:  []string{"-timeout 18m ./internal/gate", "./internal/flow"},
 		},
 		"a_test_helper_of_a_heavy_package_is_noted": {
@@ -486,7 +499,7 @@ func TestItemGate_PassesTheNumberOfPackagesThatRunAtOnce(t *testing.T) {
 	run := runItemGate(t, map[string]string{"docs/design.md": "new\n"}, "GO_TEST_P=2")
 
 	assert.Zero(t, run.code, run.out)
-	assert.Contains(t, run.calls, "-timeout 18m -p 2 ./examples\n")
+	assert.Contains(t, run.calls, "-timeout 18m -p 2 ./exampletest\n")
 }
 
 func TestItemGate_ARedRunEndsWithTheOutputOfEachFailedStep(t *testing.T) {

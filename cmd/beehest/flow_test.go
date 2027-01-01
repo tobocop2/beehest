@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent/claude"
@@ -14,10 +17,12 @@ import (
 	"github.com/tobocop2/beehest/internal/agent/gemini"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/store/local"
 )
@@ -238,4 +243,36 @@ func TestDepsOn_TheEngineListsTheKeptFoldersOfAnItemFromTheStateFolder(t *testin
 
 	require.NoError(t, err)
 	require.Equal(t, []string{kept}, got)
+}
+
+// newLogins is the logins of the run command: the pool pick reads the usage of each runner through the agent entries.
+func newLogins(cfg config.Config, opts flow.Options) logins {
+	return loginsCounting(cfg, readUsage(agentEntries(opts.Env)))
+}
+
+// The read of the engine carries a note that logs what the kill at its end could not end.
+func TestEngineLogins_TheUsageReadLogsWhatItsKillLeft(t *testing.T) { //nolint:paralleltest // the read changes PATH for the process
+	ps := t.TempDir()
+	require.NoError(t, exectest.Write(filepath.Join(ps, "ps"), "#!/bin/sh\nexit 1\n"))
+
+	read := func(ctx context.Context, _ model.Runner) model.Reading {
+		cmd := proc.GroupCommand(ctx, "/bin/sleep", []string{"30"}, t.TempDir())
+		require.NoError(t, cmd.Start())
+		t.Setenv("PATH", ps)
+		require.NoError(t, proc.KillGroupNoted(ctx, cmd))
+		require.Error(t, cmd.Wait(), "the program ended by a signal")
+
+		return model.Unknown("no report")
+	}
+
+	var logged strings.Builder
+
+	table := newAdapters(nil, nil, nil)
+	table.runLog = &runLog{out: &logged}
+	cfg := config.Config{Runners: []model.Runner{{Name: "one", Agent: claude.Name}}, Projects: map[string]config.Project{}}
+
+	_, err := engineLogins(cfg, read, table).standing(t.Context(), "one")
+
+	require.NoError(t, err)
+	assert.Contains(t, logged.String(), `msg="processes may still run after a usage read" runner=one`)
 }

@@ -47,13 +47,13 @@ func stepsRepo(t *testing.T) (repo, head, tip string) {
 // The job exits with a code that the tests do not read: they read the log.
 func stepsJob(t *testing.T, project model.Project, repo, head, base, baseSHA string) string {
 	t.Helper()
+	RequireFlock(t)
 
 	root := t.TempDir()
-	path := "/usr/bin:/bin"
+	found, err := exec.LookPath("flock")
+	require.NoError(t, err)
 
-	if found, err := exec.LookPath("flock"); err == nil {
-		path = filepath.Dir(found) + ":/usr/bin:/bin"
-	}
+	path := filepath.Dir(found) + ":/usr/bin:/bin"
 
 	command := hostCommand(project, nil, jobSource{from: repo, cloneURL: repo}, head, root+"/beehest-gate-demo-"+head, base, baseSHA)
 	job := exec.CommandContext(t.Context(), "sh", "-c", command) //nolint:gosec // the job text under test
@@ -371,7 +371,8 @@ func TestLastBytes_ACharacterCutAtTheStartIsDroppedAndATextThatFitsIsKeptAsItIs(
 	}{
 		{name: "a_text_that_fits_exactly_is_not_touched", text: "\xffabc", limit: 4, want: "\xffabc"},
 		{name: "a_text_under_the_limit_is_not_touched", text: "abc", limit: 10, want: "abc"},
-		{name: "a_text_over_the_limit_keeps_its_last_bytes", text: "abcdef", limit: 3, want: "def"},
+		{name: "a_text_over_the_limit_keeps_its_last_bytes", text: "abc def", limit: 3, want: "def"},
+		{name: "a_word_cut_at_the_start_is_dropped", text: "abcdef ghi", limit: 6, want: "ghi"},
 		{name: "a_character_cut_at_the_start_is_dropped", text: strings.Repeat("é", 10), limit: 5, want: "éé"},
 	}
 

@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -402,6 +404,7 @@ func holdsSession(ctx context.Context, ask agent.Asker, env map[string]string, a
 
 // runCosted runs the spec and gives the result its cost: the one the CLI reported, or an estimate from the tokens of the run for the model.
 func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec, modelName string) agent.Result {
+	started := time.Now()
 	result := a.run(ctx, spec)
 	if result.KeptFirst {
 		tap.keepFirst()
@@ -412,9 +415,73 @@ func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec,
 		result.ReportedAfterStop = spend.Cost
 	}
 
+	spend = a.countAnswers(spec, tap, modelName, spend, started)
+	spend.Partial = spend.Partial || tap.cut()
 	result.Spend = stopMarks(spend, result.Closing, tap.reported())
 
 	return result
+}
+
+// countAnswers gives a run that ended with no result line the cost of its tokens, from what its CLI wrote on disk since the start. A count that is
+// not whole, or a model with no price, leaves a partial spend with no dollars, so the run counts at its cost cap.
+func (a agents) countAnswers(spec agent.Spec, tap *sessionTap, modelName string, spend agent.Spend, started time.Time) agent.Spend {
+	session, named, ended := tap.ending()
+	// A run that named no session started none, such as the run of an agent that beehest does not know, which also has no adapter.
+	if ended || session == "" || spec.Adapter.Profile().Answers == nil {
+		return spend
+	}
+
+	answers := spec.Adapter.Profile().Answers(spec.ConfigFolder, session, started)
+	if !answers.Found {
+		// The run can have used tokens that no answer on disk shows.
+		spend.Partial = true
+
+		return spend
+	}
+
+	out := agent.Spend{Tokens: answers.Tokens, Counted: true}
+	// The CLI can take another model than the one that it named, also before its first answer.
+	if dollars, priced := a.prices.Estimate(modelName, answers.Priced()); priced && answers.Whole && (named == "" || sameModel(named, answers.Model)) {
+		out.Cost, out.Estimated = dollars, true
+	} else {
+		out.Partial = true
+	}
+
+	return out
+}
+
+// dateSuffix is what a provider adds to an alias of a model to name one release of it.
+var dateSuffix = regexp.MustCompile(`^-\d{8}$`)
+
+// sameModel says whether the model of the answers is the named model, or the named model with the date of a release.
+func sameModel(named, answered string) bool {
+	rest, found := strings.CutPrefix(answered, named)
+
+	return found && (rest == "" || dateSuffix.MatchString(rest))
+}
+
+// CountLost prices a lost start of the session from the answers that its CLI wrote on disk since the start. ok is false unless the count holds every
+// token and the model has a price.
+func (a agents) CountLost(_ context.Context, login, modelName, session string, since time.Time) (float64, bool) {
+	runner, found := a.runnerOf(login)
+	if !found {
+		return 0, false
+	}
+
+	adapter := a.adapter(runner.Agent)
+	if adapter == nil || adapter.Profile().Answers == nil {
+		return 0, false
+	}
+
+	folder, unknown := a.configFolder(runner, adapter)
+	if unknown != "" {
+		return 0, false
+	}
+
+	answers := adapter.Profile().Answers(folder, session, since)
+	dollars, priced := a.prices.Estimate(modelName, answers.Priced())
+
+	return dollars, priced && answers.Whole
 }
 
 // stopMarks marks the spend of a run that beehest stopped. The CLI estimates the answer that the stop cut, so a cost that it wrote after the stop is an estimate. A cost of the CLI from before the stop (reported) is only a part of the cost.
@@ -423,7 +490,7 @@ func stopMarks(spend agent.Spend, closing agent.Closing, reported bool) agent.Sp
 	case agent.ClosedWithCost:
 		spend.Estimated = spend.Estimated || spend.Cost > 0
 	case agent.ClosedWithoutCost:
-		spend.Partial = reported
+		spend.Partial = spend.Partial || reported
 	case agent.NotStopped:
 	}
 
@@ -746,14 +813,18 @@ type sessionTap struct {
 	adapter agent.Adapter
 	mu      sync.Mutex
 	session string
-	text    string
-	skills  []agent.Call
+	// model is the model that the CLI named at the start of the run.
+	model  string
+	text   string
+	skills []agent.Call
 	// succeeded holds the ids of the calls whose result reported no error.
 	succeeded map[string]bool
 	// denials are the tool calls that the permission check of the CLI refused, from the result line.
 	denials []agent.Denial
 	// ended is true after the line that ends the run.
-	ended  bool
+	ended bool
+	// open is true while a turn that started after that line has no result line of its own.
+	open   bool
 	stop   agent.Stop
 	failed string
 	// first is the last message at the first result line.
@@ -841,6 +912,7 @@ func (t *sessionTap) see(line string) {
 	t.speak(seen.Said)
 
 	mark(t.succeeded, seen.Succeeded)
+	t.model = cmp.Or(t.model, seen.Model)
 
 	t.addEnd(seen)
 	t.addCost(seen)
@@ -881,6 +953,9 @@ func (t *sessionTap) addEnd(seen agent.Seen) {
 	if seen.Result && !t.ended {
 		t.ended, t.first = true, t.text
 	}
+
+	// The CLI names its model on the line that starts each turn.
+	t.open = !seen.Result && (t.open || t.ended && seen.Model != "")
 
 	for _, denial := range seen.Denials {
 		denial.Target = t.clean(denial.Target)
@@ -965,6 +1040,22 @@ func (t *sessionTap) spent(modelName string, streamed float64) agent.Spend {
 	spend.Tokens, spend.Counted = t.usage, t.counted
 
 	return spend
+}
+
+// ending returns the session id of the run, the model that its CLI named at the start, and whether a result line ended it.
+func (t *sessionTap) ending() (session, named string, ended bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.session, t.model, t.ended
+}
+
+// cut says whether a later turn of the run ended with no result line, so the cost of the earlier result lines is only a part.
+func (t *sessionTap) cut() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.open
 }
 
 // reported says whether a result line of the run gave its cost.

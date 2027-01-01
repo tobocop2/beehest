@@ -76,7 +76,7 @@ func (w *writers) loadWriters(ctx context.Context, cfg config.Config, opts flow.
 	return nil
 }
 
-// forgeNeeds lists the abilities that the project needs from its forge: commit statuses for a project with a writer, security alerts when the project sets the key,
+// forgeNeeds lists the abilities that the project needs from its forge: commit statuses for a project with a writer, security alerts when the project sets the key, the accounts of the reviewers when the project names the merge holders,
 // and workflow runs when the project sets the var ci_once.
 func forgeNeeds(project config.Project) []forge.Ability {
 	var needs []forge.Ability
@@ -87,6 +87,10 @@ func forgeNeeds(project config.Project) []forge.Ability {
 
 	if project.SecurityAlerts {
 		needs = append(needs, forge.AbilityAlerts)
+	}
+
+	if project.MergeHolders == model.HoldersRelated {
+		needs = append(needs, forge.AbilityHolders)
 	}
 
 	if project.CIOnce() {
@@ -123,19 +127,22 @@ func (w *writers) abilities(ctx context.Context, cfg config.Config) error {
 // lockedCI asks the forge of each project with a writer, as the writer, whether the token can change CI, and refuses the start on the answer.
 func (w *writers) lockedCI(ctx context.Context, cfg config.Config) error {
 	for _, name := range slices.Sorted(maps.Keys(w.byProject)) {
-		project := cfg.Projects[name].Project
-
-		answer, err := w.ciAnswer(ctx, project)
-		if err != nil {
-			return fmt.Errorf("project %s: cannot read whether the writer token can change workflow files: %w", name, err)
-		}
-
-		if err := credential.CIStart(answer, project.Credentials[model.RoleWriter].CILocked); err != nil {
+		if err := w.ciLock(ctx, cfg.Projects[name].Project); err != nil {
 			return fmt.Errorf("project %s: %w", name, err)
 		}
 	}
 
 	return nil
+}
+
+// ciLock refuses the writer token of one project on the answer to whether it can change CI. A project with no forge needs no call.
+func (w *writers) ciLock(ctx context.Context, project model.Project) error {
+	answer, err := w.ciAnswer(ctx, project)
+	if err != nil {
+		return fmt.Errorf("cannot read whether the writer token can change workflow files: %w", err)
+	}
+
+	return credential.CIStart(answer, project.Credentials[model.RoleWriter].CILocked)
 }
 
 // ciAnswer reads the answer of the forge of the project. A project with no forge has no one to ask, so its answer is unknown.
@@ -182,13 +189,83 @@ func probe(roles map[string]writerRole, env map[string]string, others ...string)
 	return credential.Probe(agent.LoginEnv(env, agent.Profile{}, ""), tokens...)
 }
 
-// readRole reads the writer token of the project and makes the gh config folder of its role. A source that is not an https address is refused: the token
-// serves https only. An empty source is the clone address of the forge, which is https.
-func readRole(ctx context.Context, project model.Project, opts flow.Options) (writerRole, error) {
-	if project.Source != "" {
-		if _, err := credential.HTTPSHost(project.Source); err != nil {
-			return writerRole{}, err
+// unreadToken stands for the writer token in the table of beehest check config, which makes no call.
+const unreadToken = "unread"
+
+// projectCheck returns the check of beehest check config. It builds what a project names with a table of its own, which holds a writer with no token, and
+// then refuses a token file, a source and a writer with no forge that the engine start refuses. It does not run the probe of the environment.
+func projectCheck(env map[string]string) func(context.Context, model.Project) error {
+	table := newAdapters(proc.NewExecRunner("bd", ""), func() (string, error) { return config.StateDir(env) }, env)
+
+	return func(ctx context.Context, project model.Project) error {
+		table.writers.byProject = map[string]writerRole{project.Name: {token: unreadToken}}
+
+		if err := table.check(ctx, project); err != nil {
+			return err
 		}
+
+		if err := checkTokenSources(ctx, table.writers, project, env); err != nil {
+			return fmt.Errorf("project %s: %w", project.Name, err)
+		}
+
+		return nil
+	}
+}
+
+// checkTokenSources refuses the token files of the project. A project with a writer also needs a source that the writer token serves, and with no forge it
+// needs to pass the CI lock of the engine start.
+func checkTokenSources(ctx context.Context, roles *writers, project model.Project, env map[string]string) error {
+	if !project.HasWriter() {
+		return checkTokenFiles(ctx, project, env)
+	}
+
+	if err := writerSource(project); err != nil {
+		return err
+	}
+
+	if err := checkTokenFiles(ctx, project, env); err != nil {
+		return err
+	}
+
+	if project.Forge != "" {
+		return nil
+	}
+
+	return roles.ciLock(ctx, project)
+}
+
+// checkTokenFiles reads the token file of each credential of the project and drops the token. It runs no credential command, because a command can use the
+// network.
+func checkTokenFiles(ctx context.Context, project model.Project, env map[string]string) error {
+	for _, role := range slices.Sorted(maps.Keys(project.Credentials)) {
+		declared := project.Credentials[role]
+		if len(declared.Command) > 0 {
+			continue
+		}
+
+		if _, err := credential.Load(ctx, declared, env); err != nil {
+			return fmt.Errorf("the %s credential: %w", role, err)
+		}
+	}
+
+	return nil
+}
+
+// writerSource refuses a source that is not an https address: the writer token serves https only. An empty source is the clone address of the forge, which is https.
+func writerSource(project model.Project) error {
+	if project.Source == "" {
+		return nil
+	}
+
+	_, err := credential.HTTPSHost(project.Source)
+
+	return err
+}
+
+// readRole reads the writer token of the project and makes the gh config folder of its role.
+func readRole(ctx context.Context, project model.Project, opts flow.Options) (writerRole, error) {
+	if err := writerSource(project); err != nil {
+		return writerRole{}, err
 	}
 
 	token, err := credential.Load(ctx, project.Credentials[model.RoleWriter], opts.Env)

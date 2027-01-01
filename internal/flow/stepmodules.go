@@ -92,7 +92,8 @@ const coreVersion = 23
 // Version 19 removes the thread field from the limit record, the phase output and the recorded lost run: a resumed run counts from the total that the rollout file of the session holds.
 // Version 20 adds the place field to the phase input, and puts the lost_runs field in place of lost_executions in the phase output and the stream of failed runs, so a resume finds a finished agent run by the place of its call.
 // Version 21 adds the fallback_runner and on_fallback fields to the phase input, the paid_on_free field to the phase output, and the skill output to the render step, whose prompt holds no line that loads the skill.
-const agentVersion = 21
+// Version 22 adds the usage_wait field to the record of a pick of a login with no room, and the sub-step <call>/usage-wait before the sleep of a call with a fallback.
+const agentVersion = 22
 
 // landVersion is the version of the land module. Version 2 added the approved field to each member in the recorded input of the batch steps.
 // Version 3 added the refusal field to the result of a merge, which the reason of a batch member reads.
@@ -155,7 +156,8 @@ const forgeVersion = 23
 // Version 8 records, for a gate with a program, the head and the tree of the worktree of the item that the program ran on, in place of the head keyword and an empty tree.
 // Version 9 gives each entry of steps a code (rc) and an output, and retires the fields new_tests and revert and the new-tests part of checks: the compare is a step of the project.
 // Version 10 retires the checks field of the result of gate: the secret scan is a step of the project, so its code is an entry of steps.
-const gateVersion = 10
+// Version 11 opens a canceled job again with a rewind that gives it the build of the run, recorded as DBOS.rewindWorkflow.
+const gateVersion = 11
 
 // roundVersion is the version of the round module. Version 2 added the step of the engine that makes the worktree at the start of every round item.
 // No builtin records that step, so a move to this build compares the round module for every run of a round item (requireSameRoundModule).

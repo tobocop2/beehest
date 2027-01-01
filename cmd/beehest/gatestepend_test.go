@@ -62,7 +62,7 @@ func timedStepGate(t *testing.T, repo, head string, box *gaterun.Sandbox, limit 
 	}
 	local := projectGate{
 		projects: projects, sandbox: sandbox, tools: tools, timeout: limit,
-		programs: program.Programs{Local: program.LocalRunner(nil, gitexec.Repositories{})},
+		programs: program.Programs{Local: program.LocalRunner(nil, gitexec.Repositories{}, nil)},
 	}
 
 	return gate.New(local.shellFor("p"), tree, nil).WithProgramShell(local.programShellFor("p")).WithTools(tools),

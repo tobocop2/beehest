@@ -889,3 +889,15 @@ func TestShutdown_ADatabaseThatAnswersTooLateIsLeft(t *testing.T) {
 		require.Fail(t, "the stop waits for a database that it cannot use")
 	}
 }
+
+func TestEngineLock_AnAddressWithABadSettingOfThePoolIsNamedByItsHostAndNotThePassword(t *testing.T) {
+	t.Parallel()
+
+	database, err := config.ParseDatabase("postgres://beehest:" + deadWord + "@nowhere.invalid/x?pool_max_conns=many")
+	require.NoError(t, err)
+
+	_, err = lockOn(t, database, 0)
+	require.ErrorContains(t, err, "cannot reach the database at nowhere.invalid")
+	require.ErrorContains(t, err, "pool_max_conns")
+	assert.NotContains(t, err.Error(), deadWord)
+}

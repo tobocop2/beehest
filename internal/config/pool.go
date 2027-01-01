@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -47,6 +48,17 @@ func (d Database) Pool(ctx context.Context) (*pgxpool.Pool, error) {
 	}
 
 	return d.shared.pool, d.shared.err
+}
+
+// Connection returns the setup of one connection to the database outside the pool. The pool_ settings of the address are not in it: a server refuses a connection that sends them.
+// The error holds the text of the driver, so a caller passes it through Redact.
+func (d Database) Connection() (*pgx.ConnConfig, error) {
+	settings, err := pgxpool.ParseConfig(d.URL())
+	if err != nil {
+		return nil, err
+	}
+
+	return settings.ConnConfig, nil
 }
 
 // openPool opens the pool for the address, with the schema of beehest first in the search path of each connection.

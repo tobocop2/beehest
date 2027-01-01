@@ -267,15 +267,21 @@ func (s *script) tryAll(call string, plan commandPlan) (stepResult, error) {
 			return done, err
 		}
 
-		if _, err := dbos.Sleep(s.ctx, retryWait(plan.tries.policy, n)); err != nil {
+		if _, err := s.e.sleep(s.ctx, retryWait(plan.tries.policy, n)); err != nil {
 			return stepResult{}, err
 		}
 	}
 }
 
+// askedEvent and the name of a try is the event of the run that says the try passed the question for the default class.
+const askedEvent = "beehest.asked:"
+
 // tryOnHost runs try n of a call with retries. The try takes no slot, so it first asks whether the host takes the default class. A refusal ends the call, because no later try can cure it.
 func (s *script) tryOnHost(ctx context.Context, call string, plan commandPlan, n int) (stepResult, error) {
-	err := s.askDefaultClass(plan.request)
+	err, unknown := s.askTry(ctx, call+tryMark+strconv.Itoa(n), plan.request)
+	if unknown != nil {
+		return stepResult{}, fmt.Errorf("command %q could not run: %w", plan.label, unknown)
+	}
 
 	switch {
 	case err == nil:
@@ -284,6 +290,45 @@ func (s *script) tryOnHost(ctx context.Context, call string, plan commandPlan, n
 		return stepResult{Outputs: s.e.failedOutputs(err, n), At: plan.request.At}, nil
 	default:
 		return stepResult{}, fmt.Errorf("command %q could not run: %w", plan.label, err)
+	}
+}
+
+// askTry asks for the default class once for a try, before its job can start. A try that passed the question has a job or is about to have one, so after
+// a restart it goes to that job and asks nothing, also when the config changed. unknown says that the store did not answer, which is no refusal.
+func (s *script) askTry(ctx context.Context, try string, request CommandRequest) (refusal, unknown error) {
+	if !s.inDefaultClass(request) {
+		return nil, nil
+	}
+
+	if started, err := s.tryStarted(try); started || err != nil {
+		return nil, err
+	}
+
+	if refusal := s.askDefaultClass(request); refusal != nil {
+		return refusal, nil
+	}
+
+	step, _ := ctx.(dbos.Context) //nolint:errcheck // the workflow library runs every step body with a DBOS context
+
+	if err := dbos.SetEvent(step, askedEvent+try, true); err != nil {
+		return nil, fmt.Errorf("record that the try starts: %w", err)
+	}
+
+	return nil, nil
+}
+
+// tryStarted says that the try passed the question of askTry before.
+func (s *script) tryStarted(try string) (bool, error) {
+	// The library answers a read of an event that does not exist with a timeout, so the read waits for no time.
+	_, err := dbos.GetEvent[bool](dbos.WithoutCancel(s.e.ctx), workflowID(s.ctx), askedEvent+try, 0)
+
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, context.DeadlineExceeded):
+		return false, nil
+	default:
+		return false, fmt.Errorf("read whether the try started: %w", err)
 	}
 }
 
@@ -440,7 +485,7 @@ func (s *script) exclusiveGate(request CommandRequest, head, label string) (map[
 	s.noteGateHost(ran)
 
 	if err != nil {
-		return nil, fmt.Errorf("gate %q could not run: %w%s", label, err, folderAdvice(err, workflowID(s.ctx), in.Item))
+		return nil, fmt.Errorf("gate %q could not run: %w%s", label, err, folderAdvice(err, workflowID(s.ctx), in.Item, in.Project))
 	}
 
 	// A lost job with no proof at the limit asks the owner here, in the item run, under the name of the gate call that comes next.
@@ -468,7 +513,7 @@ func (e *Engine) programGateOutputs(ctx context.Context, request CommandRequest,
 		status = failStatus
 	}
 
-	return gateOutputs(out.RC == 0, state.Head, state.Tree, out.Stdout, []GateStep{{Name: gatepkg.StepCommand, Status: status}}, e.requiredSteps(request.Project)), nil
+	return e.judgedOutputs(out.RC == 0, state.Head, state.Tree, out.Stdout, []GateStep{{Name: gatepkg.StepCommand, Status: status}}, e.requiredSteps(request.Project)), nil
 }
 
 // programOnTree reads the worktree of the item before and after the program, as the project gate does. A worktree with changes that are not committed
@@ -632,7 +677,7 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 
 	gated, err := e.awaitGate(ctx, in, start.Job)
 	if errors.Is(err, host.ErrLost) && ctx.Err() == nil {
-		return gateFinish{Lost: lostJobOf(in, start, err)}, nil
+		return gateFinish{Lost: lostJobOf(in, start, e.scrub(err))}, nil
 	}
 
 	if errors.Is(err, gatepkg.ErrJobCanceled) && replayed && ctx.Err() == nil {
@@ -663,7 +708,7 @@ func (e *Engine) awaitGate(ctx context.Context, in ExclusiveInput, job GateJob) 
 
 // recordPass gives the outputs of a judged project gate. A gate that passed on the tree of its key carries the digest of the key, and a gate with no base also posts the green status.
 func (e *Engine) recordPass(ctx context.Context, request CommandRequest, gated GateResult, start gateStart) map[string]any {
-	outputs := gateOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required)
+	outputs := e.judgedOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required)
 	if gated.Log != "" || gated.Host != "" {
 		outputs[gateHostField], outputs[gateLogField] = gated.Host, gated.Log
 	}

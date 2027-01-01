@@ -75,7 +75,7 @@ func buildInfo(env map[string]string, version string, flow cli.Flow) cli.BuildIn
 	return cli.BuildInfo{
 		Version:  version,
 		Modules:  stepModules(),
-		Adapters: table.check,
+		Adapters: projectCheck(env),
 
 		RunnerSkills:  runnerSkills(table, os.UserHomeDir),
 		RunnerSandbox: runnerSandbox(table, env),

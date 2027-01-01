@@ -1,0 +1,54 @@
+# beehest check config in the real binary, on a project that names a writer credential: it accepts the project, makes no folder for the
+# writer, and gives the token to no program that it starts. The fake bd and gh log their arguments and their environment.
+isolate
+env HOME=$WORK/home
+env BEEHEST_CONFIG=$WORK/conf
+env BEEHEST_STATE_DIR=$WORK/state
+
+subst fake/bd
+chmod 755 fake/bd
+subst fake/gh
+chmod 755 fake/gh
+chmod 700 home/.config/beehest/credentials
+
+# A file that others can read is refused, and the advice of the refusal ends the refusal.
+chmod 644 home/.config/beehest/credentials/w.token
+exitcode 2 beehestreal check config
+stderr 'project pulls-writer: the writer credential: .* has mode 644, want 600\. Run chmod 600 on it'
+! stderr writer-secret
+
+chmod 600 home/.config/beehest/credentials/w.token
+exec beehestreal check config
+! stdout .
+! stderr .
+! exists state
+
+# The programs that the check started saw no token. The log holds a line, so the search has something to search.
+grep '^args=--version' calls.log
+! grep writer-secret calls.log
+
+-- home/.config/beehest/credentials/w.token --
+writer-secret
+-- conf/runners.star --
+runner(name = "c", agent = "claude")
+-- conf/projects/pulls-writer.star --
+project(
+    repo        = "o/r",
+    base_branch = "main",
+    gate        = "true",
+    test_report = "r/*.xml",
+    sandbox     = "off",
+    forge       = "github",
+    tracker     = "beads",
+    beads       = beads(prefix = "pw"),
+    credentials = {"writer": credential(file = "~/.config/beehest/credentials/w.token")},
+)
+-- fake/bd --
+#!/bin/sh
+echo "args=$*" >> "@WORK@/calls.log"
+/usr/bin/env >> "@WORK@/calls.log"
+echo 'bd version 1.3.2'
+-- fake/gh --
+#!/bin/sh
+echo "args=$*" >> "@WORK@/calls.log"
+/usr/bin/env >> "@WORK@/calls.log"

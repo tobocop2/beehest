@@ -90,7 +90,7 @@ func (a adapters) guard(projects map[string]config.Project) gitexec.Guard {
 // started returns the table that an engine starts with: the writer credentials are read, and the developer folder is found and checked.
 func (a adapters) started(ctx context.Context, cfg config.Config, opts flow.Options) (adapters, error) {
 	if err := a.writers.start(ctx, cfg, opts); err != nil {
-		return a, err
+		return a, flow.StartFailure(ctx, err)
 	}
 
 	var err error
@@ -725,7 +725,7 @@ func newGithubForge(roles *writers, project model.Project) (forge.Forge, error) 
 		return nil, err
 	}
 
-	return gh.Trusting(project.TrustedAuthors), nil
+	return gh.Trusting(project.TrustedAuthors).HeldBy(project.MergeHolders), nil
 }
 
 // newForgejoForge builds the forge of a project on a Forgejo or Gitea instance. The instance has no program that holds a login, so the project must declare a writer credential, and its token is the one credential of every call.

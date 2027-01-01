@@ -65,7 +65,7 @@ func TestLostSpend_EachStopOfTheEngineCountsTheStepAtItsCapInTheLedgerAndInTheRu
 
 	tree, _, err := engine.treeSpend(testRun)
 	require.NoError(t, err)
-	assert.Equal(t, agent.Spend{Cost: 13, Estimated: true}, tree, "the tree cap and the run cap read the same sum")
+	assert.Equal(t, agent.Spend{Cost: 13, Estimated: true, Firm: 3}, tree, "the tree cap and the run cap read the same sum")
 }
 
 func TestLostSpend_AStepWithNoCapHoldsTheNextStepAndTheMessageNamesTheStoppedStepAndTheSetting(t *testing.T) {
@@ -107,6 +107,8 @@ func TestLostSpend_TheRunCapHoldsTheNextStepAtTheCapOfTheStoppedSteps(t *testing
 	require.NotNil(t, got.Stop)
 	assert.Equal(t, scopeRun, got.Stop.Scope)
 	assert.Contains(t, got.Stop.Note, "spent $13 (estimate)")
+	assert.Contains(t, got.Stop.Note, "At least $11.5 of that sum", "the step of the two stopped starts, 5 dollars each, holds an estimate")
+	assert.Contains(t, got.Stop.Note, "price() in runners.star")
 }
 
 func TestLostSpend_AResumeCountsTheStoppedAndTheFailedRunOnce(t *testing.T) {
@@ -145,6 +147,7 @@ func TestSettleSpend_ARunWithNoReportCountsAtItsCapWhenItWasCutShort(t *testing.
 
 	reported := agent.Spend{Cost: 2}
 	atCap := agent.Spend{Cost: 3, Estimated: true}
+	estimate := agent.Spend{Cost: 1, Estimated: true}
 
 	for name, c := range map[string]struct {
 		stopped bool
@@ -155,22 +158,27 @@ func TestSettleSpend_ARunWithNoReportCountsAtItsCapWhenItWasCutShort(t *testing.
 		want    agent.Spend
 		session string
 	}{
-		"a_stop_of_the_engine_counts_at_the_cap":            {stopped: true, outcome: agent.OutcomeCancelled, global: 3, want: atCap},
-		"a_stop_before_the_agent_started_counts_at_the_cap": {stopped: true, outcome: agent.OutcomeNotStarted, global: 3, want: atCap},
-		"a_stop_with_no_cap_is_unknown":                     {stopped: true, outcome: agent.OutcomeCancelled, want: agent.Spend{Unknown: true}},
-		"a_stop_after_a_report_keeps_the_report":            {stopped: true, outcome: agent.OutcomeCancelled, global: 3, spend: reported, want: reported, session: session},
-		"a_timeout_counts_at_the_cap":                       {outcome: agent.OutcomeTimedOut, global: 3, want: atCap, session: session},
-		"a_silent_run_counts_at_the_cap":                    {outcome: agent.OutcomeIdle, global: 3, want: atCap, session: session},
-		"a_cancel_counts_at_the_cap":                        {outcome: agent.OutcomeCancelled, global: 3, want: atCap, session: session},
-		"a_context_cap_counts_at_the_cap":                   {outcome: agent.OutcomeContextCap, global: 3, want: atCap, session: session},
-		"a_context_cap_with_a_report_keeps_the_report":      {outcome: agent.OutcomeContextCap, global: 3, spend: reported, want: reported, session: session},
-		"a_context_cap_with_no_cap_is_unknown":              {outcome: agent.OutcomeContextCap, want: agent.Spend{Unknown: true}, session: session},
-		"a_timeout_with_a_report_keeps_the_report":          {outcome: agent.OutcomeTimedOut, global: 3, spend: reported, want: reported, session: session},
-		"a_timeout_with_no_cap_counts_nothing":              {outcome: agent.OutcomeTimedOut, session: session},
-		"a_cancel_with_no_cap_counts_nothing":               {outcome: agent.OutcomeCancelled, session: session},
-		"an_exit_with_no_report_counts_nothing":             {outcome: agent.OutcomeExited, global: 3, session: session},
-		"the_lower_cap_of_the_step_counts":                  {stopped: true, outcome: agent.OutcomeCancelled, global: 9, step: 3, want: atCap},
-		"the_lower_cap_of_the_config_counts":                {stopped: true, outcome: agent.OutcomeCancelled, global: 3, step: 9, want: atCap},
+		"a_stop_of_the_engine_counts_at_the_cap":              {stopped: true, outcome: agent.OutcomeCancelled, global: 3, want: atCap},
+		"a_stop_before_the_agent_started_counts_at_the_cap":   {stopped: true, outcome: agent.OutcomeNotStarted, global: 3, want: atCap},
+		"a_stop_with_no_cap_is_unknown":                       {stopped: true, outcome: agent.OutcomeCancelled, want: agent.Spend{Unknown: true}},
+		"a_stop_after_a_report_keeps_the_report":              {stopped: true, outcome: agent.OutcomeCancelled, global: 3, spend: reported, want: reported, session: session},
+		"a_stop_with_an_estimate_keeps_it_as_a_lost_run":      {stopped: true, outcome: agent.OutcomeCancelled, global: 3, spend: estimate, want: estimate},
+		"a_timeout_counts_at_the_cap":                         {outcome: agent.OutcomeTimedOut, global: 3, want: atCap, session: session},
+		"a_silent_run_counts_at_the_cap":                      {outcome: agent.OutcomeIdle, global: 3, want: atCap, session: session},
+		"a_cancel_counts_at_the_cap":                          {outcome: agent.OutcomeCancelled, global: 3, want: atCap, session: session},
+		"a_context_cap_counts_at_the_cap":                     {outcome: agent.OutcomeContextCap, global: 3, want: atCap, session: session},
+		"a_context_cap_with_a_report_keeps_the_report":        {outcome: agent.OutcomeContextCap, global: 3, spend: reported, want: reported, session: session},
+		"a_partial_count_at_a_context_cap_is_unknown":         {outcome: agent.OutcomeContextCap, spend: agent.Spend{Partial: true}, want: agent.Spend{Partial: true, Unknown: true}, session: session},
+		"a_partial_count_of_a_crash_with_no_cap_is_unknown":   {outcome: agent.OutcomeExited, spend: agent.Spend{Partial: true}, want: agent.Spend{Partial: true, Unknown: true}, session: session},
+		"a_partial_count_of_a_timeout_with_no_cap_is_unknown": {outcome: agent.OutcomeTimedOut, spend: agent.Spend{Partial: true}, want: agent.Spend{Partial: true, Unknown: true}, session: session},
+		"a_partial_count_of_a_crash_counts_at_the_cap":        {outcome: agent.OutcomeExited, global: 3, spend: agent.Spend{Partial: true}, want: agent.Spend{Partial: true, Cost: 3, Estimated: true}, session: session},
+		"a_context_cap_with_no_cap_is_unknown":                {outcome: agent.OutcomeContextCap, want: agent.Spend{Unknown: true}, session: session},
+		"a_timeout_with_a_report_keeps_the_report":            {outcome: agent.OutcomeTimedOut, global: 3, spend: reported, want: reported, session: session},
+		"a_timeout_with_no_cap_counts_nothing":                {outcome: agent.OutcomeTimedOut, session: session},
+		"a_cancel_with_no_cap_counts_nothing":                 {outcome: agent.OutcomeCancelled, session: session},
+		"an_exit_with_no_report_counts_nothing":               {outcome: agent.OutcomeExited, global: 3, session: session},
+		"the_lower_cap_of_the_step_counts":                    {stopped: true, outcome: agent.OutcomeCancelled, global: 9, step: 3, want: atCap},
+		"the_lower_cap_of_the_config_counts":                  {stopped: true, outcome: agent.OutcomeCancelled, global: 3, step: 9, want: atCap},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -184,7 +192,7 @@ func TestSettleSpend_ARunWithNoReportCountsAtItsCapWhenItWasCutShort(t *testing.
 
 			engine := &Engine{ctx: ctx, maxBudget: c.global}
 
-			got := engine.settleSpend(PhaseInput{Model: "m", MaxBudget: c.step}, PhaseOutput{Outcome: c.outcome, Session: session, Spend: c.spend})
+			got := engine.settleSpend(PhaseInput{Model: "m", MaxBudget: c.step}, PhaseOutput{Outcome: c.outcome, Session: session, Spend: c.spend}, 0)
 
 			assert.Equal(t, c.want, got.Spend)
 			assert.Equal(t, c.session, got.Session, "only the row of a lost run names no session")

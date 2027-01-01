@@ -48,6 +48,8 @@ type Runner interface {
 	RunFile(item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
 	Shutdown(ctx context.Context) error
 	Lost() <-chan struct{}
+	// Active reports whether a run works or waits on the clock, so the machine must stay awake.
+	Active() (bool, error)
 }
 
 // Reading reads runs, their steps and their lanes without changing any.
@@ -106,6 +108,8 @@ type Starting interface {
 	OpenRun(item string) (flow.OpenRun, error)
 	// CheckStart returns the refusal that a start of the item on an engine of the command would give, and changes nothing.
 	CheckStart(ctx context.Context, item, project, file string, options ...flow.RunOption) error
+	// RunCommand is the beehest run that goes on with the item or the run.
+	RunCommand(id string) string
 	// JoinRun gives the item to the engine that holds the state folder and waits for its result.
 	JoinRun(ctx context.Context, item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
 }
@@ -160,6 +164,8 @@ type Canceling interface {
 type Flow struct {
 	Engine func(context.Context, config.Config, flow.Options) (Runner, error)
 	Client func(context.Context, config.Config, flow.Options) (Steering, error)
+	// Logins gives the usage read of each agent that reports one, for the warning at the start of a round or of serve. A nil value reads none.
+	Logins func(flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading
 	// Now is the clock that status counts the time left to a deadline against. A nil value reads the system clock.
 	Now func() time.Time
 	// SendLimit is how long a command waits for the database to take one message. Zero means sendLimit.
@@ -365,7 +371,7 @@ func addConfigFlag(command *cobra.Command, target *string) {
 	command.Flags().StringVar(target, configFlag, "", "the config folder (default: $"+config.ConfigDirVariable+", then ~/.config/beehest)")
 }
 
-const runLong = "Take one item through its workflow.\nName the project when the config holds more than one.\n\n" +
+const runLong = "Take one item through its workflow.\nWhen the config holds more than one project, name it. You can leave the name out for an item with an open run: the command takes the project of that run.\n\n" +
 	"The steps of the workflow file run in file order. Name the file with --workflow, or keep " + defaultWorkflowFile + " in the current folder. " +
 	"beehest checks the file first and refuses on any problem. If no file is named and the folder has none, beehest run refuses, unless the item has an open run.\n\n" +
 	"If an earlier run of the item is open, beehest run continues it with the file that the run pinned. For an item with rounds, the command waits for the pass that is open when it starts. A later pass of the round runs on, and a new beehest run <item> joins it. Press Ctrl-C to stop the command: the run stays open, and beehest run continues it. A second Ctrl-C during the stop exits at once with code 130. " +
@@ -380,6 +386,7 @@ const runLong = "Take one item through its workflow.\nName the project when the 
 	"If that engine stops, the run stays open, and after 10 seconds the command starts its own engine and continues the run.\n\n" +
 	"The run starts whatever the usage caps say, and a run with no agent step never reads them. The first agent step that names no runner picks one under the caps. " +
 	"If none is under the caps, the step waits for the earliest reset time that is known, then picks again. If no reset time is known, the step fails and says why. " +
+	"A run that waits on a usage cap does not read the pool again before the reset, so a new runner or a raised cap needs beehest cancel --run <run id> and a new run. " +
 	"With --" + overCapFlag + ", the step takes the runner with the lowest use instead of waiting, and the run records that the runner was over its cap."
 
 func (f flowCommands) runCommand() *cobra.Command {
@@ -435,6 +442,13 @@ func (f flowCommands) runOptions(stderr io.Writer, flag string, start startOptio
 	return cfg, opts, err
 }
 
+// startItem says at the start of a round which login is at or over a limit now, then takes the item to the end of its run.
+func (f flowCommands) startItem(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
+	f.sayRoundLimits(stderr, cfg, opts, item)
+
+	return f.runItem(stdout, stderr, cfg, opts, item, project, file)
+}
+
 // run validates the config, the project and the workflow file, then takes the item to the end of its run.
 func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile string, start startOptions, overCap bool) error {
 	cfg, opts, err := f.runOptions(cmd.ErrOrStderr(), flag, start)
@@ -444,7 +458,7 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 
 	defer closeDatabase(opts.Database)
 
-	project, err := f.target(cfg, args)
+	project, err := f.target(cfg, opts, args)
 	if err != nil {
 		return err
 	}
@@ -457,7 +471,18 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 	// A folder without a workflow file may still hold an open run, which continues with the file that it pinned. runItem decides.
 	opts.OverCap = overCap
 
-	return f.runItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file)
+	return sayProject(cmd.ErrOrStderr(), cfg, args[0], project, f.startItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file))
+}
+
+// sayProject says the project that the command named, after an error. A stop text of a workflow file cannot name it, and beehest run needs it.
+// It returns err as it is.
+func sayProject(stderr io.Writer, cfg config.Config, item, project string, err error) error {
+	if err != nil && len(cfg.Projects) > 1 {
+		// A failed write to stderr has no recovery.
+		_, _ = fmt.Fprintf(stderr, "item %s: this command named project %s. The config holds %d projects, so name the project after the item when you run it again\n", item, project, len(cfg.Projects))
+	}
+
+	return err
 }
 
 // sayOffLine prints the line for a run that uses the sandbox mode off. An open run continues with the mode that it stored.
@@ -510,13 +535,38 @@ func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, registr
 }
 
 // target returns the project that run names, after it checks that the project knows the item.
-func (f flowCommands) target(cfg config.Config, args []string) (string, error) {
-	project, err := chooseProject(cfg, args[1:])
+func (f flowCommands) target(cfg config.Config, opts flow.Options, args []string) (string, error) {
+	project, err := f.runProject(cfg, opts, args)
 	if err != nil {
 		return "", err
 	}
 
 	return project, f.knownItem(cfg.Projects[project].Project, args[0])
+}
+
+// runProject returns the project that run names. When the command names none and the config holds several, it is the project of the open run of the item.
+// An item has at most one open run, because a start for another project is refused.
+func (f flowCommands) runProject(cfg config.Config, opts flow.Options, args []string) (string, error) {
+	project, unnamed := chooseProject(cfg, args[1:])
+	if unnamed == nil || len(args) > 1 || len(cfg.Projects) == 0 {
+		return project, unnamed
+	}
+
+	client, err := f.factory.Client(f.ctx, cfg, opts)
+	if err != nil {
+		return "", err
+	}
+
+	open, err := client.OpenRun(args[0])
+	if err = errors.Join(err, client.Close()); err != nil {
+		return "", err
+	}
+
+	if _, held := cfg.Projects[open.Project]; !held {
+		return "", unnamed
+	}
+
+	return open.Project, nil
 }
 
 // checkedWorkflow returns the workflow file that run uses after it passes the check, and the check of the calls that the project cannot make.
@@ -1314,6 +1364,11 @@ func stoppedNote(stopped *flow.Stopped) string {
 
 // withClient opens the client over the validated config, runs fn and closes the client.
 func (f flowCommands) withClient(cmd *cobra.Command, flag string, fn func(Steering) error) error {
+	return f.withConfig(cmd, flag, func(client Steering, _ config.Config, _ flow.Options) error { return fn(client) })
+}
+
+// withConfig is withClient for a command that also reads the config and the options of the client.
+func (f flowCommands) withConfig(cmd *cobra.Command, flag string, fn func(Steering, config.Config, flow.Options) error) error {
 	cfg, opts, release, err := f.ownedOptions(cmd.ErrOrStderr(), flag)
 	if err != nil {
 		return err
@@ -1328,7 +1383,7 @@ func (f flowCommands) withClient(cmd *cobra.Command, flag string, fn func(Steeri
 		return err
 	}
 
-	return errors.Join(fn(client), client.Close())
+	return errors.Join(fn(client, cfg, opts), client.Close())
 }
 
 // manyAnswer holds the flags that make beehest answer reply to many waiting runs.
@@ -1576,19 +1631,24 @@ func (f flowCommands) resumeCommand() *cobra.Command {
 // resume runs beehest resume: one item, or with --failed every failed run that the filter picks.
 func (f flowCommands) resume(cmd *cobra.Command, flag string, many *manyResume, args []string) error {
 	if !many.failed {
-		return f.withClient(cmd, flag, func(client Steering) error {
+		return f.withConfig(cmd, flag, func(client Steering, cfg config.Config, opts flow.Options) error {
 			if err := resumeItem(client, args[0], many.onThisBuild, many.onThisFile); err != nil {
 				return err
 			}
 
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "The run of item %s is queued. Run beehest run %s to continue it.\n", args[0], args[0])
+			f.sayRoundLimits(cmd.ErrOrStderr(), cfg, opts, args[0])
+
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "The run of item %s is queued. Run %s to continue it.\n", args[0], client.RunCommand(args[0]))
 
 			return err
 		})
 	}
 
-	return f.withClient(cmd, flag, func(client Steering) error {
-		return many.resumeMany(cmd.OutOrStdout(), cmd.ErrOrStderr(), client, many.picked)
+	return f.withConfig(cmd, flag, func(client Steering, cfg config.Config, opts flow.Options) error {
+		resumed, err := many.resumeMany(cmd.OutOrStdout(), cmd.ErrOrStderr(), client, many.picked)
+		f.sayRoundLimits(cmd.ErrOrStderr(), cfg, opts, resumed...)
+
+		return err
 	})
 }
 
@@ -1599,21 +1659,21 @@ const forkLong = "Start a new run of an item from a step of a run that ended, wi
 	"The run uses the workflow file that the source run pinned. A fork takes a fresh claim on the item, and refuses an item that has an open run: run beehest cancel first.\n" +
 	"The new run waits in the queue. Run beehest run for the item next: it continues the new run."
 
-// forkRun starts the fork that the flags ask for and prints the id of the new run. varsFile is empty when the owner gave no --vars.
-func forkRun(out io.Writer, client Steering, run, step, varsFile string) error {
+// forkRun starts the fork that the flags ask for and prints the id of the new run, which it returns. varsFile is empty when the owner gave no --vars.
+func forkRun(out io.Writer, client Steering, run, step, varsFile string) (string, error) {
 	vars, err := readForkVars(varsFile)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	id, err := client.Fork(flow.ForkRequest{Run: run, Step: step, Vars: vars})
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	_, err = fmt.Fprintf(out, "Forked %s from %s as %s. Run beehest run for the item to continue it.\n", run, step, id)
+	_, err = fmt.Fprintf(out, "Forked %s from %s as %s. Run %s to continue it.\n", run, step, id, client.RunCommand(id))
 
-	return err
+	return id, err
 }
 
 // readForkVars reads and decodes the vars file of a fork. An empty name holds no vars.
@@ -1630,6 +1690,18 @@ func readForkVars(path string) (map[string]any, error) {
 	return flow.ParseForkVars(text)
 }
 
+// fork forks the run. A new run of a round item gets the login warnings.
+func (f flowCommands) fork(cmd *cobra.Command, flag, run, step, varsFile string) error {
+	return f.withConfig(cmd, flag, func(client Steering, cfg config.Config, opts flow.Options) error {
+		id, err := forkRun(cmd.OutOrStdout(), client, run, step, varsFile)
+		if flow.IsRoundRun(id) {
+			f.sayStartLimits(f.ctx, cmd.ErrOrStderr(), cfg, opts)
+		}
+
+		return err
+	})
+}
+
 func (f flowCommands) forkCommand() *cobra.Command {
 	var flag, step, varsFile string
 
@@ -1639,7 +1711,7 @@ func (f flowCommands) forkCommand() *cobra.Command {
 		Long:  forkLong,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return f.withClient(cmd, flag, func(client Steering) error { return forkRun(cmd.OutOrStdout(), client, args[0], step, varsFile) })
+			return f.fork(cmd, flag, args[0], step, varsFile)
 		},
 	}
 	addConfigFlag(command, &flag)

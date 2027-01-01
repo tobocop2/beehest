@@ -27,7 +27,6 @@ var commandBuilders = map[string]string{
 	"cancelAndReopenHeld":  "beehest resume --on-this-file repeats itself after a write that the store refused",
 	"canceledNotMoved":     "beehest resume --on-this-build repeats itself after a write that the store refused",
 	"requirePinned":        "beehest resume --on-this-build adds the flag that the changed file needs",
-	"takeClaim":            "beehest resume repeats itself after the claim is free",
 	"nothingToCancel":      "beehest cancel answers for a run that ended with a stop",
 	"noRunError":           "the id has no run, so there is no state",
 	"noOpenRunError.Error": "beehest answer, send and say answer for an item with no open run",
@@ -68,12 +67,24 @@ func buildsCommand(decl ast.Decl) bool {
 
 	ast.Inspect(decl, func(node ast.Node) bool {
 		text, isText := node.(*ast.BasicLit)
-		built = built || isText && text.Kind == token.STRING && builtCommand.MatchString(text.Value)
+		built = built || isText && text.Kind == token.STRING && builtCommand.MatchString(text.Value) || callsRunCommand(node)
 
 		return true
 	})
 
 	return built
+}
+
+// callsRunCommand is true for a call of the function of advice.go that writes beehest run for an item.
+func callsRunCommand(node ast.Node) bool {
+	call, isCall := node.(*ast.CallExpr)
+	if !isCall {
+		return false
+	}
+
+	name, isName := call.Fun.(*ast.Ident)
+
+	return isName && name.Name == "runCommand"
 }
 
 // declName is the name of a function, with its type for the method Error, which many types have.
@@ -122,6 +133,7 @@ func TestBuiltCommands_FindsEachFormOfACommandOutsideTheAdviceFile(t *testing.T)
 			"func ofPass() string { return \"beehest cancel --run \" + id }\n\n" +
 			"func (e *badError) Error() string { return \"beehest run \" + e.item }\n\n" +
 			"func plain() string { return \"beehest status lists the runs, and a plain beehest resume replays the stop\" }\n")},
+		"b.go":      {Data: []byte("package flow\n\nfunc shared() string { return runCommand(item, project) }\n")},
 		"advice.go": {Data: []byte("package flow\n\nfunc advice() string { return \"beehest run \" + item }\n")},
 		"a_test.go": {Data: []byte("package flow\n\nfunc inTest() string { return \"beehest run \" + item }\n")},
 	}
@@ -129,5 +141,5 @@ func TestBuiltCommands_FindsEachFormOfACommandOutsideTheAdviceFile(t *testing.T)
 	found, err := builtCommands(tree)
 
 	require.NoError(t, err)
-	assert.Equal(t, map[string]bool{"": true, "formatted": true, "joined": true, "ofPass": true, "badError.Error": true}, found)
+	assert.Equal(t, map[string]bool{"": true, "formatted": true, "joined": true, "ofPass": true, "badError.Error": true, "shared": true}, found)
 }

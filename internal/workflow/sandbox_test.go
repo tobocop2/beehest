@@ -271,6 +271,7 @@ func TestCheckSandboxNone_AProjectWithTheSandboxOnGetsOneProblemForEachLiteralNo
 	assert.Equal(t, 3, found[1].Line)
 	assert.Contains(t, found[0].Text, "project desk has the sandbox on")
 	assert.Contains(t, found[0].Text, `sandbox = "off"`)
+	assert.Contains(t, found[0].Text, "Then run beehest run <item> desk.", "the command names the project")
 }
 
 func TestCheckSubagentEdits_OnlyALiteralCallOnARunnerWhoseSubagentsCanEditIsAProblem(t *testing.T) {

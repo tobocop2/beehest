@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -176,7 +177,7 @@ func TestSpend_AStepThatATimeoutStoppedKeepsItsCapWhenTheEndWriteReachesTheLimit
 		run.held.release()
 
 		tree, week := bothCostSums(t, run.engine)
-		assert.Equal(t, ledger.Sum{Dollars: 5, Estimated: true}, tree)
+		assert.Equal(t, ledger.Sum{Dollars: 5, Rough: 5}, tree)
 		assert.Equal(t, tree, week)
 		assert.Contains(t, run.log.String(), "cannot set the cost of the agent call")
 		assert.Contains(t, run.log.String(), "step=agent:a")
@@ -206,6 +207,9 @@ func TestSpend_TheEngineStopsInTimeWhileTheEndWriteOfAStoppedStepIsBlocked(t *te
 
 		run.held.release()
 		require.Error(t, <-run.ran, "a step that a timeout stopped fails its run")
+
+		// The first stop left the step at its write, and the step writes to the state folder until it ends. A second stop of the library waits for that end.
+		require.NoError(t, dbos.Shutdown(run.engine.ctx, time.Minute))
 
 		// The cleanup of the rig stops the engine again, and the engine answers with the error of its first stop.
 		run.engine.downErr = nil
@@ -247,7 +251,7 @@ func TestSpend_APanicAfterATimeoutStoppedTheStepLeavesItsCap(t *testing.T) {
 		require.ErrorContains(t, err, "the code after the stop panics")
 
 		tree, week := bothCostSums(t, engine)
-		assert.Equal(t, ledger.Sum{Dollars: 5, Estimated: true}, tree)
+		assert.Equal(t, ledger.Sum{Dollars: 5, Rough: 5}, tree)
 		assert.Equal(t, tree, week)
 	})
 }

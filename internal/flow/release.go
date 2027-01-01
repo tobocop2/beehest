@@ -45,6 +45,8 @@ type trees interface {
 type treeMaker interface {
 	trees
 	Ensure(ctx context.Context, project, item, start, base string) (string, error)
+	// RemoteHeads is Heads for a caller that does not hold the lock of the clone.
+	RemoteHeads(ctx context.Context, project string) (string, error)
 	// Holds reports whether the next run of the item starts with the commit tip.
 	Holds(ctx context.Context, project, item, base, tip string) (bool, error)
 	// Identity returns the user.name and the user.email that the git of the engine reads in the folder.
@@ -131,11 +133,21 @@ func (d ReleaseDeps) limit(ctx context.Context) (context.Context, context.Cancel
 	return context.WithTimeout(ctx, cmp.Or(d.Clock.Release, releaseTimeout))
 }
 
+// hasNewerRun reports whether a command for the item is about another run than id. An item with no run left has none.
+func hasNewerRun(view storeView, item, id string) (bool, error) {
+	last, err := meantRun(view, item)
+	if errors.Is(err, errNoRun) {
+		return false, nil
+	}
+
+	return last.Status.ID != id, err
+}
+
 // userOf reads which run uses the worktree of the item of a canceled attempt. The worktree is the folder of the item, so it belongs to a newer run of the item,
 // and to the run itself once beehest resume opened it again: a resumed run keeps its run id. The mark of another claim has a give-back of its own.
 // An attempt whose workflow function still runs gives back its own item, so its open run is no other user.
 func userOf(view storeView, a *attempt, owner string) (string, error) {
-	last, found, err := latestRun(view, a.in.Item)
+	newer, err := hasNewerRun(view, a.in.Item, a.id)
 	own, ownErr := view.List(dbos.WithFilterWorkflowIDs(a.id))
 
 	if err := errors.Join(err, ownErr); err != nil {
@@ -143,7 +155,7 @@ func userOf(view storeView, a *attempt, owner string) (string, error) {
 	}
 
 	switch {
-	case found && last.Status.ID != a.id:
+	case newer:
 		return "a newer run of the item uses the worktree", nil
 	case len(own) == 0 || a.running():
 		return "", nil

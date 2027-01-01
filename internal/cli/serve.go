@@ -25,6 +25,8 @@ const serveLong = "Keep an engine up on the state folder, in the foreground.\n\n
 	"beehest serve resumes the open runs of this build, applies the review poll and waits. " +
 	"A beehest run on the same state folder gives its item to this engine and prints the result. The agents.max_concurrent limit applies to all of them. " +
 	"The review poll is off while agents.review_poll_minutes is 0: under beehest serve, set 60.\n\n" +
+	"While a run is active, beehest serve keeps an idle machine from sleeping, with caffeinate on macOS and systemd-inhibit on Linux. " +
+	"A run that waits for a person is not active. A closed lid or a sleep that you ask for still puts the machine to sleep.\n\n" +
 	"SIGINT, SIGHUP and SIGTERM stop the engine. The open runs stay open, and the next engine resumes them. A second SIGINT or SIGTERM during the stop exits at once with code 130. " +
 	"A SIGINT or SIGHUP that was ignored when beehest started, as under nohup or with & in a script, stays ignored: send SIGTERM to stop the engine. " +
 	"A second engine on the same state folder is refused. On Postgres, an engine that loses its database for a short time goes on when the database is back. It stops with code 1 after 75 seconds without an answer, or when another engine took the database. beehest serve starts no daemon and writes no pid file: run it from launchd or systemd, as docs/serve.md shows."
@@ -52,6 +54,11 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 	defer signal.Stop(hangups)
 
 	engine, release, err := f.launchServing(cmd, flag)
+	// A stop of the start is a stop as any other: the start has closed what it opened.
+	if flow.OnlyStartStopped(err) {
+		return nil
+	}
+
 	if err != nil {
 		return err
 	}
@@ -60,13 +67,20 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 
 	f.sayServing(cmd.ErrOrStderr())
 
+	f.awaitStop(cmd.ErrOrStderr(), engine, signals, hangups)
+
+	return stopEngine(f.ctx, engine, signals)
+}
+
+// awaitStop waits for a signal or for the loss of the database, and keeps the machine awake while a run is active.
+func (f flowCommands) awaitStop(stderr io.Writer, engine Runner, signals, hangups <-chan os.Signal) {
+	defer f.keepAwake(stderr, engine)()
+
 	select {
 	case <-signals:
 	case <-hangups:
 	case <-engine.Lost():
 	}
-
-	return stopEngine(f.ctx, engine, signals)
 }
 
 // sayServing says that the engine runs and how to stop it.
@@ -92,6 +106,20 @@ func (f flowCommands) stopSignals() chan os.Signal {
 	return signals
 }
 
+// stopContext is a context of the command that the first signal that stops serve ends.
+func (f flowCommands) stopContext() (context.Context, context.CancelFunc) {
+	stops := []os.Signal{syscall.SIGTERM}
+	if !f.interruptIgnored {
+		stops = append(stops, os.Interrupt)
+	}
+
+	if f.hangupStops {
+		stops = append(stops, syscall.SIGHUP)
+	}
+
+	return signal.NotifyContext(f.ctx, stops...)
+}
+
 // hangups returns a channel that gets each hangup that stops serve. A hangup is no second signal: a terminal that closes can send it twice.
 func (f flowCommands) hangups() chan os.Signal {
 	hangups := make(chan os.Signal, 1)
@@ -105,13 +133,16 @@ func (f flowCommands) hangups() chan os.Signal {
 // launchServing opens the engine in serve mode and launches it. A failed launch shuts the engine down.
 // The release function closes the pool of the database, and the command calls it when it ends. A failed launch has released it already.
 func (f flowCommands) launchServing(cmd *cobra.Command, flag string) (Runner, func(), error) { //nolint:ireturn // the engine factory returns the Runner interface
+	// Taken before the start, so that a stop during the start also ends the usage reads below.
+	stopped, done := f.stopContext()
+	defer done()
+
 	cfg, opts, release, err := f.ownedOptions(cmd.ErrOrStderr(), flag)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	opts.Mode = flow.ModeServe
-	opts.Progress = cmd.ErrOrStderr()
+	opts.Mode, opts.Progress = flow.ModeServe, cmd.ErrOrStderr()
 
 	engine, err := f.startEngine(cmd.ErrOrStderr(), cfg, opts)
 	if err != nil {
@@ -119,6 +150,9 @@ func (f flowCommands) launchServing(cmd *cobra.Command, flag string) (Runner, fu
 
 		return nil, nil, err
 	}
+
+	// The engine goes on with each open round.
+	f.sayStartLimits(stopped, cmd.ErrOrStderr(), cfg, opts)
 
 	return engine, release, nil
 }

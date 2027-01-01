@@ -833,3 +833,31 @@ func TestFixTexts_NameTheFolderAndTheEntryOfTheRunner(t *testing.T) {
 		t.Fatalf("token fix = %q", got)
 	}
 }
+
+// What the kill at the end of a read cannot end goes to the function of proc.WithLeft, also when the CLI had a moment to exit on its own. The ps of this
+// test always fails, so no look can show the end of the group.
+func TestUsageReader_GivesTheNoteWhatItsKillCannotEnd(t *testing.T) {
+	ps := filepath.Join(t.TempDir(), "ps")
+	write(t, ps, "#!/bin/sh\nexit 1\n", scriptMode)
+	t.Setenv("PATH", filepath.Dir(ps)+":"+os.Getenv("PATH")) //nolint:forbidigo // the test puts its own ps first
+
+	for name, body := range map[string]string{ //nolint:paralleltest // PATH is the one of the test
+		"after the answer":           "sleep 30 &\n" + answer + "sleep 30\n",
+		"after an exit with a child": "sleep 30 >/dev/null 2>&1 &\nexec 1>&-\nexit 0\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli := fake(t, body)
+
+			var left []error
+
+			ctx := proc.WithLeft(t.Context(), func(err error) { left = append(left, err) })
+			claude.UsageReader{Outer: passThrough{}, Base: cli.base}.Read(ctx, login(t))
+
+			var named *proc.LeftError
+
+			if len(left) != 1 || !errors.As(left[0], &named) {
+				t.Fatalf("the note got %v", left)
+			}
+		})
+	}
+}

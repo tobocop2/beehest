@@ -175,6 +175,7 @@ func TestBudget_TheTreeSumReachesAGrandchildAndTheCapStopsTheTree(t *testing.T) 
 	require.NotNil(t, stop, "the cap stops the tree")
 	assert.Equal(t, scopeTree, stop.Scope)
 	assert.InDelta(t, 6.0, stop.Spent, 0)
+	assert.NotContains(t, stop.Note, "At least $", "a sum of reported costs has no estimate to name")
 
 	child, err := engine.runAndBelowSpend(t.Context(), runID("2", 1))
 	require.NoError(t, err)

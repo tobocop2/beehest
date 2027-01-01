@@ -96,7 +96,7 @@ func (a *attempt) judge(rows []model.Check) ([]string, *refusal) {
 
 	switch found.Verdict() {
 	case model.ChecksFailed:
-		return nil, refuse(notGreen(found)).detailed("REFUSE: checks are not green: " + strings.Join(checkOutcomes(found.Failed, false), ","))
+		return nil, refuse(append([]string{notGreen(found)}, canceledNote(found.Failed)...)...).detailed("REFUSE: checks are not green: " + strings.Join(checkOutcomes(found.Failed, false), ","))
 	case model.ChecksPending:
 		return nil, transient(fmt.Sprintf("REFUSE: checks still running: %d. Wait for them.", len(found.Pending))).detailed("checks running: " + strings.Join(namesOf(found.Pending), ","))
 	case model.ChecksNone, model.ChecksMissing, model.ChecksSkipped:
@@ -150,6 +150,29 @@ func notGreen(found model.CheckTally) string {
 	}
 
 	return line
+}
+
+// canceledNote is the line that says why canceled runs are among the failed checks, or no line when none is. It names no check.
+func canceledNote(failed []model.Check) []string {
+	count := map[model.CancelCause]int{}
+	for _, check := range failed {
+		count[check.Cause]++
+	}
+
+	var causes []string
+	if n := count[model.CancelTimeLimit]; n > 0 {
+		causes = append(causes, fmt.Sprintf("%d at the time limit of the job", n))
+	}
+
+	if n := count[model.CancelUnread]; n > 0 {
+		causes = append(causes, fmt.Sprintf("%d whose reason for the cancel cannot be read", n))
+	}
+
+	if len(causes) == 0 {
+		return nil
+	}
+
+	return []string{"        A canceled run counts as failed here: " + strings.Join(causes, ", ") + "."}
 }
 
 // passSummary says what was skipped, then how many of the checks passed.
@@ -275,7 +298,7 @@ func (a *attempt) unresolved(open []model.ReviewThread) *refusal {
 	return stop
 }
 
-// reviewed refuses a pull request whose approvals all name a commit other than the head that merges. The forge records the commit that each review saw.
+// reviewed refuses a pull request with an approval of an older commit and no trusted approval of the head that merges. The forge records the commit that each review saw.
 // A pull request with no approval is not judged here: the own-work rule and the change-request guard own that case.
 func (a *attempt) reviewed() *refusal {
 	all, err := a.forge.Reviews(a.ctx, a.req.PR)
@@ -283,29 +306,31 @@ func (a *attempt) reviewed() *refusal {
 		return refuse(fmt.Sprintf("REFUSE: the reviews of #%d could not be read, so the commit that was approved cannot be checked.", a.req.PR)).failedRead(err).detailed(err.Error())
 	}
 
-	seen, onHead := approvedCommits(all, a.req.Gated)
-	if onHead || len(seen) == 0 {
+	older, onHead := approvedCommits(all, a.req.Gated)
+	if onHead || len(older) == 0 {
 		return nil
 	}
 
-	return refuse(fmt.Sprintf("REFUSE: #%d was approved %s, and the head that merges is %s. Get the head reviewed.", a.req.PR, strings.Join(seen, ", "), a.req.Gated))
+	return refuse(fmt.Sprintf("REFUSE: #%d was approved %s, and the head that merges is %s. Get the head reviewed by an owner, a member or a collaborator of the repository, or by an account of `trusted_authors`.", a.req.PR, strings.Join(older, ", "), a.req.Gated))
 }
 
-// approvedCommits lists the commit of each approving review, and says whether one of them is the head.
-func approvedCommits(all []model.Review, head string) (seen []string, onHead bool) {
+// approvedCommits lists the other commits that the approving reviews name, and says whether a trusted or listed account approved the head. It reads no review that the project sets aside.
+func approvedCommits(all []model.Review, head string) (older []string, onHead bool) {
 	for _, review := range all {
-		if review.State != model.ReviewApproved {
+		if review.State != model.ReviewApproved || review.Aside {
 			continue
 		}
 
 		if review.CommitID == head {
-			onHead = true
+			onHead = onHead || review.AuthorAssociation.Trusted() || review.Listed
+
+			continue
 		}
 
-		seen = append(seen, review.CommitID)
+		older = append(older, review.CommitID)
 	}
 
-	return seen, onHead
+	return older, onHead
 }
 
 func (a *attempt) requests() *refusal {
