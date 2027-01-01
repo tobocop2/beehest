@@ -112,6 +112,23 @@ func TestShutdown_TheStateFolderStaysLockedUntilTheWorkThatTheStopLeftHasEnded(t
 	}
 }
 
+func TestOutliving_TheErrorNamesOnlyTheCallsThatGoOn(t *testing.T) {
+	t.Parallel()
+
+	var calls outliving
+
+	endMerge := calls.begin("the merge of item 3")
+	endGate := calls.begin("the gate of item 2")
+	endCommand := calls.begin("the command of item 1")
+
+	endMerge()
+	require.EqualError(t, calls.left(), errLeft.Error()+": the command of item 1, the gate of item 2")
+
+	endGate()
+	endCommand()
+	require.EqualError(t, calls.left(), errLeft.Error())
+}
+
 // leaveRunOpen leaves one open run in the stores of the harness, whose agent the stop of its engine ended.
 func leaveRunOpen(t *testing.T, h *harness) {
 	t.Helper()

@@ -37,6 +37,25 @@ func TestRun_AStopDuringTheStartPrintsTheTextOfAStoppedRunAndNoErrorOfAStore(t *
 		"at the open of the client": func(rig *flowRig, stop func(), _ error) {
 			rig.clientOf = func() error { stop(); return errFake }
 		},
+		"at the read of the open run": func(rig *flowRig, stop func(), _ error) {
+			rig.clientOf = func() error { stop(); return nil }
+			rig.steering.openErr = errFake
+		},
+		"at the look for an engine": func(rig *flowRig, stop func(), _ error) {
+			rig.clientOf = func() error { stop(); return nil }
+			rig.steering.runningErr = errFake
+		},
+		"at the check of the start": func(rig *flowRig, stop func(), _ error) {
+			rig.clientOf = func() error { stop(); return nil }
+			rig.steering.startRefusal = errFake
+		},
+		"at the client that joins another engine": func(rig *flowRig, stop func(), _ error) {
+			rig.engineOf = func() error {
+				rig.clientOf = func() error { stop(); return errFake }
+
+				return flow.ErrStateBusy
+			}
+		},
 		"at the open of the engine": func(rig *flowRig, stop func(), failure error) {
 			rig.engineOf = func() error { stop(); return failure }
 		},

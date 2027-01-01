@@ -205,12 +205,16 @@ func TestSpend_TheEngineStopsInTimeWhileTheEndWriteOfAStoppedStepIsBlocked(t *te
 			assert.Fail(t, "the engine did not stop while the end write was blocked")
 		}
 
+		// The stop left the step at its write, and the step writes to the state folder until it ends. The folder is free after that.
+		running, err := engineRuns(run.engine.dir)
+		require.NoError(t, err)
+		assert.True(t, running, "the step can still write into the state folder")
+
 		run.held.release()
 		require.Error(t, <-run.ran, "a step that a timeout stopped fails its run")
 
-		// The stop left the step at its write, and the step writes to the state folder until it ends. The folder is free after that.
 		soon(t, func() bool {
-			running, err := engineRuns(run.engine.dir)
+			running, err = engineRuns(run.engine.dir)
 
 			return err == nil && !running
 		}, "the step has ended")
