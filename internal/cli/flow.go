@@ -462,7 +462,7 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 
 	project, err := f.target(cfg, opts, args)
 	if err != nil {
-		return err
+		return interrupted(err)
 	}
 
 	file, err := f.checkedWorkflow(cmd, workflowFile, cfg.Projects[project], cfg.Runners)
@@ -566,11 +566,11 @@ func (f flowCommands) runProject(cfg config.Config, opts flow.Options, args []st
 
 	client, err := f.factory.Client(f.ctx, cfg, opts)
 	if err != nil {
-		return "", err
+		return "", flow.StartFailure(f.ctx, err)
 	}
 
 	open, err := client.OpenRun(args[0])
-	if err = errors.Join(err, client.Close()); err != nil {
+	if err = errors.Join(flow.StartFailure(f.ctx, err), client.Close()); err != nil {
 		return "", err
 	}
 

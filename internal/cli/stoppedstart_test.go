@@ -61,6 +61,33 @@ func TestRun_AStopDuringTheStartPrintsTheTextOfAStoppedRunAndNoErrorOfAStore(t *
 	}
 }
 
+// With no project named, beehest run opens the stores once more, to read the project of the open run.
+func TestRun_AStopWhileItLooksForTheProjectPrintsTheTextOfAStoppedRun(t *testing.T) {
+	t.Parallel()
+
+	for name, failed := range map[string]struct{ open, read error }{
+		"at the open of the client":   {open: errFake},
+		"at the read of the open run": {read: errFake},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+
+			rig := newRig(t)
+			writeConfig(t, rig.dir, "projects/q.star", validProject)
+			rig.clientOf = func() error { stop(); return failed.open }
+			rig.steering.openErr = failed.read
+
+			code, _, stderr := rig.execute(ctx, "run", "12")
+
+			assert.Equal(t, 1, code)
+			assert.Equal(t, "beehest: "+stoppedRun+"\n", stderr)
+		})
+	}
+}
+
 func TestRun_AStopDuringTheStartKeepsTheErrorOfAFailedCleanup(t *testing.T) {
 	t.Parallel()
 
