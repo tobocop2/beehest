@@ -129,7 +129,7 @@ def lane_scope(round_settings):
 ROUND_KEYS = {
     "base": ("string", "the branch of the round, such as integration/r2"),
     "owner": ("string", "the login of the owner"),
-    "lane_cap": ("int", "the number of lanes that run at once, 1 or more"),
+    "lane_cap": ("int", "the number of lanes of the round that work at once, 1 or more: a pass starts at most this number less the open lanes. A lane that waits for an answer counts until it gives its place back (agents.max_waiting). An answered lane goes on at once, so the number can be above it until lanes end"),
     "fix_rounds": ("int", "the number of fix rounds for one item, 1 or more"),
     "label": ("string", "the tracker label that selects the items of the round"),
     "items": ("list", "the item ids of the round, in place of the label"),
@@ -2400,10 +2400,11 @@ def show_draft(data, words):
     else:
         data.pop("draft", None)
 
-def ready_items(q, round_settings):
-    """Returns the ids of the rows of the queue `q` that this pass may start, in the order of the rank rule, up to the free slots and vars.round.lane_cap.
-    The queue read applies vars.round.label. The item list vars.round.items is applied here, to the rows."""
-    return [r.item for r in rank(listed_rows(q, round_settings), round_settings["owner"])][:min(q.free, round_settings["lane_cap"])]
+def ready_items(q, round_settings, busy):
+    """Returns the ids of the rows of the queue `q` that this pass may start, in the order of the rank rule, up to the free slots and to vars.round.lane_cap less `busy`,
+    the open lanes of the round that hold a place. The queue read applies vars.round.label. The item list vars.round.items is applied here, to the rows."""
+    places = max(0, min(q.free, round_settings["lane_cap"] - busy))
+    return [r.item for r in rank(listed_rows(q, round_settings), round_settings["owner"])][:places]
 
 def listed_rows(q, round_settings):
     """Returns the rows of the queue `q` that the round handles: every row, or the rows of vars.round.items."""
@@ -2605,12 +2606,18 @@ def round_work(item, project, round_settings, p):
     host_up(name = "round-host", host = project.build_host)
 
     # The record lists each item that an earlier pass spawned, ended or not. Only the runs that are still open are gathered. The host losses of a run that ended in the meantime still count.
+    # An open lane holds a place of lane_cap until it gives its place back while it waits for an answer.
     runs = []
+    busy = 0
     if len(p.runs) > 0:
         read = run_read(items = [r.item for r in p.runs], name = "round-open-%d" % n)
         for r, last in zip(p.runs, read.runs):
             if last["state"] == "running":
                 runs.append(r)
+
+                # A recorded run_read of an older build has neither field.
+                if not last.get("gave_place", False):
+                    busy += 1
             elif last["state"] == "done" and type(last["value"]) == "dict":
                 seen = max(seen, last["value"].get("host_losses", 0))
             elif last["state"] in ["failed", "cancelled"]:
@@ -2664,7 +2671,8 @@ def round_work(item, project, round_settings, p):
             landed = over.moved
             kept = over.kept
 
-        take = ready_items(q, round_settings)
+        # An open pass of an older build recorded a spawn of the items that it chose with no count of the open lanes. It replays with that choice.
+        take = ready_items(q, round_settings, busy if patched("open-lanes") else 0)
         if len(take) > 0:
             runs = runs + spawn(items = take, entry = "pipeline", base = base, again = True, name = "round-spawn-%d" % n).runs
 
