@@ -2,6 +2,7 @@ package flow
 
 import (
 	"database/sql"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,8 +14,9 @@ import (
 )
 
 // lostTwice stops the engine twice while the agent of one step runs with the session "s1", under caps of 5 dollars for one agent run and max for the item run,
-// and then runs the step to its end at 1.50 dollars. The agents price each lost start with count.
-func lostTwice(t *testing.T, limit float64, count func(string, time.Time) (float64, bool)) (*harness, *Engine) {
+// and gives a harness whose next engine runs the step to its end at 1.50 dollars. The agents price each lost start with count.
+// A launched engine takes the run up at once, so a test sets its state before the launch.
+func lostTwice(t *testing.T, limit float64, count func(string, time.Time) (float64, bool)) *harness {
 	t.Helper()
 
 	harness := newHarness(t)
@@ -36,7 +38,7 @@ func lostTwice(t *testing.T, limit float64, count func(string, time.Time) (float
 	}
 	harness.agents.mu.Unlock()
 
-	return harness, harness.engine(t)
+	return harness
 }
 
 func TestPriceLost_ALostStartCountsByItsTokensBeforeTheNextLookAtTheCap(t *testing.T) {
@@ -44,12 +46,13 @@ func TestPriceLost_ALostStartCountsByItsTokensBeforeTheNextLookAtTheCap(t *testi
 
 	var sessions []string
 
-	harness, engine := lostTwice(t, 8, func(session string, since time.Time) (float64, bool) {
+	harness := lostTwice(t, 8, func(session string, since time.Time) (float64, bool) {
 		sessions = append(sessions, session)
 		assert.False(t, since.IsZero(), "a count is only for a lost start")
 
 		return 0.5, true
 	})
+	engine := harness.engine(t)
 
 	_, err := engine.Run(testItem, testProject)
 	require.NoError(t, err)
@@ -72,7 +75,7 @@ func TestPriceLost_ALostStartCountsByItsTokensBeforeTheNextLookAtTheCap(t *testi
 func TestPriceLost_ALostStartThatCannotBeCountedKeepsItsCap(t *testing.T) {
 	t.Parallel()
 
-	_, engine := lostTwice(t, 50, func(string, time.Time) (float64, bool) { return 0.5, false })
+	engine := lostTwice(t, 50, func(string, time.Time) (float64, bool) { return 0.5, false }).engine(t)
 
 	_, err := engine.Run(testItem, testProject)
 	require.NoError(t, err)
@@ -85,12 +88,17 @@ func TestPriceLost_ALostStartThatCannotBeCountedKeepsItsCap(t *testing.T) {
 func TestPriceLost_ASessionWithNoLostStartInTheLedgerPricesNothing(t *testing.T) {
 	t.Parallel()
 
-	_, engine := lostTwice(t, 50, func(string, time.Time) (float64, bool) {
-		assert.Fail(t, "no lost start to price")
+	var emptied atomic.Bool
+
+	harness := lostTwice(t, 50, func(string, time.Time) (float64, bool) {
+		assert.False(t, emptied.Load(), "no lost start to price")
 
 		return 0, false
 	})
-	setRows(t, engine, `DELETE FROM spend`)
+	engine := harness.engineWith(t, func(engine *Engine) {
+		setRows(t, engine, `DELETE FROM spend`)
+		emptied.Store(true)
+	})
 
 	_, err := engine.Run(testItem, testProject)
 	require.NoError(t, err)
@@ -101,18 +109,20 @@ func TestPriceLost_ASessionWithNoLostStartInTheLedgerPricesNothing(t *testing.T)
 func TestPriceLost_NoStartBeforeAReportedOneIsPriced(t *testing.T) {
 	t.Parallel()
 
-	var priced bool
+	var reported atomic.Bool
 
-	_, engine := lostTwice(t, 50, func(string, time.Time) (float64, bool) { return 0.5, priced })
-	rows := spendRows(t, engine)
-	require.Len(t, rows, 2)
+	harness := lostTwice(t, 50, func(string, time.Time) (float64, bool) { return 0.5, reported.Load() })
+	engine := harness.engineWith(t, func(engine *Engine) {
+		rows := spendRows(t, engine)
+		require.Len(t, rows, 2)
 
-	// A run that reported its cost, and that a crash ended before the record of its step.
-	call := ledger.Call{ID: "reported", Tree: rows[1].Tree, Run: rows[1].Run, Item: rows[1].Item, Name: rows[1].Name, At: time.Now()}
-	require.NoError(t, engine.ledger.StartCall(t.Context(), call))
-	require.NoError(t, engine.ledger.EndCall(t.Context(), call.ID, "s1", sql.NullFloat64{Float64: 1, Valid: true}))
+		// A run that reported its cost, and that a crash ended before the record of its step.
+		call := ledger.Call{ID: "reported", Tree: rows[1].Tree, Run: rows[1].Run, Item: rows[1].Item, Name: rows[1].Name, At: time.Now()}
+		require.NoError(t, engine.ledger.StartCall(t.Context(), call))
+		require.NoError(t, engine.ledger.EndCall(t.Context(), call.ID, "s1", sql.NullFloat64{Float64: 1, Valid: true}))
+		reported.Store(true)
+	})
 
-	priced = true
 	_, err := engine.Run(testItem, testProject)
 	require.NoError(t, err)
 
