@@ -300,8 +300,19 @@ func overCap(name string, c capLimit, spent agent.Spend) (*CapStop, error) {
 	}
 
 	return &CapStop{Scope: c.scope, Cap: c.limit, Spent: spent.Cost, Note: fmt.Sprintf("the agent step %s waits: the cap for %s is $%s and the agent steps of %s spent $%s. "+
-		"The cap is checked when a step starts, so the last step can pass it by its own cost. "+
-		"Raise %s (or %s) and restart beehest, or set it to 0 for no cap", name, c.subject, dollars(c.limit), c.spenders, dollars(spent.Cost)+spendMarks(spent), c.key, c.env)}, nil
+		"%sThe cap is checked when a step starts, so the last step can pass it by its own cost. "+
+		"Raise %s (or %s) and restart beehest, or set it to 0 for no cap", name, c.subject, dollars(c.limit), c.spenders, dollars(spent.Cost)+spendMarks(spent), roughNote(spent), c.key, c.env)}, nil
+}
+
+// roughNote says how much of a sum at a cap is no reported cost, and what makes it closer. It is empty when the sum holds no such dollars.
+func roughNote(spent agent.Spend) string {
+	rough := spent.Rough()
+	if rough <= 0 {
+		return ""
+	}
+
+	return "At least $" + dollars(rough) + " of that sum is in agent steps that count an estimate or a full cost cap in place of a reported cost. " +
+		"A price for the model (price() in runners.star) can count such a step closer. "
 }
 
 // unreported is an earlier agent step that ended before it reported its cost, with the reason in words. The reason is empty when no step ended so.

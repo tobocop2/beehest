@@ -30,11 +30,11 @@ type Call struct {
 }
 
 // Sum is the cost of a set of spend rows: the dollars of the rows that have a cost, and the rows that have none.
-// Estimated is true when some of the dollars are the bound of an execution that was lost.
+// Rough is the dollars of the executions that were lost: their bound, or an estimate.
 type Sum struct {
-	Dollars   float64
-	Estimated bool
-	Unpriced  []Unpriced
+	Dollars  float64
+	Rough    float64
+	Unpriced []Unpriced
 }
 
 // Unpriced is an execution with no cost that this process does not run: its run, the name of its call and the time it started.
@@ -308,7 +308,10 @@ func (s *Sum) count(execution Execution) {
 	}
 
 	s.Dollars += execution.Cost.Float64
-	s.Estimated = s.Estimated || (lost && execution.Cost.Float64 > 0)
+
+	if lost {
+		s.Rough += execution.Cost.Float64
+	}
 }
 
 // notIn returns the condition that leaves out the executions whose id is in ids, and the ids as its parameters, numbered from $first. No id gives no condition.

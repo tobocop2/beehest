@@ -14,7 +14,7 @@ func TestSpend_APlusBKeepsTheDollarsAndEveryMark(t *testing.T) {
 
 	for _, tc := range []struct{ a, b, want agent.Spend }{
 		{agent.Spend{Cost: 1}, agent.Spend{Cost: 0.5}, agent.Spend{Cost: 1.5}},
-		{agent.Spend{Cost: 1}, agent.Spend{Cost: 0.5, Estimated: true}, agent.Spend{Cost: 1.5, Estimated: true}},
+		{agent.Spend{Cost: 1}, agent.Spend{Cost: 0.5, Estimated: true}, agent.Spend{Cost: 1.5, Estimated: true, Firm: 1}},
 		{agent.Spend{Cost: 1, Estimated: true}, agent.Spend{Unknown: true}, agent.Spend{Cost: 1, Estimated: true, Unknown: true}},
 		{agent.Spend{Unknown: true}, agent.Spend{Cost: 2}, agent.Spend{Cost: 2, Unknown: true}},
 		{agent.Spend{Tokens: agent.Tokens{Input: 5, Reasoning: 1}}, agent.Spend{Tokens: agent.Tokens{Input: 2, CachedInput: 1, Output: 3}}, agent.Spend{Tokens: agent.Tokens{Input: 7, CachedInput: 1, Output: 3, Reasoning: 1}}},

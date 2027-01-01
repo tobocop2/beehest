@@ -42,6 +42,6 @@ func TestCostWrites_OneThatWaitsForItsTurnEndsAtTheLimitOrACancel(t *testing.T) 
 	err := held.EndCall(context.WithoutCancel(t.Context()), "ends", "s", sql.NullFloat64{Float64: 2, Valid: true})
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.ErrorContains(t, err, "set the cost of the agent call ends in the ledger")
-	assertTreeSum(t, held, Sum{Dollars: 5, Estimated: true})
+	assertTreeSum(t, held, Sum{Dollars: 5, Rough: 5})
 	assert.Zero(t, marks(held))
 }
