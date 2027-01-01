@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -26,7 +27,7 @@ func between(t *testing.T, tools cleanupTools, step string) {
 func TestCleanup_ADrainBetweenTheCheckAndTheLockStopsTheCommand(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	between(t, tools, "touch "+tools.root+"/.beehest/drain")
@@ -41,7 +42,7 @@ func TestCleanup_ADrainBetweenTheCheckAndTheLockStopsTheCommand(t *testing.T) {
 func TestCleanup_ARunOfAnotherEngineBetweenTheCheckAndTheLockIsTheAnswer(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	between(t, tools, `echo "$(date +%s) $(date +%s) 5" > `+tools.runtime+"/beehest-cleanup")
@@ -57,7 +58,7 @@ func TestCleanup_ARunOfAnotherEngineBetweenTheCheckAndTheLockIsTheAnswer(t *test
 func TestCleanup_ARecordThatCannotBeKeptRunsNoCommand(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	missing, blocked := newCleanupTools(t), newCleanupTools(t)
 	missing.runtime = filepath.Join(missing.runtime, "missing")
@@ -82,7 +83,7 @@ func TestCleanup_ARecordThatCannotBeKeptRunsNoCommand(t *testing.T) {
 func TestCleanup_AUnitWithNoRuntimeVariableKeepsItsRecordInTheFolderOfTheAsk(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	between(t, tools, "unset XDG_RUNTIME_DIR")
@@ -96,7 +97,7 @@ func TestCleanup_AUnitWithNoRuntimeVariableKeepsItsRecordInTheFolderOfTheAsk(t *
 func TestCleanup_AClockThatGoesBackDuringTheRunKeepsTheResult(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	clock, now := filepath.Join(tools.folder, "clock"), time.Now().Unix()
@@ -118,7 +119,7 @@ func TestCleanup_AClockThatGoesBackDuringTheRunKeepsTheResult(t *testing.T) {
 func TestCleanup_ACommandThatStartsWithADashReachesTheShell(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 
@@ -135,7 +136,7 @@ func TestCleanup_ACommandThatStartsWithADashReachesTheShell(t *testing.T) {
 func TestReadLoad_TheAgeOfTheCleanupIsThatOfTheClockOfTheHost(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	now := time.Now().Unix()
 
@@ -159,7 +160,7 @@ func TestReadLoad_TheAgeOfTheCleanupIsThatOfTheClockOfTheHost(t *testing.T) {
 func TestReadLoad_WithNoRuntimeVariableTheFolderIsThatOfTheUserID(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	if !exists("/run/user") {
 		t.Skip("this machine has no /run/user")

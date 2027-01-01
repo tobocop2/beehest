@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
 	"github.com/tobocop2/beehest/internal/host/ssh"
@@ -346,7 +347,7 @@ func readRow(t *testing.T, row slotRow) model.HostLoad {
 		t.Skip("the read script reads /proc")
 	}
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	if _, err := exec.LookPath("findmnt"); err != nil {
 		t.Skip("findmnt is not on PATH")

@@ -205,7 +205,7 @@ func runProjectCommandOn(t *testing.T, project model.Project, first []string, en
 // runProjectCommandWithInput is runProjectCommandOn with stdin as the standard input of the command. The log holds stdout and stderr, as the host log does.
 func runProjectCommandWithInput(t *testing.T, project model.Project, first []string, stdin string, env ...string) (int, string, bool, string) {
 	t.Helper()
-	gate.RequireFlock(t)
+	exectest.RequireFlock(t)
 
 	return runProjectCommandAs(t, nil, project, first, stdin, env...)
 }

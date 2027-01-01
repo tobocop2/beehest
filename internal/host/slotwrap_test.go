@@ -49,9 +49,7 @@ func TestSlotWrap_PutsTheCountTheClassAndTheCommandInTheScript(t *testing.T) {
 func TestSlotWrap_AStopSignalWhileTheJobWaitsRemovesTheMarkerAndEndsTheJob(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
+	exectest.RequireFlock(t)
 
 	dir := t.TempDir()
 	slot := model.Slot{Class: "bench", Count: 1}
@@ -84,9 +82,7 @@ func TestSlotWrap_AStopSignalWhileTheJobWaitsRemovesTheMarkerAndEndsTheJob(t *te
 func TestSlotWrap_AStopSignalWhileTheCommandRunsEndsTheJobAtOnce(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
+	exectest.RequireFlock(t)
 
 	dir := t.TempDir()
 	started := filepath.Join(dir, "started")
@@ -123,9 +119,7 @@ func TestSlotWrap_AStopSignalWhileTheCommandRunsEndsTheJobAtOnce(t *testing.T) {
 func TestSlotWrap_TheScriptRunsTheCommandAndKeepsItsExitStatusWhenASlotIsFree(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
+	exectest.RequireFlock(t)
 
 	dir := t.TempDir()
 	script := host.SlotWrap(model.Slot{Class: "bench", Count: 1}, model.ShellQuote(filepath.Join(dir, "slots", "bench")), model.ShellQuote(filepath.Join(dir, "m")), "echo ran > "+model.ShellQuote(filepath.Join(dir, "out"))+"; exit 7")
@@ -195,8 +189,9 @@ const (
 
 func newAdmitRun(t *testing.T, admission host.Admission) *admitRun {
 	t.Helper()
+	exectest.RequireFlock(t)
 
-	for _, tool := range []string{"flock", "nproc", "awk"} {
+	for _, tool := range []string{"nproc", "awk"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skip(tool + " is not on PATH")
 		}

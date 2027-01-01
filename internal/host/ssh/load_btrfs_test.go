@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -111,7 +112,7 @@ func readHeld(t *testing.T, root string, want int) []int {
 
 func TestReadLoad_ASlotHeldOnABtrfsVolumeReadsAsHeld(t *testing.T) {
 	t.Parallel()
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	// The value is the name of the subvolume that holds the slots. Empty means the top level of the volume.
 	places := map[string]string{
@@ -137,7 +138,7 @@ func TestReadLoad_ASlotHeldOnABtrfsVolumeReadsAsHeld(t *testing.T) {
 
 func TestReadLoad_ASlotOfAnotherSubvolumeWithTheSameKeyIsNotTheSlotOfTheHolder(t *testing.T) {
 	t.Parallel()
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	volume := btrfsVolume(t)
 	holderRoot, readerRoot := btrfsSubvolume(t, volume, "subA"), btrfsSubvolume(t, volume, "subB")
