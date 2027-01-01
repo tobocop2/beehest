@@ -567,9 +567,9 @@ func (c *Client) requireResumable(item string, last run) error {
 }
 
 // reopenRun puts a canceled or failed run back to work. DBOS resumes a canceled run but ignores one that ended with an error: that one needs a rewind.
-// A given-up run needs a rewind too: a job of the run can fail after the give-up, and only a rewind reopens a failed job.
+// A given-up run needs a rewind too, also after a cancel: a job of the run can fail after the give-up, and only a rewind reopens a failed job.
 func (c *Client) reopenRun(last run) error {
-	if last.Status.Status == dbos.WorkflowStatusError || last.givenUp() {
+	if last.Status.Status == dbos.WorkflowStatusError || last.givenUp() || last.pastRecoveries() {
 		return c.reopen(last.Status.ID)
 	}
 

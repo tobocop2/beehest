@@ -487,8 +487,9 @@ func (c *Client) reopenClaimed(ctx context.Context, row dbos.WorkflowStatus, opt
 
 // reopenAgain puts one item run back to work. DBOS resumes a canceled run, on queue, the items queue of its depth, so that the parent can start it again by the same id, and rewinds a failed one.
 // A move to this build (opts holds the restamp) rewinds a canceled run too, because only a rewind restamps a run.
+// A canceled run that was given up before its cancel rewinds like a failed one: only a rewind reopens its failed jobs.
 func (c *Client) reopenAgain(row dbos.WorkflowStatus, queue string, opts ...dbos.RewindWorkflowOption) error {
-	if row.Status != dbos.WorkflowStatusCancelled {
+	if row.Status != dbos.WorkflowStatusCancelled || (run{Status: row}).pastRecoveries() {
 		return c.reopen(row.ID, opts...)
 	}
 

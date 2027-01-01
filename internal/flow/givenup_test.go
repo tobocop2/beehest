@@ -576,3 +576,61 @@ func TestGivenUp_ARunThatFailedKeepsItsOwnError(t *testing.T) {
 	assert.Contains(t, view.Error, "the disk is full")
 	assert.NotContains(t, view.Error, givenUpNoteText)
 }
+
+// canceledAfterGiveUp is a harness with a run that the library gave up, whose agent job then failed, and that a person canceled.
+func canceledAfterGiveUp(t *testing.T) (*harness, *Client) {
+	t.Helper()
+
+	h := noticeHarness(t)
+	leftOpen(t, h, testItem, 1)
+	killed(t, h)
+	outOfAttempts(t, h, testRun)
+	h.agents.err = errFake
+
+	engine := started(t, h)
+	soon(t, func() bool {
+		var failed int
+
+		err := sqlOf(t, h).QueryRowContext(t.Context(), "SELECT COUNT(*) FROM workflow_status WHERE parent_workflow_id = ? AND status = 'ERROR'", testRun).Scan(&failed)
+
+		return err == nil && failed > 0 && statusIn(t, h, testRun) == dbos.WorkflowStatusMaxRecoveryAttemptsExceeded
+	}, "the run is given up and its agent job failed")
+	require.NoError(t, engine.Shutdown(t.Context()))
+
+	client := h.client(t, testVersion)
+	require.NoError(t, client.Cancel(testItem))
+
+	h.agents.err = nil
+
+	return h, client
+}
+
+// endsAfterRestart starts an engine and waits for the run to end with success.
+func endsAfterRestart(t *testing.T, h *harness) {
+	t.Helper()
+
+	started(t, h)
+	soon(t, func() bool { return statusIn(t, h, testRun) == dbos.WorkflowStatusSuccess }, "the resumed run ends")
+}
+
+func TestGivenUp_ACanceledRunWhoseAgentJobFailedResumesAndEnds(t *testing.T) {
+	t.Parallel()
+
+	h, client := canceledAfterGiveUp(t)
+	require.NoError(t, client.Resume(testItem))
+
+	endsAfterRestart(t, h)
+}
+
+func TestGivenUp_ACanceledChildRunThatAParentReopensRunsItsFailedAgentJobAgain(t *testing.T) {
+	t.Parallel()
+
+	h, client := canceledAfterGiveUp(t)
+
+	rows, err := client.store().Exact(dbos.WithFilterWorkflowIDs(testRun), dbos.WithFilterLoadInput(true))
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.NoError(t, client.reopenClaimed(t.Context(), rows[0]))
+
+	endsAfterRestart(t, h)
+}
