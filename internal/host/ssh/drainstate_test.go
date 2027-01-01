@@ -8,8 +8,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/tobocop2/beehest/internal/model"
 )
 
 // untrusted are the state folders and markers that say nothing sure about a drain. Each one is made under the work root.
