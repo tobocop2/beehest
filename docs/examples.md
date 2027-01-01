@@ -24,13 +24,13 @@ beehest status item-fix-login-r1
 
 The first command prints one line for each run, starting with the run id. The second prints one line for each step of that run: the name, the start time, the duration, the outcome and the fields that decide the flow. The last line gives the state of the run and, for a failed run, its error. Add `--json` to the second command for one JSON object with the fields `run`, `state`, `error` and `steps`. `beehest run` writes its progress lines to stderr.
 
-`examples/one-item` takes one GitHub issue to a draft pull request that passed the review loop of the library (`review_fix`). The steps are a design, the implementation, a sweep of the own diff, the draft, and the loop: a scoped fix and a scoped review until a candidate, then the gate, a check that no file holds a key, and a full review. The run ends with a comment on the draft, and you review and merge it. If the review does not approve in three rounds, the run fails with the open findings and the pull request stays a draft. Copy `examples/one-item/project.star` to `<config folder>/projects/<name>.star`, set `repo`, `gate` and `test_report`, and run:
+`examples/one-item` takes one GitHub issue to a draft pull request that passed the review loop of the library (`review_fix`). The steps are a design, the implementation, a sweep of the own diff, the draft, and the loop: a scoped fix and a scoped review until a candidate, then the gate, a check that no file holds a key, and a full review. The run ends with a comment on the draft, and you review and merge it. If the loop ends with no approval, for example after three rounds, the run fails with the open findings and the pull request stays a draft. Copy `examples/one-item/project.star` to `<config folder>/projects/<name>.star`, set `repo`, `gate` and `test_report`, and run:
 
 ```bash
 beehest run 12 <name> --workflow examples/one-item/workflow.star
 ```
 
-To add a rule of your project, write a function that takes the passed gate and returns an empty text or the findings, and add it to `checks`. The function `secrets` in the workflow is one.
+To add a rule of your project, write a function that takes the passed gate and returns an empty text or the findings, and add it to `checks`. The function `secrets` in the workflow is one. It runs after the push of the draft, so revoke a key that it finds.
 
 Pick the example by the review that the change needs:
 

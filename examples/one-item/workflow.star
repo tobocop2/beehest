@@ -19,7 +19,8 @@ ROUNDS = 3
 SECRETS = ["AKIA[0-9A-Z]{16}", "-----BEGIN [A-Z ]*PRIVATE KEY-----", "gh[pousr]_[A-Za-z0-9]{36}"]
 
 def secrets(check):
-    """A check of this project: no file of the head holds a key. The finding names the files and never the key, which the run would record."""
+    """A check of this project: no file of the head holds a key. The finding names the files and never the key, which the run would record.
+    The branch is on the remote before this check runs, so a key that it finds must also be revoked."""
     patterns = []
     for pattern in SECRETS:
         patterns += ["-e", pattern]
@@ -48,8 +49,10 @@ def main(item):
     # The sweep goes on in the session of the implement step: it reads its own diff and repairs what it finds, before anybody else reads it.
     sweep = agent(name = "sweep", prompt = "prompts/sweep.md", model = implement_model, resume = implement.session, inputs = {"item": item, "base": base})
     capped(sweep, "sweep", item)
-    if sweep.head_sha == plan.head_sha:
-        fail("REFUSE: the implement and sweep steps made no commit, so item %s has nothing to review. %s" % (item.id, restart_steps(item)))
+    # A run that starts on the commits of an earlier run can add none, so the question is what the branch changes, not what this run committed.
+    change = command(name = "change", run = ["git", "diff", "--quiet", "origin/%s...%s" % (base, sweep.head_sha)], at = "")
+    if change.rc != 1:
+        fail("REFUSE: the branch of item %s has no change against %s to review (git diff ended with code %d). %s" % (item.id, base, change.rc, restart_steps(item)))
 
     push(name = "push", branch = item.id, head = sweep.head_sha, expect = "")
     draft = pr_open(name = "draft", title = item.title, body = item.body, base = base)
