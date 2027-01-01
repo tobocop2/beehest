@@ -53,6 +53,7 @@ type Host interface {
 var (
 	ErrUnbanked   = errors.New("work on the host is not on a remote")
 	ErrNoRepos    = errors.New("no repository found on the host")
+	ErrTempLow    = errors.New("the temporary folder of the jobs has too little space")
 	ErrDiskLow    = errors.New("the disk is under its free-space floor. Free disk space, or lower `host.disk_floor_gb`")
 	ErrDiskRead   = errors.New("cannot read the free space of the disk. Check that the machine is up and answers `df`")
 	ErrNotDeleted = errors.New("the delete call returned, but the host is not confirmed gone. Check the host in the console of the provider and delete it there; a host left up keeps billing")

@@ -55,6 +55,7 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"claim_attempt_test.go", "TestBeat_ARenewalOfTheEarlierAttemptThatSaysTheClaimIsGoneLeavesTheResumedRunRunning", "Eventually"}, 1, classHang, "soonBound"},
 		{elapsedRead{"claimlost_test.go", "TestTrust_AHangingRenewalCannotHoldTheCancelPastTheDeadline", "time.Until"}, 1, classLower, "the time left to the deadline is at most 1 s: a slow host leaves less time"},
 		{elapsedRead{"claimlost_test.go", "blockingBeats.Beat", "time.Until"}, 1, classFake, "records the time left for the test"},
+		{elapsedRead{"leftatstop_test.go", "TestLaunch_AStopEndsTheWaitForTheTakeoverAndResumesNoRun", "time.Since"}, 1, classLower, "a Go timer stops the launch after that time"},
 		{elapsedRead{"debounce_test.go", "TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows", "Sub"}, 4, classLower, "the run starts at or after the cap or the window, by readings of the wall clock"},
 		{elapsedRead{"debounce_test.go", "TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows", "time.Since"}, 1, classHang, "eventTimeout, 3 minutes"},
 		{elapsedRead{"dryrun_wait_test.go", "TestDryRun_ATimedWaitWithNoAnswerEndsOnItsDeadline", "time.Since"}, 1, classHang, "under eventTimeout"},

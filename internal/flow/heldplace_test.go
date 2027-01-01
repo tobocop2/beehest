@@ -13,7 +13,7 @@ import (
 
 // sayLoad makes the fake machine answer each read of its load with the held lines.
 func (g *machineGate) sayLoad(held string) {
-	g.machine.Say = map[string]string{"timeout ": "beehest-load 0.4 0.3 0.2\nbeehest-cores 4\nbeehest-waiting-count 1\n" + held + "beehest-df\n" + hosttest.DF}
+	g.machine.Say = map[string]string{"timeout ": "beehest-load 0.4 0.3 0.2\nbeehest-cores 4\nbeehest-waiting-count 1\n" + held + "beehest-df\n" + hosttest.DFBoth}
 }
 
 func TestHeldPlace_AGateBehindACanceledJobRunsOnTheSameJobWhenThePlaceIsFree(t *testing.T) {

@@ -230,9 +230,14 @@ test:  ## Run the Go tests with the race detector and write coverage.out, the fl
 	@printf '%s\n' $(if $(RUN_OTHER),$(REPORT_DIR)/json-other.json) $(foreach s,$(RUN_CMD),$(REPORT_DIR)/json-cmd-$(s).json) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/json-flow-$(s).json) > $(REPORT_DIR)/json-runs.txt
 	$(if $(RUN_SHARDS),@go test $(GO_TEST_FLAGS) -list '.*' $(FLOW_PKG) | grep -E '^(Test|Example|Fuzz)' > $(FLOW_LIST); [ -s $(FLOW_LIST) ] || { echo "make test: go test listed no flow tests" >&2; $(GOTESTSUM)/junit-flow-build.xml --jsonfile $(REPORT_DIR)/json-flow-build.json -- $(GO_TEST_FLAGS) -run '^$$' $(FLOW_PKG) > test-flow-build.log 2>&1; echo "== test-flow-build.log"; cat test-flow-build.log; }; sh scripts/flow-shards.sh assign $(FLOW_LIST) $(FLOW_TIMES) $(FLOW_SHARD_COUNT) > $(FLOW_SHARD_FILE))
 	@$(MAKE) --no-print-directory -k -j $(GO_TEST_RUNS) $(if $(RUN_OTHER),test-run-other) $(RUN_TARGETS)
-	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_LIST) $(FLOW_TIMES))
+	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_LIST) $(FLOW_TIMES) $(FLOW_PKG))
 	$(if $(RUN_OTHER),go test -race -count=1 $(GO_TEST_DRIVER_PKGS))
 	$(if $(RUN_OTHER),sh scripts/liter-llm-native-test.sh)
+
+# ci-shards prints the number of flow shards and the job matrix of CI, both from FLOW_TIMES. The plan job of ci.yaml reads them.
+.PHONY: ci-shards
+ci-shards:
+	@sh scripts/flow-shards.sh ci $(FLOW_TIMES) $(GO_TEST_TIMEOUT) $(CMD_SHARD_COUNT)
 
 # test-times writes the whole FLOW_TIMES from the JUnit reports of the last "make test". Run "make test" first. test-times-new and
 # "flow-shards.sh add" write only the lines that are missing.

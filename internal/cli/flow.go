@@ -462,7 +462,7 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 
 	project, err := f.target(cfg, opts, args)
 	if err != nil {
-		return err
+		return interrupted(err)
 	}
 
 	file, err := f.checkedWorkflow(cmd, workflowFile, cfg.Projects[project], cfg.Runners)
@@ -473,7 +473,17 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 	// A folder without a workflow file may still hold an open run, which continues with the file that it pinned. runItem decides.
 	opts.OverCap = overCap
 
-	return sayProject(cmd.ErrOrStderr(), cfg, args[0], project, f.startItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file))
+	return sayProject(cmd.ErrOrStderr(), cfg, args[0], project, interrupted(f.startItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file)))
+}
+
+// interrupted gives a start that was stopped the text of a stopped run in place of the failure of the step that the stop ended. The other errors stay.
+func interrupted(err error) error {
+	stopped, rest := flow.CutStopped(err)
+	if !stopped {
+		return err
+	}
+
+	return errors.Join(errInterrupted, rest)
 }
 
 // sayProject says the project that the command named, after an error. A stop text of a workflow file cannot name it, and beehest run needs it.
@@ -556,11 +566,11 @@ func (f flowCommands) runProject(cfg config.Config, opts flow.Options, args []st
 
 	client, err := f.factory.Client(f.ctx, cfg, opts)
 	if err != nil {
-		return "", err
+		return "", flow.StartFailure(f.ctx, err)
 	}
 
 	open, err := client.OpenRun(args[0])
-	if err = errors.Join(err, client.Close()); err != nil {
+	if err = errors.Join(flow.StartFailure(f.ctx, err), client.Close()); err != nil {
 		return "", err
 	}
 
@@ -653,19 +663,19 @@ func chooseProject(cfg config.Config, named []string) (string, error) {
 func (f flowCommands) runItem(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
 	client, err := f.factory.Client(f.ctx, cfg, opts)
 	if err != nil {
-		return err
+		return flow.StartFailure(f.ctx, err)
 	}
 
 	chosen, running, err := f.chooseRun(stdout, stderr, client, cfg, &opts, project, item, file)
 	if err != nil {
-		return errors.Join(err, client.Close())
+		return errors.Join(flow.StartFailure(f.ctx, err), client.Close())
 	}
 
 	if running {
 		return f.joinEngine(stdout, stderr, client, cfg, opts, item, project, chosen)
 	}
 
-	refused := client.CheckStart(f.ctx, item, project, chosen, startsOf(cfg, project, opts)...)
+	refused := flow.StartFailure(f.ctx, client.CheckStart(f.ctx, item, project, chosen, startsOf(cfg, project, opts)...))
 	if err := errors.Join(refused, client.Close()); err != nil {
 		return err
 	}
@@ -723,7 +733,7 @@ func (f flowCommands) chooseRun(stdout, stderr io.Writer, client Steering, cfg c
 func (f flowCommands) joinLater(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
 	client, err := f.factory.Client(f.ctx, cfg, opts)
 	if err != nil {
-		return err
+		return flow.StartFailure(f.ctx, err)
 	}
 
 	return f.joinEngine(stdout, stderr, client, cfg, opts, item, project, file)
@@ -762,6 +772,9 @@ func joinNotice(stderr io.Writer, item string) flow.RunOption {
 
 // runOnEngine opens the engine, runs the item on it and shuts it down.
 func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
+	signals := f.stopSignals()
+	defer signal.Stop(signals)
+
 	engine, err := f.factory.Engine(f.ctx, cfg, opts)
 	if err != nil {
 		return err
@@ -769,11 +782,27 @@ func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, o
 
 	refreshStubs(stderr, f.modules, cfg.Dir)
 
-	if err := engine.Launch(); err != nil {
+	if err := f.launchToRun(stderr, engine, signals); err != nil {
+		return err
+	}
+
+	err = f.continueOrStart(stdout, engine, item, project, file, startsOf(cfg, project, opts)...)
+
+	return exitStatus(stderr, err, f.stopListening(engine))
+}
+
+// launchToRun launches the engine, and stops it when the launch ends with an error. The first signal has stopped a stopped launch, so the next one ends that stop.
+func (f flowCommands) launchToRun(stderr io.Writer, engine Runner, signals <-chan os.Signal) error {
+	err := engine.Launch()
+	if flow.OnlyStartStopped(err) {
+		return exitStatus(stderr, errInterrupted, stopEngine(f.ctx, engine, signals, 1))
+	}
+
+	if err != nil {
 		return errors.Join(err, engine.Shutdown(f.ctx))
 	}
 
-	return f.shutDownWithExitStatus(engine, stderr, f.continueOrStart(stdout, engine, item, project, file, startsOf(cfg, project, opts)...))
+	return nil
 }
 
 // takeover returns the options of the start that continues the run with this id, which a join waited for: it joins that run, cancels nothing and holds nothing back.
@@ -790,15 +819,11 @@ func startsOf(cfg config.Config, project string, opts flow.Options) []flow.RunOp
 	return []flow.RunOption{flow.RunSandbox(cfg.Projects[project].RunSandboxMode()), flow.RunOnOpen(opts.OnOpen), flow.RunDebounce(opts.Debounce), flow.RunContinues(opts.Continues)}
 }
 
-// shutDownWithExitStatus shuts the engine down for beehest run.
-// The shutdown can wait for a start that waits for the store. Whatever ended the run (the result or the first interrupt), the command listens from here on:
-// the next signal exits at once, as beehest serve does.
+// exitStatus returns the error of beehest run from the error of the run and the error of the shutdown.
 // If no second signal ends the shutdown, it returns the error of the run joined with the error of the shutdown.
 // If a second signal ends the shutdown and the run was interrupted, it returns the exit error with code 130, and the run stays open for the next launch.
 // If a second signal ends the shutdown and the run ended, it returns the error of the run alone (nil for a finished run), and the line says the run is not open.
-func (f flowCommands) shutDownWithExitStatus(engine Runner, stderr io.Writer, runErr error) error {
-	downErr := f.stopListening(engine)
-
+func exitStatus(stderr io.Writer, runErr, downErr error) error {
 	var exit *ExitError
 	if !errors.As(downErr, &exit) || exit.Code != exitSecondSignal {
 		return errors.Join(runErr, downErr)
@@ -815,12 +840,13 @@ func (f flowCommands) shutDownWithExitStatus(engine Runner, stderr io.Writer, ru
 	return runErr
 }
 
-// stopListening shuts the engine down while it listens for a signal that ends the wait.
+// stopListening shuts the engine down after the run. The shutdown can wait for a start that waits for the store.
+// Whatever ended the run (the result or the first interrupt), the command listens from here on: the next signal exits at once, as beehest serve does.
 func (f flowCommands) stopListening(engine Runner) error {
 	signals := f.stopSignals()
 	defer signal.Stop(signals)
 
-	return stopEngine(f.ctx, engine, signals)
+	return stopEngine(f.ctx, engine, signals, 0)
 }
 
 func sayStoppedAtOnce(stderr io.Writer, what string) {

@@ -45,6 +45,8 @@ func localVerdict(ctx context.Context, request Request, head, out string, code i
 	project := request.Project
 
 	switch {
+	case code == model.ExitDiskFull:
+		return aborted(project, head, out), nil
 	case code > signalBase:
 		return signaled(ctx, project, head, out, code)
 	case code == model.ExitTimedOut:

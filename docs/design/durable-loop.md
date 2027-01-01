@@ -1429,6 +1429,8 @@ In the example, a pass of a stream that does not merge writes nothing to the bas
 
 `beehest run` and `beehest serve` take an exclusive lock on `engine.lock` in the state folder and hold it until the command ends. `beehest serve` runs in the foreground until SIGINT, SIGHUP or SIGTERM. It starts no daemon and writes no pid file (see `docs/serve.md`). A SIGINT or SIGHUP that was ignored when `beehest` started, as under `nohup` or in the background of a script, stops neither command, and each program that `beehest` starts gets the default handling of both. A second engine on the same state folder (`beehest serve` or `beehest run`) refuses at once and tells the owner to wait or to run `beehest status`.
 
+Only the engine that holds `engine.lock` writes into the state folder as an engine. It gives the lock up after its last writer has returned: each run, the work beside the runs, and each agent step, command, gate or merge that went on after the end of its run because it did not stop in time. A stop waits for them up to a limit. If work is left at the limit, the stop returns an error that names it and keeps the lock. The lock goes when that work returns, or when the process ends, which follows at once in `beehest run` and `beehest serve`. Until then, the next engine refuses as it does beside a live engine.
+
 On Postgres, `engine.lock` still guards the state folder of this machine. The engine also takes an advisory lock on the database, so one engine owns each database. A second engine on the same database refuses at once, even from another state folder or another machine, and says "another engine holds this database" with the host and no password. It tells the owner to stop that engine or to use another database.
 
 Every command that opens the database makes or updates the tables of the workflow library. The library takes no lock between processes, so each command takes a second advisory lock for that step, and one command at a time does it. A command waits for its turn, and the server frees the lock of a command that dies. The server can go on with the index build of that command, so the next one also waits while an index of the library is built or dropped. A `VACUUM` or an `ANALYZE` does not make it wait. After some seconds a command that waits says so.
@@ -1452,7 +1454,7 @@ The engine gives up 75 seconds after the last look that the server answered, and
 
 With a connection pooler or a proxy between the engine and the server, the server hears from that machine and not from the engine. The time until the lock is free then depends on the pooler or the proxy.
 
-An engine that finds open runs on Postgres at its start waits 8 seconds before it resumes them. In that time, an engine that lost the lock a moment ago learns it and ends its agents. The 8 seconds are the second between two looks, the 5 seconds that the kill of a process group takes at most, and 2 seconds for the link. In a measurement, the agents ended in time with a normal kill at a round trip of 1.2 seconds, and with the slowest kill at 0.2 seconds.
+An engine that finds open runs on Postgres at its start waits 8 seconds before it resumes them. In that time, an engine that lost the lock a moment ago learns it and ends its agents. A stop ends the wait, and the engine then resumes no run. The 8 seconds are the second between two looks, the 5 seconds that the kill of a process group takes at most, and 2 seconds for the link. In a measurement, the agents ended in time with a normal kill at a round trip of 1.2 seconds, and with the slowest kill at 0.2 seconds.
 
 The workflow library protects the state in the gap: a step or a result of a run counts only for the process that owns the run.
 
@@ -1464,7 +1466,7 @@ An agent that ends its work while the database is away for longer than 75 second
 
 Each worker of the workflow library writes a line for each failed try. On Postgres, the log handler of beehest writes the first connection error in full. While the same error repeats, it writes one line every 15 seconds, with the count in `repeated`. Two errors are the same when their texts differ only in numbers after a colon, such as the port of a connection. A different error always gets its own line. The line that says that the database is back gives the number of errors that no line counted.
 
-A stop leaves the database alone when the engine lost its lock, when the last look got no answer, or when a round trip to the server takes more than one second. A stop makes 40 to 100 round trips, so it would take minutes on such a link. The engine then ends its agents and waits 3 more seconds for its workers. It says that the open runs stay open, and exits. With a round trip just under one second, the stop still waits for the database and takes up to about 90 seconds.
+A stop leaves the database alone when the engine lost its lock, when the last look got no answer, or when a round trip to the server takes more than one second. A stop makes 40 to 100 round trips, so it would take minutes on such a link. The engine then ends its agents and waits 3 more seconds for its workers. It says that the open runs stay open, and exits. The exit code is 1 if a worker was left. With a round trip just under one second, the stop still waits for the database and takes up to about 90 seconds.
 
 #### The probe lock
 

@@ -73,6 +73,8 @@ const (
 	cleanupTagRecent = "recent"
 	cleanupTagAhead  = "ahead"
 	cleanupTagOld    = "old"
+	// cleanupTagUnreadable is the word for a record that is there and that beehest cannot read.
+	cleanupTagUnreadable = "unreadable"
 )
 
 // loadScript reads the state, the load, the waiting jobs, the held slots and the disk of the host, and changes nothing. Its argument is the work root as the config names it: an absolute path, a path under the login folder, or empty for the login folder.
@@ -80,6 +82,7 @@ const (
 // /proc/locks names the process that took a lock. For a job of beehest that is the flock program, which ended at once, so openers names each process of a job that has the lock through a descriptor. A job that waits opens the file too, and has no lock.
 // A program that holds the lock has the file open. So a process of the table whose descriptors can be read and do not open it is not named: the holder
 // ended, and another program got its number.
+// A process that started after the last take of the slot, which is the time of the lock file, is not named either: it got the number of the holder.
 // A job writes its marker again at each try, so a marker that is old is left by a job that no signal could end with its trap, and it names no wait.
 // The script changes into the work root and names each path from there, in ASCII. So no variable holds the work root and no redirect names it: dash 0.5.13
 // in the C locale can change a letter such as "ü" in the value of a variable that it sets from an argument, and in the target of a redirect.
@@ -112,6 +115,15 @@ fds=$(ls "$proc/$1/fd" 2>/dev/null) || return 1
 for fd in $fds; do test "$proc/$1/fd/$fd" -ef "$2" && return 1; done
 return 0
 }
+num_of() { case $1 in '' | *[!0-9]*) return 1 ;; esac; }
+younger() {
+ticks=$(sed -n '1s/.*) //p' "$proc/$1/stat" 2>/dev/null | awk '{ print $20 }')
+boot=$(awk '$1 == "btime" { print $2 }' "$proc/stat" 2>/dev/null)
+hz=$(getconf CLK_TCK 2>/dev/null)
+took=$(stat -c %Y "$2" 2>/dev/null)
+num_of "$ticks" && num_of "$boot" && num_of "$hz" && num_of "$took" || return 1
+test $((boot + ticks / hz)) -gt $((took + 1))
+}
 holder() {
 dev=$(findmnt -nr -o MAJ:MIN -T "$1" 2>/dev/null) || return 0
 case $dev in [0-9]*:[0-9]*) ;; *) return 0 ;; esac
@@ -121,6 +133,7 @@ case $ino in ''|*[!0-9]*) return 0 ;; esac
 key=$(printf '%02x:%02x:%s' "${dev%:*}" "${dev#*:}" "$ino")
 for p in $(printf '%s\n' "$locks" | awk -v k="$key" '$2 == "FLOCK" && $6 == k { print $5 }'); do
 refuted "$p" "$1" && continue
+younger "$p" "$1" && continue
 echo "$p $(sed -n '1s#.*/##p' "$proc/$p/cgroup" 2>/dev/null)"
 return 0
 done
@@ -142,6 +155,7 @@ echo "` + wholeTag + ` $2 $by $(canceled "$by")"
 now=$(date +%s); record=
 if recent; then record="` + cleanupTag + ` ` + cleanupTagRecent + ` $s $e $rc"; elif plain; then
 if test "$now" -lt "${e:-$s}"; then record="` + cleanupTag + ` ` + cleanupTagAhead + ` $s $e $rc"; else record="` + cleanupTag + ` ` + cleanupTagOld + ` $s $e $rc"; fi
+elif test -e "$r" || test -L "$r"; then record="` + cleanupTag + ` ` + cleanupTagUnreadable + `"
 fi
 }
 last
@@ -173,7 +187,7 @@ unit=${f#./}
 echo "` + waitsTag + ` ${unit%` + host.WaitingSuffix + `} $(head -c ` + unitBytes + ` "$d/$f" 2>/dev/null | tr -cd '[:alnum:][:punct:] ')"
 done
 echo ` + diskTag + `
-df -P -k .
+df -P -k . ` + host.UnitTempExpr + `
 `
 
 // ReadLoad reads the load, the cores, the memory pressure, the disk, the waiting jobs and the held slots in one read-only call that ends within the read timeout.
@@ -239,12 +253,12 @@ func parseLoad(out string) (model.HostLoad, error) {
 		return model.HostLoad{}, fmt.Errorf("%w: no disk part", ErrLoadText)
 	}
 
-	free, err := host.ParseFreeBytes(df)
+	disk, err := host.ParseDisk(df)
 	if err != nil {
 		return model.HostLoad{}, fmt.Errorf("%w: %w", ErrLoadText, err)
 	}
 
-	load := model.HostLoad{Disk: model.DiskReading{FreeBytes: free, Readable: true}}
+	load := model.HostLoad{Disk: disk}
 
 	if err = parseLines(&load, head); err != nil {
 		return model.HostLoad{}, err
@@ -350,10 +364,14 @@ func parseClosed(load *model.HostLoad, tag string, fields []string) error {
 	return ErrLoadText
 }
 
-// readRecord reads the line of the last cleanup. The file is data of the host, so a record that beehest does not read counts as none and never closes the host.
+// readRecord reads the line of the last cleanup. The file is data of the host, so a record that beehest does not read never closes the host.
 func readRecord(fields []string) model.Cleanup {
 	if len(fields) == 0 {
 		return model.Cleanup{}
+	}
+
+	if fields[0] == cleanupTagUnreadable {
+		return model.Cleanup{State: model.CleanupUnreadable}
 	}
 
 	run, err := parseRecord(fields[1:])

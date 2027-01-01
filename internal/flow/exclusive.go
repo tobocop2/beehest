@@ -129,8 +129,10 @@ func (e *Engine) stoppable(ctx dbos.Context, in ExclusiveInput, place string, co
 	}
 
 	ends := make(chan callEnd, 1)
+	returned := e.outliving.begin(fmt.Sprintf("the %s of item %s in run %s", in.Kind, in.Item, in.Run))
 
 	go func() {
+		defer returned()
 		defer stop()
 
 		ends <- callToEnd(run, in, call)

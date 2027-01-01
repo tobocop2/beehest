@@ -274,6 +274,10 @@ func (r Remnant) String() string {
 type DiskReading struct {
 	FreeBytes uint64
 	Readable  bool
+	// TempFolder is the mount point of the file system of the temporary folder that a job of the host uses, and TempFreeBytes is its free space.
+	// TempFolder is empty when both folders are on one file system, and when the provider does not read it.
+	TempFolder    string
+	TempFreeBytes uint64
 }
 
 // HostStatus is what a build host reports about itself.
