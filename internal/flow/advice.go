@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -414,6 +415,22 @@ func (e *Engine) stuckJobStep(job string) (string, error) {
 	return afterFailure(id, in.Item, in.Project), nil
 }
 
+// replacedFailure is the refusal of a start after a failed attempt of a round that a pass replaced: beehest resume refuses that attempt, so the text does not name it.
+// Any other refusal is returned as it is.
+func (c *Client) replacedFailure(refused error, last run, item string) error {
+	if !errors.Is(refused, errRunFailed) {
+		return refused
+	}
+
+	meant, err := meantRun(c.store(), item)
+	if err != nil || !isPassRun(meant) {
+		return cmp.Or(err, refused)
+	}
+
+	return fmt.Errorf("%w: %s %s. Pass %s came after it, so that attempt does not resume. %s",
+		errRunFailed, last.Status.ID, howItFailed(last), meant.Status.ID, replacedStep(last, meant, item, c.version))
+}
+
 // failedError tells the owner why a new attempt does not start after a failed one.
 // The error text of the run names the step that failed. beehest resume takes a run of another build only with --on-this-build.
 func failedError(failed run, item, version string) error {
@@ -422,14 +439,18 @@ func failedError(failed run, item, version string) error {
 		resume += " --on-this-build"
 	}
 
-	happened := "failed: " + fmt.Sprint(failed.Status.Error)
+	return fmt.Errorf("%w: %s %s. Run %s to continue it from the last finished step. To start a new attempt instead, run beehest cancel %s",
+		errRunFailed, failed.Status.ID, howItFailed(failed), resume, item)
+}
+
+// howItFailed is what a refusal says of the end of a failed run.
+func howItFailed(failed run) string {
 	if failed.givenUp() {
 		// The library stores no error for a run that it gave up.
-		happened = givenUpHappened
+		return givenUpHappened
 	}
 
-	return fmt.Errorf("%w: %s %s. Run %s to continue it from the last finished step. To start a new attempt instead, run beehest cancel %s",
-		errRunFailed, failed.Status.ID, happened, resume, item)
+	return "failed: " + fmt.Sprint(failed.Status.Error)
 }
 
 // conflictError names both projects when run asks for a project the open run of the item does not use.
@@ -480,6 +501,20 @@ func refusedResumeStep(reached run, item string) string {
 	}
 
 	return startStep(reached, item)
+}
+
+// replacedStep is the command that goes on after last, an attempt that pass replaced. A failed attempt is ended first, as a start refuses it.
+// An open pass of another build does not move to this one, so its round restarts.
+func replacedStep(last, pass run, item, version string) string {
+	if pass.terminal() {
+		return startStep(last, item)
+	}
+
+	if pass.Status.ApplicationVersion != version {
+		return fmt.Sprintf("%sRun %s to end the pass, then run %s to start again on this build", endFailedFirst(last, item), roundRestart(item), runCommand(item, projectOf(last)))
+	}
+
+	return fmt.Sprintf("%sRun %s to wait for the pass", endFailedFirst(last, item), runCommand(item, projectOf(last)))
 }
 
 // laterPassStep names the pass of a round that a command for the item does not reach, when that pass is open or failed. reached is the run of the item that the command read.
