@@ -107,16 +107,17 @@ After guard 0, the guards refuse in this order:
 12. the workflow scope,
 13. change requests,
 14. open threads (`merge_holders` can set the reviews and threads of strangers aside, see [trust.md](trust.md#whose-reviews-hold-a-merge)),
-15. the forbidden text of `forbid_text`,
-16. commits with no linked account,
-17. commits of ours with another address,
-18. the draft rule.
+15. the commit that was approved (see [The commit that was approved](#the-commit-that-was-approved)),
+16. the forbidden text of `forbid_text`,
+17. commits with no linked account,
+18. commits of ours with another address,
+19. the draft rule.
 
 #### The commit that was approved
 
 The forge records the commit that each review saw. This guard runs after the change requests and the open threads.
 
-- An approval of an older commit refuses the merge, whoever gave it, until the head has a trusted approval.
+- An approval of an older commit refuses the merge until the head has a trusted approval. An approval that `merge_holders` sets aside does not count.
 - Only a trusted approval counts for the head. It is an approval of an owner, a member or a collaborator of the repository, or of an account in `trusted_authors`.
 - Another approval of the head changes nothing.
 - A pull request with no approval passes this guard. Guard 0 says when an approval is necessary.
