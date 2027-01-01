@@ -53,5 +53,5 @@ func TestServeContinues_OnlyALiveServeOfThisBuildContinuesARun(t *testing.T) {
 
 	run := newHarness(t)
 	run.engine(t)
-	assert.False(t, run.client(t, testVersion).ServeContinues(), "a beehest run drives only its own item")
+	assert.False(t, run.client(t, testVersion).ServeContinues(), "a beehest run ends when its own item ends")
 }
