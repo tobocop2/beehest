@@ -148,11 +148,13 @@ func TestSandboxPlan_ASandboxReadPathThroughALinkOfTheWorkFolderThatLeadsOutOfIt
 
 	r := newSandboxRig(t)
 	target := r.folder(t, "sdk/bin")
-	inWork, toWork := filepath.Join(r.work, "link"), filepath.Join(r.home, "chain")
+	inWork, toWork, alias := filepath.Join(r.work, "link"), filepath.Join(r.home, "chain"), filepath.Join(r.home, "alias")
+	require.NoError(t, os.Symlink(filepath.Dir(r.work), alias))
 	require.NoError(t, os.Symlink(filepath.Dir(target), inWork))
 	require.NoError(t, os.Symlink(inWork, toWork))
 
-	for bad, next := range map[string]string{inWork: filepath.Dir(target), toWork: filepath.Dir(target), filepath.Join(inWork, "bin"): target} {
+	otherName := filepath.Join(alias, filepath.Base(r.work), "link")
+	for bad, next := range map[string]string{inWork: filepath.Dir(target), toWork: filepath.Dir(target), otherName: filepath.Dir(target), filepath.Join(inWork, "bin"): target} {
 		r.lists(bad)
 
 		plan, note := r.planOf(t)
