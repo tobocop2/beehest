@@ -91,6 +91,13 @@ func settledState(r run) RunState {
 	return state
 }
 
+// IsRoundRun reports whether id is the id of a run of a round item.
+func IsRoundRun(id string) bool {
+	item, ok := itemOfRun(id)
+
+	return ok && model.IsRoundItem(item)
+}
+
 // meantRun is the run that a command for the item is about: for a round item the run of the round, which can be a pass.
 func meantRun(client storeView, item string) (run, error) {
 	if base, isRound := model.RoundKey(item); isRound {

@@ -135,13 +135,33 @@ func (s *script) waitOutLimit(name string, a agentArgs, base, in PhaseInput, end
 // recordLimit records limit number run of a try. When the record fails, the cost of the limited run still counts.
 func (s *script) recordLimit(name string, in PhaseInput, ended PhaseOutput, try, run, overloads int) (limitRecord, error) {
 	record, err := runStep(s.e, s.ctx, name+"/limit"+strconv.Itoa(try)+"."+strconv.Itoa(run), func(ctx context.Context) (limitRecord, error) {
-		return keptOr(s.keptAgents[ended.run].Record, func() (limitRecord, error) { return s.limitRecordOf(ctx, in, ended, overloads), nil })
+		return keptOr(s.keptAgents[ended.run].Record, func() (limitRecord, error) {
+			record := s.limitRecordOf(ctx, in, ended, overloads)
+			s.sayLimitWait(ctx, in, record, overloads)
+
+			return record, nil
+		})
 	})
 	if err != nil && s.running() {
 		s.countFailedRun(name, try, ended.Spend)
 	}
 
 	return record, err
+}
+
+// sayLimitWait writes the log line of a wait for a provider limit. A limit that moves the call to its fallback waits for nothing,
+// and the later waits of one backoff write no line.
+func (s *script) sayLimitWait(ctx context.Context, in PhaseInput, record limitRecord, overloads int) {
+	if overloads > 0 || in.movesToFallback(record.Limit) {
+		return
+	}
+
+	attrs := []any{"item", s.in.Item, "run", workflowID(s.ctx), "login", record.Login, "limit", record.Limit.Name(), "until", record.WaitUntil.Format(time.RFC3339)}
+	if record.Limit.BacksOff() {
+		attrs = append(attrs, "tries", overloadWaits)
+	}
+
+	s.e.logger.WarnContext(ctx, "the run waits for a provider limit", attrs...)
 }
 
 // turnedTo is the input of a start on login. A start on another runner than the last one cannot go on with its session.
