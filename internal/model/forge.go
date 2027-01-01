@@ -487,8 +487,10 @@ type Review struct {
 	Body        *string     `json:"body"`
 	// AuthorAssociation is how the reviewer stands to the repository. A review with none counts as foreign, unless the project lists the reviewer.
 	AuthorAssociation Association `json:"author_association"`
-	// Listed is true when the project lists the reviewer. It makes the text own and never the approval count. No answer of a forge sets it.
+	// Listed is true when the project lists the reviewer. It makes the text own and lets an approval of the head count for the guard of the reviewed commit. It is no approval of own work. No answer of a forge sets it.
 	Listed bool `json:"-"`
+	// Aside is true when the setting MergeHolders of the project sets the review aside, so it does not hold the merge. No answer of a forge sets it.
+	Aside bool `json:"-"`
 }
 
 // Comment is an inline or conversation comment, as the REST API prints it. Nil Line means the API sent null.
@@ -521,27 +523,32 @@ type ReviewThread struct {
 }
 
 // ThreadNote is one comment of a review thread, with its text. Bot is true for a bot account. Association is how the author stands to the repository, and empty counts as foreign.
-// Listed is true when the project lists the author.
+// Listed is true when the project lists the author. NoPush is true only when the forge says that the author cannot push to the repository.
 type ThreadNote struct {
 	Author      string
 	Bot         bool
 	Association Association
 	Listed      bool
+	NoPush      bool
 	Text        string
 	URL         string
 	CreatedAt   string
 }
 
 // Thread is one review thread with its comments, the first one first. ID is the id that the forge resolves it by. Path is empty and Line is 0 when the forge names none.
-// More is true when the thread holds more comments than the forge sent.
+// More is true when the thread holds more comments than the forge sent. Aside is true when the setting MergeHolders of the project sets the thread aside, so it does not hold the merge.
 type Thread struct {
 	ID       string
 	Resolved bool
 	Path     string
 	Line     int
 	More     bool
+	Aside    bool
 	Comments []ThreadNote
 }
+
+// Holds reports whether the thread holds the merge: it is open, and the project does not set it aside.
+func (t Thread) Holds() bool { return !t.Resolved && !t.Aside }
 
 // Review projects the thread to the row that the merge check reads: the locator and the first comment, with no text. A thread with no path or no line keeps null for it.
 func (t Thread) Review() ReviewThread {
@@ -763,6 +770,16 @@ type Protection struct {
 	ThreadResolution bool
 	DismissStale     bool
 }
+
+// MergeBan is one rule of a forge that keeps a merge commit off a branch.
+type MergeBan string
+
+// The bans: the repository allows no merge commit, a rule of the branch requires a linear history, and a pull request rule of the branch lists other merge methods only.
+const (
+	MergeBanRepository MergeBan = "repository"
+	MergeBanLinear     MergeBan = "linear-history"
+	MergeBanMethods    MergeBan = "merge-methods"
+)
 
 // Missing names what the protection lacks, in the order of a refusal: a pull request rule, the statuses ContextGate and ContextReview, and, when reviewed is
 // true, an approval count above 0 and the dismissal of stale approvals. A protection that lacks nothing returns nil.

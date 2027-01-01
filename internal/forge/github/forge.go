@@ -50,6 +50,8 @@ type Forge struct {
 	run   proc.Runner
 	// trusted is the accounts that the project lists.
 	trusted model.TrustedAuthors
+	// holders names whose reviews and threads hold the merge of a pull request of the owner.
+	holders model.MergeHolders
 }
 
 // Name is the name the GitHub forge is chosen by.
@@ -79,8 +81,16 @@ func New(repo string, run proc.Runner) (*Forge, error) {
 
 // Trusting returns the forge with the accounts that the project lists. What those accounts wrote counts as the owner's.
 func (f *Forge) Trusting(list model.TrustedAuthors) *Forge {
-	return &Forge{repo: f.repo, owner: f.owner, name: f.name, run: f.run, trusted: list}
+	return &Forge{repo: f.repo, owner: f.owner, name: f.name, run: f.run, trusted: list, holders: f.holders}
 }
+
+// HeldBy returns the forge with the holders that the project names. Its reads set aside what the other accounts wrote on a pull request of the owner.
+func (f *Forge) HeldBy(holders model.MergeHolders) *Forge {
+	return &Forge{repo: f.repo, owner: f.owner, name: f.name, run: f.run, trusted: f.trusted, holders: holders}
+}
+
+// MergeHolders returns the holders that the reads apply.
+func (f *Forge) MergeHolders() model.MergeHolders { return f.holders }
 
 // NewExec returns a forge that runs the gh binary on PATH.
 func NewExec(repo string) (*Forge, error) {
@@ -111,7 +121,7 @@ func (f *Forge) Reviews(ctx context.Context, pr int) ([]model.Review, error) {
 		reviews[i].Listed = f.trusted.Lists(reviews[i].User)
 	}
 
-	return reviews, nil
+	return f.sorted(ctx, pr, reviews)
 }
 
 // restUser is an account as the REST API prints it. Its id is the number that GraphQL names databaseId.
