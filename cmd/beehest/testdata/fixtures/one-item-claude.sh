@@ -3,6 +3,7 @@
 # The file mode holds the case: defect plants a fault and three keys in the change, endless makes each review ask for changes, and empty changes nothing. With the file hang, the first review never ends.
 step=
 answer=done
+asked=
 write=
 data=
 key=
@@ -13,6 +14,7 @@ while IFS= read -r line; do
     'Sweep your own change'*) step=sweep ;;
     'Review the diff of'* | 'Review the whole pull request'*) step=review ;;
     'Fix each problem'*) step=fix ;;
+    'The fix agent gets your answer.'*) asked=yes ;;
     'The fixes of'*) step=design ;;
     'These files hold a key.'*) key=told ;;
     *':key.txt' | *':pem.txt' | *':token.txt' | 'greeting.txt: the greeting is wrong') [ "$step" = fix ] && echo "$line" >> "@WORK@/told.log" ;;
@@ -53,8 +55,8 @@ case $step in
     verdict=approve findings='[]' mechanism=
     if [ "$mode" = endless ] || { [ "$mode" = defect ] && [ ! -e "@WORK@/found" ]; }; then
       : > "@WORK@/found"
-      # The fix agent gets the answer of the review, so the finding goes there too.
-      answer='greeting.txt: the greeting is wrong'
+      # The fix agent gets the answer of the review. As a real agent, this one puts the finding there only when the prompt asks for it.
+      [ -n "$asked" ] && answer='greeting.txt: the greeting is wrong'
       verdict=changes mechanism=greeting.txt findings='[{\"id\":\"\",\"severity\":\"blocking\",\"path\":\"greeting.txt\",\"text\":\"the greeting is wrong\"}]'
     fi
     printf '{"verdict":"%s","findings":"%s","mechanism":"%s","dependency":""}\n' "$verdict" "$findings" "$mechanism" > "$write" ;;
