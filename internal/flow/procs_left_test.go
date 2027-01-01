@@ -71,6 +71,7 @@ func TestShutdownAndReap_LogTheProcessesThatAKillLeft(t *testing.T) {
 	writeRow(t, engine.procs, pid, started)
 
 	require.NoError(t, engine.reapLeft())
+	requireDies(t, pid)
 	require.NoError(t, engine.procs.add(t.Context(), &attempt{id: "a"}, startSleeper(t), ""))
 	require.NoError(t, engine.Shutdown(t.Context()))
 

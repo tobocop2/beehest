@@ -240,7 +240,7 @@ func TestGroups_AddKeepsTheFilePrivateAndRecordsTheStartTime(t *testing.T) {
 
 	data, err := os.ReadFile(g.path)
 	require.NoError(t, err)
-	assert.Equal(t, strconv.Itoa(pid)+rowSeparator+started+rowSeparator+"\n", string(data), "an agent with no scope has an empty unit")
+	assert.Equal(t, strconv.Itoa(pid)+rowSeparator+started+strings.Repeat(rowSeparator, 3)+"\n", string(data), "an agent with no scope has an empty unit")
 }
 
 func TestGroups_ARowHoldsTheUnitOfTheScope(t *testing.T) {
@@ -256,7 +256,7 @@ func TestGroups_ARowHoldsTheUnitOfTheScope(t *testing.T) {
 
 	data, err := os.ReadFile(g.path)
 	require.NoError(t, err)
-	assert.Equal(t, strconv.Itoa(pid)+rowSeparator+started+rowSeparator+"beehest-abc\n", string(data), "the unit is the third field of the row")
+	assert.Equal(t, strconv.Itoa(pid)+rowSeparator+started+rowSeparator+"beehest-abc"+strings.Repeat(rowSeparator, 2)+"\n", string(data), "the unit is the third field of the row")
 }
 
 // stopping is a stop of a scope that records each unit it gets and answers with err.
@@ -449,7 +449,7 @@ func TestGroups_KillAllStopsEachScopeWhileItsRowIsStillInTheFileThenEmptiesTheFi
 		defer mu.Unlock()
 
 		units = append(units, unit)
-		if strings.Contains(string(data), rowSeparator+unit+"\n") {
+		if strings.Contains(string(data), rowSeparator+unit+rowSeparator) {
 			inFile = append(inFile, unit)
 		}
 
@@ -591,7 +591,8 @@ type blockingAgents struct {
 }
 
 func (b blockingAgents) Run(ctx context.Context, request AgentRequest) (agent.Result, error) {
-	cmd := proc.GroupCommand(ctx, "sleep", []string{"60"}, "")
+	// The sleeper outlives the wait of requireDies, so only a kill of the group ends it in time.
+	cmd := proc.GroupCommand(ctx, "sleep", []string{"600"}, "")
 	if err := cmd.Start(); err != nil {
 		return agent.Result{}, err
 	}
@@ -634,7 +635,7 @@ func newProcEngine(t *testing.T, agents agents) *Engine {
 
 // runAgentOf waits for the claim of the run of the phase, then runs the agent of the phase under it, as the phase does.
 func runAgentOf(ctx context.Context, engine *Engine, in PhaseInput) (PhaseOutput, error) {
-	claim, holder, err := engine.awaitClaim(ctx, in)
+	claim, _, err := engine.awaitClaim(ctx, in)
 	if err != nil {
 		return PhaseOutput{}, err
 	}
@@ -646,7 +647,7 @@ func runAgentOf(ctx context.Context, engine *Engine, in PhaseInput) (PhaseOutput
 
 	defer engine.slots.leaveUnstarted(slot)
 
-	return engine.runAgent(ctx, claim, holder, slot, in, nil)
+	return engine.runAgent(ctx, claim, slot, in, nil)
 }
 
 // The slot of a running agent holds its process number.
@@ -886,7 +887,7 @@ func TestRunAgent_TheRowOfTheAgentHoldsTheScopeNameOfItsRequest(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, strings.HasPrefix(scope, "beehest-"), "the request names a scope: %q", scope)
-	assert.True(t, strings.HasSuffix(strings.TrimSpace(row), rowSeparator+scope), "the third field of the row is the scope of the request: %q", row)
+	assert.Contains(t, row, rowSeparator+scope+rowSeparator+testItem+rowSeparator, "the third field of the row is the scope of the request")
 }
 
 func TestRunAgent_EachRequestGetsAScopeNameOfItsOwn(t *testing.T) {

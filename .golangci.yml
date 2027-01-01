@@ -106,10 +106,14 @@ linters:
           msg: return an error; panic is for cmd/beehest and internal/cli only
         - pattern: ^os\.(Stdout|Stderr)$
           msg: write to an io.Writer you receive; os.Stdout and os.Stderr are for cmd/beehest and internal/cli only
-        - pattern: ^dbos\.(ListWorkflows|RetrieveWorkflow)$
+        - pattern: ^dbos\.((Client|Context)\.)?(ListWorkflows|RetrieveWorkflow)$
           msg: read runs through the storeView of internal/flow, so a run under a move never reads as ended
+        - pattern: ^dbos\.(Context\.)?Sleep$
+          msg: wait with Engine.sleep, so a wait ends soon after the machine wakes from a sleep
         - pattern: \.GetStatus$
           msg: read the status of a run through settledStatus in internal/flow/storeview.go, so a run under a move never reads as ended
+      # The type of a call finds the method form and a call through another import name.
+      analyze-types: true
     depguard:
       rules:
         no-testify-in-production:
@@ -533,6 +537,7 @@ linters:
           files:
             - "!**/cmd/beehest/**"
             - "!**/examples/**"
+            - "!**/exampletest/**"
             - "!**/internal/hostsetup/**"
             - "!**/internal/model/**"
             - "!**/internal/config/**"
@@ -596,7 +601,7 @@ linters:
       - path: (internal/flow/storeview\.go|_test\.go)
         linters:
           - forbidigo
-        text: dbos\.(ListWorkflows|RetrieveWorkflow)|\.GetStatus
+        text: \.(ListWorkflows|RetrieveWorkflow|Sleep|GetStatus)
       - path: (internal/cli/|cmd/beehest/|examples/remediation/tools/cmd/remedy/)
         linters:
           - forbidigo

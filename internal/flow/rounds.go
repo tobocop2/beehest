@@ -49,6 +49,8 @@ type TakeRequest struct {
 // rounds runs the forge writes of the round tools as the writer role of the project. Each call acts on the forge of the project and returns what the tool printed as data.
 // Every method needs the claim of the run, which runWrites checks before it calls.
 type rounds interface {
+	// BaseRules refuses a base branch that lacks a rule that a merge of the project needs. again says what to do once the rule is there.
+	BaseRules(ctx context.Context, project, base, again string) error
 	// Sync merges the trunk into a sync branch of the round branch and opens the sync pull request.
 	Sync(ctx context.Context, project string, req roundsync.Request) (roundsync.Result, error)
 	// Land merges the sync pull request pinned to the head that the gate ran on.

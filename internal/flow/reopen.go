@@ -481,17 +481,8 @@ func (c *Client) reopenClaimed(ctx context.Context, row dbos.WorkflowStatus, opt
 		return err
 	}
 
-	project, owner, err := c.takeClaim(ctx, in.Item, child)
-	if err != nil {
-		return err
-	}
-
 	// Every run that a step started is a child, at depth 1 or more. A child that an older build started records no depth and ran at depth 1.
-	if err := c.reopenAgain(row, itemsQueueOf(max(in.Depth, 1)), opts...); err != nil {
-		return errors.Join(err, c.dropClaim(ctx, project, in.Item, row.ID, owner))
-	}
-
-	return nil
+	return c.underClaim(ctx, in.Item, child, func() error { return c.reopenAgain(row, itemsQueueOf(max(in.Depth, 1)), opts...) })
 }
 
 // reopenAgain puts one item run back to work. DBOS resumes a canceled run, on queue, the items queue of its depth, so that the parent can start it again by the same id, and rewinds a failed one.
@@ -682,21 +673,28 @@ func (c *Client) endsRewind(was dbos.WorkflowStatus, err error) error {
 
 // requireSameEnd refuses a run that is open, and one that another process resumed, finished, closed or ended again since was was read. DBOS writes the completion time only at the end of a run and clears it when the run goes on.
 func (c *Client) requireSameEnd(was dbos.WorkflowStatus) error {
+	_, err := c.sameEnd(was)
+
+	return err
+}
+
+// sameEnd is requireSameEnd, and returns the run as the store holds it now.
+func (c *Client) sameEnd(was dbos.WorkflowStatus) (dbos.WorkflowStatus, error) {
 	if err := c.flow.Err(); err != nil {
-		return fmt.Errorf("resume the run %s: %w", was.ID, err)
+		return was, fmt.Errorf("resume the run %s: %w", was.ID, err)
 	}
 
 	now, err := c.row(was.ID)
 	if err != nil {
-		return err
+		return was, err
 	}
 
 	state := stateOf(now.Status)
 	if state == runQueued || state == runRunning || now.Status != was.Status || !now.CompletedAt.Equal(was.CompletedAt) {
-		return c.changedRun(now)
+		return now, c.changedRun(now)
 	}
 
-	return nil
+	return now, nil
 }
 
 // changedRun is the refusal of a resume whose run another process changed. It names the state now and the command that works on it.
@@ -708,7 +706,21 @@ func (c *Client) changedRun(row dbos.WorkflowStatus) error {
 
 	now := run{Status: closedRead(full)}
 
-	return fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. %s", ErrWrongState, row.ID, settledState(now), changedStep(now, c.version))
+	// A run that another run started goes on with that run, so the command is the one for the run at the top.
+	top, err := c.topRun(now)
+
+	return errors.Join(fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. %s", ErrWrongState, row.ID, settledState(now), changedStep(top, c.version)), err)
+}
+
+// topRun is the run that no other run started, above r. It is r itself for such a run, and an empty run when a row above r is not read.
+func (c *Client) topRun(r run) (run, error) {
+	var err error
+
+	for r.Status.ParentWorkflowID != "" && err == nil {
+		r.Status, err = c.row(r.Status.ParentWorkflowID)
+	}
+
+	return r, err
 }
 
 // reopenCanceledPhases puts back to work each gate, merge and build job of a canceled item that the cancel reached or that was refused, except a job that the item is past (see pastJobs).

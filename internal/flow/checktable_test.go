@@ -29,6 +29,7 @@ func checkTableValues() map[string]string {
 }
 
 // checkTableModule runs a Starlark file of the product and returns its globals, private ones too. Each step builtin is a stub.
+// Init leaves the globals open, and a loop over an open list writes to it, so parallel subtests need them frozen.
 func checkTableModule(t *testing.T, path string) starlark.StringDict {
 	t.Helper()
 
@@ -56,6 +57,7 @@ func checkTableModule(t *testing.T, path string) starlark.StringDict {
 
 	globals, err := program.Init(thread, predeclared)
 	require.NoError(t, err)
+	globals.Freeze()
 
 	return globals
 }
@@ -65,7 +67,7 @@ func checkTableRecord(fields starlark.StringDict) starlark.Value {
 	return starlarkstruct.FromStringDict(starlarkstruct.Default, fields)
 }
 
-// checkTableLoop is the state of a review loop whose ledger holds the finding f-1.
+// checkTableLoop is the state of a review loop whose ledger holds the finding f-1. It is frozen, because parallel subtests share it.
 func checkTableLoop(t *testing.T) starlark.Value {
 	t.Helper()
 
@@ -73,7 +75,10 @@ func checkTableLoop(t *testing.T) starlark.Value {
 	require.NoError(t, entry.SetKey(starlark.String("id"), starlark.String("f-1")))
 	require.NoError(t, book.SetKey(starlark.String("entries"), starlark.NewList([]starlark.Value{entry})))
 
-	return checkTableRecord(starlark.StringDict{"book": book, "lane_asks": starlark.None})
+	loop := checkTableRecord(starlark.StringDict{"book": book, "lane_asks": starlark.None})
+	loop.Freeze()
+
+	return loop
 }
 
 // checkTableObject is the JSON object of the fields, with the field replaced by the value.
@@ -190,8 +195,11 @@ func checkTableOfTheExample(t *testing.T) map[string]checkTableCheck {
 	_, file := exampleRig(t, approveAfter(1))
 	module := checkTableModule(t, file)
 	headings := starlark.NewList([]starlark.Value{starlark.String("## Problem")})
+	headings.Freeze()
+
 	lane, err := starlark.Call(&starlark.Thread{}, module["_lane_check"], starlark.Tuple{headings, starlark.String("the fix lane")}, nil)
 	require.NoError(t, err)
+	lane.Freeze()
 
 	good := map[string]string{"id": `"a-b"`, "title": `"t"`, "body": `"## Problem\nx"`, "found": `"f"`, "severity": `"P2"`, "operator": `true`}
 	texts := checkTableTexts(good)

@@ -13,7 +13,45 @@ import (
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
+// RunCommand is the beehest run that goes on with id, which is an item or the id of a run. It names the project of that run.
+func (c *Client) RunCommand(id string) string {
+	row, err := c.row(id)
+	found := run{Status: row}
+
+	if err != nil {
+		found, err = c.newest(id)
+	}
+
+	in, unread := found.input()
+	if errors.Join(err, unread) != nil {
+		return runCommand(id, "")
+	}
+
+	return runCommand(in.Item, in.Project)
+}
+
 // The hints that name a command for a run that stopped, failed or is still open take the command from here.
+
+// runCommand is the beehest run of the item. It names the project, which beehest run needs when the config holds more than one.
+// The project is empty only when the run cannot say it.
+func runCommand(item, project string) string {
+	return strings.TrimSpace("beehest run " + item + " " + project)
+}
+
+// resumeThenRun is the pair of commands that goes on with a round whose first pass was refused.
+func resumeThenRun(item, project string) string {
+	return fmt.Sprintf("run `beehest resume %s` and then `%s`", item, runCommand(item, project))
+}
+
+// projectOf is the project of r, or empty when the input of r is not read.
+func projectOf(r run) string {
+	in, err := r.input()
+	if err != nil {
+		return ""
+	}
+
+	return in.Project
+}
 
 func isPassRun(r run) bool {
 	_, _, isPass := passOfRun(r.Status.ID)
@@ -72,16 +110,16 @@ func nextStep(meant run, item string) string {
 	case !meant.terminal():
 		return fmt.Sprintf("Give the item id %s in place of the run id", item)
 	case pass && meant.failed():
-		return startOverStep(meant.Status.ID, item)
+		return startOverStep(meant.Status.ID, item, projectOf(meant))
 	case !pass && (meant.failed() || stateOf(meant.Status.Status) == runCancelled):
 		return fmt.Sprintf("Run beehest resume %s to continue it from its last finished step", item)
 	}
 
-	return fmt.Sprintf("Run beehest run %s to start again", item)
+	return fmt.Sprintf("Run %s to start again", runCommand(item, projectOf(meant)))
 }
 
 // changedStep is the sentence that goes on after another process changed the run during a resume. version is this build.
-// A run that another run started goes on with that one, so only a run of its own gets a command that changes it.
+// Only a run that no other run started gets a command that changes it.
 func changedStep(now run, version string) string {
 	in, err := now.input()
 	if err != nil || now.Status.Name != itemName || now.Status.ParentWorkflowID != "" || !now.terminal() {
@@ -114,30 +152,34 @@ func noticeStep(n runEnd, version string) string {
 }
 
 // afterFailure is the sentence that names the commands which work once the run with the id id has failed, for the error that ends that run.
-func afterFailure(id, item string) string {
+func afterFailure(id, item, project string) string {
+	if _, _, isPass := passOfRun(id); isPass {
+		return startOverStep(id, item, project)
+	}
+
 	return nextStep(run{Status: dbos.WorkflowStatus{ID: id, Status: dbos.WorkflowStatusError}}, item)
 }
 
 // failedPassStep is afterFailure of a pass of a round, whose error cannot name beehest resume. isPass is false for any other run.
-func failedPassStep(id, item string) (next string, isPass bool) {
+func failedPassStep(id, item, project string) (next string, isPass bool) {
 	if _, _, isPass = passOfRun(id); !isPass {
 		return "", false
 	}
 
-	return afterFailure(id, item), true
+	return afterFailure(id, item, project), true
 }
 
 // startOverStep is the sentence that ends the failed run with the id id and starts the item again. The new run repeats the finished steps.
-func startOverStep(id, item string) string {
+func startOverStep(id, item, project string) string {
 	failed := run{Status: dbos.WorkflowStatus{ID: id}}
 
-	return fmt.Sprintf("Run %s to end it, then run beehest run %s to start again from the first step", cancelCommand(failed, item), item)
+	return fmt.Sprintf("Run %s to end it, then run %s to start again from the first step", cancelCommand(failed, item), runCommand(item, project))
 }
 
 // resumeStep is the sentence that resumes the run with the id id once it has failed. why ends the sentence, such as "when the limit is gone".
 // A pass of a round does not resume, so it starts over.
-func resumeStep(id, item, why string) string {
-	if next, isPass := failedPassStep(id, item); isPass {
+func resumeStep(id, item, project, why string) string {
+	if next, isPass := failedPassStep(id, item, project); isPass {
 		return next + " " + why
 	}
 
@@ -145,8 +187,8 @@ func resumeStep(id, item, why string) string {
 }
 
 // claimStep is the sentence for a run that lost its claim.
-func claimStep(id, item string) string {
-	if next, isPass := failedPassStep(id, item); isPass {
+func claimStep(id, item, project string) string {
+	if next, isPass := failedPassStep(id, item, project); isPass {
 		return next
 	}
 
@@ -154,8 +196,8 @@ func claimStep(id, item string) string {
 }
 
 // causeStep is the end of the error of a failed step: the owner repairs the cause and goes on.
-func causeStep(id, item string) string {
-	if next, isPass := failedPassStep(id, item); isPass {
+func causeStep(id, item, project string) string {
+	if next, isPass := failedPassStep(id, item, project); isPass {
 		return "Fix the cause. " + next
 	}
 
@@ -163,8 +205,8 @@ func causeStep(id, item string) string {
 }
 
 // newFileStep is the sentence that goes on with the changed workflow file after the run with the id id failed. A pass of a round takes no new file, so it starts over.
-func newFileStep(id, item string) string {
-	if next, isPass := failedPassStep(id, item); isPass {
+func newFileStep(id, item, project string) string {
+	if next, isPass := failedPassStep(id, item, project); isPass {
 		return next + " with the changed file"
 	}
 
@@ -172,13 +214,13 @@ func newFileStep(id, item string) string {
 }
 
 // oldFileStep is the sentence for a run whose changed file does not fit its finished steps.
-func oldFileStep(id, item string) string {
-	if next, isPass := failedPassStep(id, item); isPass {
+func oldFileStep(id, item, project string) string {
+	if next, isPass := failedPassStep(id, item, project); isPass {
 		return next + " with the changed file"
 	}
 
 	return fmt.Sprintf("To finish the run, restore the file and run beehest resume %s --on-this-file. "+
-		"To start the item again with the changed file, run beehest resume %s, then beehest cancel %s, then beehest run %s", item, item, item, item)
+		"To start the item again with the changed file, run beehest resume %s, then beehest cancel %s, then %s", item, item, item, runCommand(item, project))
 }
 
 // moveCommand is the beehest resume that moves last to this build, which is version. file is true for a move onto the new workflow file.
@@ -216,7 +258,7 @@ func capStep(id string) string {
 // childStep is the end of the error of a gather call whose child did not finish. A resume of the parent reopens a child that failed, and not one that a person canceled.
 // The cancel of a pass leaves a failed child failed, and the next pass refuses that child, so the error of a pass names its cancel too.
 func childStep(parent parentRun, child string, canceled bool) string {
-	next, isPass := failedPassStep(parent.id, parent.item)
+	next, isPass := failedPassStep(parent.id, parent.item, parent.project)
 
 	switch {
 	case canceled && isPass:
@@ -231,28 +273,28 @@ func childStep(parent parentRun, child string, canceled bool) string {
 }
 
 // folderAdvice says how a person continues the run of the item after a gate that refused its folder. It is empty for any other error.
-func folderAdvice(err error, id, item string) string {
+func folderAdvice(err error, id, item, project string) string {
 	if !errors.Is(err, gatepkg.ErrTreeChanged) {
 		return ""
 	}
 
-	next, isPass := failedPassStep(id, item)
+	next, isPass := failedPassStep(id, item, project)
 
 	switch {
 	case droppedNoRed(err) && isPass:
 		return ". If you commit by hand, push the commit too. " + next
 	case droppedNoRed(err):
-		return ". If you commit by hand, push the commit too. To run the gate again, run beehest resume " + item + ", then beehest run " + item
+		return ". If you commit by hand, push the commit too. To run the gate again, run beehest resume " + item + ", then " + runCommand(item, project)
 	case isPass:
 		return ". An older build recorded this refusal, and the gate can have been red. " + next
 	}
 
-	return ". An older build recorded this refusal, and the gate can have been red. So beehest resume " + item + " gives the same refusal. To run the gate again, fork the run from this gate with beehest fork, then run beehest run " + item
+	return ". An older build recorded this refusal, and the gate can have been red. So beehest resume " + item + " gives the same refusal. To run the gate again, fork the run from this gate with beehest fork, then run " + runCommand(item, project)
 }
 
 // startStep is the sentence that starts the item again after its last run ended. A failed run is ended first.
 func startStep(last run, item string) string {
-	return fmt.Sprintf("%sRun beehest run %s to start again", endFailedFirst(last, item), item)
+	return fmt.Sprintf("%sRun %s to start again", endFailedFirst(last, item), runCommand(item, projectOf(last)))
 }
 
 // startItemAgain is startStep for a refusal that says why the last run cannot go on. While that run is open, a start meets the same refusal.
@@ -261,7 +303,7 @@ func startItemAgain(last run, item string) string {
 		return "Finish the run on the build that started it, or " + startHere(last, item)
 	}
 
-	return fmt.Sprintf("%sStart the item again: beehest run %s", endFailedFirst(last, item), item)
+	return fmt.Sprintf("%sStart the item again: %s", endFailedFirst(last, item), runCommand(item, projectOf(last)))
 }
 
 // startHere is the end of a sentence for a run that only the build which started it can finish. A run that is not over is ended on that build first.
@@ -271,7 +313,7 @@ func startHere(last run, item string) string {
 		end = fmt.Sprintf("end it there with %s and ", cancelCommand(last, item))
 	}
 
-	return fmt.Sprintf("%sstart the item again on this one: beehest run %s", end, item)
+	return fmt.Sprintf("%sstart the item again on this one: %s", end, runCommand(item, projectOf(last)))
 }
 
 // roundRestart is the command that ends the open run of a round item that another build started. A pass does not move to this build.
@@ -311,36 +353,37 @@ func (e *Engine) adviseMissingCommit(err error, id string) {
 		return
 	}
 
-	owner, item, readErr := e.itemRunOver(id)
+	owner, in, readErr := e.itemRunOver(id)
 	if readErr != nil {
 		e.logger.Warn("cannot read the run of a step that misses a commit; the error names the commands of an item", "workflow", id, "error", readErr)
 
 		return
 	}
 
-	if next, isPass := failedPassStep(owner, item); isPass {
+	missing.Project = in.Project
+	if next, isPass := failedPassStep(owner, in.Item, in.Project); isPass {
 		missing.Next = next
 	}
 }
 
-// itemRunOver climbs from a workflow to the item run that it belongs to, and returns the id and the item of that run. Both are empty for a workflow under no item run.
-func (e *Engine) itemRunOver(id string) (owner, item string, err error) {
+// itemRunOver climbs from a workflow to the item run that it belongs to, and returns the id and the input of that run. Both are empty for a workflow under no item run.
+func (e *Engine) itemRunOver(id string) (owner string, in ItemInput, err error) {
 	for id != "" {
 		row, err := e.workflowRow(id)
 		if err != nil {
-			return "", "", err
+			return "", ItemInput{}, err
 		}
 
 		if row.Name == itemName {
 			in, err := run{Status: row}.input()
 
-			return id, in.Item, err
+			return id, in, err
 		}
 
 		id = row.ParentWorkflowID
 	}
 
-	return "", "", nil
+	return "", ItemInput{}, nil
 }
 
 // workflowRow reads the row of a workflow of any kind with its input. It is an empty row for an id that the store does not hold.
@@ -356,12 +399,12 @@ func (e *Engine) workflowRow(id string) (dbos.WorkflowStatus, error) {
 // stuckJobStep is the sentence after the refusal of a job because a program did not stop. A resume runs a refused gate, merge or command job again (refusedRun).
 // It is empty for a job under no item run.
 func (e *Engine) stuckJobStep(job string) (string, error) {
-	id, item, err := e.itemRunOver(job)
+	id, in, err := e.itemRunOver(job)
 	if err != nil || id == "" {
 		return "", err
 	}
 
-	return afterFailure(id, item), nil
+	return afterFailure(id, in.Item, in.Project), nil
 }
 
 // failedError tells the owner why a new attempt does not start after a failed one.
@@ -384,8 +427,8 @@ func failedError(failed run, item, version string) error {
 
 // conflictError names both projects when run asks for a project the open run of the item does not use.
 func conflictError(open run, item, held, asked, version string) error {
-	return fmt.Errorf("%w: item %s has an open run under project %s and you asked for %s. %s, then run beehest run %s %s",
-		errProjectConflict, item, held, asked, endOpenStep(open, item, version), item, asked)
+	return fmt.Errorf("%w: item %s has an open run under project %s and you asked for %s. %s, then run %s",
+		errProjectConflict, item, held, asked, endOpenStep(open, item, version), runCommand(item, asked))
 }
 
 // otherBuildsStep is the sentence of the log line that counts the open runs of other builds at the launch. It names no item, because the line is about all of them.
@@ -395,7 +438,7 @@ const otherBuildsStep = "Run beehest status to see them, and beehest resume <ite
 // A pass does not move, so its round starts again.
 func wayToThisBuild(stranded run, item, version string) string {
 	if isPassRun(stranded) {
-		return fmt.Sprintf(", or run %s to end it, then run beehest run %s to start again on this build", roundRestart(item), item)
+		return fmt.Sprintf(", or run %s to end it, then run %s to start again on this build", roundRestart(item), runCommand(item, projectOf(stranded)))
 	}
 
 	was, listed := parseVersions(stepListOf(stranded.Status.ApplicationVersion))
@@ -417,7 +460,7 @@ func movedStep(last run, item string) string {
 
 	move := fmt.Sprintf("Run beehest resume %s --on-this-build to move it, from its last finished step", item)
 	if canceled {
-		return fmt.Sprintf("%s, or beehest run %s to start again from the first step", move, item)
+		return fmt.Sprintf("%s, or %s to start again from the first step", move, runCommand(item, projectOf(last)))
 	}
 
 	return move
@@ -426,7 +469,7 @@ func movedStep(last run, item string) string {
 // refusedResumeStep is the command that works for reached, the run that beehest resume refused because it is not canceled or failed.
 func refusedResumeStep(reached run, item string) string {
 	if !reached.terminal() {
-		return fmt.Sprintf("Run beehest run %s to wait for it", item)
+		return fmt.Sprintf("Run %s to wait for it", runCommand(item, projectOf(reached)))
 	}
 
 	return startStep(reached, item)

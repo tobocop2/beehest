@@ -142,7 +142,7 @@ The guards read the same facts on every forge. When a forge cannot give a fact, 
 
 #### Protection of the base
 
-The protection guard reads the rules of the base from the forge, before any write, with the optional `Statuses` side of the forge.
+The protection guard reads the rules of the base from the forge, before any write, with the optional `Statuses` side of the forge. For a project with a `writer` entry, the first `round_pass` of a round makes the same read and refuses the same base, so a round stops before its first item.
 
 - A project with a `writer` entry in `credentials` needs a base whose protection has a pull request rule and requires `beehest/gate` and `beehest/review`. The refusal names the base, what is missing, and the ruleset to add (see [trust.md](trust.md#the-ruleset)). The forge enforces the rules. The merge only refuses to merge into a base that would not.
 - A forge that cannot read the protection refuses such a project, and the refusal names the forge. A read that fails is a transient refusal.

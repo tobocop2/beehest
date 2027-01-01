@@ -268,7 +268,7 @@ func (e *Engine) lookThenSleep(ctx dbos.Context, project string, lost LostJob, l
 		return seen, err
 	}
 
-	_, err = dbos.Sleep(ctx, cmp.Or(e.deps.Clock.LostPoll, lostPoll))
+	_, err = e.sleep(ctx, cmp.Or(e.deps.Clock.LostPoll, lostPoll))
 
 	return seen, err
 }

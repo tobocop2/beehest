@@ -59,7 +59,7 @@ func TestPrompts_AFillThroughTheEngineRefusesASkillNameThatIsNoFolderName(t *tes
 func TestPrompts_NoTestFileOfTheExampleHoldsATemplateSetupOfItsOwn(t *testing.T) {
 	t.Parallel()
 
-	files, err := filepath.Glob("*_test.go")
+	files, err := filepath.Glob(filepath.Join("..", "..", "exampletest", "remediation", "*_test.go"))
 	require.NoError(t, err)
 	require.NotEmpty(t, files)
 

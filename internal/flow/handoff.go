@@ -161,7 +161,7 @@ func (s *script) handWatch(call batchCall, pending []workflow.PullRequest, out *
 			return err
 		}
 
-		if _, err = dbos.Sleep(s.ctx, cmp.Or(s.e.deps.Clock.Watch, watchEvery)); err != nil {
+		if _, err = s.e.sleep(s.ctx, cmp.Or(s.e.deps.Clock.Watch, watchEvery)); err != nil {
 			return fmt.Errorf("merge %q waits for the owner of item %s: %w", call.name, s.in.Item, err)
 		}
 	}

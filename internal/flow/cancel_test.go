@@ -1,10 +1,10 @@
 package flow
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -137,18 +137,23 @@ func TestShutdown_AnInterruptLeavesTheRunOpenAndTheNextRunContinuesIt(t *testing
 	assert.Equal(t, 1, countOf(harness.life.seen(), "release"))
 }
 
-func TestGiveBack_LogsAProcessFileAndAReleaseThatFail(t *testing.T) {
+func TestGiveBack_LogsAReleaseThatFails(t *testing.T) {
 	t.Parallel()
 
 	engine := newProcEngine(t, nil)
-	engine.procs.path = filepath.Join(t.TempDir(), "missing", pgidFileName)
 	engine.deps.Lifecycle = &fakeLifecycle{failing: map[string]bool{"release": true}}
 	engine.deps.Trees = fakeTrees{}
 
 	engine.dir = t.TempDir()
 	require.NoError(t, saveOwner(engine.dir, "run-12", "tok"))
 
+	var logged bytes.Buffer
+
+	engine.logger = newLogger(&logged, runRedactor(nil))
+
 	engine.giveBack(t.Context(), &attempt{id: "run-12", in: ItemInput{Item: testItem, Project: testProject}})
+
+	assert.Contains(t, logged.String(), "cannot release the canceled item")
 }
 
 func TestGiveBack_AnOwnerThatCannotBeReadKeepsTheClaim(t *testing.T) {
@@ -165,7 +170,7 @@ func TestGiveBack_AnOwnerThatCannotBeReadKeepsTheClaim(t *testing.T) {
 	assert.Empty(t, life.seen(), "a claim with no readable token is not released with a guess")
 }
 
-func TestGiveBack_ForgetsTheAgentGroupsOfTheCanceledRunOnly(t *testing.T) {
+func TestGiveBack_KeepsTheRecordOfAnAgentThatStillRuns(t *testing.T) {
 	t.Parallel()
 
 	engine := newProcEngine(t, nil)
@@ -179,7 +184,7 @@ func TestGiveBack_ForgetsTheAgentGroupsOfTheCanceledRunOnly(t *testing.T) {
 
 	engine.giveBack(t.Context(), canceled)
 
-	assert.Equal(t, []string{"run-13"}, runsOf(engine.procs.rows), "the groups of the canceled run are forgotten, those of another run stay")
+	assert.Equal(t, []string{"run-12", "run-13"}, runsOf(engine.procs.rows), "a record goes with the end of its agent, not with the end of its run")
 	requireStayAlive(t, "the end of the claim context kills a live agent, not the give-back", mine, other)
 }
 

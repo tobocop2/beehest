@@ -48,6 +48,8 @@ type Runner interface {
 	RunFile(item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
 	Shutdown(ctx context.Context) error
 	Lost() <-chan struct{}
+	// Active reports whether a run works or waits on the clock, so the machine must stay awake.
+	Active() (bool, error)
 }
 
 // Reading reads runs, their steps and their lanes without changing any.
@@ -106,6 +108,8 @@ type Starting interface {
 	OpenRun(item string) (flow.OpenRun, error)
 	// CheckStart returns the refusal that a start of the item on an engine of the command would give, and changes nothing.
 	CheckStart(ctx context.Context, item, project, file string, options ...flow.RunOption) error
+	// RunCommand is the beehest run that goes on with the item or the run.
+	RunCommand(id string) string
 	// JoinRun gives the item to the engine that holds the state folder and waits for its result.
 	JoinRun(ctx context.Context, item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
 }
@@ -160,6 +164,8 @@ type Canceling interface {
 type Flow struct {
 	Engine func(context.Context, config.Config, flow.Options) (Runner, error)
 	Client func(context.Context, config.Config, flow.Options) (Steering, error)
+	// Logins gives the usage read of each agent that reports one, for the warning at the start of a round. A nil value reads none.
+	Logins func(flow.Options) map[model.Agent]func(context.Context, model.Runner) model.Reading
 	// Now is the clock that status counts the time left to a deadline against. A nil value reads the system clock.
 	Now func() time.Time
 	// SendLimit is how long a command waits for the database to take one message. Zero means sendLimit.
@@ -435,6 +441,15 @@ func (f flowCommands) runOptions(stderr io.Writer, flag string, start startOptio
 	return cfg, opts, err
 }
 
+// startItem says at the start of a round which login is at or over a limit now, then takes the item to the end of its run.
+func (f flowCommands) startItem(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
+	if model.IsRoundItem(item) && f.factory.Logins != nil {
+		sayLimits(f.ctx, stderr, cfg, f.factory.Logins(opts))
+	}
+
+	return f.runItem(stdout, stderr, cfg, opts, item, project, file)
+}
+
 // run validates the config, the project and the workflow file, then takes the item to the end of its run.
 func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile string, start startOptions, overCap bool) error {
 	cfg, opts, err := f.runOptions(cmd.ErrOrStderr(), flag, start)
@@ -457,7 +472,18 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 	// A folder without a workflow file may still hold an open run, which continues with the file that it pinned. runItem decides.
 	opts.OverCap = overCap
 
-	return f.runItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file)
+	return sayProject(cmd.ErrOrStderr(), cfg, args[0], project, f.startItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file))
+}
+
+// sayProject says the project that the command named, after an error. A stop text of a workflow file cannot name it, and beehest run needs it.
+// It returns err as it is.
+func sayProject(stderr io.Writer, cfg config.Config, item, project string, err error) error {
+	if err != nil && len(cfg.Projects) > 1 {
+		// A failed write to stderr has no recovery.
+		_, _ = fmt.Fprintf(stderr, "item %s: this command named project %s. The config holds %d projects, so name the project after the item when you run it again\n", item, project, len(cfg.Projects))
+	}
+
+	return err
 }
 
 // sayOffLine prints the line for a run that uses the sandbox mode off. An open run continues with the mode that it stored.
@@ -1581,7 +1607,7 @@ func (f flowCommands) resume(cmd *cobra.Command, flag string, many *manyResume, 
 				return err
 			}
 
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "The run of item %s is queued. Run beehest run %s to continue it.\n", args[0], args[0])
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "The run of item %s is queued. Run %s to continue it.\n", args[0], client.RunCommand(args[0]))
 
 			return err
 		})
@@ -1611,7 +1637,7 @@ func forkRun(out io.Writer, client Steering, run, step, varsFile string) error {
 		return err
 	}
 
-	_, err = fmt.Fprintf(out, "Forked %s from %s as %s. Run beehest run for the item to continue it.\n", run, step, id)
+	_, err = fmt.Fprintf(out, "Forked %s from %s as %s. Run %s to continue it.\n", run, step, id, client.RunCommand(id))
 
 	return err
 }

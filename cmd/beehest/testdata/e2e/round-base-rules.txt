@@ -1,0 +1,36 @@
+# A round whose base lacks a merge rule stops before its first item, and the refusal names two commands. With two projects in the config, the commands work as printed.
+# The file rules-missing makes the stand-in of the round writer refuse the base (see e2e_round_test.go).
+isolate
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+fixture project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+fixture project.star config/projects/other.star
+replace config/projects/other.star '~/work/your-repo' $WORK/origin
+subst workflow.star
+
+env BEEHEST_AGENTS_MAX_WEEK_BUDGET_USD=300
+exec beehestround item add local round/main --title 'The round' --body-file body.txt
+
+cp body.txt rules-missing
+! exec beehestround run round/main local --workflow workflow.star
+stderr 'Then run `beehest resume round/main` and then `beehest run round/main local`\.'
+! exists ran
+
+# The rule is there now. Each command is the one that the refusal prints, word for word.
+rm rules-missing
+exec beehestround resume round/main
+exec beehestround run round/main local
+exists ran
+
+-- body.txt --
+The round of the base.
+-- origin/readme.txt --
+The source repository.
+-- workflow.star --
+def main(item):
+    round_pass()
+    command(name = "first", run = ["sh", "-c", "echo ran >> @WORK@/ran"])

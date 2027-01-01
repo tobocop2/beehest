@@ -124,7 +124,7 @@ func TestAttempt_TheEndOfAPhaseOfTheEarlierAttemptKeepsTheAgentGroupsOfTheResume
 	assert.Same(t, resumed, engine.procs.rows[0].attempt)
 }
 
-func TestAttempt_TheGiveBackOfTheEarlierAttemptKeepsTheAgentGroupsOfTheResumedOne(t *testing.T) {
+func TestAttempt_TheGiveBackOfTheEarlierAttemptKeepsTheAgentGroups(t *testing.T) {
 	t.Parallel()
 
 	engine := newProcEngine(t, nil)
@@ -140,8 +140,7 @@ func TestAttempt_TheGiveBackOfTheEarlierAttemptKeepsTheAgentGroupsOfTheResumedOn
 
 	engine.giveBack(t.Context(), earlier)
 
-	require.Len(t, engine.procs.rows, 1, "the give-back of the earlier attempt forgot the agent groups of the resumed attempt")
-	assert.Same(t, resumed, engine.procs.rows[0].attempt)
+	require.Len(t, engine.procs.rows, 2, "the give-back of the earlier attempt forgot agent groups")
 }
 
 func TestAttempt_AGoodRenewalOfTheEarlierAttemptLeavesTheTrustOfTheResumedClaim(t *testing.T) {

@@ -259,3 +259,28 @@ func TestDatabase_APoolThatWasOpenedThenClosedIsRefusedByEveryCopy(t *testing.T)
 		assert.Nil(t, pool, name)
 	}
 }
+
+// poolSettings holds each setting that only the parser of the pool knows.
+const poolSettings = "pool_max_conns=3&pool_min_conns=1&pool_min_idle_conns=1&pool_max_conn_lifetime=1h&pool_max_conn_idle_time=1m&pool_health_check_period=1m&pool_max_conn_lifetime_jitter=1s"
+
+func TestDatabase_AConnectionSendsNoSettingOfThePoolToTheServer(t *testing.T) {
+	t.Parallel()
+
+	setup, err := postgresAt(t, "direct", poolSettings+"&application_name=mine").Connection()
+	require.NoError(t, err)
+
+	assert.Equal(t, map[string]string{"application_name": "mine"}, setup.RuntimeParams)
+	assert.Equal(t, "direct", setup.Database)
+}
+
+func TestDatabase_AConnectionOfAnAddressThatThePoolRefusesIsRefusedWithoutThePassword(t *testing.T) {
+	t.Parallel()
+
+	database := postgresAt(t, "direct", "pool_max_conns=many")
+
+	setup, err := database.Connection()
+
+	require.ErrorContains(t, err, "pool_max_conns")
+	assert.Nil(t, setup)
+	assert.NotContains(t, database.Redact(err.Error()), "hunter2")
+}

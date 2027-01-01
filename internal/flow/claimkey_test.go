@@ -27,9 +27,17 @@ type keyedLife struct {
 	taken  chan struct{}
 }
 
-func (l *keyedLife) Claim(ctx context.Context, project, item, key string) (string, error) {
+func (l *keyedLife) Owner(key string) string { return keyOwner(key) }
+
+// keyOwner is the token of a key: letters and digits, the same for the same key, as the real lifecycle gives it.
+func keyOwner(key string) string {
 	sum := sha256.Sum256([]byte(key))
-	owner := hex.EncodeToString(sum[:])
+
+	return hex.EncodeToString(sum[:])
+}
+
+func (l *keyedLife) Claim(ctx context.Context, project, item, key string) (string, error) {
+	owner := l.Owner(key)
 
 	if err := l.claims.Take(ctx, owner, item); err != nil {
 		return "", err
@@ -71,7 +79,7 @@ func keyedLifeOf(t *testing.T, rig *agentRig, stopAt int) (*keyedLife, *local.St
 		database = sameDatabase(t, database)
 	}
 
-	rows, err := local.Open(t.Context(), database, t.TempDir(), testProject, time.Now)
+	rows, err := local.Open(t.Context(), database, rig.h.opts.StateDir, testProject, time.Now)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, rows.Close()) })
 
@@ -237,7 +245,7 @@ func TestClaimKey_EveryStartOfARunRecordsAKey(t *testing.T) {
 	}
 }
 
-func TestClaimKey_EachFreshClaimOfAResumeHasItsOwnToken(t *testing.T) {
+func TestClaimKey_EachClaimOfANewRunHasItsOwnToken(t *testing.T) {
 	t.Parallel()
 
 	rig := noRepositoryRig(t)
@@ -249,5 +257,5 @@ func TestClaimKey_EachFreshClaimOfAResumeHasItsOwnToken(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = client.claimFresh(t.Context(), testProject, testItem, testRun, "again")
-	require.ErrorContains(t, err, "is held by session-"+first, "a second resume never shares the claim of the first")
+	require.ErrorContains(t, err, "is held by session-"+first, "a second fork never shares the claim of the first")
 }

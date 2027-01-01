@@ -145,8 +145,14 @@ func recordedJobs(t *testing.T, path string) []string {
 	var jobs []string
 
 	for line := range strings.Lines(string(data)) {
-		fields := strings.Split(strings.TrimSuffix(line, "\n"), rowSeparator)
-		jobs = append(jobs, fields[0]+" "+fields[len(fields)-1])
+		row, ok := parseRow(strings.TrimSuffix(line, "\n"))
+		if !ok {
+			t.Errorf("the process file has a line that names no process: %q", line)
+
+			continue
+		}
+
+		jobs = append(jobs, strconv.Itoa(row.pgid)+" "+row.unit)
 	}
 
 	return jobs

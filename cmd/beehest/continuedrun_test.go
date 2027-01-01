@@ -140,7 +140,7 @@ func (r *continuedRig) start() *commandRun {
 func (c *commandRun) says(t *testing.T, text string) {
 	t.Helper()
 
-	require.NoError(t, until(func() (bool, error) { return strings.Contains(c.stderr.String(), text), nil }), c.stderr.String())
+	require.NoError(t, until(t, func() (bool, error) { return strings.Contains(c.stderr.String(), text), nil }), c.stderr.String())
 }
 
 // otherEngine is an engine of another command on the same state folder.
@@ -173,15 +173,28 @@ func (e *otherEngine) close() error {
 
 var errNeverHappened = errors.New("the state that the test waits for never came")
 
-// until reads check again and again until it is true. The limit is the one of the scripts, and only a fault reaches it.
-func until(check func() (bool, error)) error {
-	for limit := time.Now().Add(e2eWait); time.Now().Before(limit); time.Sleep(continuedPoll) {
+// until reads check again and again until it is true. The limit is near the end of the test, and only a fault reaches it.
+func until(t *testing.T, check func() (bool, error)) error {
+	t.Helper()
+
+	for limit := testEnd(t); time.Now().Before(limit); time.Sleep(continuedPoll) {
 		if ok, err := check(); ok || err != nil {
 			return err
 		}
 	}
 
 	return errNeverHappened
+}
+
+// testEnd is the time at which a wait of a test gives up: near the end of the test, or after e2eWait when the test has no limit.
+func testEnd(t *testing.T) time.Time {
+	t.Helper()
+
+	if end, limited := t.Deadline(); limited {
+		return end.Add(-time.Until(end) / e2eEndShare)
+	}
+
+	return time.Now().Add(e2eWait)
 }
 
 // continuedRuns lists the runs of the item.
@@ -243,13 +256,13 @@ func (r *continuedRig) endOnOtherEngine(cfg config.Config, opts flow.Options, ho
 		return engine, err
 	}
 
-	err = until(asks(client))
+	err = until(r.t, asks(client))
 	if err == nil {
 		err = how.end(client)
 	}
 
 	if err == nil {
-		err = until(func() (bool, error) {
+		err = until(r.t, func() (bool, error) {
 			runs, err := continuedRuns(client)
 
 			return len(runs) == 1 && string(runs[0].State) == how.state, err
@@ -268,7 +281,7 @@ func (r *continuedRig) requireOneRun(command *commandRun, opts flow.Options, how
 
 	defer func() { require.NoError(r.t, client.Close()) }()
 
-	require.NoError(r.t, until(func() (bool, error) {
+	require.NoError(r.t, until(r.t, func() (bool, error) {
 		runs, err := continuedRuns(client)
 
 		return len(command.code) == 1 || len(runs) > 1, err
@@ -336,7 +349,7 @@ func TestRun_ATakeoverWhoseRunAnotherEngineEndsFirstReturnsThatEndAndRunsNothing
 
 				client, err := rig.client(t.Context(), opts)
 				require.NoError(t, err)
-				require.NoError(t, until(asks(client)))
+				require.NoError(t, until(t, asks(client)))
 				require.NoError(t, client.Close())
 				require.NoError(t, first.close())
 
@@ -369,7 +382,7 @@ func TestRun_AStartThatFindsAnOpenRunWhichAnotherEngineEndsReturnsThatEndAndRuns
 
 				client, err := rig.client(t.Context(), opts)
 				require.NoError(t, err)
-				require.NoError(t, until(asks(client)))
+				require.NoError(t, until(t, asks(client)))
 				require.NoError(t, client.Close())
 				interrupted.stop()
 				require.Equal(t, 1, <-interrupted.code, interrupted.stderr.String())
@@ -404,7 +417,7 @@ func TestRun_AFinishedItemThatAPersonStartsAgainGetsANewRun(t *testing.T) {
 
 		client, err := rig.client(t.Context(), opts)
 		require.NoError(t, err)
-		require.NoError(t, until(func() (bool, error) {
+		require.NoError(t, until(t, func() (bool, error) {
 			runs, err := continuedRuns(client)
 
 			return len(runs) == number && runs[0].Question+runs[len(runs)-1].Question != "", err

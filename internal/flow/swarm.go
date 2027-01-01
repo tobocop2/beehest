@@ -507,15 +507,15 @@ func (s *script) startRun(one spawnedRun, in ItemInput) error {
 	return nil
 }
 
-// runsValue makes the struct that spawn returns: runs, a list of structs with the fields item and run.
-func runsValue(plan []spawnedRun) *starlarkstruct.Struct {
+// runsValue makes the value that spawn returns: runs, a list of structs with the fields item and run.
+func runsValue(plan []spawnedRun) spawnResult {
 	runs := make([]starlark.Value, len(plan))
 
 	for i, one := range plan {
 		runs[i] = runValue(one)
 	}
 
-	return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{runsField: starlark.NewList(runs)})
+	return spawnResult{starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{runsField: starlark.NewList(runs)})}
 }
 
 // runValue makes the struct of one run that spawn returned: the fields item and run.
@@ -676,10 +676,10 @@ type look struct {
 }
 
 // parentRun is the run that waits for the runs it spawned: its id and its item.
-type parentRun struct{ id, item string }
+type parentRun struct{ id, item, project string }
 
 // self is the run of the script as a parent.
-func (s *script) self() parentRun { return parentRun{workflowID(s.ctx), s.in.Item} }
+func (s *script) self() parentRun { return parentRun{workflowID(s.ctx), s.in.Item, s.in.Project} }
 
 // gatherRule is how a gather step waits: parent is the run that waits, raise cancels the open runs at the first failure, and end, when set, is the deadline of the group,
 // with what onTimeout does to the runs that are still open then. due is that deadline on the clock of the engine.

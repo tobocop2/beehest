@@ -14,6 +14,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/readiness"
 )
@@ -150,7 +151,7 @@ func doctorChecks(ctx context.Context, env map[string]string, doctor Doctor, reg
 	checks = append(checks, scopeChecks(cfg, doctor.UserScope)...)
 
 	for _, runner := range cfg.Runners {
-		checks = append(checks, runnerChecks(ctx, doctor, runner)...)
+		checks = append(checks, runnerChecks(ctx, doctor, cfg, runner)...)
 	}
 
 	for _, finding := range doctor.Readiness(ctx, cfg) {
@@ -194,16 +195,14 @@ func scopeChecks(cfg config.Config, start func() error) []check {
 }
 
 // runnerChecks returns the checks of the login of one runner.
-func runnerChecks(ctx context.Context, doctor Doctor, runner model.Runner) []check {
+func runnerChecks(ctx context.Context, doctor Doctor, cfg config.Config, runner model.Runner) []check {
 	var checks []check
 
 	if runner.ConfigDir != "" {
 		checks = append(checks, configDirCheck(runner, doctor.ConfigDirFixes[runner.Agent]))
-
-		if read := doctor.Logins[runner.Agent]; read != nil {
-			checks = append(checks, loginCheck(ctx, read, runner))
-		}
 	}
+
+	checks = append(checks, usageChecks(ctx, doctor.Logins[runner.Agent], cfg, runner)...)
 
 	if runner.Keychain != "" {
 		checks = append(checks, tokenCheck(ctx, doctor.TokenReadable, runner, doctor.TokenFixes[runner.Agent]))
@@ -226,15 +225,31 @@ func configDirCheck(runner model.Runner, fixText func(string) string) check {
 	}}
 }
 
-// loginCheck fails when the usage of the runner cannot be read. The reason of the reading is the fix.
-func loginCheck(ctx context.Context, read func(context.Context, model.Runner) model.Reading, runner model.Runner) check {
+// usageChecks returns the check of the usage of one runner, or none. read is nil for an agent that reports no usage.
+func usageChecks(ctx context.Context, read func(context.Context, model.Runner) model.Reading, cfg config.Config, runner model.Runner) []check {
+	caps, name := cfg.Pools[runner.Agent], "usage limits of "+runner.Name
+
+	switch {
+	case read != nil && runner.ConfigDir != "":
+		return []check{loginCheck(ctx, read, runner, caps)}
+	case read != nil && len(caps) > 0:
+		return []check{{name, func() error { return warned(pool.Warning(runner.Name, read(ctx, runner), caps)) }}}
+	case read == nil && countsUsage(cfg, runner.Agent):
+		return []check{{name, func() error { return warned(countedWarning(runner.Name)) }}}
+	}
+
+	return nil
+}
+
+// loginCheck fails when the usage of the runner cannot be read, and the reason of the reading is the fix. It warns when the login is at or over a limit.
+func loginCheck(ctx context.Context, read func(context.Context, model.Runner) model.Reading, runner model.Runner, caps config.Pool) check {
 	return check{"login of " + runner.Name + " has plan limits", func() error {
 		reading := read(ctx, runner)
-		if _, known := reading.Usage(); known {
-			return nil
+		if _, known := reading.Usage(); !known {
+			return fix(reading.Reason())
 		}
 
-		return fix(reading.Reason())
+		return warned(pool.Warning(runner.Name, reading, caps))
 	}}
 }
 

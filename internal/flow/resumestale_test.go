@@ -337,10 +337,11 @@ func TestResumeStale_TheRefusalNamesCommandsThatWork(t *testing.T) {
 	)
 
 	for name, c := range map[string]besideAChild{
-		"child 21":                       {"21", testVersion, testVersion, "--on-this-file", here},
-		"child of a child":               {"22", testVersion, testVersion, "--on-this-file", here},
-		"run and child of another build": {"21", otherBuild, testVersion, "--on-this-build --on-this-file", there},
-		"child of another build":         {"21", testVersion, otherBuild, "--on-this-file", there},
+		"child 21":                          {"21", testVersion, testVersion, "--on-this-file", here},
+		"child of a child":                  {"22", testVersion, testVersion, "--on-this-file", here},
+		"run and child of another build":    {"21", otherBuild, testVersion, "--on-this-build --on-this-file", there},
+		"child of another build":            {"21", testVersion, otherBuild, "--on-this-file", there},
+		"child of a child of another build": {"22", testVersion, otherBuild, "--on-this-file", there},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

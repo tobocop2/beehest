@@ -36,6 +36,7 @@ func engineOn(t *testing.T, harness *harness, deps Deps) *Engine {
 	return engine
 }
 
+// TestResume_ARunThatFailedAtTheClaimStepTakesOneClaim resumes a run that never had a claim. The resume takes it, and the claim step of the run records the claim of its resume.
 func TestResume_ARunThatFailedAtTheClaimStepTakesOneClaim(t *testing.T) {
 	t.Parallel()
 
@@ -51,32 +52,15 @@ func TestResume_ARunThatFailedAtTheClaimStepTakesOneClaim(t *testing.T) {
 	harness.life.failing["claim"] = false
 	harness.life.mu.Unlock()
 
-	// The run is held at its claim step, so the count is read while the resumed run has not yet replayed the step.
-	atClaim := make(chan struct{})
-	release := make(chan struct{})
-	unblock := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(unblock)
-
-	reached := sync.OnceFunc(func() { close(atClaim) })
-
-	harness.life.onClaim = func() {
-		reached()
-
-		hang(release)
-	}
-
-	handle := resumeRun(t, engine, client)
-
-	receive(t, atClaim)
-
-	assert.Equal(t, 1, countOf(harness.life.seen(), "claim"), "the resume takes no claim: the claim step of the run runs again")
-	unblock()
-
-	_, err = resultOfHandle(t, engine.ctx, handle)
+	_, err = resultOfHandle(t, engine.ctx, resumeRun(t, engine, client))
 	require.NoError(t, err)
 
-	assert.Equal(t, 2, countOf(harness.life.seen(), "claim"), "the claim step ran once on the resume")
-	assert.Equal(t, []string{"owner-12#2"}, harness.life.releasedBy(), "the one claim is released")
+	assert.Equal(t, 2, countOf(harness.life.seen(), "claim"), "the resume takes the claim, and the claim step of the run takes none")
+	assert.Equal(t, []string{"owner-12", "owner-12#2"}, harness.life.releasedBy(), "the failed start gives back what it can hold, and the resumed run releases its one claim")
+
+	recorded, err := recordedClaim(client.flow, testRun)
+	require.NoError(t, err)
+	assert.Equal(t, "owner-12#2", recorded, "the claim step records the claim of the resume")
 }
 
 func TestClient_DropClaimGivesNothingBackWhenResumeTookNoClaim(t *testing.T) {
