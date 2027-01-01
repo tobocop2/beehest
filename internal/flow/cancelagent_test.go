@@ -11,11 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tobocop2/beehest/internal/agent"
-	"github.com/tobocop2/beehest/internal/claim"
-
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/claim"
 )
 
 // realTree gives the item of the harness a real worktree that a give-back removes.
@@ -300,6 +301,58 @@ func TestAwaitAgentEnd_AStopOfTheEngineEndsTheWaitForAnAgentThatRuns(t *testing.
 	}()
 
 	assert.False(t, receive(t, ended))
+}
+
+func TestSweepCancels_AStoreFailureStillKeepsTheItemOfALeftAgent(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		broken func(*testing.T, *harness, *Engine)
+		noted  bool
+	}{
+		"the claim cannot be renewed": {
+			broken: func(_ *testing.T, h *harness, _ *Engine) { h.beats.err = errors.New("the claim store is away") },
+			noted:  true,
+		},
+		"the cancel mark cannot be read": {
+			broken: func(t *testing.T, _ *harness, engine *Engine) {
+				t.Helper()
+
+				require.NoError(t, dbos.SetWorkflowAttributes(engine.ctx, testRun, map[string]any{cancelAttribute: "x"}, dbos.WithMergeAttributes()))
+			},
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			cancelAndStop(t, h, testItem)
+			engine := h.opened(t)
+			_, row := leaveAgent(t, engine.dir)
+			engine.procs.rows = []groupRow{row}
+			mark, set := markOn(t, engine.ctx, testRun)
+			require.True(t, set)
+			tt.broken(t, h, engine)
+
+			agent, first := engine.heldForAgent(t.Context(), mark.attempt(testRun))
+
+			assert.NotNil(t, agent)
+			assert.Equal(t, tt.noted, first)
+			assert.Empty(t, h.life.releasedBy())
+		})
+	}
+}
+
+func TestRenewHeld_AClaimThatCannotBeReadIsAnError(t *testing.T) {
+	t.Parallel()
+
+	engine := newHarness(t).opened(t)
+	client := &Client{flow: &failingRead{Context: engine.ctx, at: 1}}
+	unnamed := itemMark().attempt(testRun)
+
+	require.ErrorContains(t, client.renewHeld(t.Context(), unnamed), "read the steps of item-12-r1")
 }
 
 func TestAgentSlots_OfRunGivesTheAgentThatKeepsARun(t *testing.T) {
