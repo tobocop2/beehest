@@ -1,5 +1,6 @@
 Review {{ .scope }} against the task below. Read the diff with `git diff {{ .since }}...{{ .head }}` before you judge it. Change no file.
 Try to break the change: list each way that it can be wrong, and check each one. Report every finding.
+The fix agent gets your answer. Write each finding in it, with its file and the reason.
 
 The rules that the last step broke, one for each line, or nothing. Report each one as a finding:
 {{ .violations }}

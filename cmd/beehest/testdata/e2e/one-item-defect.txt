@@ -36,7 +36,8 @@ exec beehestreal run 1 local --workflow one-item/workflow.star
 stdout 'item 1 finished'
 
 cmp calls.log expected-calls.log
-# The key check stopped one candidate, so two gates ran. The second fix got the name of the file.
+# The first fix got the finding of the review. The key check then stopped one candidate, so two gates ran, and the fix after it got the name of the file.
+grep -count=1 '^greeting.txt: the greeting is wrong$' told.log
 grep -count=2 gate gates.log
 grep -count=1 ':key.txt$' told.log
 ! exec git -C origin show 1:key.txt
