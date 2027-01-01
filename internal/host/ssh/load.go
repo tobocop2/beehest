@@ -85,7 +85,7 @@ const (
 // The record of the cleanup is read before the probe of the whole host, because a run takes the lock first and writes its start second: a read after
 // a free probe can see the start of a run that holds the lock by then. It is read again when the lock is held, and when it held only a start, which
 // a run that ended during the probe has completed by then.
-const loadScript = host.MarkedScript + `proc=/proc
+const loadScript = host.ThereScript + `proc=/proc
 die() { echo "beehest-load: $1: $2" >&2; exit 3; }
 export root="$1"
 case $root in /*) ;; *)
@@ -129,8 +129,8 @@ done
 }
 awk 'NR == 1 { print "` + loadTag + `", $1, $2, $3 }' /proc/loadavg || exit 3
 echo "` + coresTag + ` $(nproc --all)"
-if marked "$d/` + host.DrainMarker + `"; then
-head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" >/dev/null || ! marked "$d/` + host.DrainMarker + `" || die drain "the marker cannot be read"
+if there "$d/` + host.DrainMarker + `"; then
+head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" >/dev/null || ! there "$d/` + host.DrainMarker + `" || die drain "the marker cannot be read"
 echo "` + drainingTag + ` $(head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" 2>/dev/null | base64 | tr -d '\n')"; fi
 taken() {
 test -e "$1" || return 1

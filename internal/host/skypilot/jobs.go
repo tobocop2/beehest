@@ -612,7 +612,7 @@ func (h *Host) Resume(ctx context.Context) error {
 
 // draining reports whether the marker file of Drain exists on the head node.
 func (h *Host) draining(ctx context.Context) (bool, error) {
-	result := h.link.Exec(ctx, "sh", "-c", host.MarkedScript+`marked "$1"`, "sh", drainMarker)
+	result := h.link.Exec(ctx, "sh", "-c", host.ThereScript+`there "$1"`, "sh", drainMarker)
 	if err := h.link.Drop(result); err != nil {
 		return false, err
 	}

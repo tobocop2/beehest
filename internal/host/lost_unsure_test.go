@@ -1,0 +1,93 @@
+package host_test
+
+import (
+	"bytes"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/host"
+)
+
+// closeUntilCleanup takes every permission from the path until the test ends.
+func closeUntilCleanup(t *testing.T, path string) {
+	t.Helper()
+
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.NoError(t, os.Chmod(path, 0o000))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(path, info.Mode().Perm())) })
+}
+
+func TestBankAfterJob_WritesNoWarningForACommitThatCannotBeRead(t *testing.T) { //nolint:paralleltest // sets the git environment
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+
+	loose := func(t *testing.T, clone, tip string) string {
+		t.Helper()
+
+		return filepath.Join(clone, ".git", "objects", tip[:2], tip[2:])
+	}
+
+	for name, spoil := range map[string]func(t *testing.T, root, clone, tip string){ //nolint:paralleltest // each subtest sets the git environment
+		"an object": func(t *testing.T, _, clone, tip string) {
+			t.Helper()
+			closeUntilCleanup(t, loose(t, clone, tip))
+		},
+		"the folder of an object": func(t *testing.T, _, clone, tip string) {
+			t.Helper()
+			closeUntilCleanup(t, filepath.Dir(loose(t, clone, tip)))
+		},
+		"a pack": func(t *testing.T, _, clone, _ string) {
+			t.Helper()
+			git(t, clone, "gc", "-q")
+
+			packs, err := filepath.Glob(filepath.Join(clone, ".git", "objects", "pack", "*.pack"))
+			require.NoError(t, err)
+			require.NotEmpty(t, packs)
+			closeUntilCleanup(t, packs[0])
+		},
+		"the folder above the clone": func(t *testing.T, _, clone, _ string) {
+			t.Helper()
+			closeUntilCleanup(t, filepath.Dir(clone))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+
+			root, _, clone, tip := killedJob(t)
+			log, warn := warnings()
+			breaks := atSecondList(func() { spoil(t, root, clone, tip) })
+
+			// A look that cannot read the clone can refuse. Only the warning counts here.
+			if err := host.BankAfterJob(t.Context(), tool("git"), breaks, tool("sh"), root, "", warn); err != nil {
+				t.Log(err)
+			}
+
+			assert.Empty(t, log.String())
+		})
+	}
+}
+
+func TestBankAfterJob_AFetchThatFailsIsNoAnswerOfTheRemote(t *testing.T) { //nolint:paralleltest // sets the git environment
+	isolate(t)
+
+	root, folder, clone, _ := killedJob(t)
+	remoteOf(t, clone, originURL+".other")
+
+	// The fetch fails as it does on a full disk, while the remote still answers every other question.
+	full := withPrelude{`git() { case " $* " in *" fetch "*) echo "fatal: failed to write: No space left on device" >&2; return 128 ;; esac; command git "$@"; }; `}
+	log := &bytes.Buffer{}
+	warn := host.WithLostWarnings(full, slog.New(slog.NewTextHandler(log, nil)))
+	between := atSecondList(func() { require.NoError(t, os.RemoveAll(folder)) })
+
+	require.NoError(t, host.BankAfterJob(t.Context(), tool("git"), between, tool("sh"), root, "", warn))
+
+	assert.Contains(t, log.String(), "could not be asked")
+	assert.NotContains(t, log.String(), "no remote of its repository gives it back")
+}

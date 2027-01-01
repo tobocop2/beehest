@@ -289,7 +289,7 @@ func (c *fakeCluster) runShell(words []string) model.CommandResult {
 		return ok("")
 	}
 
-	if strings.Contains(words[2], "marked()") && !c.draining {
+	if strings.Contains(words[2], "there()") && !c.draining {
 		return model.CommandResult{ExitCode: 1}
 	}
 

@@ -65,9 +65,9 @@ const (
 )
 
 // noteScript prints noteOpen for a host with no drain marker, or the text of the marker and then noteDrained on a line of its own. It fails for a marker
-// that it cannot read, and when it cannot tell whether there is one (see host.MarkedScript). Its argument is the marker.
+// that it cannot read, and when it cannot tell whether there is one (see host.ThereScript). Its argument is the marker.
 // The text goes straight to the output, because a shell variable can change it (see drainScript). The word comes last, because only the read itself says whether the marker is there.
-const noteScript = host.MarkedScript + `if head -c ` + drainNoteBytes + ` "$1"; then printf '\n%s\n' ` + noteDrained + `; elif marked "$1"; then exit 1; else echo ` + noteOpen + `; fi`
+const noteScript = host.ThereScript + `if head -c ` + drainNoteBytes + ` "$1"; then printf '\n%s\n' ` + noteDrained + `; elif there "$1"; then exit 1; else echo ` + noteOpen + `; fi`
 
 // Host is a machine with systemd that beehest reaches over ssh.
 //
