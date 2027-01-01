@@ -986,7 +986,7 @@ func fetchWord(src jobSource, head string, program bool) string {
 // lives, and the kernel frees the lock when the job dies, even by SIGKILL. A folder whose lock the sweep takes and that holds the job marker belongs to a gone job.
 // A folder with no marker (a job that has not locked it yet, or an unknown folder), a link, or a folder that cannot be opened stays. The word never fails the job.
 // The arguments are the quoted work root and the clone prefix.
-const sweepWord = `( for bh_d in %s/%s*/; do export bh_d="${bh_d%%/}"; [ -d "$bh_d" ] && [ ! -L "$bh_d" ] && [ -f "$bh_d/` + model.JobMarker + `" ] || continue; ` +
+const sweepWord = `( for bh_d in %s/%s*/; do bh_d=${bh_d%%/}; [ -d "$bh_d" ] && [ ! -L "$bh_d" ] && [ -f "$bh_d/` + model.JobMarker + `" ] || continue; ` +
 	`( cd "$bh_d" && { flock -n 8 && rm -rf -- "$bh_d/tree" && rm -rf -- "$bh_d"; } 8<. ); done; : )`
 
 // deleteWords delete the folder of a job: first the clone in it, then the rest with the job marker. rm deletes the files of one folder in any order.

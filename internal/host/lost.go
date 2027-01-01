@@ -25,11 +25,9 @@ const (
 // hasScript asks the repository at $1 for the commit $2. A folder that is gone holds nothing. A repository that is there and cannot be read gives no answer:
 // git looks for it in that folder only, so no repository above the folder answers in its place. The commit is not there only when git reports the object
 // as missing and nothing else, and every file of the object folders, the borrowed ones too, can be read. git reports a pack that it cannot read as missing.
-// The limit of that search goes to each git through env as an argument, because dash 0.5.13 in the C locale can change a letter such as "ü" in the
-// value of a variable that it sets from an argument.
-const hasScript = ThereScript + `there "$1" || exit 4; set -- "$1" "$2" "${1%/*}"; cd "$1" && env GIT_CEILING_DIRECTORIES="$3" git rev-parse --git-dir >/dev/null 2>&1 || exit 3
-case "$(echo "$2" | env GIT_CEILING_DIRECTORIES="$3" git cat-file --batch-check 2>&1)" in "$2 commit "*) exit 0 ;; "$2 missing") ;; *) exit 3 ;; esac
-test -z "$({ env GIT_CEILING_DIRECTORIES="$3" git rev-parse --git-path objects; env GIT_CEILING_DIRECTORIES="$3" git -c core.quotePath=false count-objects -v | sed -n 's/^alternate: //p'; } | tr '\n' '\0' | xargs -0 -I{} find -H {} \( ! -readable -o -type d ! -executable \) -print 2>&1)" || exit 3
+const hasScript = ThereScript + `there "$1" || exit 4; export GIT_CEILING_DIRECTORIES="${1%/*}"; cd "$1" && git rev-parse --git-dir >/dev/null 2>&1 || exit 3
+case "$(echo "$2" | git cat-file --batch-check 2>&1)" in "$2 commit "*) exit 0 ;; "$2 missing") ;; *) exit 3 ;; esac
+test -z "$({ git rev-parse --git-path objects; git -c core.quotePath=false count-objects -v | sed -n 's/^alternate: //p'; } | tr '\n' '\0' | xargs -0 -I{} find -H {} \( ! -readable -o -type d ! -executable \) -print 2>&1)" || exit 3
 exit 4`
 
 // holdsScript asks the remote at $1 for the commit $2, into a new repository that it deletes again. The repository takes the object format of the commit.

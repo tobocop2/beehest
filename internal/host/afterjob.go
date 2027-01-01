@@ -16,8 +16,8 @@ const maxLooks = 3
 
 // liveFoldersScript prints each job folder right below its argument whose job runs, with a NUL after each. A job holds flock(1) on its folder for as long as it lives.
 // The lock that it asks for is shared, so two looks at one time do not take each other for a job. Exit code 1 of flock is the only answer that says that a job holds the lock.
-// A folder with no marker is never asked: its job can be about to take the lock. The shell enters the folder first, because dash can change a name with a character that is not ASCII in a redirect, and in a plain assignment.
-const liveFoldersScript = `for d in "$1"/*/; do export d="${d%/}"; [ -f "$d/` + model.JobMarker + `" ] || continue; ` +
+// A folder with no marker is never asked: its job can be about to take the lock. The shell enters the folder first, because dash can change a name with a character that is not ASCII in a redirect.
+const liveFoldersScript = `for d in "$1"/*/; do d=${d%/}; [ -f "$d/` + model.JobMarker + `" ] || continue; ` +
 	`( cd "$d" && { flock -n -s 8; [ $? = 1 ]; } 8<. ) 2>/dev/null && printf '%s\0' "$d"; done; :`
 
 // BankAfterJob banks the work below root when a job that has no folder of its own ends. It reads the root as BankAll does, with two differences,
