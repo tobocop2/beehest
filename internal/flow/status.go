@@ -971,6 +971,8 @@ type OpenRun struct {
 	Open bool
 	// Run is the id of the run.
 	Run string
+	// Project is the project of the run.
+	Project string
 	// File is the workflow file that the run pinned. It is empty when the run uses no file.
 	File string
 	// Sandbox is the mode that the run uses, as ItemInput.UsedSandbox says.
@@ -1000,7 +1002,7 @@ func (c *Client) OpenRun(item string) (OpenRun, error) {
 	in, err := last.input()
 	_, _, isPass := passOfRun(last.Status.ID)
 
-	return OpenRun{Open: true, Run: last.Status.ID, File: in.File, Sandbox: in.UsedSandbox(), Delayed: last.delayed(), Pass: isPass}, err
+	return OpenRun{Open: true, Run: last.Status.ID, Project: in.Project, File: in.File, Sandbox: in.UsedSandbox(), Delayed: last.delayed(), Pass: isPass}, err
 }
 
 // latest returns the newest run of an item, and refuses a run that another version of beehest started.

@@ -177,6 +177,8 @@ func (r *fakeRunner) count() int {
 }
 
 type fakeSteering struct {
+	// openProject is the project of the open run.
+	openProject string
 	poll      *flow.PollOutput
 	pollErr   error
 	notSched  string
@@ -345,7 +347,7 @@ func (s *fakeSteering) OpenRun(_ string) (flow.OpenRun, error) {
 		return flow.OpenRun{}, nil
 	}
 
-	return flow.OpenRun{Open: true, Run: s.openID, File: s.pinned, Sandbox: flow.ItemInput{Project: "p", Sandbox: s.openMode}.UsedSandbox(), Delayed: s.openDelayed, Pass: s.openPass}, nil
+	return flow.OpenRun{Open: true, Run: s.openID, Project: s.openProject, File: s.pinned, Sandbox: flow.ItemInput{Project: "p", Sandbox: s.openMode}.UsedSandbox(), Delayed: s.openDelayed, Pass: s.openPass}, nil
 }
 
 func (s *fakeSteering) Status() ([]flow.RunInfo, error) { return s.infos, s.err }
@@ -809,6 +811,48 @@ func TestRun_TheProjectIsNamedOrTheOnlyOneAndNeverGuessed(t *testing.T) {
 			for _, want := range test.wantErr {
 				assert.Contains(t, stderr, want)
 			}
+		})
+	}
+}
+
+func TestRun_WithNoProjectNamedItTakesTheProjectOfTheOpenRun(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	writeConfig(t, rig.dir, "projects/q.star", validProject)
+	rig.steering.openRun, rig.steering.openProject = true, "q"
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, []string{"12@q"}, rig.runner.items)
+}
+
+func TestRun_WithNoProjectNamedAndNoOpenRunOfAProjectOfTheConfigItIsRefused(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		open    bool
+		project string
+		err     error
+		want    string
+	}{
+		"no open run":                       {want: "the config holds 2 projects: name one after the item: p, q"},
+		"a run of a project that is gone":   {open: true, project: "gone", want: "name one after the item: p, q"},
+		"an open run that cannot be read": {err: errFake, want: "fake failure"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			writeConfig(t, rig.dir, "projects/q.star", validProject)
+			rig.steering.openRun, rig.steering.openProject, rig.steering.openErr = test.open, test.project, test.err
+
+			code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+			assert.Equal(t, 1, code)
+			assert.Contains(t, stderr, test.want)
+			assert.Empty(t, rig.runner.items)
 		})
 	}
 }
