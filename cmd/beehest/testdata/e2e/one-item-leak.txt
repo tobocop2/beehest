@@ -1,0 +1,59 @@
+# examples/one-item with keys that no fix removes, and a review that approves. Only the key check refuses, up to the round limit: the message of the stop says so, because no finding of a review is open.
+isolate
+env HOME=$WORK/home
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+example one-item/workflow.star
+example one-item/prompts/plan.md
+example one-item/prompts/implement.md
+example one-item/prompts/sweep.md
+example one-item/prompts/review.md
+example one-item/prompts/fix.md
+example one-item/prompts/design.md
+example one-item/project.star config/projects/local.star
+replace config/projects/local.star 'tracker = "github",' 'source = "'$WORK'/origin",'
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
+subst origin/Makefile
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -a -m gate
+fixture gh-draft.sh fake/gh
+fixture one-item-claude.sh fake/claude
+claudemodel fake/claude
+subst fake/gh fake/claude
+mkdir home/.claude
+chmod 755 fake/gh
+chmod 755 fake/claude
+
+exec beehestreal check workflow one-item/workflow.star
+! stdout .
+! stderr .
+
+exec beehestreal item add local 1 --title 'Add a greeting' --body-file body.txt
+! exec beehestreal run 1 local --workflow one-item/workflow.star
+stderr 'stays a draft\. The review loop stopped with no approval at the round limit of 3'
+stderr 'No finding of a review: the gate or a check refused the last candidate\.'
+
+grep -count=3 gate gates.log
+! grep '^pr comment' gh.log
+
+-- mode --
+leaky
+-- origin/readme.txt --
+The source repository.
+-- origin/Makefile --
+check:
+	mkdir -p reports
+	echo gate >> @WORK@/gates.log
+	printf '<testsuite tests="1"><testcase name="one"/></testsuite>' > reports/one.xml
+-- origin/.gitignore --
+reports/
+-- pull/readme --
+The fake gh keeps the pull request here.
+-- body.txt --
+Add a file with a greeting.
+-- home/.gitconfig --
+[user]
+	name = e2e
+	email = e2e@example.com

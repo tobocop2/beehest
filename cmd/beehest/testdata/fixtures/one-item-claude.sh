@@ -1,6 +1,6 @@
 #!/bin/sh
 # The fake claude of the one-item scripts. It names the step from the first words of the shipped prompt and adds it to calls.log.
-# The file mode holds the case: defect plants a fault and three keys in the change, endless makes each review ask for changes, and empty changes nothing. With the file hang, the first review never ends.
+# The file mode holds the case: defect plants a fault and three keys in the change, leaky plants the three keys and no fix removes them, endless makes each review ask for changes, and empty changes nothing. With the file hang, the first review never ends.
 step=
 answer=done
 asked=
@@ -37,8 +37,8 @@ echo '{}' > "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$project/s1.jsonl"
 case $step in
   implement)
     [ "$mode" = empty ] || echo hello > greeting.txt
-    if [ "$mode" = defect ]; then
-      echo helo > greeting.txt
+    [ "$mode" != defect ] || echo helo > greeting.txt
+    if [ "$mode" = defect ] || [ "$mode" = leaky ]; then
       # Each key is spelled from two parts, so no file of this repository holds one.
       printf '%s%s\n' AKIA IOSFODNN7EXAMPLE > key.txt
       printf '%s%s\n' '-----BEGIN RSA PRIVATE' ' KEY-----' > pem.txt
@@ -48,7 +48,7 @@ case $step in
   fix)
     echo hello > greeting.txt
     echo fixed >> fixed.txt
-    if [ -n "$key" ]; then mv key.txt pem.txt token.txt "@WORK@"; fi
+    if [ -n "$key" ] && [ "$mode" != leaky ]; then mv key.txt pem.txt token.txt "@WORK@"; fi
     printf '{"commit_subject":"fix the greeting","resolved":"[]","wontfix":"[]"}\n' > "$write" ;;
   review)
     if [ -e "@WORK@/hang" ] && [ ! -e "@WORK@/hung" ]; then : > "@WORK@/hung"; exec sleep 30; fi
