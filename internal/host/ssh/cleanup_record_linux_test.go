@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -103,8 +104,8 @@ func TestCleanup_AMarkThatCannotBeChangedIsNoRunningJobInEachShell(t *testing.T)
 
 				require.NoError(t, os.Symlink(sh, filepath.Join(tools.folder, "sh")))
 				require.NoError(t, os.WriteFile(filepath.Join(tools.runtime, "beehest-cleanup.held"), []byte("held\n"), 0o400))
-				require.NoError(t, os.Chmod(tools.runtime, tc.folder))
-				t.Cleanup(func() { assert.NoError(t, os.Chmod(tools.runtime, 0o700)) }) //nolint:gosec // a folder needs the execute bit
+				require.NoError(t, exectest.ChmodFolder(tools.runtime, tc.folder))
+				t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(tools.runtime, 0o700)) })
 
 				run, err := tools.host(t, "true").Cleanup(t.Context())
 				require.NoError(t, err)

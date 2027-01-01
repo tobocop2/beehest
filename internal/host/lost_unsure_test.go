@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host"
 )
 
@@ -20,7 +21,13 @@ func closeUntilCleanup(t *testing.T, path string) {
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	require.NoError(t, os.Chmod(path, 0o000))
-	t.Cleanup(func() { assert.NoError(t, os.Chmod(path, info.Mode().Perm())) })
+	t.Cleanup(func() {
+		if info.IsDir() {
+			assert.NoError(t, exectest.ChmodFolder(path, 0o700))
+		} else {
+			assert.NoError(t, os.Chmod(path, 0o400))
+		}
+	})
 }
 
 func TestBankAfterJob_WritesNoWarningForACommitThatCannotBeRead(t *testing.T) { //nolint:paralleltest // sets the git environment

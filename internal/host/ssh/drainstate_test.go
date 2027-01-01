@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/exectest"
 )
 
 // untrusted are the state folders and markers that say nothing sure about a drain. Each one is made under the work root.
@@ -18,7 +20,7 @@ var untrusted = map[string]func(t *testing.T, root string){
 		state := filepath.Join(root, ".beehest")
 		markDrain(t, root)
 		require.NoError(t, os.Chmod(state, 0o000))
-		t.Cleanup(func() { assert.NoError(t, os.Chmod(state, 0o700)) }) //nolint:gosec // a folder needs the execute bit
+		t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(state, 0o700)) })
 	},
 	"a marker that is a link to nothing": func(t *testing.T, root string) {
 		t.Helper()

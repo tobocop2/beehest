@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host/link"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -57,7 +58,7 @@ func TestDraining_ReadsTheMarkerOfARealFolder(t *testing.T) {
 		"a state folder that cannot be entered": {make: func(t *testing.T, state string) {
 			t.Helper()
 			require.NoError(t, os.Mkdir(state, 0o000))
-			t.Cleanup(func() { assert.NoError(t, os.Chmod(state, 0o700)) }) //nolint:gosec // a folder needs the execute bit
+			t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(state, 0o700)) })
 		}, failure: link.ErrCommand},
 	} {
 		t.Run(name, func(t *testing.T) {

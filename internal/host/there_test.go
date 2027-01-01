@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host"
 )
 
@@ -23,7 +24,7 @@ func TestThereScript_EndsWithACauseWhenTheCurrentFolderCannotBeEntered(t *testin
 
 	dir := filepath.Join(t.TempDir(), "login")
 	require.NoError(t, os.Mkdir(dir, 0o700))
-	t.Cleanup(func() { assert.NoError(t, os.Chmod(dir, 0o700)) }) //nolint:gosec // a folder needs the execute bit
+	t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(dir, 0o700)) })
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
