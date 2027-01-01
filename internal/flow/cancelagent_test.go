@@ -311,8 +311,10 @@ func TestSweepCancels_AStoreFailureStillKeepsTheItemOfALeftAgent(t *testing.T) {
 		noted  bool
 	}{
 		"the claim cannot be renewed": {
-			broken: func(_ *testing.T, h *harness, _ *Engine) { h.beats.failFor, h.beats.err = "owner-12", errors.New("the claim store is away") },
-			noted:  true,
+			broken: func(_ *testing.T, h *harness, _ *Engine) {
+				h.beats.failFor, h.beats.err = "owner-12", errors.New("the claim store is away")
+			},
+			noted: true,
 		},
 		"the cancel mark cannot be read": {
 			broken: func(t *testing.T, _ *harness, engine *Engine) {
