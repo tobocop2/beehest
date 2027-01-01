@@ -120,6 +120,98 @@ func heldGateMove(t *testing.T, h *harness, canceled bool) {
 	assert.Equal(t, held.steps, after.steps[:len(held.steps)], "the job keeps the record of what it did before the move")
 }
 
+func TestGateCommand_ACommandInTheMiddleOfAMoveLeavesTheGateOnTheBuildOfTheRun(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		held    bool
+		command func(*Client) error
+		refused string
+	}{
+		"release":  {held: true, command: func(c *Client) error { return c.ReleaseGate(testItem) }},
+		"hold":     {command: func(c *Client) error { return c.HoldGate(testItem) }, refused: "waits for its host and does not run"},
+		"priority": {command: func(c *Client) error { return c.SetGatePriority(testItem, "P0") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			onBothStores(t, func(t *testing.T, h *harness) {
+				t.Helper()
+
+				gate := newMachineGate(t)
+				h.hosts, h.facts = &upHosts{started: true}, lostFacts(time.Hour)
+				engine := nextEngine(t, h, gate)
+				first := runInBackground2(engine, writeFlow(t, bodyFlow(stopGateBody)))
+				gate.awaitPoll(t, first, 0)
+
+				if test.held {
+					holdUntilStopped(t, h, gate)
+				}
+
+				require.NoError(t, engine.Shutdown(t.Context()))
+				require.Error(t, receive(t, first).err)
+				expireLease(h)
+
+				moved, other := h.client(t, otherBuild), h.client(t, otherBuild)
+				commanded := make(chan error, 1)
+
+				// The command starts after the cancel of the move and before its first rewind. The move goes on when the command ended or waits for the lock of the move.
+				spyOn(t, moved).onCanceled = func() {
+					ids := make(chan string, 1)
+
+					go func() {
+						ids <- goroutineID()
+						commanded <- test.command(other)
+					}()
+
+					waits := blockedIn(receive(t, ids), "flock.(*Flock).Lock")
+					waitOn(t, condition(func() bool { return len(commanded) > 0 || waits() }))
+				}
+
+				require.NoError(t, moved.ResumeOnThisBuild(testItem))
+
+				err := receive(t, commanded)
+				if test.refused == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, test.refused)
+				}
+
+				rows, err := moved.store().Exact(dbos.WithFilterName(exclusiveName))
+				require.NoError(t, err)
+				require.Len(t, rows, 1)
+				require.Equal(t, moved.version, rows[0].ApplicationVersion, "the gate moved with its run")
+
+				h.opts.Version = otherBuild
+				finishJobsUntilDone(t, nextEngine(t, h, gate), gate)
+			})
+		})
+	}
+}
+
+// holdUntilStopped holds the gate of the item and waits for the stop of its job.
+func holdUntilStopped(t *testing.T, h *harness, gate *machineGate) {
+	t.Helper()
+	require.NoError(t, h.client(t, testVersion).HoldGate(testItem))
+	h.tick(t)
+	waitOn(t, condition(gate.stopped))
+}
+
+// finishJobsUntilDone ends each job of the gate until the run of the item is done.
+func finishJobsUntilDone(t *testing.T, engine *Engine, gate *machineGate) {
+	t.Helper()
+
+	waitOn(t, condition(func() bool {
+		for n := range gate.jobs() {
+			gate.finish(n)
+		}
+
+		last, found, err := latestRun(engine.store(), testItem)
+
+		return err == nil && found && stateOf(last.Status.Status) == runDone
+	}))
+}
+
 // openJobInHook is the hook of a hold rig that opens the canceled job itself, on the build that version names, before the gate does. It sends the error of the open.
 func openJobInHook(version func(*Engine) string, opened chan<- error) func(*Engine, dbos.Context) {
 	return func(engine *Engine, ctx dbos.Context) {

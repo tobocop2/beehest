@@ -286,14 +286,15 @@ func (e *Engine) earlierSteps(a *attempt, taken claimTake) ([]dbos.StepInfo, err
 // trustClaim starts the trust in the claim of a run. A run that began its release in an earlier process did all its work then, and the release can have freed the claim before the stop of that process,
 // so no renewal of the claim can work. It replays its recorded steps and renews nothing: the tick skips its claim, and the trust lasts for the replay.
 // A run whose gates an earlier process canceled for a lost claim stays lost: a replay would read the cancel as the result of the gate.
+// A run with a refused cancel stays lost too: the try is a step of the run, and the workflow file makes no such step in a replay.
 func (e *Engine) trustClaim(ctx context.Context, a *attempt, taken claimTake) error {
 	steps, err := e.earlierSteps(a, taken)
 	if err != nil {
 		return err
 	}
 
-	if gateCut(steps, -1) >= 0 {
-		return e.lostError(a.id, a.in.Item, a.in.Project, "the engine that lost it canceled the gates of the run and stopped before the run ended")
+	if reason := cutReason(steps); reason != "" {
+		return e.lostError(a.id, a.in.Item, a.in.Project, reason)
 	}
 
 	if releaseIndex(steps) < 0 {

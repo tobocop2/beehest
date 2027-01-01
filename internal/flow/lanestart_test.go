@@ -21,9 +21,9 @@ func spawnLanesFlow(spawnArgs string) string {
     command(name = "work", run = ["work"])
 
 def main(item):
-    r = gather(spawn(entry = "lane", ` + spawnArgs + `)).results[0]
-    if not r.ok:
-        fail(r.error)
+    for r in gather(spawn(entry = "lane", ` + spawnArgs + `)).results:
+        if not r.ok:
+            fail(r.error)
 `
 }
 
@@ -435,6 +435,58 @@ func TestLaneStart_ARetryAfterTheKeyWasSetTakesAStart(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"work", "work"}, h.commands.ranBy("21"), "the lane failed and ran again")
 	assert.Len(t, startRowsOf(t, engine), 1, "the key was set before the retry")
+}
+
+func TestLaneStart_AResumeQueuesAGivenUpStartAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, resume := range map[string]func(t *testing.T, client *Client, lane string){
+		"of the lane": func(t *testing.T, client *Client, lane string) {
+			t.Helper()
+			require.NoError(t, client.Resume(lane))
+		},
+		"of the round": func(t *testing.T, client *Client, _ string) {
+			t.Helper()
+			require.NoError(t, client.Resume(laneRound))
+		},
+		"of the lane after a cancel": func(t *testing.T, client *Client, lane string) {
+			t.Helper()
+			require.NoError(t, client.Cancel(lane))
+			require.NoError(t, client.Resume(lane))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			onStoreCases(t, func(t *testing.T) *harness { t.Helper(); return gapHarness(t, time.Hour) }, func(t *testing.T, c *storeCase) {
+				t.Helper()
+
+				engine := c.start(t)
+				file := writeFlow(t, spawnLanesFlow(`items = ["21", "22"]`))
+				ended := make(chan error, 1)
+
+				go func() {
+					_, err := engine.RunFile(laneRound, testProject, file, modeOff())
+					ended <- err
+				}()
+
+				waitOn(t, condition(func() bool { return startsAre(t, engine, oneStartedOneWaits()) }))
+
+				c.beside(t)
+				client := c.client(t, testVersion)
+				lane := infoOf(t, client, waitingLane(t, engine))
+
+				c.exec(t, "UPDATE %sworkflow_status SET status = 'MAX_RECOVERY_ATTEMPTS_EXCEEDED' WHERE workflow_uuid = '"+lane.ID+laneStartSuffix+"'")
+				require.ErrorContains(t, receive(t, ended), givenUpCause)
+
+				resume(t, client, lane.Item)
+
+				waitOn(t, condition(func() bool { return startsAre(t, engine, oneStartedOneWaits()) }))
+				assert.Equal(t, lane.ID, waitingLane(t, engine), "the start of the resumed lane waits for the limit again")
+				assert.Empty(t, c.commands.ranBy(lane.Item))
+			})
+		})
+	}
 }
 
 func TestLaneStart_AGivenUpStartSaysThatTheEngineGaveItUp(t *testing.T) {

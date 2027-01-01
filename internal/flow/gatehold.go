@@ -36,36 +36,43 @@ func (c *Client) SetGatePriority(item, level string) error {
 		return fmt.Errorf("%w: %q is not a level. Give P0, P1, P2 or P3", errGateState, level)
 	}
 
-	gate, err := c.openGateOf(item)
-	if err != nil {
-		return err
-	}
+	return c.onOpenGate(item, func(gate openGate) error {
+		moved, err := c.setPriorities(placeOf(severity, false), gate.row.ID, gate.jobID())
+		if err != nil {
+			return fmt.Errorf("set the place of the gate of item %s: %w", item, err)
+		}
 
-	moved, err := c.setPriorities(placeOf(severity, false), gate.row.ID, gate.jobID())
-	if err != nil {
-		return fmt.Errorf("set the place of the gate of item %s: %w", item, err)
-	}
+		if !moved {
+			return fmt.Errorf("%w: the gate of item %s runs, and a gate that runs keeps its place. beehest gate hold %s stops it", errGateState, item, item)
+		}
 
-	if !moved {
-		return fmt.Errorf("%w: the gate of item %s runs, and a gate that runs keeps its place. beehest gate hold %s stops it", errGateState, item, item)
-	}
+		return nil
+	})
+}
 
-	return nil
+// onOpenGate reads the open gate of an item and runs act on it, both under probe.lock. A move of the run holds that lock from its cancel to its rewind,
+// so act never changes a gate that a move has canceled and not opened again yet.
+func (c *Client) onOpenGate(item string, act func(openGate) error) error {
+	return c.underProbe(func() error {
+		gate, err := c.openGateOf(item)
+		if err != nil {
+			return err
+		}
+
+		return act(gate)
+	})
 }
 
 // HoldGate parks the running gate of an item and stops its build job at the next tick of the engine. The gate leaves the queue of its project, so another gate of the project starts,
 // and the job frees its slot on the host. beehest gate release puts the gate back on the queue of its project with the place that it had.
 func (c *Client) HoldGate(item string) error {
-	gate, err := c.openGateOf(item)
-	if err != nil {
-		return err
-	}
+	return c.onOpenGate(item, func(gate openGate) error {
+		if err := gate.refuseHold(item); err != nil {
+			return err
+		}
 
-	if err = gate.refuseHold(item); err != nil {
-		return err
-	}
-
-	return c.parkAndStop(gate, item)
+		return c.parkAndStop(gate, item)
+	})
 }
 
 // parkAndStop parks the gate and then cancels its build job, so the run of the gate has lost its row before it can see the cancel.
@@ -106,18 +113,15 @@ func failed(step string, err error) error {
 
 // ReleaseGate puts the held gate of an item back on the queue of its project with its place; the gate reopens its own build job when it starts again.
 func (c *Client) ReleaseGate(item string) error {
-	gate, err := c.openGateOf(item)
-	if err != nil {
-		return err
-	}
+	return c.onOpenGate(item, func(gate openGate) error {
+		if !gate.held() {
+			return fmt.Errorf("%w: the gate of item %s is not held", errGateState, item)
+		}
 
-	if !gate.held() {
-		return fmt.Errorf("%w: the gate of item %s is not held", errGateState, item)
-	}
+		_, err := dbos.ResumeWorkflow[ExclusiveOutput](c.flow, gate.row.ID, dbos.WithResumeQueue(exclusiveQueueName))
 
-	_, err = dbos.ResumeWorkflow[ExclusiveOutput](c.flow, gate.row.ID, dbos.WithResumeQueue(exclusiveQueueName))
-
-	return failed("release the gate of item "+item, err)
+		return failed("release the gate of item "+item, err)
+	})
 }
 
 // held reports whether a person parked the gate: its run waits on the queue of the held gates, which no engine serves, and holds no place on the queue of its project.

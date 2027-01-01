@@ -108,6 +108,7 @@ func TestHost_ALostJobHasNoProofWhenTheQueueGivesNoFinalState(t *testing.T) {
 			assert.Empty(t, proof.Kind)
 			assert.Contains(t, proof.Note, tc.note)
 			assert.Contains(t, proof.Note, "may still run")
+			assert.Equal(t, name == "the job is not in the queue", proof.NoRecord)
 		})
 	}
 }
