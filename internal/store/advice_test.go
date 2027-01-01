@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/store"
 )
 
@@ -170,5 +171,59 @@ func TestOpenSQLite_AUserWhoFollowsTheMessageFindsNoOldRow(t *testing.T) {
 				followRefusal(t, tc, held)
 			})
 		}
+	}
+}
+
+func TestAdviseWorkflowFile_AddsTheAdviceOnlyForAFolderAndADamagedFileOfSQLite(t *testing.T) {
+	t.Parallel()
+
+	cause := errors.New("the cause")
+	advice := "move dbos.db and inbox.db away with their -wal and -shm files"
+	garbage := func(t *testing.T, path string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(path, []byte("this is not a SQLite database, and it is long enough to have a header of its own"), 0o600))
+	}
+	postgres, err := config.ParseDatabase("postgres://user@db.example/beehest")
+	require.NoError(t, err)
+
+	for name, test := range map[string]struct {
+		database config.Database
+		made     func(*testing.T, string)
+		says     string
+	}{
+		"no_file": {made: func(*testing.T, string) {}},
+		"a_good_file": {made: func(t *testing.T, path string) {
+			t.Helper()
+
+			db, err := sql.Open("sqlite", path)
+			require.NoError(t, err)
+			_, err = db.ExecContext(t.Context(), `CREATE TABLE t (x INTEGER)`)
+			require.NoError(t, err)
+			require.NoError(t, db.Close())
+		}},
+		"a_folder": {made: func(t *testing.T, path string) {
+			t.Helper()
+			require.NoError(t, os.Mkdir(path, 0o700))
+		}, says: "dbos.db is a folder. Move dbos.db and inbox.db away"},
+		"not_a_database":              {made: garbage, says: "If the file is damaged, " + advice},
+		"a_file_left_beside_postgres": {database: postgres, made: garbage},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			test.made(t, filepath.Join(dir, store.WorkflowFile))
+
+			got := store.AdviseWorkflowFile(t.Context(), test.database, dir, cause)
+
+			if test.says == "" {
+				assert.Equal(t, cause, got)
+
+				return
+			}
+
+			require.ErrorIs(t, got, cause)
+			assert.Contains(t, got.Error(), test.says)
+		})
 	}
 }

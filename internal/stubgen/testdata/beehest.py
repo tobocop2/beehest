@@ -679,7 +679,7 @@ def next_pass(held: str = None, seen: int = None, acked: int = None, posted: lis
 
 
 def now() -> dict:
-    """Return the wall clock as RFC 3339 text in UTC, with whole seconds."""
+    """Return the time as RFC 3339 text in UTC, with whole seconds. A dry run has a clock of its own, which starts on 2030-01-02."""
     pass
 
 
@@ -1024,15 +1024,15 @@ class PreflightResult:
     reason = None
 
 
-def preflight(head: str = None, base: str = None, stacked_on: str = None, id: str = None, name: str = None) -> PreflightResult:
+def preflight(head: str = None, base: str = None, id: str = None, name: str = None, stacked_on: str = None) -> PreflightResult:
     """Read the pull request of the item and return ok, stop, code and reason. A stop is a result and no error. A stop that it finds also ends the item with that code.
 
     Args:
         head: the full 40-character commit id that the caller expects. A pull request with another head stops with head moved. An empty value checks nothing, and a value of another length is refused.
         base: the base branch that the caller gated against. A pull request that targets another branch stops with base changed. An empty value checks nothing.
-        stacked_on: the branch of the open parent of a stacked pull request. A pull request that targets it passes the check of base too, because the forge moves the pull request to base when the parent merges. The call reads it only with base.
         id: the id of the item whose pull request the call reads. It is the item of the run when left out.
         name: the suffix of the name of the step in the record.
+        stacked_on: the branch of the open parent of a stacked pull request. A pull request that targets it passes the check of base too, because the forge moves the pull request to base when the parent merges. The call reads it only with base.
     """
     pass
 
