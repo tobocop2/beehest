@@ -22,7 +22,7 @@ import (
 
 const (
 	clone = defaultRoot + "/beehest-gate-demo-a1b2c3"
-	sweep = `( for bh_d in ` + defaultRoot + `/beehest-gate-*/; do export bh_d="${bh_d%/}"; [ -d "$bh_d" ] && [ ! -L "$bh_d" ] && [ -f "$bh_d/.beehest-job" ] || continue; ` +
+	sweep = `( for bh_d in ` + defaultRoot + `/beehest-gate-*/; do bh_d=${bh_d%/}; [ -d "$bh_d" ] && [ ! -L "$bh_d" ] && [ -f "$bh_d/.beehest-job" ] || continue; ` +
 		`( cd "$bh_d" && { flock -n 8 && rm -rf -- "$bh_d/tree" && rm -rf -- "$bh_d"; } 8<. ); done; : )`
 	hostCommand = sweep + ` && trap 'echo beehest-gate-done; rm -rf ` + clone + `/tree && rm -rf ` + clone + `' EXIT && trap 'exit 143' HUP INT TERM && rm -rf ` + clone + `/tree && rm -rf ` + clone + ` && mkdir ` + clone +
 		` && exec 8<` + clone + ` && flock -n 8 && : > ` + clone + `/.beehest-job && cd ` + clone +
