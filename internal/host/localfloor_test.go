@@ -191,7 +191,20 @@ func TestDfFree_ReadsTheFreeBytesOfDfForTheFolder(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, uint64(60*1024), free)
-	assert.Equal(t, [][]string{{"-P", "-k", "/srv/trees"}}, df.Calls)
+	assert.Equal(t, [][]string{{"-P", "-k", "/srv/trees"}, {"-P", "-i", "/srv/trees"}}, df.Calls)
+}
+
+func TestLocalFloor_RefusesAFolderWithNoFreeInode(t *testing.T) {
+	t.Parallel()
+
+	df := proctest.Always(model.CommandResult{Stdout: "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk1 104857600 40 104857560 1% /\n"})
+	df.Plan("Filesystem Inodes IUsed IFree IUse% Mounted on\n/dev/disk1 100 100 0 100% /\n", "-P", "-i")
+
+	err := host.LocalFloor{Free: host.DfFree(df), FloorGB: 1}.Check(t.Context(), t.TempDir())
+
+	require.ErrorIs(t, err, host.ErrDiskLow)
+	require.NotErrorIs(t, err, host.ErrDiskRead)
+	require.ErrorContains(t, err, "no free inode")
 }
 
 func TestDfFree_RefusesADfThatFailsOrPrintsText(t *testing.T) {

@@ -61,7 +61,7 @@ func localTools(t *testing.T) Tools {
 		return ""
 	}
 
-	return Tools{Git: find("git"), Env: find("env"), Find: find("find"), Sort: find("sort"), Readlink: find("readlink"), Cat: find("cat"), Digest: find("sha256sum", "shasum"), Tail: find("tail")}
+	return Tools{Git: find("git"), Env: find("env"), Find: find("find"), Sort: find("sort"), Readlink: find("readlink"), Cat: find("cat"), Digest: find("sha256sum", "shasum"), Tail: find("tail"), Od: find("od"), Awk: find("awk")}
 }
 
 // localProgramGateOn is localProgramGate for a job that runs with the PATH jobPath and the given tools.
