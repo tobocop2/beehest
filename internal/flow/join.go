@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
+	"github.com/tobocop2/beehest/internal/inbox"
 )
 
 const (
@@ -303,18 +306,33 @@ func (c *Client) planAndHandle(ctx context.Context, in ItemInput) (dbos.Workflow
 }
 
 // planHandle reads the newest run of the item, decides what the call does with it, and returns the run to wait for.
+// It reads the messages before the run, so each message that it finds for a run that does not exist yet was sent to an earlier run with the same id.
 func (c *Client) planHandle(ctx context.Context, in ItemInput) (dbos.WorkflowHandle[ItemResult], error) {
+	held, err := c.inbox.Runs(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	last, found, err := latestRun(c.store(), in.Item)
 	if err != nil {
 		return nil, err
 	}
 
 	plan, err := c.startPlan(last, found, in, false)
+	if err == nil && plan.Attempt > last.Attempt {
+		err = c.inbox.ForgetHeld(ctx, messagesHeldFor(held, runID(in.Item, plan.Attempt)))
+	}
+
 	if err != nil {
 		return nil, err
 	}
 
 	return c.moveAndHandle(ctx, plan, in, last, found)
+}
+
+// messagesHeldFor returns the entry of the run with this id, if it has one.
+func messagesHeldFor(held []inbox.Held, id string) []inbox.Held {
+	return slices.DeleteFunc(slices.Clone(held), func(one inbox.Held) bool { return one.Run != id })
 }
 
 // moveAndHandle does what the plan says: it moves the run of another build to this build, then joins the run or queues the next attempt.

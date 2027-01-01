@@ -448,7 +448,7 @@ func stepSignatures() map[string][]Param {
 		sleepName:        {{Name: "duration", Kind: KindText, Required: true, Rule: deadlineRule("duration"), Why: "The duration is how long the run sleeps, such as \"90s\" or \"10m\"."}, label},
 		earlierCallsName: {req("call", KindText), label},
 		earlierReadsName: earlierReadsParams(),
-		hostTeardownName: {opt("host", KindText), label},
+		hostTeardownName: {opt("host", KindText), ruled(nameKeyword, KindText, teardownNameRule)},
 		hostUpName:       {opt("host", KindText), label},
 		leaseReleaseName: {leaseParam(), label},
 		leaseTakeName:    {leaseParam(), ruled(timeoutKeyword, KindText, deadlineRule(timeoutKeyword)), label},

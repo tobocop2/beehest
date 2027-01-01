@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/require"
@@ -60,7 +61,7 @@ func (r *faultRig) open(t *testing.T, fault *forkFault) error {
 	}
 
 	r.client.flow = fault.over(r.store)
-	opened, err := r.opener.open(t.Context(), childOne)
+	opened, err := r.opener.open(t.Context(), childOne, time.Time{})
 	r.client.flow = r.store
 
 	require.False(t, opened)
@@ -90,7 +91,7 @@ func TestOpenChild_AStoreThatFailsLeavesTheChildAsItEnded(t *testing.T) {
 		require.ErrorContains(t, rig.open(t, &forkFault{set: errors.New("no stamp")}), "stamp the run "+childOne+": no stamp")
 
 		rig.client.flow = (&forkFault{failList: 1}).over(rig.store)
-		err := rig.opener.openEnded(t.Context(), []look{{ref: spawnedRun{Item: "21", Run: childOne}}})
+		err := rig.opener.openEnded(t.Context(), []look{{ref: spawnedRun{Item: "21", Run: childOne}}}, time.Time{})
 		rig.client.flow = rig.store
 		require.ErrorContains(t, err, "open the run of item 21 again: read workflow "+childOne)
 
@@ -192,6 +193,32 @@ func TestClaimWait_OnlyAStampOfThisResumeCounts(t *testing.T) {
 
 		require.Empty(t, rig.claimWait(t, dbos.WorkflowStatusError, &forkFault{}), "a run that ended")
 		require.Empty(t, rig.claimWait(t, dbos.WorkflowStatusPending, &forkFault{list: showsOpen(childOne, 1)}), "a child that runs again")
+	})
+}
+
+// TestClaimWait_AResumedForkNamesTheItemOfAChildOfItsSourceRun has the stamp of the resume of a fork on a child that the source run started.
+func TestClaimWait_AResumedForkNamesTheItemOfAChildOfItsSourceRun(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newFaultRig(t, base)
+		fork := runID(testItem, 2)
+
+		// No engine runs this version, so the fork stays in its queue.
+		_, err := dbos.ForkWorkflow[ItemResult](rig.store, dbos.ForkWorkflowInput{OriginalWorkflowID: testRun, ForkedWorkflowID: fork, ApplicationVersion: "no-build", QueueName: rootsQueueName})
+		require.NoError(t, err)
+
+		child, err := rig.client.row(childOne)
+		require.NoError(t, err)
+		require.Equal(t, testRun, child.ParentWorkflowID)
+
+		rig.set(t, fork, resumeAttribute, resumeNote{Run: fork, Number: 1})
+		rig.set(t, childOne, openedAttribute, openedStamp{Run: fork, Number: 1, Ended: child.CompletedAt.UnixMilli()})
+
+		view, err := rig.client.Steps(fork)
+		require.NoError(t, err)
+		require.Equal(t, "21", view.ClaimWait)
 	})
 }
 

@@ -286,14 +286,15 @@ func (e *Engine) earlierSteps(a *attempt, taken claimTake) ([]dbos.StepInfo, err
 // trustClaim starts the trust in the claim of a run. A run that began its release in an earlier process did all its work then, and the release can have freed the claim before the stop of that process,
 // so no renewal of the claim can work. It replays its recorded steps and renews nothing: the tick skips its claim, and the trust lasts for the replay.
 // A run whose gates an earlier process canceled for a lost claim stays lost: a replay would read the cancel as the result of the gate.
+// A run with a refused cancel stays lost too: the try is a step of the run, and the workflow file makes no such step in a replay.
 func (e *Engine) trustClaim(ctx context.Context, a *attempt, taken claimTake) error {
 	steps, err := e.earlierSteps(a, taken)
 	if err != nil {
 		return err
 	}
 
-	if gateCut(steps, -1) >= 0 {
-		return e.lostError(a.id, a.in.Item, a.in.Project, "the engine that lost it canceled the gates of the run and stopped before the run ended")
+	if reason := cutReason(steps); reason != "" {
+		return e.lostError(a.id, a.in.Item, a.in.Project, reason)
 	}
 
 	if releaseIndex(steps) < 0 {
@@ -524,11 +525,15 @@ func (e *Engine) claim(ctx dbos.Context, in ItemInput) (string, time.Time, error
 	return owner, took, err
 }
 
-// take claims the item for the run id, and returns the token and the time of the take. It waits for the release of an earlier attempt of the item first, as a replace starts the next attempt before the engine released the one it canceled.
+// take claims the item for the run id, and returns the token and the time of the take. It waits for the agent and the release of an earlier attempt of the item first, as a replace starts the next attempt before the engine released the one it canceled.
 // A run whose resume holds the claim makes no take, or its own resume would refuse it: take returns the token of the resume and no time.
 func (e *Engine) take(ctx context.Context, in ItemInput, id string) (string, time.Time, error) {
 	if saved, err := savedOwner(e.dir, id); err != nil || saved != "" {
 		return saved, time.Time{}, err
+	}
+
+	if err := e.awaitOldAgent(ctx, in.Project, in.Item, id); err != nil {
+		return "", time.Time{}, err
 	}
 
 	if err := e.awaitRelease(ctx, in.Item, id); err != nil {
@@ -537,6 +542,9 @@ func (e *Engine) take(ctx context.Context, in ItemInput, id string) (string, tim
 
 	took := e.deps.Clock.now()
 	owner, err := e.deps.Lifecycle.Claim(ctx, in.Project, in.Item, in.claimKey(id))
+	if claimHeld(err) {
+		err = withAgent(err, e.procs.leftAgent(ctx, in.Project, in.Item), e.slots.ofRun(in.Project, in.Item, ""))
+	}
 
 	return owner, took, err
 }
