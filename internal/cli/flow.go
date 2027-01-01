@@ -386,6 +386,7 @@ const runLong = "Take one item through its workflow.\nName the project when the 
 	"If that engine stops, the run stays open, and after 10 seconds the command starts its own engine and continues the run.\n\n" +
 	"The run starts whatever the usage caps say, and a run with no agent step never reads them. The first agent step that names no runner picks one under the caps. " +
 	"If none is under the caps, the step waits for the earliest reset time that is known, then picks again. If no reset time is known, the step fails and says why. " +
+	"A run that waits on a usage cap does not read the pool again before the reset, so a new runner or a raised cap needs beehest cancel --run <run id> and a new run. " +
 	"With --" + overCapFlag + ", the step takes the runner with the lowest use instead of waiting, and the run records that the runner was over its cap."
 
 func (f flowCommands) runCommand() *cobra.Command {
