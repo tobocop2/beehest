@@ -179,7 +179,8 @@ The checks run in this order:
 5. The log file `flow.log` opens for an append. When it is not there, its folder lets a run make it.
 6. The database:
    - On Postgres, the server answers within 10 seconds. The check makes no schema and no table.
-   - On SQLite, no folder and no symbolic link stands at the name of `ledger.db`, `inbox.db` or `local.db`. The `-wal` and `-shm` names beside them are files or are not there, and so are the names beside `dbos.db`. `dbos.db` opens for a write. The check does not read what a file holds.
+   - On SQLite, no folder and no symbolic link stands at the name of `ledger.db`, `inbox.db` or `local.db`. The `-wal` and `-shm` names beside them are files or are not there, and so are the names beside `dbos.db`. `dbos.db` opens for a write.
+   - The check does not read what the database holds, and does not check the rights of the database role.
 7. `git`, `bd` and `gh` are on the path and start. The check runs each one with `--version`, for at most 10 seconds. That call needs no network and no login. The check sets `DO_NOT_TRACK=1`, so `gh` and `bd` write no file in that call. On macOS, the `git` of Apple can write its own cache in the temporary folder of the user. A program that does not start is a `FAIL` with its full path and the first line of its error.
 8. The versions of `bd` and `gh` are new enough. Each check runs only when its program starts. A version error with no text is still a failure. The check of `bd` can write the config file of `bd`.
 9. On Linux with `agents.reap_leftovers` true, a systemd user scope starts. If none starts, one `WARN` line names the missing session, its effect on the steps and the cause. The exit code does not change. If one starts, the check prints nothing.

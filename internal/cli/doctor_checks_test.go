@@ -139,8 +139,11 @@ func TestDoctor_ReportsTheCheckOfTheTokensAndTheForgeAndRunsItOnlyOnAConfigThatL
 	require.Contains(t, out, "FAIL tokens and forge abilities\n     fix: project p: the writer token can change CI\n")
 	require.Equal(t, 1, calls)
 
+	source := t.TempDir()
+	writeConfig(t, m.config, "projects/p.star", localSourceProject(source))
+
 	env := m.env()
-	env["TMPDIR"] = filepath.Join(m.source, "tmp")
+	env["TMPDIR"] = filepath.Join(source, "tmp")
 
 	code, out = runDoctor(t, m, refused, env)
 
