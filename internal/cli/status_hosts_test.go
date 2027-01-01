@@ -226,6 +226,8 @@ func TestStatus_AHostUnderItsFloorSaysSoAndNamesTheCleanup(t *testing.T) {
 		low        host.DiskLow
 		text, json string
 	}{
+		"no inode":     {host.DiskLow{FloorGB: 50, NoInodes: true}, "the work folder has no free inode. Delete files there. The project sets no cleanup_command", `"no_inodes":true`},
+		"temp inodes":  {host.DiskLow{FloorGB: 50, TempFolder: "/tmp", TempFreeBytes: new(uint64(3 << 30)), TempNoInodes: true}, "under the floor of 50G. The temporary folder is on /tmp, which has no free inode. Delete files there. The project sets no cleanup_command", `"temp_no_inodes":true`},
 		"full temp":    {host.DiskLow{FloorGB: 50, TempFolder: "/tmp", TempFreeBytes: new(uint64(3 << 30))}, "under the floor of 50G. The temporary folder is on /tmp with 3G free. Free space there, or lower `host.disk_floor_gb`. The project sets no cleanup_command", `"temp_folder":"/tmp","temp_free_bytes":3221225472`},
 		"no command":   {host.DiskLow{FloorGB: 50}, "under the floor of 50G. The project sets no cleanup_command", `"disk_low":{"floor_gb":50,"cleanup_command":false}`},
 		"runs":         {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupRunning, Started: &at}, "under the floor of 50G. The cleanup runs since 09:12 UTC", `"cleanup":"running","started":"2026-12-08T09:12:00Z"`},

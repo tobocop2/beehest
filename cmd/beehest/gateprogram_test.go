@@ -137,7 +137,7 @@ func TestProjectGate_TheEngineResolvesTheToolsOfTheGateProgramJobFromThePathAtIt
 	require.NoError(t, got.toolsErr)
 	assert.Equal(t, tools, got.tools)
 
-	for _, found := range []string{tools.Git, tools.Env, tools.Find, tools.Sort, tools.Readlink, tools.Cat, tools.Digest} {
+	for _, found := range []string{tools.Git, tools.Env, tools.Find, tools.Sort, tools.Readlink, tools.Cat, tools.Digest, tools.Od, tools.Awk} {
 		assert.True(t, filepath.IsAbs(found), found)
 	}
 }
@@ -146,7 +146,7 @@ func TestResolveGateTools_EachToolIsTheProgramOfItsOwnName(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	names := []string{"git", "env", "find", "sort", "readlink", "cat", "sha256sum", "tail"}
+	names := []string{"git", "env", "find", "sort", "readlink", "cat", "sha256sum", "tail", "od", "awk"}
 
 	for _, name := range names {
 		require.NoError(t, exectest.Write(filepath.Join(dir, name), "#!/bin/sh\nexit 0\n"))
@@ -155,7 +155,7 @@ func TestResolveGateTools_EachToolIsTheProgramOfItsOwnName(t *testing.T) {
 	tools, err := resolveGateTools(dir)
 	require.NoError(t, err)
 
-	got := []string{tools.Git, tools.Env, tools.Find, tools.Sort, tools.Readlink, tools.Cat, tools.Digest, tools.Tail}
+	got := []string{tools.Git, tools.Env, tools.Find, tools.Sort, tools.Readlink, tools.Cat, tools.Digest, tools.Tail, tools.Od, tools.Awk}
 
 	for i, name := range names {
 		assert.Equal(t, filepath.Join(dir, name), got[i], name)
@@ -168,7 +168,7 @@ func TestResolveGateTools_TakesShasumWhenThereIsNoSha256sumAndRefusesWhenThereIs
 	tools, err := resolveGateTools("")
 	require.NoError(t, err)
 
-	links := map[string]string{"git": tools.Git, "env": tools.Env, "find": tools.Find, "sort": tools.Sort, "readlink": tools.Readlink, "cat": tools.Cat, "tail": tools.Tail}
+	links := map[string]string{"git": tools.Git, "env": tools.Env, "find": tools.Find, "sort": tools.Sort, "readlink": tools.Readlink, "cat": tools.Cat, "tail": tools.Tail, "od": tools.Od, "awk": tools.Awk}
 	folder := func() string {
 		dir := t.TempDir()
 

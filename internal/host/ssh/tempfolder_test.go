@@ -22,14 +22,14 @@ func TestStatus_ReadsTheTemporaryFolderOfAnotherFileSystem(t *testing.T) {
 	t.Parallel()
 
 	m := sshtest.New(hosttest.Working)
-	m.Say = map[string]string{"sh -c df -P -k": smallTemp}
+	m.Say = map[string]string{"sh -c beehest_df": smallTemp}
 	h, _, _ := newHost(t, m, config())
 
 	got, err := h.Status(t.Context())
 
 	require.NoError(t, err)
 	assert.Equal(t, smallTempReading, got.Disk)
-	assert.Contains(t, fmt.Sprint(m.Calls), `df -P -k "$1" `+host.UnitTempExpr)
+	assert.Contains(t, fmt.Sprint(m.Calls), host.DiskCall+`"$1" `+host.UnitTempExpr)
 }
 
 func TestReadLoad_ReadsTheTemporaryFolderOfAnotherFileSystem(t *testing.T) {
@@ -43,5 +43,5 @@ func TestReadLoad_ReadsTheTemporaryFolderOfAnotherFileSystem(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, smallTempReading, got.Disk)
-	assert.Contains(t, fmt.Sprint(m.Calls), `df -P -k . `+host.UnitTempExpr)
+	assert.Contains(t, fmt.Sprint(m.Calls), host.DiskCall+". "+host.UnitTempExpr)
 }
