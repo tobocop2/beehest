@@ -75,15 +75,15 @@ func releaseIndex(steps []dbos.StepInfo) int {
 	return slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return step.StepName == treeStepName })
 }
 
-// refusedSteps is the number of step ids in a row with no record that a refused step leaves: its own record and its failure record.
-const refusedSteps = 2
+// idsOfRefusedStep is the number of step ids in a row with no record that a refused step leaves: its own record and its failure record.
+const idsOfRefusedStep = 2
 
-// firstGap returns the first id of the first refusedSteps or more step ids in a row with no record, else the length of the history.
+// firstGap returns the first id of the first idsOfRefusedStep or more step ids in a row with no record, else the length of the history.
 func firstGap(steps []dbos.StepInfo) int {
 	next := 0
 
 	for _, step := range steps {
-		if step.StepID-next >= refusedSteps {
+		if step.StepID-next >= idsOfRefusedStep {
 			return next
 		}
 
