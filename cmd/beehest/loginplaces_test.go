@@ -116,6 +116,30 @@ func TestLoginPlaces_ALinkAboveTheLoginFolderAddsItsRealPlace(t *testing.T) {
 		loginPlacesOf("main", opencode.New(), "~/.local/share").linked(home))
 }
 
+func TestLoginPlaces_ASandboxReadPathIsRefusedForTheFolderOfTheLoginFilesAndNotForItsNeighbours(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+
+	for _, tc := range []struct {
+		adapter      agent.Adapter
+		config, read string
+		refused      bool
+	}{
+		{codex.New(), "~/logins/two", "logins", true},
+		{codex.New(), "~/logins/two", "logins/two/sub", true},
+		{codex.New(), "~/logins/two", "logins/three", false},
+		{opencode.New(), "~/.local/share", ".local/share/opencode", true},
+		{opencode.New(), "~/.local/share", ".local/share", true},
+		{opencode.New(), "~/.local/share", ".local/share/uv", false},
+		{codex.New(), "~", "sdk", false},
+	} {
+		note := loginPlacesOf("other", tc.adapter, tc.config).readNote([]string{filepath.Join(home, tc.read)}, home, nil)
+
+		assert.Equal(t, tc.refused, note != "", "config_dir %s and sandbox_read %s: %s", tc.config, tc.read, note)
+	}
+}
+
 func TestLoginPlaces_ALoginFolderOutsideTheHomeFolderAddsTheTargetsOfItsLinks(t *testing.T) {
 	t.Parallel()
 

@@ -229,6 +229,8 @@ func envPatterns(dir string) []string {
 // readNote says why a sandbox_read path cannot start the step, or returns "". A path that is the home folder, holds it, or overlaps a credential path
 // would put the credentials back in the read base; a .env file is refused for the same reason. The note names the link of a login that made the path a credential path.
 func (l loginPlaces) readNote(read []string, home string, deny []string) string {
+	deny = slices.Concat(deny, l.folders(home))
+
 	for _, path := range read {
 		if fault := readFault(path, home, deny); fault != "" {
 			return fmt.Sprintf("The project lists the sandbox_read path %s, which %s%s. The step did not start. Remove the path.", path, fault, l.cause(home, strings.TrimPrefix(fault, overlapFault)))
