@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
@@ -91,7 +92,8 @@ func ensureStateDir(dir string, uid int) error {
 	}
 
 	if err = os.MkdirAll(dir, stateDirMode); err != nil {
-		return refuse("cannot create the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar)
+		// canMake names the cause in the words of doctor. The second text is for a fault that it cannot see, such as a full disk.
+		return cmp.Or(canMake(dir), refuse("cannot create the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar))
 	}
 
 	return nil

@@ -263,7 +263,7 @@ func TestCheckStateDir_RefusesAMissingFolderThatARunCannotMake(t *testing.T) {
 		err := config.CheckStateDir(dir)
 		require.ErrorIs(t, err, config.ErrRefused, dir)
 		require.ErrorContains(t, err, "cannot create the state folder "+dir+": "+why, dir)
-		require.Error(t, config.EnsureStateDir(dir), dir)
+		require.EqualError(t, config.EnsureStateDir(dir), err.Error(), "a run says what doctor says")
 	}
 
 	require.NoDirExists(t, filepath.Join(home, "gone"))
