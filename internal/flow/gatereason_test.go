@@ -91,7 +91,7 @@ func TestGateReason_TheRecordOfAProjectGateNamesItsStepsAndAGreenOneHasNoFailure
 			want:   `"Commit: abc1234\nCommand: make check\nFailed steps: lint, unit\nThe end of its output:\nthe report"`,
 		},
 		"red with no head and no output":  {result: GateResult{Report: hiddenLine, Steps: []GateStep{{Name: "command", Status: failStatus}}}, want: `"Command: make check"`},
-		"red with a secret in the output": {result: GateResult{Printed: "key " + plantedAWS}, want: `"Command: make check\nThe end of its output:\nkey [redacted]"`},
+		"red with a secret in the output": {result: GateResult{Report: "key " + plantedAWS, Printed: "key " + plantedAWS}, want: `"Command: make check\nThe end of its output:\nkey [redacted]"`},
 		"red with a login in an address": {
 			result: GateResult{Printed: "at ssh://git:hunter2" + "@h/r and\thttp://t0ken@h\r\n\x1b[1mbold"},
 			want:   `"Command: make check\nThe end of its output:\nat ssh://[redacted]@h/r and\thttp://[redacted]@h\n[1mbold"`,
@@ -113,6 +113,7 @@ func TestGateReason_TheRecordOfAProjectGateNamesItsStepsAndAGreenOneHasNoFailure
 			raw := gateRecords(t, h, "def main(item):\n    gate(name = \"g\")\n")
 
 			assert.Contains(t, raw, `"failure":`+tc.want)
+			assert.NotContains(t, raw, plantedAWS, "no part of the record holds the secret")
 		})
 	}
 }
