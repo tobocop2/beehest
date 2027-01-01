@@ -691,6 +691,8 @@ type gatherRule struct {
 	onTimeout workflow.OnTimeout
 	// children opens the ended runs again that the run takes back. A nil one opens none.
 	children *childOpener
+	// wait is the mark of this gather as a wait for child runs, which gather sets.
+	wait *childWait
 }
 
 // gather waits until every run ended, or until ctx ends. It reads the rows of the runs once for each poll.
@@ -698,6 +700,9 @@ type gatherRule struct {
 // With a deadline, the wait ends at it, and the runs that are still open read "deadline". With cancel the step after the wait cancels them.
 func (e *Engine) gather(ctx context.Context, in ItemInput, refs []spawnedRun, rule gatherRule) (gathered, error) {
 	fired := raiseResult{trigger: -1}
+	rule.wait = &childWait{}
+
+	defer e.childWaits.Delete(rule.parent.id)
 
 	for {
 		done, finished, err := e.gatherOnce(ctx, in, refs, rule, &fired)
@@ -727,7 +732,7 @@ func (e *Engine) gatherOnce(ctx context.Context, in ItemInput, refs []spawnedRun
 		return gathered{}, false, err
 	}
 
-	if done, over, err := e.waitDone(ctx, rule.parent, looks, *fired); over {
+	if done, over, err := e.waitDone(ctx, rule, looks, *fired); over {
 		return done, true, err
 	}
 
@@ -840,16 +845,18 @@ func (s *script) gatherRule(call gatherCall) (gatherRule, error) {
 
 // waitDone reports whether the wait of gather is over, and the output of the step when it is. A run that failed with retries left ends the wait first,
 // with the places of the runs that gather starts again. Otherwise the wait is over when no run is open, and the output holds the priced outcomes of every run.
-func (e *Engine) waitDone(ctx context.Context, parent parentRun, looks []look, fired raiseResult) (gathered, bool, error) {
+func (e *Engine) waitDone(ctx context.Context, rule gatherRule, looks []look, fired raiseResult) (gathered, bool, error) {
 	if retry := retrying(looks); len(retry) > 0 {
 		return gathered{Retry: retry}, true, nil
 	}
 
 	if slices.ContainsFunc(looks, func(l look) bool { return l.open }) {
+		e.markChildWait(rule, looks)
+
 		return gathered{}, false, nil
 	}
 
-	done, err := e.priced(ctx, parent, looks, fired)
+	done, err := e.priced(ctx, rule.parent, looks, fired)
 
 	return done, true, err
 }
