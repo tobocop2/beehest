@@ -551,7 +551,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A review has `author`, `bot`, `foreign`, `state`, `commit`, `text` and `submitted_at`. A review with no text has an empty `text`.
 - `state` is `"unresolved"` (the default), `"resolved"` or `"all"`. `authors` is a list of logins. The call compares a login without letter case and without a trailing `[bot]`, so one name works for threads and for reviews.
 - A thread stays when its `state` matches and its first comment passes the author rule. With `authors` empty, every author passes. With `authors` set, only a listed login passes. With `bots` false, a bot login is dropped unless `authors` lists it. `bots` is true by default, because the merge counts the threads of a bot.
-- `omitted` is the number of threads that the filter dropped. `unresolved` is the number of unresolved threads of the whole pull request. It is the number that the merge counts.
+- `omitted` is the number of threads that the filter dropped. `unresolved` is the number of unresolved threads of the whole pull request, without the threads that [`merge_holders`](trust.md#whose-reviews-hold-a-merge) sets aside. It is the number that the merge counts.
 - `bot` is true when the forge types the author as a bot, or when the login ends in `[bot]`. Forgejo has no bot type, so only the suffix counts there.
 - When the run may not hold foreign text, `text` is empty on each foreign comment and each foreign review (see [trust](trust.md)). Forgejo prints no association, so on such a run a comment and a review from Forgejo have no text, except a review with which the owner approved and the rows of an account in `trusted_authors`.
 - A pull request with more than 100 threads is refused, never cut. A forge that fails the read fails the step. An item with no pull request gives `found` false and empty lists.
@@ -1156,6 +1156,8 @@ The retry route for a parent that failed in a `gather` is `beehest resume <paren
 1. Finds the step that started the failed child.
 2. Notes on the parent which children the raise canceled.
 3. Rewinds the parent to that step.
+
+A child that failed after the parent stopped its wait for it (`on_timeout="return"`) moves the parent back to no step, if the parent finished other work after that wait and no later `gather` or `first_of` took the end of the child. The parent opens that child again where it replays the `spawn`.
 
 `spawn` and `gather` then run again. The parent takes a fresh claim for the failed child, and opens the child again on the items queue of its depth. A child at depth 2 or 3 opens its own failed children in the same way.
 
