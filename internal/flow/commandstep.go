@@ -467,7 +467,7 @@ func (e *Engine) programGateOutputs(ctx context.Context, request CommandRequest,
 		status = failStatus
 	}
 
-	return gateOutputs(out.RC == 0, state.Head, state.Tree, out.Stdout, []GateStep{{Name: gatepkg.StepCommand, Status: status}}, e.requiredSteps(request.Project)), nil
+	return e.judgedOutputs(out.RC == 0, state.Head, state.Tree, out.Stdout, []GateStep{{Name: gatepkg.StepCommand, Status: status}}, e.requiredSteps(request.Project)), nil
 }
 
 // programOnTree reads the worktree of the item before and after the program, as the project gate does. A worktree with changes that are not committed
@@ -631,7 +631,7 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 
 	gated, err := e.awaitGate(ctx, in, start.Job)
 	if errors.Is(err, host.ErrLost) && ctx.Err() == nil {
-		return gateFinish{Lost: lostJobOf(in, start, err)}, nil
+		return gateFinish{Lost: lostJobOf(in, start, e.scrub(err))}, nil
 	}
 
 	if errors.Is(err, gatepkg.ErrJobCanceled) && replayed && ctx.Err() == nil {
@@ -662,7 +662,7 @@ func (e *Engine) awaitGate(ctx context.Context, in ExclusiveInput, job GateJob) 
 
 // recordPass gives the outputs of a judged project gate. A gate that passed on the tree of its key carries the digest of the key, and a gate with no base also posts the green status.
 func (e *Engine) recordPass(ctx context.Context, request CommandRequest, gated GateResult, start gateStart) map[string]any {
-	outputs := gateOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required)
+	outputs := e.judgedOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required)
 	if gated.Log != "" || gated.Host != "" {
 		outputs[gateHostField], outputs[gateLogField] = gated.Host, gated.Log
 	}

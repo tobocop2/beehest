@@ -1229,6 +1229,19 @@ The label of a lane is the `label` argument of the `agent` call. A label is free
 
 The engine builds the redactor once at start. These writers use it: the agent stream, the phase text and shell calls that the tap keeps, published and progress values, messages that `send`, `beehest send` and `beehest say` store, the question of a wait, the answer that `beehest answer` stores, the stdout and stderr of a `command`, step errors, the progress lines of the terminal and the log file. The client builds the same redactor from the same variables. The runner applies it to the output of the agent after the account token, before the tap reads it. `seq` counts the entries of the phase from 1.
 
+**The output of a gate.** The engine removes the secrets from the report and from the output of each step before it records them, so the events, the comments, `beehest status` and the prompts of later agents get the redacted text. This also applies to the output of a gate program and to the note of a lost gate job. A size limit can cut the start of a secret away. A cut output therefore starts with no part of a token: the run of letters, digits, `_`, `=` and `-` at the cut goes, with the marks after it. A line with no such mark gives only the cut note. This also applies to the end of a log that the engine reads from a build host: a read of the full 16384 bytes starts with the cut note, and its first word goes. The record also removes an end of a secret of the run at the start of an output and of the line after a cut note, when 8 bytes or more of it are left.
+
+The record still holds these:
+
+- a secret that only a build host has and that has no known token shape
+- a token that the program writes over two lines, or that two steps print one part each
+- a secret in another encoding, such as base64
+- a secret, or a part of one, that is shorter than 8 bytes
+- a part of a secret that a program prints alone, such as the password of a database URL
+- the end of a secret that is not at the start of an output or of the line after a cut note
+
+The log file on a build host is not redacted. A record of an older build does not change.
+
 **The cap.** A phase stores at most 4 MiB of text. The entry that passes the cap is replaced by one entry that says the stream was cut, and the phase stores nothing after it.
 
 **A lost run.** A step that a lost run left is run again in the same phase. Its entries go under the next `try`, and the numbers go on. The follow prints a heading line for each phase and each new try. A replay returns the recorded output of the phase, never runs the agent step again, and so writes no entry.

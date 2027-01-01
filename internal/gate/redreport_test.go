@@ -105,7 +105,7 @@ func TestReport_ALocalStepWithMoreOutputThanTheLimitSaysThatItIsCut(t *testing.T
 func TestReport_ARedHostListHoldsTheLinesOfEachFailedStepAndNamesACut(t *testing.T) {
 	t.Parallel()
 
-	log := strings.Join([]string{"beehest-gate-outputs", "", "", "beehest-gate-step fmt rc=0", "", lintLine, "beehest-gate-step lint rc=2 cut", "", "ok", "beehest-gate-step test rc=1", ""}, "\n")
+	log := strings.Join([]string{"beehest-gate-outputs", "", "", "beehest-gate-step fmt rc=0", "", "the rest of a cut line", lintLine, "beehest-gate-step lint rc=2 cut", "", "ok", "beehest-gate-step test rc=1", ""}, "\n")
 
 	result := hostListResult(t, model.JobFailed, log, nil)
 

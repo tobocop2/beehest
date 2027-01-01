@@ -109,13 +109,19 @@ func TestTail_SaysThatItDroppedOutputAndMarksIt(t *testing.T) {
 	t.Parallel()
 
 	tail := proc.NewTail(4)
-	_, err := tail.Write([]byte("abcd"))
+	_, err := tail.Write([]byte("a bc"))
 	require.NoError(t, err)
 	assert.False(t, tail.Cut())
-	assert.Equal(t, "abcd", tail.MarkedText())
+	assert.Equal(t, "a bc", tail.MarkedText())
 
-	_, err = tail.Write([]byte("e"))
+	_, err = tail.Write([]byte("d"))
 	require.NoError(t, err)
 	assert.True(t, tail.Cut())
-	assert.Equal(t, droppedLine+"bcde", tail.MarkedText())
+	assert.Equal(t, droppedLine+"bcd", tail.MarkedText())
+
+	// A write of more than twice the limit drops the bytes before the text at once.
+	long := proc.NewTail(4)
+	_, err = long.Write([]byte("abcdefg x y"))
+	require.NoError(t, err)
+	assert.Equal(t, droppedLine+"x y", long.MarkedText())
 }

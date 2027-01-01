@@ -671,7 +671,7 @@ func (h *Host) LostProof(ctx context.Context, id model.JobID) (model.LostProof, 
 	return proof, nil
 }
 
-// Log returns the end of the log of a job, at most logTailBytes bytes.
+// Log returns the end of the log of a job: at most logTailBytes bytes of it, as model.LogEnd gives them.
 func (h *Host) Log(ctx context.Context, id model.JobID) (string, error) {
 	job, err := parseJobID(id)
 	if err != nil {
@@ -683,7 +683,9 @@ func (h *Host) Log(ctx context.Context, id model.JobID) (string, error) {
 		return "", err
 	}
 
-	return h.run(ctx, "tail", "tail", "-c", strconv.Itoa(logTailBytes), base+logSuffix)
+	read, err := h.run(ctx, "tail", "tail", "-c", strconv.Itoa(logTailBytes), base+logSuffix)
+
+	return model.LogEnd(read, logTailBytes), err
 }
 
 // LogPath returns the path of the log of a job on the host.

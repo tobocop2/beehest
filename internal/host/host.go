@@ -44,7 +44,8 @@ type Host interface {
 	// An error is a fault that the read cannot recover from, such as an id that Submit did not return.
 	// It runs after Wait returned an error that wraps ErrLost, at any time and from any handle of the host.
 	LostProof(ctx context.Context, id model.JobID) (model.LostProof, error)
-	// Log is the end of the log of a job: the last part of what the job wrote.
+	// Log is the end of the log of a job: the last part of what the job wrote. A read that a limit can have cut starts at a whole word,
+	// after a line that says so (see model.LogEnd).
 	Log(ctx context.Context, id model.JobID) (string, error)
 }
 

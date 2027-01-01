@@ -2,7 +2,6 @@ package gate
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -64,13 +63,9 @@ func hostLimit(project model.Project) int {
 	return max(limit-countsRoom, 0)
 }
 
-// lastBytes returns the last limit bytes of text, without a cut character at the start.
+// lastBytes returns the last limit bytes of text at most, with no part of a token at the start (see model.KeptEnd).
 func lastBytes(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-
-	return strings.ToValidUTF8(text[len(text)-limit:], "")
+	return model.KeptEnd(text, limit)
 }
 
 // Plan is every value of a project that a gate reads after its job exists: the gate string, the gate list, the report of the gate string, the build host,

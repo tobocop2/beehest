@@ -190,3 +190,17 @@ func TestLogPath_NamesTheLogFileThatTheQueueListsForTheJob(t *testing.T) {
 	_, err = h.LogPath(t.Context(), "7")
 	require.Error(t, err)
 }
+
+func TestLog_AReadThatStartsInsideATokenStartsAtTheNextWord(t *testing.T) {
+	t.Parallel()
+
+	h, sky, ssh := newJobHost(t)
+	sky.Plan(queuedJob(7, "gate-n1", "SUCCEEDED"), "queue")
+	rest := strings.Repeat(".", 16370)
+	ssh.Plan("cdefghij said "+rest, "sh", "-c")
+
+	got, err := h.Log(t.Context(), lostJobID)
+
+	require.NoError(t, err)
+	assert.Equal(t, model.CutNote+"said "+rest, got)
+}

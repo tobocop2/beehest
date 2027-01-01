@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // DroppedLine is the text that replaces an output line which is longer than the limit.
@@ -35,7 +37,9 @@ var addressLogin = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)\S+@`)
 // redactor removes secrets from text: the exact values it holds, any token shaped like an Anthropic key or a forge token, and then whatever next removes.
 type redactor struct {
 	replacer *strings.Replacer
-	next     func(string) string
+	// forms holds each text that replacer removes, the longest first.
+	forms []string
+	next  func(string) string
 }
 
 // newRedactor holds each secret of MinSecretLen bytes or more in four forms: as it is, JSON-escaped (with and without the escape of <, > and &), and URL-escaped.
@@ -60,7 +64,7 @@ func newRedactor(secrets ...string) redactor {
 		pairs = append(pairs, form, redacted)
 	}
 
-	return redactor{replacer: strings.NewReplacer(pairs...)}
+	return redactor{replacer: strings.NewReplacer(pairs...), forms: ordered}
 }
 
 // parts returns the text of a secret that a redactor must find: the whole secret, and each line of a secret of several lines. A part shorter than MinSecretLen is left out.
@@ -108,6 +112,63 @@ func (r redactor) redact(text string) string {
 // Redactor returns a function that removes the given secrets of MinSecretLen bytes or more and any token shaped like an Anthropic key from text. It builds the replacer once.
 func Redactor(secrets ...string) func(string) string {
 	return newRedactor(secrets...).redact
+}
+
+// CutRedactor is Redactor for a text that a size limit can have cut: it also removes an end of a secret, of MinSecretLen bytes or more, where a cut can have left one,
+// at the start of the text and of the line after a line that says that the start is cut.
+func CutRedactor(secrets ...string) func(string) string {
+	r := newRedactor(secrets...)
+
+	return func(text string) string { return r.withoutEnds(r.redact(text)) }
+}
+
+// withoutEnds replaces the end of a secret that stands at the start of text, or of a line after a cut note.
+func (r redactor) withoutEnds(text string) string {
+	var out strings.Builder
+
+	for cut := true; text != ""; {
+		if cut {
+			text = r.withoutEnd(text)
+		}
+
+		next := strings.IndexByte(text, '\n') + 1
+		if next == 0 {
+			next = len(text)
+		}
+
+		cut = model.IsCutNote(text[:next])
+
+		out.WriteString(text[:next])
+		text = text[next:]
+	}
+
+	return out.String()
+}
+
+// withoutEnd replaces the end of a secret that stands at the start of text.
+func (r redactor) withoutEnd(text string) string {
+	if n := r.endAt(text); n > 0 {
+		return redacted + text[n:]
+	}
+
+	return text
+}
+
+// endAt returns the length of the longest end of a secret, of MinSecretLen bytes or more and shorter than the secret, that text starts with, or 0.
+func (r redactor) endAt(text string) int {
+	longest := 0
+
+	for _, form := range r.forms {
+		for from := 1; len(form)-from >= max(MinSecretLen, longest+1); from++ {
+			if strings.HasPrefix(text, form[from:]) {
+				longest = len(form) - from
+
+				break
+			}
+		}
+	}
+
+	return longest
 }
 
 // redactWriter passes whole lines through a redactor, one write at a time. A line past the limit is dropped, so a secret never splits across two writes.

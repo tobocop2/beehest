@@ -371,7 +371,8 @@ func TestLastBytes_ACharacterCutAtTheStartIsDroppedAndATextThatFitsIsKeptAsItIs(
 	}{
 		{name: "a_text_that_fits_exactly_is_not_touched", text: "\xffabc", limit: 4, want: "\xffabc"},
 		{name: "a_text_under_the_limit_is_not_touched", text: "abc", limit: 10, want: "abc"},
-		{name: "a_text_over_the_limit_keeps_its_last_bytes", text: "abcdef", limit: 3, want: "def"},
+		{name: "a_text_over_the_limit_keeps_its_last_bytes", text: "abc def", limit: 3, want: "def"},
+		{name: "a_word_cut_at_the_start_is_dropped", text: "abcdef ghi", limit: 6, want: "ghi"},
 		{name: "a_character_cut_at_the_start_is_dropped", text: strings.Repeat("é", 10), limit: 5, want: "éé"},
 	}
 
