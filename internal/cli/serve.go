@@ -54,6 +54,11 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 	defer signal.Stop(hangups)
 
 	engine, release, err := f.launchServing(cmd, flag)
+	// A stop of the start is a stop as any other: the start has closed what it opened.
+	if flow.OnlyStartStopped(err) {
+		return nil
+	}
+
 	if err != nil {
 		return err
 	}

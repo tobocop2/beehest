@@ -953,6 +953,7 @@ func takeStopSignals() {
 func e2eSetup(env *testscript.Env) error {
 	takeStopSignals()
 	e2eSetEnd(env)
+	env.Values[e2eInboxKey{}] = &e2eInbox{}
 
 	work := env.WorkDir
 
@@ -1318,7 +1319,8 @@ func TestScripts(t *testing.T) {
 			"approvalsfakes": cmdApprovalsFakes, "forgefake": cmdForgeFake, "approvalsinit": cmdApprovalsInit, "approvalskeys": cmdApprovalsKeys,
 			"reviewfakes": cmdReviewLoopFakes, "claudemodel": cmdClaudeModel, "pgdatabase": cmdPgDatabase, "dbquery": cmdDBQuery,
 			"oldrun": cmdOldRun, "silentdb": cmdSilentDB, "repeatadvice": cmdRepeatAdvice,
-			"advised": cmdAdvised,
+			"advised":   cmdAdvised,
+			"inboxhold": cmdInboxHold, "inboxwait": cmdInboxWait, "inboxrelease": cmdInboxRelease,
 		},
 		Condition: e2eCondition,
 	})
