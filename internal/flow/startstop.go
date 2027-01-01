@@ -3,7 +3,6 @@ package flow
 import (
 	"context"
 	"errors"
-	"slices"
 )
 
 // ErrStartStopped is in the error of a start that ended because its caller stopped it.
@@ -26,16 +25,36 @@ func StartFailure(ctx context.Context, err error) error {
 	return &stoppedStep{failure: err}
 }
 
+// CutStopped reports whether err holds the failure of a stopped step, and returns err without such failures. What is left is a failure of its own, such as one of the cleanup.
+func CutStopped(err error) (stopped bool, rest error) {
+	switch one := err.(type) { //nolint:errorlint // the walk reads one level of the tree at a time
+	case nil:
+		return false, nil
+	case *stoppedStep:
+		return true, nil
+	case interface{ Unwrap() []error }:
+		var kept []error
+
+		for _, part := range one.Unwrap() {
+			cut, left := CutStopped(part)
+			kept, stopped = append(kept, left), stopped || cut
+		}
+
+		rest = errors.Join(kept...)
+	default:
+		stopped, rest = CutStopped(errors.Unwrap(err))
+	}
+
+	if !stopped {
+		return false, err
+	}
+
+	return true, rest
+}
+
 // OnlyStartStopped reports whether each error in err is the failure of a stopped step. An error of the cleanup beside one gives false.
 func OnlyStartStopped(err error) bool {
-	switch one := err.(type) { //nolint:errorlint // the walk reads one level of the tree at a time
-	case *stoppedStep:
-		return true
-	case interface{ Unwrap() []error }:
-		return !slices.ContainsFunc(one.Unwrap(), func(part error) bool { return !OnlyStartStopped(part) })
-	default:
-		next := errors.Unwrap(err)
+	stopped, rest := CutStopped(err)
 
-		return next != nil && OnlyStartStopped(next)
-	}
+	return stopped && rest == nil
 }

@@ -472,7 +472,17 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 	// A folder without a workflow file may still hold an open run, which continues with the file that it pinned. runItem decides.
 	opts.OverCap = overCap
 
-	return sayProject(cmd.ErrOrStderr(), cfg, args[0], project, f.startItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file))
+	return sayProject(cmd.ErrOrStderr(), cfg, args[0], project, interrupted(f.startItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file)))
+}
+
+// interrupted gives a start that was stopped the text of a stopped run in place of the failure of the step that the stop ended. The other errors stay.
+func interrupted(err error) error {
+	stopped, rest := flow.CutStopped(err)
+	if !stopped {
+		return err
+	}
+
+	return errors.Join(errInterrupted, rest)
 }
 
 // sayProject says the project that the command named, after an error. A stop text of a workflow file cannot name it, and beehest run needs it.
@@ -627,19 +637,19 @@ func chooseProject(cfg config.Config, named []string) (string, error) {
 func (f flowCommands) runItem(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
 	client, err := f.factory.Client(f.ctx, cfg, opts)
 	if err != nil {
-		return err
+		return flow.StartFailure(f.ctx, err)
 	}
 
 	chosen, running, err := f.chooseRun(stdout, stderr, client, cfg, &opts, project, item, file)
 	if err != nil {
-		return errors.Join(err, client.Close())
+		return errors.Join(flow.StartFailure(f.ctx, err), client.Close())
 	}
 
 	if running {
 		return f.joinEngine(stdout, stderr, client, cfg, opts, item, project, chosen)
 	}
 
-	refused := client.CheckStart(f.ctx, item, project, chosen, startsOf(cfg, project, opts)...)
+	refused := flow.StartFailure(f.ctx, client.CheckStart(f.ctx, item, project, chosen, startsOf(cfg, project, opts)...))
 	if err := errors.Join(refused, client.Close()); err != nil {
 		return err
 	}
@@ -697,7 +707,7 @@ func (f flowCommands) chooseRun(stdout, stderr io.Writer, client Steering, cfg c
 func (f flowCommands) joinLater(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
 	client, err := f.factory.Client(f.ctx, cfg, opts)
 	if err != nil {
-		return err
+		return flow.StartFailure(f.ctx, err)
 	}
 
 	return f.joinEngine(stdout, stderr, client, cfg, opts, item, project, file)
@@ -743,7 +753,12 @@ func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, o
 
 	refreshStubs(stderr, f.modules, cfg.Dir)
 
-	if err := engine.Launch(); err != nil {
+	err = engine.Launch()
+	if flow.OnlyStartStopped(err) {
+		return f.shutDownWithExitStatus(engine, stderr, errInterrupted)
+	}
+
+	if err != nil {
 		return errors.Join(err, engine.Shutdown(f.ctx))
 	}
 
