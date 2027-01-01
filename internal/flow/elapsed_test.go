@@ -52,6 +52,7 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"attempt_test.go", "resumeInsideBeat", "Eventually"}, 2, classHang, "soonBound"},
 		{elapsedRead{"cancel_claim_test.go", "soon", "Eventually"}, 1, classHang, "the helper soon: the bound is soonBound"},
 		{elapsedRead{"cancel_reuse_test.go", "resumeAndList", "Eventually"}, 2, classHang, "soonBound"},
+		{elapsedRead{"cancelagent_test.go", "TestRun_ANewRunOfTheItemWaitsForALeftAgentOnlyUpToTheStopLimit", "time.Since"}, 2, classLower, "the wait lasts at least the stop limit; a canceled context ends it before the limit of 1 minute, which no passing test reaches"},
 		{elapsedRead{"claim_attempt_test.go", "TestBeat_ARenewalOfTheEarlierAttemptThatSaysTheClaimIsGoneLeavesTheResumedRunRunning", "Eventually"}, 1, classHang, "soonBound"},
 		{elapsedRead{"claimlost_test.go", "TestTrust_AHangingRenewalCannotHoldTheCancelPastTheDeadline", "time.Until"}, 1, classLower, "the time left to the deadline is at most 1 s: a slow host leaves less time"},
 		{elapsedRead{"claimlost_test.go", "blockingBeats.Beat", "time.Until"}, 1, classFake, "records the time left for the test"},
