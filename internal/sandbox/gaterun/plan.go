@@ -282,8 +282,14 @@ func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, 
 	command.Stdout, command.Stderr = out, out
 
 	code, err = sandbox.Execute(ctx, enforcer, plan, command)
+	printed, ran := out.MarkedText(), started()
 
-	return result(ctx, added, out.MarkedText(), code, err, started())
+	// An enforcer prints the text of a refusal for a program that did not start, and systemd prints its own for a scope that did not. Neither is the command.
+	if (ran || code != model.SandboxFailed) && !strings.HasPrefix(printed, refusalPrefix) {
+		model.SetPrinted(ctx, printed)
+	}
+
+	return result(ctx, added, printed, code, err, ran)
 }
 
 // result is the output, with the lines of beehest, and the code of a command that ran, or that the sandbox did not start.

@@ -75,8 +75,8 @@ const failureField = "failure"
 // failureTailLimit is the most bytes of the output of a failed gate that its failure holds, so the text fits a comment and a line of status.
 const failureTailLimit = 1000
 
-// gateFailure is the text of a failed gate for a person: the commit, the command, the failed steps and the end of the report.
-func gateFailure(head, command string, steps []GateStep, report string) string {
+// gateFailure is the text of a failed gate for a person: the commit, the command, the failed steps and the end of what the commands printed.
+func gateFailure(head, command string, steps []GateStep, printed string) string {
 	var lines []string
 
 	if head != "" {
@@ -89,16 +89,16 @@ func gateFailure(head, command string, steps []GateStep, report string) string {
 		lines = append(lines, "Failed steps: "+strings.Join(failed, ", "))
 	}
 
-	if end := failureTail(report); end != "" {
+	if end := failureTail(printed); end != "" {
 		lines = append(lines, "The end of its output:", end)
 	}
 
 	return strings.Join(lines, "\n")
 }
 
-// failureTail is the end of the report, cut to failureTailLimit with the note of a cut.
-func failureTail(report string) string {
-	end := strings.TrimSpace(report)
+// failureTail is the end of the printed text, cut to failureTailLimit with the note of a cut.
+func failureTail(printed string) string {
+	end := strings.TrimSpace(printed)
 	if len(end) > failureTailLimit {
 		return model.KeptNote(failureTailLimit) + model.KeptEnd(end, failureTailLimit)
 	}

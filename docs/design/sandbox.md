@@ -393,7 +393,7 @@ The first line of the output of the gate names each variable that the command ge
 
 ### Git in the sandbox
 
-The plan closes the home folder, and git stops on a config file that it may not read. So no run in this sandbox reads a git config file of the owner or of the machine: the project gate, the gate program, the program gate, the gate of joined items and a command step. A run with no sandbox reads them as before.
+The plan closes the home folder, and git stops on a config file that it may not read. So no run in this sandbox reads a git config file of the owner or of the machine: the project gate, the gate program, the program gate, the gate of joined items and a command step. A run with no sandbox reads them as before. Before this rule, a sandboxed run read the config file of the machine.
 
 For each run, `beehest` writes the file `beehest-gitconfig` in the temporary folder of the run, and sets:
 
@@ -409,6 +409,8 @@ A run does not have these settings of the owner and of the machine:
 - `url.<base>.insteadOf`: git fetches the address as written.
 - `safe.directory`: the folders of the run belong to the user of `beehest`, so git does not ask for it there.
 - A global ignore file: `git status` also shows the files that only this file ignores.
+- `filter.lfs`: git LFS sets its filters in the config of the owner or of the machine, so a checkout in a run keeps the pointer files.
+- `protocol.file.allow`: git uses its default, which refuses a submodule that is a local path.
 - Every other setting, such as a credential helper, `core.autocrlf` or `core.hooksPath`.
 
 A command that needs one of these sets it itself, for example with `git config --global init.defaultBranch main`. The two variables of `beehest` replace a `GIT_CONFIG_GLOBAL` or `GIT_CONFIG_NOSYSTEM` that `gate_env` or the call names, also when `sandbox_read` lists the file of the owner. A gate that must read that file sets the variable in its own command.

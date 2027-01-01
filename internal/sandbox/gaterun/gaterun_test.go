@@ -808,3 +808,28 @@ func TestSandbox_AGateThatFailsOrReachesItsLimitNamesItsVariablesAfterTheOutputA
 		})
 	}
 }
+
+func TestSandbox_ARunKeepsWhatItsCommandPrintedWithNoLineOfBeehest(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		enforcer *recorder
+		want     string
+	}{
+		"a command that failed":          {enforcer: &recorder{code: 3}, want: "ran\n"},
+		"a program that did not start":   {enforcer: &recorder{code: model.SandboxFailed, prints: refusalPrefix + "cannot open /home/owner/x\n"}},
+		"an enforcer that did not start": {enforcer: &recorder{err: errors.New("no enforcer")}, want: "ran\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, kept := model.KeepPrinted(t.Context())
+
+			out, code := boxOver(t, tc.enforcer).Run(ctx, "p", t.TempDir(), []string{"true"}, nil, 0)
+
+			require.NotZero(t, code)
+			assert.Contains(t, out, "sandbox rec plan: {", "control: the output holds the line of beehest")
+			assert.Equal(t, tc.want, kept.Text())
+		})
+	}
+}

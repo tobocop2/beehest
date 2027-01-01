@@ -71,6 +71,8 @@ type Output struct {
 	RC     int
 	// TimedOut says that the time limit of the request ended the program.
 	TimedOut bool
+	// Printed is the end of what the program of a gate printed, with no line that beehest adds.
+	Printed string
 }
 
 // Trees finds the tree of an item, and makes the tree of a round item again at its start commit when it is gone.
@@ -177,6 +179,7 @@ func (p Programs) Shell(ctx context.Context, project, dir, command string, limit
 
 	// A gate is judged by its exit code, and its report is the end of what it printed.
 	result := p.Local(project, "sh", dir, limit).Run(proc.WithKeptEnd(ctx, model.ReportLimit), []string{"-c", command})
+	model.SetPrinted(ctx, result.Stdout+result.Stderr)
 
 	if result.TimedOut {
 		return shellOutput(result), model.ExitTimedOut
@@ -215,11 +218,26 @@ func (p Programs) Run(ctx context.Context, request Request) (Output, error) {
 		return Output{}, ErrEmptyCommand
 	}
 
-	if request.Host != "" {
-		return p.hostJob(ctx, request)
+	return keptOutput(ctx, request, func(ctx context.Context) (Output, error) {
+		if request.Host != "" {
+			return p.hostJob(ctx, request)
+		}
+
+		return p.locally(ctx, request)
+	})
+}
+
+// keptOutput runs the program of a request, and keeps on the output of a gate the end of what the program printed, with no line that beehest adds.
+func keptOutput(ctx context.Context, request Request, run func(context.Context) (Output, error)) (Output, error) {
+	if !request.Gate {
+		return run(ctx)
 	}
 
-	return p.locally(ctx, request)
+	ctx, printed := model.KeepPrinted(ctx)
+	out, err := run(ctx)
+	out.Printed = model.KeptEnd(printed.Text(), model.ReportLimit)
+
+	return out, err
 }
 
 // locally runs the program of the request on this machine, under the sandbox for a gate and a host job of a project that has it on, and for a call with the sandbox keyword.
@@ -376,7 +394,19 @@ func (p Programs) inFolder(ctx context.Context, request Request, dir string) (Ou
 		return Output{}, tooLong(result.TimedOut)
 	}
 
-	return Output{Stdout: result.Stdout + capNote(request.MaxNewProcesses, result), Stderr: result.Stderr, RC: result.ExitCode, TimedOut: result.TimedOut}, nil
+	return commandOutput(ctx, request, result), nil
+}
+
+// commandOutput is the output of a program that ran. It gives ctx what the program printed: the one stream of a host job, else stdout, which is the report of a gate.
+func commandOutput(ctx context.Context, request Request, result model.CommandResult) Output {
+	printed := result.Stdout
+	if request.Host != "" {
+		printed = joined(result.Stdout, result.Stderr)
+	}
+
+	model.SetPrinted(ctx, printed)
+
+	return Output{Stdout: result.Stdout + capNote(request.MaxNewProcesses, result), Stderr: result.Stderr, RC: result.ExitCode, TimedOut: result.TimedOut}
 }
 
 // gateEnd is the context of the program of a step. A gate step is judged by its exit code, so a long report keeps its end in place of a stop.

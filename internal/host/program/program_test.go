@@ -604,3 +604,30 @@ func TestRun_ACommandWithTheSandboxKeywordOverAZeroSandboxStartsNothingAndSaysSo
 
 	assert.Zero(t, started, "no program started")
 }
+
+func TestRun_AGateKeepsWhatItsProgramPrintedAndACommandDoesNot(t *testing.T) {
+	t.Parallel()
+
+	var spec proc.ExecRunner
+
+	runs := Programs{
+		Trees: treeAt("/tree"), Exec: execAs(&spec, model.CommandResult{Stdout: "boom\n", Stderr: "why\n", ExitCode: 1}),
+		Here: func(string, string) (time.Duration, bool, error) { return time.Hour, true, nil },
+	}
+
+	for name, tc := range map[string]struct {
+		request Request
+		want    string
+	}{
+		"a gate":                          {request: Request{Gate: true}, want: "boom\n"},
+		"a gate of a job on this machine": {request: Request{Gate: true, Host: "build"}, want: "boom\nwhy\n"},
+		"a command":                       {request: Request{}, want: ""},
+	} {
+		tc.request.Project, tc.request.Item, tc.request.Run = "p", "1", []string{"make"}
+
+		got, err := runs.Run(t.Context(), tc.request)
+
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, got.Printed, name)
+	}
+}

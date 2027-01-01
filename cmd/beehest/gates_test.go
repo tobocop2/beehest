@@ -312,7 +312,7 @@ func TestProjectGate_AHostGateChecksOutTheHeadItReportsAndRunsNothingHere(t *tes
 				step = flow.GateStep{Name: "command", Status: "unknown", RC: -1}
 			}
 
-			assert.Equal(t, flow.GateResult{Passed: test.want, Report: test.report, Head: "abc123", Tree: "tree-of-abc123", Steps: []flow.GateStep{step}, Host: "cluster"}, got, "a failed job with no step marker in its log gives an unknown step")
+			assert.Equal(t, flow.GateResult{Passed: test.want, Report: test.report, Printed: test.report, Head: "abc123", Tree: "tree-of-abc123", Steps: []flow.GateStep{step}, Host: "cluster"}, got, "a failed job with no step marker in its log gives an unknown step")
 			assert.NotContains(t, calls.binaries, "sh", "the gate runs on the host and never here")
 			assert.Contains(t, hosted.spec.Command, "git clone -- https://example.test/repo.git tree")
 			assert.Contains(t, hosted.spec.Command, "git checkout --detach abc123")

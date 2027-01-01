@@ -150,7 +150,7 @@ func (g projectGate) Run(ctx context.Context, project, item, cluster string, job
 		return flow.GateResult{}, fmt.Errorf("run the gate of item %s: %w", item, err)
 	}
 
-	return flow.GateResult{Passed: result.Passed, Report: result.Report, Head: result.Head, Tree: result.Tree, Steps: gateSteps(result.Steps), Host: result.Host, Log: result.Log}, nil
+	return flow.GateResult{Passed: result.Passed, Report: result.Report, Printed: result.Printed, Head: result.Head, Tree: result.Tree, Steps: gateSteps(result.Steps), Host: result.Host, Log: result.Log}, nil
 }
 
 // takeJob gives the request the job to wait for and its plan.

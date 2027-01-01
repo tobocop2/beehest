@@ -229,10 +229,10 @@ def _explain(st, g):
         if fence not in body:
             break
         fence += "`"
-    text = "The item passed its own gate and review. The gate of the joined items then failed, on this item together with the base.\n\n%s\n%s\n%s\n" % (fence, body, fence)
+    text = "The gate of the joined items failed, on this item together with the base and the members before it.\n\n%s\n%s\n%s\n" % (fence, body, fence)
     if len(kept) < len(lines):
         text += "Lines left out because they match a rule for public text: %d.\n" % (len(lines) - len(kept))
-    return text + "\nTo run the item again, fix the cause and take the item off hold. The run record holds the whole output."
+    return text + "\nFix the cause and run the item again. The run record holds the whole output."
 
 def _confirm(st, u, first):
     """Gates the tree of the one member that the call would reject a second time, with no regard to the memo. A green confirm run lands the member and records the step that failed once.

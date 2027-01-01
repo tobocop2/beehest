@@ -96,6 +96,13 @@ func localReport(ran specRun) string {
 	return strings.TrimPrefix(joined(failedOutputs(steps), reportLimit), "\n")
 }
 
+// printedReport is localReport with only what the commands of the steps printed.
+func printedReport(ran specRun) string {
+	ran.output, ran.outputs = ran.bare, ran.bareOutputs
+
+	return localReport(ran)
+}
+
 // headRoom is the part of reportLimit for the sentence about the failed job, which comes before jobReport.
 const headRoom = 512
 

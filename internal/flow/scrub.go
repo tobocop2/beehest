@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
+	"unicode"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
@@ -32,8 +34,9 @@ func secretValues(env map[string]string) []string {
 }
 
 // judgedOutputs is the one way that the output of a gate or a gate program gets into a record: its report, its step outputs and the command that ran lose
-// the secrets of the run.
-func (e *Engine) judgedOutputs(passed bool, head, tree, command, report string, steps []GateStep, required []string) map[string]any {
+// the secrets of the run. The failure is a text that a workflow can post, so it holds only what the commands printed, with no login in an address and no
+// control character, all removed before the cut.
+func (e *Engine) judgedOutputs(passed bool, head, tree, command, report, printed string, steps []GateStep, required []string) map[string]any {
 	redact := agent.CutRedactor(secretValues(e.env)...)
 
 	clean := slices.Clone(steps)
@@ -45,10 +48,20 @@ func (e *Engine) judgedOutputs(passed bool, head, tree, command, report string, 
 	outputs := gateOutputs(passed, head, tree, report, clean, required)
 
 	if !passed {
-		outputs[failureField] = gateFailure(head, redact(command), clean, report)
+		shown := func(text string) string { return agent.HideLogins(redact(strings.Map(printable, text))) }
+		outputs[failureField] = gateFailure(head, shown(command), clean, shown(printed))
 	}
 
 	return outputs
+}
+
+// printable drops the control characters, which a terminal reads as commands. A line end and a tab stay.
+func printable(r rune) rune {
+	if unicode.IsControl(r) && r != '\n' && r != '\t' {
+		return -1
+	}
+
+	return r
 }
 
 // secretNames returns the names of the variables of env that mark a secret and hold a value, sorted.

@@ -16,6 +16,9 @@ import (
 // unionGate is the program of the gate of joined items in these tests.
 const unionGate = "union-gate"
 
+// hiddenLine is a line that beehest adds around the output of a gate. It names a folder of this machine, and no reason may hold it.
+const hiddenLine = `sandbox fake plan: {read: ["/home/owner/hidden"]}`
+
 // redProgram makes the program unionGate of the rig fail with output, and every git command run in the repository of the rig.
 func (r *batchRig) redProgram(output string) {
 	r.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
@@ -25,7 +28,7 @@ func (r *batchRig) redProgram(output string) {
 
 			return CommandOutput{Stdout: res.Stdout, Stderr: res.Stderr, RC: res.ExitCode}, nil
 		case unionGate:
-			return CommandOutput{Stdout: output, RC: 1}, nil
+			return CommandOutput{Stdout: hiddenLine + "\n" + output, Printed: output, RC: 1}, nil
 		}
 
 		return CommandOutput{}, nil
@@ -37,7 +40,7 @@ func TestGateReason_ARejectedMemberNamesTheCommandTheCommitAndTheEndOfTheOutput(
 
 	rig := libRig(t)
 	withRunSecrets(rig.h)
-	rig.redProgram("the first line\n" + strings.Repeat("filler ", 1000) + "\nkey " + plantedAWS + "\na ``` fence\nFORBIDME here\nFAIL: boom\n")
+	rig.redProgram("the first line\n" + strings.Repeat("filler ", 1000) + "\nkey " + plantedAWS + "\na ``` fence\nFORBIDME here\nclone https://reader:hunter2hunter2@example.test/r.git\n\x1b]0;title\x07FAIL: boom\n")
 
 	text := `load("@beehest//batch.star", "batch_merge")
 
@@ -50,9 +53,15 @@ def main(item):
 
 	report := rig.libReport(t)
 	assert.Contains(t, report, "1:red\n\n", "the reason still starts with the word that a workflow reads")
-	assert.Contains(t, report, "The item passed its own gate and review.")
+	assert.Contains(t, report, "The gate of the joined items failed, on this item together with the base and the members before it.")
+	assert.Contains(t, report, "Fix the cause and run the item again.")
+	assert.Contains(t, report, "clone https://[redacted]@example.test/r.git")
+	assert.NotContains(t, report, "hunter2")
+	assert.NotContains(t, report, "/home/owner/hidden")
+	assert.NotContains(t, report, "\x1b")
+	assert.NotContains(t, report, "\x07")
 	assert.Regexp(t, `\nCommit: [0-9a-f]{40}\nCommand: union-gate --token=\[redacted\]\n`, report)
-	assert.Contains(t, report, "\nFAIL: boom\n````", "the fence is longer than the one that the output holds")
+	assert.Contains(t, report, "]0;titleFAIL: boom\n````", "the fence is longer than the one that the output holds")
 	assert.Contains(t, report, model.KeptNote(1000))
 	assert.NotContains(t, report, "the first line")
 	assert.Contains(t, report, "[redacted]")
@@ -78,12 +87,20 @@ func TestGateReason_TheRecordOfAProjectGateNamesItsStepsAndAGreenOneHasNoFailure
 		want   string
 	}{
 		"red": {
-			result: GateResult{Head: "abc1234", Report: "the report\n", Steps: []GateStep{{Name: "lint", Status: failStatus}, {Name: "vet", Status: passStatus}, {Name: "unit", Status: failStatus}}},
+			result: GateResult{Head: "abc1234", Report: hiddenLine + "\nthe report\n", Printed: "the report\n", Steps: []GateStep{{Name: "lint", Status: failStatus}, {Name: "vet", Status: passStatus}, {Name: "unit", Status: failStatus}}},
 			want:   `"Commit: abc1234\nCommand: make check\nFailed steps: lint, unit\nThe end of its output:\nthe report"`,
 		},
-		"red with no head and no output":  {result: GateResult{Steps: []GateStep{{Name: "command", Status: failStatus}}}, want: `"Command: make check"`},
-		"red with a secret in the output": {result: GateResult{Report: "key " + plantedAWS}, want: `"Command: make check\nThe end of its output:\nkey [redacted]"`},
-		"green":                           {result: GateResult{Passed: true, Head: "abc1234", Report: "the report"}, want: `""`},
+		"red with no head and no output":  {result: GateResult{Report: hiddenLine, Steps: []GateStep{{Name: "command", Status: failStatus}}}, want: `"Command: make check"`},
+		"red with a secret in the output": {result: GateResult{Printed: "key " + plantedAWS}, want: `"Command: make check\nThe end of its output:\nkey [redacted]"`},
+		"red with a login in an address": {
+			result: GateResult{Printed: "at ssh://git:hunter2" + "@h/r and\thttp://t0ken@h\r\n\x1b[1mbold"},
+			want:   `"Command: make check\nThe end of its output:\nat ssh://[redacted]@h/r and\thttp://[redacted]@h\n[1mbold"`,
+		},
+		"red with a login where the cut falls": {
+			result: GateResult{Printed: "https://u:" + strings.Repeat("p", 60) + "@h " + strings.Repeat("z", 975)},
+			want:   `"Command: make check\nThe end of its output:\nhttps://[redacted]@h ` + strings.Repeat("z", 975) + `"`,
+		},
+		"green": {result: GateResult{Passed: true, Head: "abc1234", Report: "the report", Printed: "the report"}, want: `""`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
