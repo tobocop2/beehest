@@ -61,12 +61,13 @@ func gitWord(program bool, args string) string {
 // and in the target of a redirect. So git and find give each path with NUL at its end, and gpenc writes it as the octal escapes of printf, one path
 // on each line. Only that ASCII form is in a variable or a file of the job. A path is decoded where it is an argument of a command, with an "x"
 // behind it that keeps a new line at its end. The snapshot files have numbers for names. The snapshot folder and the link targets are in no shell
-// variable either: snapMark stands for the snapshot folder, which programOf writes as one literal word.
+// variable either: snapMark stands for the snapshot folder, which programOf writes as one literal word. sha256sum writes a backslash before the
+// digest of a file whose name holds a backslash or a new line, and gphash takes it off.
 const programShell = `{
 gpfail() { printf '%s\n' "` + programMarker + ` $*"; return 1; }
 gpenc() { "$gpod" -An -v -to1 | "$gpawk" '{ for (i = 1; i <= NF; i++) if ($i == "000") { print s; s = "" } else s = s "\\" $i }'; }
 gpshow() { printf "$1" | "$gpawk" '{ printf "%s%s", s, $0; s = "?" }'; }
-gphash() { set -- $("$gpcat" -- "$1" | "$gpshasum" $gpshaarg); printf %s "$1"; }
+gphash() { set -- $("$gpshasum" $gpshaarg "$1"); printf %s "${1#\\}"; }
 gplink() { set -- $("$gpreadlink" -n -- "$1" | "$gpshasum" $gpshaarg); printf %s "$1"; }
 gpsnapshot() {
 	mkdir -p @snap@/files && : > @snap@/manifest || return 1
