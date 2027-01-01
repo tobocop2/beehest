@@ -18,7 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 )
 
-// The cases run in a test copy: a test run that was started with hangups or interrupts ignored hands that to the held program, which then answers.
+// The cases run in a test copy: a test run that was started with hangups and interrupts ignored hands both to the held program, which then answers.
 func TestGroupStop_AProgramInTheGroupOfTheCommandDiesAndOneOutsideAnswers(t *testing.T) {
 	t.Parallel()
 
