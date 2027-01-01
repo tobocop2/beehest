@@ -3,6 +3,7 @@ package flow
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -139,8 +140,11 @@ func (e *Engine) startGate(view storeView, start, queue string, first bool) (don
 	switch row.Status {
 	case dbos.WorkflowStatusPending, dbos.WorkflowStatusSuccess:
 		return true, nil
-	case dbos.WorkflowStatusError, dbos.WorkflowStatusMaxRecoveryAttemptsExceeded:
+	case dbos.WorkflowStatusError:
 		return true, fmt.Errorf("the start %s failed: %w", start, row.Error)
+	case dbos.WorkflowStatusMaxRecoveryAttemptsExceeded:
+		// The library writes no error on a run that it gives up.
+		return true, fmt.Errorf("the start %s failed: %w", start, errors.New(givenUpCause))
 	case dbos.WorkflowStatusCancelled:
 		if first {
 			return e.requeueStart(start, queue)
