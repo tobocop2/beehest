@@ -5,11 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/cli"
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/flow"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -57,6 +62,28 @@ func startsWithin(limit time.Duration) func(ctx context.Context, path string) er
 	}
 }
 
+// quietGh keeps gh from writing its ID file in a call of doctor.
+const quietGh = "DO_NOT_TRACK=1"
+
+// doctorWriters runs the start of the writers of an engine on a table of its own. The gh config folder that the start makes for each writer
+// goes into a temporary folder, which is removed, so the state folder stays as it is.
+func doctorWriters(ctx context.Context, cfg config.Config, env map[string]string) (err error) {
+	var folder string
+
+	if slices.ContainsFunc(slices.Collect(maps.Values(cfg.Projects)), config.Project.HasWriter) {
+		if folder, err = os.MkdirTemp("", "beehest-doctor-"); err != nil {
+			return fmt.Errorf("make a temporary folder for the gh config of a writer: %w", err)
+		}
+
+		defer func() { err = errors.Join(err, os.RemoveAll(folder)) }()
+	}
+
+	table := newAdapters(proc.NewExecRunner("bd", ""), func() (string, error) { return config.StateDir(env) }, env)
+	table.writers.owner.quiet = []string{quietGh}
+
+	return table.startWriters(ctx, cfg, flow.Options{StateDir: folder, Env: env})
+}
+
 // newDoctor composes the doctor from the adapter table: the Keychain through `security`, the tool versions, the logins and the fix texts that the table declares, and the test scope of the steps.
 func newDoctor(table adapters, security proc.Runner) cli.Doctor {
 	versions := table.toolVersions()
@@ -76,6 +103,7 @@ func newDoctor(table adapters, security proc.Runner) cli.Doctor {
 		ConfigDirFixes: table.configFixes(),
 		TokenFixes:     table.tokenFixes(),
 		Readiness:      doctorReadiness(table),
+		Writers:        doctorWriters,
 		UserScope:      proc.ProbeScope,
 	}
 }

@@ -1,0 +1,77 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/config"
+)
+
+// The test sets TMPDIR for the process, so it does not run beside others.
+func TestDoctorWriters_ReadsTheWriterTokenAndLeavesNoFile(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+
+	cfg, opts := writerHome(t)
+	state := filepath.Join(t.TempDir(), "state")
+	env := opts.Env
+	env["BEEHEST_STATE_DIR"] = state
+
+	require.NoError(t, doctorWriters(t.Context(), cfg, env))
+
+	left, err := os.ReadDir(temp)
+	require.NoError(t, err)
+	assert.Empty(t, left, "the gh config folder of the check is removed")
+	assert.NoDirExists(t, state)
+
+	require.NoError(t, os.Remove(filepath.Join(env["HOME"], ".config", "beehest", "credentials", "writer.token")))
+
+	refused := doctorWriters(t.Context(), cfg, env)
+
+	_, run := (adapters{writers: &writers{}}).started(t.Context(), cfg, opts)
+	require.Error(t, run)
+	require.EqualError(t, refused, run.Error(), "doctor refuses with the words of a run")
+	assert.NotContains(t, refused.Error(), writerToken)
+}
+
+func TestDoctorWriters_NeedsNoTemporaryFolderWithoutAWriter(t *testing.T) {
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "none"))
+
+	require.NoError(t, doctorWriters(t.Context(), config.Config{}, map[string]string{}))
+
+	cfg, opts := writerHome(t)
+	require.ErrorContains(t, doctorWriters(t.Context(), cfg, opts.Env), "make a temporary folder for the gh config of a writer")
+}
+
+// A gh run of doctor carries the variable that keeps gh from writing its ID file, and a gh run of the engine does not.
+func TestWritersRunner_OnlyDoctorSetsTheQuietVariable(t *testing.T) {
+	t.Parallel()
+
+	cfg, opts := writerHome(t)
+	writer := cfg.Projects["p"].Project
+	plain := writer
+	plain.Credentials = nil
+
+	for name, quiet := range map[string][]string{"a run": nil, "doctor": {quietGh}} {
+		roles := &writers{}
+		roles.owner.quiet = quiet
+		require.NoError(t, roles.start(t.Context(), cfg, opts), name)
+
+		owner, err := roles.runner(plain)
+		require.NoError(t, err, name)
+		role, err := roles.runner(writer)
+		require.NoError(t, err, name)
+
+		assert.Equal(t, quiet, owner.Env, name)
+
+		if quiet == nil {
+			assert.NotContains(t, role.Only, quietGh, name)
+		} else {
+			assert.Contains(t, role.Only, quietGh, name)
+		}
+	}
+}

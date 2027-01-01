@@ -8,6 +8,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 const stateDirMode os.FileMode = 0o700
@@ -120,7 +122,7 @@ func checkStateDir(dir string, info os.FileInfo, uid int) error {
 	}
 
 	if mode := info.Mode().Perm(); mode != stateDirMode {
-		return refuse("the state folder %s has mode %04o, and beehest needs 0700 (owner only). Run: chmod 700 %s", dir, mode, dir)
+		return refuse("the state folder %s has mode %04o, and beehest needs 0700 (owner only). Run: chmod 700 %s", dir, mode, model.ShellQuote(dir))
 	}
 
 	return nil

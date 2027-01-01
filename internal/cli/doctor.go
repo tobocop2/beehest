@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -39,17 +40,19 @@ type Doctor struct {
 	TokenFixes map[model.Agent]func(entry string) string
 	// Readiness finds what each project needs before a run: the programs of its gate on each of its hosts, and a git that starts in the sandbox.
 	Readiness func(ctx context.Context, cfg config.Config) []readiness.Finding
+	// Writers makes the checks of the writer and tracker tokens and of the forge abilities that the start of a run makes. It leaves no file behind.
+	Writers func(ctx context.Context, cfg config.Config, env map[string]string) error
 	// UserScope starts a test scope of the systemd user session and returns why none starts. It returns nil on a system with no such scope.
 	UserScope func() error
 }
 
 // complete returns an error that names each field that has no value.
 func (d Doctor) complete() error {
-	given := []bool{d.TokenReadable != nil, d.Starts != nil, d.ToolVersions != nil, d.Logins != nil, d.ConfigDirFixes != nil, d.TokenFixes != nil, d.Readiness != nil, d.UserScope != nil}
+	given := []bool{d.TokenReadable != nil, d.Starts != nil, d.ToolVersions != nil, d.Logins != nil, d.ConfigDirFixes != nil, d.TokenFixes != nil, d.Readiness != nil, d.Writers != nil, d.UserScope != nil}
 
 	var missing []string
 
-	for i, name := range []string{"TokenReadable", "Starts", "ToolVersions", "Logins", "ConfigDirFixes", "TokenFixes", "Readiness", "UserScope"} {
+	for i, name := range []string{"TokenReadable", "Starts", "ToolVersions", "Logins", "ConfigDirFixes", "TokenFixes", "Readiness", "Writers", "UserScope"} {
 		if !given[i] {
 			missing = append(missing, name)
 		}
@@ -72,6 +75,14 @@ type warning string
 
 func (w warning) Error() string { return string(w) }
 
+// notMade is the error of a line that names checks of a run that doctor does not make. The report prints it as a skip.
+type notMade string
+
+func (n notMade) Error() string { return string(n) }
+
+// checksOfARunOnly names what the start of a run checks and doctor does not.
+const checksOfARunOnly notMade = "doctor does not check the item or the workflow file, does not take the lock of an engine, and does not read what the database holds. A run checks these."
+
 // check is one line of the report: a name and a run that returns nil when the check passes, and the fix when it fails.
 type check struct {
 	name string
@@ -84,7 +95,7 @@ func newDoctorCommand(ctx context.Context, env map[string]string, doctor Doctor,
 	command := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check that this machine can run beehest, and name the fix for each failure",
-		Long:  "Check the config folder, the state folder, the login folder and the token of each runner, and the programs that the projects need: git always, bd for a project with beads, gh for a project with GitHub, that each of them starts, and that bd and gh are new enough. Check also the programs that a project names in needs, on each of its hosts, and that git starts in the sandbox of each project that has it on. Warn when no systemd user scope starts for the steps. Exit 0 when no check fails, 1 when one fails.",
+		Long:  "Check the config folder, the state folder, the login folder and the token of each runner, and the programs that the projects need: git always, bd for a project with beads, gh for a project with GitHub, that each of them starts, and that bd and gh are new enough. Check also the programs that a project names in needs, on each of its hosts, and that git starts in the sandbox of each project that has it on. Check the database, the log file, the writer and tracker tokens and the forge abilities as the start of a run does, without a write to the state folder or the database. Warn when no systemd user scope starts for the steps. Exit 0 when no check fails, 1 when one fails.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runDoctor(ctx, cmd.OutOrStdout(), env, doctor, registry, flag)
@@ -122,7 +133,10 @@ func runDoctor(ctx context.Context, stdout io.Writer, env map[string]string, doc
 func report(stdout io.Writer, item check) bool {
 	err := item.run()
 
-	var known warning
+	var (
+		known   warning
+		skipped notMade
+	)
 
 	// A failed write to stdout has no recovery.
 	switch {
@@ -130,7 +144,7 @@ func report(stdout io.Writer, item check) bool {
 		_, _ = fmt.Fprintf(stdout, "ok   %s\n", item.name)
 	case errors.As(err, &known):
 		_, _ = fmt.Fprintf(stdout, "WARN %s\n     %s\n", item.name, known)
-	case errors.Is(err, readiness.ErrUnsupported):
+	case errors.As(err, &skipped), errors.Is(err, readiness.ErrUnsupported):
 		_, _ = fmt.Fprintf(stdout, "skip %s\n     %s\n", item.name, err)
 	default:
 		_, _ = fmt.Fprintf(stdout, "FAIL %s\n     fix: %s\n", item.name, strings.TrimSpace(err.Error()))
@@ -141,12 +155,14 @@ func report(stdout io.Writer, item check) bool {
 	return false
 }
 
-// doctorChecks returns the checks in the order of the report: the config, the programs, then the runners.
-// The runners come from the config folder, so a folder that does not load has none.
+// doctorChecks returns the checks in the order of the report: the config, the folders and the database of a run, the programs, the runners, then the tokens and the projects.
+// The checks that a run makes too stand in the order of the run. The runners come from the config folder, so a folder that does not load has none.
 func doctorChecks(ctx context.Context, env map[string]string, doctor Doctor, registry config.Adapters, dir string) []check {
 	cfg, problems := config.LoadFolder(dir, env, registry)
 
-	checks := configChecks(cfg, problems, env)
+	checks := []check{configCheck(problems)}
+	checks = append(checks, folderChecks(cfg.Projects, env)...)
+	checks = append(checks, stateChecks(ctx, env)...)
 	checks = append(checks, toolChecks(ctx, env, doctor, requiredTools(cfg))...)
 	checks = append(checks, scopeChecks(cfg, doctor.UserScope)...)
 
@@ -154,30 +170,60 @@ func doctorChecks(ctx context.Context, env map[string]string, doctor Doctor, reg
 		checks = append(checks, runnerChecks(ctx, doctor, cfg, runner)...)
 	}
 
+	// A run refuses a config with a problem before it reads a token.
+	if len(problems) == 0 {
+		checks = append(checks, check{"tokens and forge abilities", func() error { return doctor.Writers(ctx, cfg, env) }})
+	}
+
 	for _, finding := range doctor.Readiness(ctx, cfg) {
 		checks = append(checks, check{finding.Name, func() error { return finding.Err }})
 	}
 
-	return checks
+	return append(checks, check{"checks that only a run makes", func() error { return checksOfARunOnly }})
 }
 
-// configChecks returns the checks of the config: that it loads, that a run takes the state folder, and that the temporary folder lies outside every source folder.
-func configChecks(cfg config.Config, problems config.Problems, env map[string]string) []check {
-	return []check{
-		{"config readable", func() error {
-			if len(problems) == 0 {
-				return nil
+// configCheck returns the check that the config loads.
+func configCheck(problems config.Problems) check {
+	return check{"config readable", func() error {
+		if len(problems) == 0 {
+			return nil
+		}
+
+		return fix(problems.Error() + " Fix the file, or create it.")
+	}}
+}
+
+// stateChecks returns the checks of the address of the database, of the state folder, of the log file and of the database, in the order of a run.
+func stateChecks(ctx context.Context, env map[string]string) []check {
+	database, badAddress := config.DatabaseOf(env)
+	state, badState := config.StateDir(env)
+
+	checks := []check{
+		{"database address", func() error { return badAddress }},
+		{"state folder", func() error {
+			if badState != nil {
+				return badState
 			}
 
-			return fix(problems.Error() + " Fix the file, or create it.")
-		}},
-		{"state folder", func() error {
-			return checkStateFolder(cfg.Projects, env)
-		}},
-		{"temporary folder outside the sources", func() error {
-			return checkTempOutsideSource(cfg.Projects, env)
+			return config.CheckStateDir(state)
 		}},
 	}
+
+	if badState != nil {
+		return checks
+	}
+
+	checks = append(checks, check{"log file", func() error { return flow.CheckLogFile(state) }})
+
+	if badAddress != nil {
+		return checks
+	}
+
+	return append(checks, check{"database", func() error {
+		defer closeDatabase(database)
+
+		return flow.CheckDatabase(ctx, database, state)
+	}})
 }
 
 // scopeChecks returns one warning when agents.reap_leftovers is on and no systemd user scope starts, and nothing otherwise: a system with no such scope has no line to print.

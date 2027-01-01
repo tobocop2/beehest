@@ -302,7 +302,10 @@ func (w *writers) of(project string) (writerRole, bool) {
 // writer, with its own environment, and fails when the credentials are not loaded.
 func (w *writers) runner(project model.Project) (proc.ExecRunner, error) {
 	if !project.HasWriter() {
-		return proc.NewExecRunner(forgegithub.Tool, ""), nil
+		runner := proc.NewExecRunner(forgegithub.Tool, "")
+		runner.Env = w.quiet()
+
+		return runner, nil
 	}
 
 	role, found := w.of(project.Name)
@@ -310,7 +313,19 @@ func (w *writers) runner(project model.Project) (proc.ExecRunner, error) {
 		return proc.ExecRunner{}, fmt.Errorf("project %s: %w", project.Name, reach.ErrNotLoaded)
 	}
 
-	return forgegithub.RoleRunner(role.token, role.configDir, w.env), nil
+	runner := forgegithub.RoleRunner(role.token, role.configDir, w.env)
+	runner.Only = append(runner.Only, w.quiet()...)
+
+	return runner, nil
+}
+
+// quiet returns the variables of a gh run of doctor. A nil writers holds none.
+func (w *writers) quiet() []string {
+	if w == nil {
+		return nil
+	}
+
+	return w.owner.quiet
 }
 
 // git returns the git runner for a call in dir that reaches the address remote of a project, for the engine and for the client alike. owner is the runner of

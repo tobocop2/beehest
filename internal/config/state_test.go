@@ -2,7 +2,9 @@ package config_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -265,4 +267,23 @@ func TestCheckStateDir_RefusesAMissingFolderThatARunCannotMake(t *testing.T) {
 	}
 
 	require.NoDirExists(t, filepath.Join(home, "gone"))
+}
+
+// The owner copies the command that the refusal names. A path with a space or a quote must reach chmod as one word.
+func TestCheckStateDir_TheNamedCommandRepairsAFolderWhosePathHasASpace(t *testing.T) {
+	t.Parallel()
+
+	dir := filepath.Join(t.TempDir(), "it's my state")
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	chmod(t, dir, 0o755)
+
+	err := config.CheckStateDir(dir)
+	require.Error(t, err)
+
+	_, command, found := strings.Cut(err.Error(), "Run: ")
+	require.True(t, found, err.Error())
+
+	out, runErr := exec.CommandContext(t.Context(), "/bin/sh", "-c", command).CombinedOutput() //nolint:gosec // G204: the command is the one under test, on a folder of the test
+	require.NoError(t, runErr, string(out))
+	require.NoError(t, config.CheckStateDir(dir))
 }

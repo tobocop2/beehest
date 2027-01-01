@@ -221,9 +221,9 @@ func openStoreAt(state string, evalLinks func(string) (string, error)) (store, e
 		return store{}, fmt.Errorf("resolve the state folder %s: %w", state, err)
 	}
 
-	log, err := os.OpenFile(filepath.Clean(filepath.Join(dir, logFileName)), os.O_APPEND|os.O_CREATE|os.O_WRONLY, logFileMode)
+	log, err := openLog(filepath.Join(dir, logFileName), os.O_CREATE)
 	if err != nil {
-		return store{}, fmt.Errorf("open the log file: %w", err)
+		return store{}, err
 	}
 
 	return store{dir: dir, url: stateScheme + filepath.Join(dir, databaseFile), log: log}, nil
