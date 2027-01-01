@@ -115,6 +115,20 @@ func folderNote(folders, places []string) string {
 	return ""
 }
 
+// linkNote says why a step cannot read a folder by a path in its work folder that leads out of it, or returns "". A step could point such a link at any folder.
+func linkNote(folders []string, dir string) string {
+	work := shell.RealPath(dir)
+
+	for _, folder := range folders {
+		link, real := filepath.Join(shell.RealPath(filepath.Dir(folder)), filepath.Base(folder)), shell.RealPath(folder)
+		if (inside(dir, folder) || inside(work, link)) && !inside(work, real) {
+			return fmt.Sprintf("The sandbox_read path %s goes through a link in the work folder to %s. A step can change that link. The step did not start. List %s.", folder, real, real)
+		}
+	}
+
+	return ""
+}
+
 // unreadPaths says of each sandbox_read path that is no folder why an agent that has a sandbox of its own cannot read it.
 func unreadPaths(read []string) []string {
 	var texts []string

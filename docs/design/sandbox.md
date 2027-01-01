@@ -166,6 +166,7 @@ A `sandbox_read` path is refused, when the project loads and when the step start
 An agent step also does not start when a `sandbox_read` folder:
 
 - is or holds a place where a step writes: the work folder, the shared git directory, the folder of an output file, the folder of the clones in the state folder, or the folder of the temporary folders. The folder could not stay closed to writes;
+- goes through a link in the work folder to a place outside it, because a step can change that link;
 - has a character in its path that Claude Code reads as a pattern, such as `*` or `[`.
 
 `beehest check config` reports the refusals that do not depend on the item.

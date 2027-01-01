@@ -143,6 +143,26 @@ func TestSandboxPlan_ASandboxReadFolderThatHoldsTheOutputFileOrTheGitFolderOfThe
 	}
 }
 
+func TestSandboxPlan_ASandboxReadPathThroughALinkOfTheWorkFolderThatLeadsOutOfItStopsTheStep(t *testing.T) {
+	t.Parallel()
+
+	r := newSandboxRig(t)
+	target := r.folder(t, "sdk/bin")
+	inWork, toWork := filepath.Join(r.work, "link"), filepath.Join(r.home, "chain")
+	require.NoError(t, os.Symlink(filepath.Dir(target), inWork))
+	require.NoError(t, os.Symlink(inWork, toWork))
+
+	for bad, next := range map[string]string{inWork: filepath.Dir(target), toWork: filepath.Dir(target), filepath.Join(inWork, "bin"): target} {
+		r.lists(bad)
+
+		plan, note := r.planOf(t)
+
+		assert.Nil(t, plan, bad)
+		assert.Contains(t, note, "goes through a link in the work folder to "+shell.RealPath(next), bad)
+		assert.Contains(t, note, "List "+shell.RealPath(next)+".", bad)
+	}
+}
+
 func TestSandboxPlan_ASandboxReadFolderWithAGlobCharacterStopsTheStepAndNamesTheNextStep(t *testing.T) {
 	t.Parallel()
 
