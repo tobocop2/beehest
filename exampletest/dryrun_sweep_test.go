@@ -17,6 +17,7 @@ func TestDryRun_EveryExampleThatNeedsNoServiceRunsToTheEnd(t *testing.T) {
 
 	envs := map[string]map[string]string{
 		"local":    {},
+		"one-item": {},
 		"research": {"RESEARCH_TOOLS": "/tools", "RESEARCH_OUT": "/out"},
 	}
 

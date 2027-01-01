@@ -1,6 +1,6 @@
 #!/bin/sh
 # The fake claude of the one-item scripts. It names the step from the first words of the shipped prompt and adds it to calls.log.
-# The file mode holds the case: defect plants a fault and a key in the change, and endless makes each review ask for changes. With the file hang, the first review never ends.
+# The file mode holds the case: defect plants a fault and three keys in the change, endless makes each review ask for changes, and empty changes nothing. With the file hang, the first review never ends.
 step=
 answer=done
 write=
@@ -15,7 +15,7 @@ while IFS= read -r line; do
     'Fix each problem'*) step=fix ;;
     'The fixes of'*) step=design ;;
     'These files hold a key.'*) key=told ;;
-    *':key.txt' | 'greeting.txt: the greeting is wrong') [ "$step" = fix ] && echo "$line" >> "@WORK@/told.log" ;;
+    *':key.txt' | *':pem.txt' | *':token.txt' | 'greeting.txt: the greeting is wrong') [ "$step" = fix ] && echo "$line" >> "@WORK@/told.log" ;;
     'Write the commit message to '* | 'If you changed a file, write the commit message to '*) write=${line#*'message to '}; write=${write%% as JSON*} ;;
     'Write to '*) write=${line#Write to }; write=${write%% as JSON*} ;;
   esac
@@ -23,6 +23,9 @@ done <<EOF
 $(beehestprompt)
 EOF
 echo "$step" >> "@WORK@/calls.log"
+if [ "$step" = sweep ]; then
+  case "$*" in *--resume*) echo resumed >> "@WORK@/resumed.log" ;; esac
+fi
 mode=
 [ -e "@WORK@/mode" ] && mode=$(cat "@WORK@/mode")
 # The claude CLI keeps the transcript of a session in this folder, and beehest resumes a session only when it is there.
@@ -31,17 +34,19 @@ mkdir -p "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$project"
 echo '{}' > "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$project/s1.jsonl"
 case $step in
   implement)
-    echo hello > greeting.txt
+    [ "$mode" = empty ] || echo hello > greeting.txt
     if [ "$mode" = defect ]; then
       echo helo > greeting.txt
-      # The key is spelled from two parts, so no file of this repository holds it.
+      # Each key is spelled from two parts, so no file of this repository holds one.
       printf '%s%s\n' AKIA IOSFODNN7EXAMPLE > key.txt
+      printf '%s%s\n' '-----BEGIN RSA PRIVATE' ' KEY-----' > pem.txt
+      printf '%s%s\n' ghp_ 0123456789abcdefghij0123456789abcdef > token.txt
     fi
     printf '{"commit_subject":"add the greeting"}\n' > "$write" ;;
   fix)
     echo hello > greeting.txt
     echo fixed >> fixed.txt
-    if [ -n "$key" ]; then mv key.txt "@WORK@/removed-key"; fi
+    if [ -n "$key" ]; then mv key.txt pem.txt token.txt "@WORK@"; fi
     printf '{"commit_subject":"fix the greeting","resolved":"[]","wontfix":"[]"}\n' > "$write" ;;
   review)
     if [ -e "@WORK@/hang" ] && [ ! -e "@WORK@/hung" ]; then : > "@WORK@/hung"; exec sleep 30; fi

@@ -39,6 +39,8 @@ exec beehestreal status
 stdout 'item-1-r1\tdone'
 
 cmp calls.log expected-calls.log
+# The sweep goes on in the session of the implement step.
+grep -count=1 resumed resumed.log
 grep -count=1 gate gates.log
 grep -count=1 '^pr create --draft' gh.log
 grep -count=1 '^pr comment 1' gh.log
