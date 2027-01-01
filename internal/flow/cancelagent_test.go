@@ -322,7 +322,8 @@ func TestRun_ANewRunOfTheItemWaitsForTheAgentOfTheCanceledRun(t *testing.T) {
 			t.Cleanup(endAgent)
 			first := runInBackground(engine, testItem)
 			waitOn(t, condition(func() bool { return h.agents.running() == 1 }))
-			require.NoError(t, h.client(t, testVersion).Cancel(testItem))
+			client := h.client(t, testVersion)
+			require.NoError(t, client.Cancel(testItem))
 			h.tick(t)
 			require.Error(t, receive(t, first).err)
 
@@ -334,6 +335,8 @@ func TestRun_ANewRunOfTheItemWaitsForTheAgentOfTheCanceledRun(t *testing.T) {
 
 			if tt.refused {
 				require.ErrorContains(t, receive(t, second).err, "An agent of item 12 runs")
+				endAgent()
+				waitOn(t, condition(func() bool { return !markedOn(t, client.flow, testRun) })) // the give-back writes in the state folder
 
 				return
 			}
@@ -345,7 +348,8 @@ func TestRun_ANewRunOfTheItemWaitsForTheAgentOfTheCanceledRun(t *testing.T) {
 
 			endAgent()
 
-			waitOn(t, condition(func() bool { return life.claimsTaken() == 2 }))
+			require.NoError(t, receive(t, second).err)
+			assert.Equal(t, 2, life.claimsTaken(), "the new run took the item")
 		})
 	}
 }
