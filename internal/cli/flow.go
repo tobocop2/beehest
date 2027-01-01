@@ -371,7 +371,7 @@ func addConfigFlag(command *cobra.Command, target *string) {
 	command.Flags().StringVar(target, configFlag, "", "the config folder (default: $"+config.ConfigDirVariable+", then ~/.config/beehest)")
 }
 
-const runLong = "Take one item through its workflow.\nName the project when the config holds more than one.\n\n" +
+const runLong = "Take one item through its workflow.\nWhen the config holds more than one project, name it. You can leave the name out for an item with an open run: the command takes the project of that run.\n\n" +
 	"The steps of the workflow file run in file order. Name the file with --workflow, or keep " + defaultWorkflowFile + " in the current folder. " +
 	"beehest checks the file first and refuses on any problem. If no file is named and the folder has none, beehest run refuses, unless the item has an open run.\n\n" +
 	"If an earlier run of the item is open, beehest run continues it with the file that the run pinned. For an item with rounds, the command waits for the pass that is open when it starts. A later pass of the round runs on, and a new beehest run <item> joins it. Press Ctrl-C to stop the command: the run stays open, and beehest run continues it. A second Ctrl-C during the stop exits at once with code 130. " +
@@ -386,6 +386,7 @@ const runLong = "Take one item through its workflow.\nName the project when the 
 	"If that engine stops, the run stays open, and after 10 seconds the command starts its own engine and continues the run.\n\n" +
 	"The run starts whatever the usage caps say, and a run with no agent step never reads them. The first agent step that names no runner picks one under the caps. " +
 	"If none is under the caps, the step waits for the earliest reset time that is known, then picks again. If no reset time is known, the step fails and says why. " +
+	"A run that waits on a usage cap does not read the pool again before the reset, so a new runner or a raised cap needs beehest cancel --run <run id> and a new run. " +
 	"With --" + overCapFlag + ", the step takes the runner with the lowest use instead of waiting, and the run records that the runner was over its cap."
 
 func (f flowCommands) runCommand() *cobra.Command {
@@ -459,7 +460,7 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 
 	defer closeDatabase(opts.Database)
 
-	project, err := f.target(cfg, args)
+	project, err := f.target(cfg, opts, args)
 	if err != nil {
 		return err
 	}
@@ -536,13 +537,38 @@ func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, registr
 }
 
 // target returns the project that run names, after it checks that the project knows the item.
-func (f flowCommands) target(cfg config.Config, args []string) (string, error) {
-	project, err := chooseProject(cfg, args[1:])
+func (f flowCommands) target(cfg config.Config, opts flow.Options, args []string) (string, error) {
+	project, err := f.runProject(cfg, opts, args)
 	if err != nil {
 		return "", err
 	}
 
 	return project, f.knownItem(cfg.Projects[project].Project, args[0])
+}
+
+// runProject returns the project that run names. When the command names none and the config holds several, it is the project of the open run of the item.
+// An item has at most one open run, because a start for another project is refused.
+func (f flowCommands) runProject(cfg config.Config, opts flow.Options, args []string) (string, error) {
+	project, unnamed := chooseProject(cfg, args[1:])
+	if unnamed == nil || len(args) > 1 || len(cfg.Projects) == 0 {
+		return project, unnamed
+	}
+
+	client, err := f.factory.Client(f.ctx, cfg, opts)
+	if err != nil {
+		return "", err
+	}
+
+	open, err := client.OpenRun(args[0])
+	if err = errors.Join(err, client.Close()); err != nil {
+		return "", err
+	}
+
+	if _, held := cfg.Projects[open.Project]; !held {
+		return "", unnamed
+	}
+
+	return open.Project, nil
 }
 
 // checkedWorkflow returns the workflow file that run uses after it passes the check, and the check of the calls that the project cannot make.
