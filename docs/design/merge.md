@@ -106,7 +106,7 @@ After guard 0, the guards refuse in this order:
 11. checks,
 12. the workflow scope,
 13. change requests,
-14. open threads,
+14. open threads (`merge_holders` can set the reviews and threads of strangers aside, see [trust.md](trust.md#whose-reviews-hold-a-merge)),
 15. the forbidden text of `forbid_text`,
 16. commits with no linked account,
 17. commits of ours with another address,

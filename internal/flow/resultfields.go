@@ -412,13 +412,13 @@ type agentFields struct {
 }
 
 // prFeedbackOutputs are the fields of pr_feedback. A pull request that was not found has number 0 and found false, and every list is empty and never null.
-// omitted counts the threads that the filter dropped, and unresolved counts the unresolved threads of the whole pull request, which is the number that the merge counts.
+// omitted counts the threads that the filter dropped, and unresolved counts the unresolved threads of the whole pull request that hold the merge, which is the number that the merge counts.
 // When withhold is true, a foreign comment and a foreign review have no text.
 func prFeedbackOutputs(feedback PullFeedback, filter feedbackFilter, withhold bool) map[string]any {
 	threads, open := []feedbackThread{}, 0
 
 	for _, thread := range feedback.Threads {
-		if !thread.Resolved {
+		if thread.Holds() {
 			open++
 		}
 

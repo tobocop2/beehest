@@ -69,12 +69,12 @@ type Reviewer interface {
 	PostReview(ctx context.Context, review model.NewReview) error
 }
 
-// OpenThreads is the open part of the threads, as the rows that the merge check reads. It is the one projection that every forge uses for UnresolvedThreads, so the merge counts what the workflow reads.
+// OpenThreads is the threads that hold the merge, as the rows that the merge check reads: the open ones that the project does not set aside. It is the one projection that every forge uses for UnresolvedThreads, so the merge counts what the workflow reads.
 func OpenThreads(threads []model.Thread) []model.ReviewThread {
 	open := []model.ReviewThread{}
 
 	for _, thread := range threads {
-		if !thread.Resolved {
+		if thread.Holds() {
 			open = append(open, thread.Review())
 		}
 	}

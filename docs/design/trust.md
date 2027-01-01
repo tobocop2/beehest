@@ -261,6 +261,26 @@ Each entry is a login and the number of that account. Both must agree with what 
 - The engine reads the list once, when it starts, and a run judges its issue once, when it starts. So a removed name stays trusted while the engine runs. To remove a name, delete it from the project file and run `beehest cancel <item>` for each open run of that account. Then stop the engine and start it again (see [stop and restart](../serve.md#stop-and-restart)). From then on, each new run and each later read uses the new list.
 - An issue or a comment that was imported into Forgejo is never of a listed account. In an imported repository the same holds for the pull requests of a list, the reviews and the code comments.
 
+### Whose reviews hold a merge
+
+On a public repository, each account can ask for changes or open a review thread. By default each of them holds the merge until you act. `merge_holders = "related"` in the project file sets aside what an account with no relation to the repository wrote on your own pull request.
+
+| Author of the review or the comment | Your own pull request | A pull request of another account |
+|---|---|---|
+| owner, member, collaborator, contributor | holds | holds |
+| an account in `trusted_authors` | holds | holds |
+| a bot | holds | holds |
+| none, first-time contributor, first timer | set aside | holds |
+| an account that is gone, or a relation that cannot be read | holds | holds |
+
+- The table is the same for a change request and for an open thread. A thread holds as soon as one of its comments is of an account that holds. So your own reply in the thread of a stranger makes the thread hold.
+- A thread with more than 100 comments or with no comment holds.
+- A stale approval of a stranger does not hold the merge, and an approval of the head by a stranger does not stand in for the review of a maintainer.
+- Your own pull request is one whose author the forge reports as `OWNER`, or whose author `trusted_authors` lists. In the repository of an organization, and for a pull request that a bot account opens for beehest, list that account. A pull request whose author cannot be read is not your own.
+- A bot holds because an app reviews only where the owner of the repository installed it.
+- The merge, the queued merge, the hand-off, the `OWN` rows of the poll and the sweep use this one rule. The report of what was said on a pull request lists every review, and its line of standing change requests names only the ones that hold. The function `queue` of a workflow holds no merge: it puts pull requests in order by the review decision that GitHub gives. `pr_feedback` still lists the threads and the reviews that are set aside, and does not count such a thread in `unresolved`. The poll still shows a pull request with a new review, whoever wrote it.
+- A ruleset that requires resolved threads counts every thread. GitHub enforces it, and this key does not change it.
+
 The key `credentials = "none"` is the statement of the owner that the host holds no forge credential, no `credentials` source and no SSH agent forwarding. The host check runs `ssh -G` with the ssh options of the link of the host, so a `Match` block on the address applies. It refuses any `forwardagent` or `forwardx11` value but `no`, a `gssapidelegatecredentials yes`, any `sendenv` but `LANG` and `LC_*`, a `setenv` with a secret name, and any `proxyjump` or `proxycommand`, because the check cannot see what ssh gives a jump host. Every ssh call to such a host also passes `ForwardAgent=no`, `ClearAllForwardings=yes`, `ForwardX11=no`, `ForwardX11Trusted=no`, `ControlMaster=no`, `ControlPath=none` and `GSSAPIDelegateCredentials=no`, so no call joins a connection opened earlier with the agent. Such a host gets no shared connection, whatever `control_persist` says; the other hosts share one connection in a folder that only the owner can use. Only the `ssh` and `slurm` providers accept the key. The `skypilot` provider refuses it, because `sky launch` can forward the agent of the owner and copies the cloud credentials of the owner to the cluster, and beehest cannot stop either. The key and the check are described in [hosts](hosts.md#the-host-block).
 
 ### Platform gaps

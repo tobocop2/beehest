@@ -18,10 +18,10 @@ const (
 
 	changeRequestsQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
 		"number:$p){latestOpinionatedReviews(first:100,writersOnly:false){totalCount nodes{" +
-		"author{login} state commit{oid}}}}}}"
+		"author{type:__typename " + model.AccountFields + "} authorAssociation state commit{oid}}} " + authorNode + "}}}"
 	threadsQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
 		"number:$p){reviewThreads(first:100){totalCount nodes{id isResolved path line " +
-		"comments(first:100){totalCount nodes{id author{type:__typename " + model.AccountFields + "} authorAssociation body url createdAt}}}}}}}"
+		"comments(first:100){totalCount nodes{id author{type:__typename " + model.AccountFields + "} authorAssociation body url createdAt}}}} " + authorNode + "}}}"
 	stackQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
 		"number:$p){stack{id}}}}"
 	stackNumberQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
@@ -52,9 +52,42 @@ func (e envelope[T]) pull() *T {
 }
 
 type reviewNode struct {
-	Author model.Account
-	State  model.ReviewState
-	Commit struct{ Oid string }
+	Author            writerNode        `json:"author"`
+	AuthorAssociation model.Association `json:"authorAssociation"`
+	State             model.ReviewState `json:"state"`
+	Commit            struct{ Oid string }
+}
+
+// writerNode is the author of a review or of a comment. Type is the GraphQL type name of the account. An account that is gone is null in the answer, and has no login.
+type writerNode struct {
+	model.Account
+
+	Type string `json:"type"`
+}
+
+// pullAuthor is the author of the pull request that a query reads beside its reviews or its threads.
+type pullAuthor struct {
+	Author            model.Account     `json:"author"`
+	AuthorAssociation model.Association `json:"authorAssociation"`
+}
+
+// authored is the author of the pull request as the rule of the merge holders reads it.
+func (p pullAuthor) authored(pr int, trusted model.TrustedAuthors) model.Authored {
+	return model.Authored{Number: pr, Association: p.AuthorAssociation, Account: p.Author, Listed: trusted.Lists(p.Author)}
+}
+
+// reviewPull is the answer of changeRequestsQuery.
+type reviewPull struct {
+	pullAuthor
+
+	Latest *reviewPage `json:"latestOpinionatedReviews"`
+}
+
+// threadPull is the answer of threadsQuery.
+type threadPull struct {
+	pullAuthor
+
+	Threads *threadRows `json:"reviewThreads"`
 }
 
 type reviewPage struct {
@@ -100,9 +133,7 @@ func readPull[T any](ctx context.Context, f *Forge, pr int, query, base string) 
 func (f *Forge) OpenChangeRequests(ctx context.Context, pr int) ([]model.ChangeRequest, error) {
 	base := fmt.Sprintf("could not read the reviews of pull request %d", pr)
 
-	pull, err := readPull[struct {
-		Latest *reviewPage `json:"latestOpinionatedReviews"`
-	}](ctx, f, pr, changeRequestsQuery, base)
+	pull, err := readPull[reviewPull](ctx, f, pr, changeRequestsQuery, base)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +147,14 @@ func (f *Forge) OpenChangeRequests(ctx context.Context, pr int) ([]model.ChangeR
 		return nil, err
 	}
 
-	return standing(pull.Latest.Nodes), nil
+	return standing(f.holding(pull.authored(pr, f.trusted), pull.Latest.Nodes)), nil
+}
+
+// holding is the reviews that the setting of the merge holders does not set aside.
+func (f *Forge) holding(author model.Authored, nodes []reviewNode) []reviewNode {
+	return slices.DeleteFunc(nodes, func(node reviewNode) bool {
+		return f.holders.SetsAside(author, noteOf(node.Author, node.AuthorAssociation, f.trusted))
+	})
 }
 
 // fullPage refuses an answer with no node list, and an answer whose total is more than the nodes it holds.
@@ -144,13 +182,16 @@ func standing(nodes []reviewNode) []model.ChangeRequest {
 	return found
 }
 
-// noteNode is one comment of a thread, as the thread query lists it. The author is null for an account that is gone. Type is the GraphQL type name of the author.
-type noteNode struct {
-	Author *struct {
-		model.Account
+// noteOf is who wrote a review or a comment, with no text. Bot is true for a bot type or a login that ends in [bot].
+func noteOf(author writerNode, association model.Association, trusted model.TrustedAuthors) model.ThreadNote {
+	return model.ThreadNote{
+		Author: author.Login, Bot: author.Type == typeBot || model.IsBotLogin(author.Login), Association: association, Listed: trusted.Lists(author.Account),
+	}
+}
 
-		Type string `json:"type"`
-	} `json:"author"`
+// noteNode is one comment of a thread, as the thread query lists it.
+type noteNode struct {
+	Author            writerNode        `json:"author"`
 	AuthorAssociation model.Association `json:"authorAssociation"`
 	Body              string            `json:"body"`
 	URL               string            `json:"url"`
@@ -177,9 +218,7 @@ const typeBot = "Bot"
 func (f *Forge) ReviewThreads(ctx context.Context, pr int) ([]model.Thread, error) {
 	base := fmt.Sprintf("cannot read the review threads of pull request %d", pr)
 
-	pull, err := readPull[struct {
-		Threads *threadRows `json:"reviewThreads"`
-	}](ctx, f, pr, threadsQuery, base)
+	pull, err := readPull[threadPull](ctx, f, pr, threadsQuery, base)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +232,16 @@ func (f *Forge) ReviewThreads(ctx context.Context, pr int) ([]model.Thread, erro
 		return nil, err
 	}
 
-	return pull.Threads.threads(f.trusted), nil
+	return f.marked(pull.authored(pr, f.trusted), pull.Threads.threads(f.trusted)), nil
+}
+
+// marked sets Aside on each thread that the setting of the merge holders sets aside.
+func (f *Forge) marked(author model.Authored, threads []model.Thread) []model.Thread {
+	for i := range threads {
+		threads[i].Aside = f.holders.SetsThreadAside(author, threads[i])
+	}
+
+	return threads
 }
 
 // threadRows is the page of threads that the thread query lists.
@@ -212,7 +260,7 @@ func (p threadRows) threads(trusted model.TrustedAuthors) []model.Thread {
 	return threads
 }
 
-// thread is the thread of the model: the comments in order, with Bot true for a bot type or a login that ends in [bot].
+// thread is the thread of the model: the comments in order.
 func (r threadRow) thread(trusted model.TrustedAuthors) model.Thread {
 	thread := model.Thread{ID: r.ID, Resolved: r.IsResolved, More: r.Comments.TotalCount > len(r.Comments.Nodes), Comments: []model.ThreadNote{}}
 	if r.Path != nil {
@@ -224,11 +272,8 @@ func (r threadRow) thread(trusted model.TrustedAuthors) model.Thread {
 	}
 
 	for _, node := range r.Comments.Nodes {
-		note := model.ThreadNote{Association: node.AuthorAssociation, Text: node.Body, URL: node.URL, CreatedAt: node.CreatedAt}
-		if node.Author != nil {
-			note.Author, note.Bot = node.Author.Login, node.Author.Type == typeBot || model.IsBotLogin(node.Author.Login)
-			note.Listed = trusted.Lists(node.Author.Account)
-		}
+		note := noteOf(node.Author, node.AuthorAssociation, trusted)
+		note.Text, note.URL, note.CreatedAt = node.Body, node.URL, node.CreatedAt
 
 		thread.Comments = append(thread.Comments, note)
 	}
@@ -236,7 +281,27 @@ func (r threadRow) thread(trusted model.TrustedAuthors) model.Thread {
 	return thread
 }
 
-// UnresolvedThreads returns the review threads that are not resolved: the open part of ReviewThreads.
+// sorted marks each approval that the setting of the merge holders sets aside. It reads the author of the pull request only when the setting is on and there is an approval, and a failed read is an error.
+func (f *Forge) sorted(ctx context.Context, pr int, reviews []model.Review) ([]model.Review, error) {
+	approves := func(review model.Review) bool { return review.State == model.ReviewApproved }
+	if f.holders != model.HoldersRelated || !slices.ContainsFunc(reviews, approves) {
+		return reviews, nil
+	}
+
+	author, err := f.Association(ctx, pr)
+	if err != nil {
+		return nil, err
+	}
+
+	for i, review := range reviews {
+		by := model.ThreadNote{Author: review.User.Login, Bot: model.IsBotLogin(review.User.Login), Association: review.AuthorAssociation, Listed: review.Listed}
+		reviews[i].Aside = approves(review) && f.holders.SetsAside(author, by)
+	}
+
+	return reviews, nil
+}
+
+// UnresolvedThreads returns the review threads that hold the merge: the open part of ReviewThreads, without the threads that the project sets aside.
 func (f *Forge) UnresolvedThreads(ctx context.Context, pr int) ([]model.ReviewThread, error) {
 	threads, err := f.ReviewThreads(ctx, pr)
 	if err != nil {

@@ -26,10 +26,10 @@ func TestForge_NeedNamesEachMissingAbility(t *testing.T) {
 
 	require.NoError(t, forge.Need(t.Context(), f, forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityTrees))
 
-	err := forge.Need(t.Context(), f, forge.AbilityAlerts, forge.AbilityStacks, forge.AbilitySyncer, forge.AbilityQueue, forge.AbilityLogs)
+	err := forge.Need(t.Context(), f, forge.AbilityAlerts, forge.AbilityStacks, forge.AbilitySyncer, forge.AbilityQueue, forge.AbilityLogs, forge.AbilityHolders)
 	require.ErrorIs(t, err, forge.ErrNoCapability)
 
-	for _, missing := range []forge.Ability{forge.AbilityAlerts, forge.AbilityStacks, forge.AbilitySyncer, forge.AbilityQueue, forge.AbilityLogs} {
+	for _, missing := range []forge.Ability{forge.AbilityAlerts, forge.AbilityStacks, forge.AbilitySyncer, forge.AbilityQueue, forge.AbilityLogs, forge.AbilityHolders} {
 		require.ErrorContains(t, err, string(missing))
 	}
 }

@@ -489,6 +489,8 @@ type Review struct {
 	AuthorAssociation Association `json:"author_association"`
 	// Listed is true when the project lists the reviewer. It makes the text own and never the approval count. No answer of a forge sets it.
 	Listed bool `json:"-"`
+	// Aside is true when the setting MergeHolders of the project sets the review aside, so it does not hold the merge. No answer of a forge sets it.
+	Aside bool `json:"-"`
 }
 
 // Comment is an inline or conversation comment, as the REST API prints it. Nil Line means the API sent null.
@@ -533,15 +535,19 @@ type ThreadNote struct {
 }
 
 // Thread is one review thread with its comments, the first one first. ID is the id that the forge resolves it by. Path is empty and Line is 0 when the forge names none.
-// More is true when the thread holds more comments than the forge sent.
+// More is true when the thread holds more comments than the forge sent. Aside is true when the setting MergeHolders of the project sets the thread aside, so it does not hold the merge.
 type Thread struct {
 	ID       string
 	Resolved bool
 	Path     string
 	Line     int
 	More     bool
+	Aside    bool
 	Comments []ThreadNote
 }
+
+// Holds reports whether the thread holds the merge: it is open, and the project does not set it aside.
+func (t Thread) Holds() bool { return !t.Resolved && !t.Aside }
 
 // Review projects the thread to the row that the merge check reads: the locator and the first comment, with no text. A thread with no path or no line keeps null for it.
 func (t Thread) Review() ReviewThread {

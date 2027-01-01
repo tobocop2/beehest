@@ -314,10 +314,10 @@ func (a *attempt) reviewed() *refusal {
 	return refuse(fmt.Sprintf("REFUSE: #%d was approved %s, and the head that merges is %s. Get the head reviewed.", a.req.PR, strings.Join(seen, ", "), a.req.Gated))
 }
 
-// approvedCommits lists the commit of each approving review, and says whether one of them is the head.
+// approvedCommits lists the commit of each approving review that the project does not set aside, and says whether one of them is the head.
 func approvedCommits(all []model.Review, head string) (seen []string, onHead bool) {
 	for _, review := range all {
-		if review.State != model.ReviewApproved {
+		if review.State != model.ReviewApproved || review.Aside {
 			continue
 		}
 

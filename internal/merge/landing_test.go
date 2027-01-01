@@ -78,6 +78,22 @@ func TestRun_AnApprovalOfAnOlderCommitRefusesBeforeAnyWrite(t *testing.T) {
 	assert.Empty(t, w.writes)
 }
 
+func TestRun_AnApprovalThatTheProjectSetsAsideNeitherHoldsNorCountsForTheHead(t *testing.T) {
+	t.Parallel()
+
+	older, head := approval(moved), approval(sha)
+	older.Aside, head.Aside = true, true
+
+	w := newWorld(t)
+	w.reviews = []model.Review{older}
+	assert.Equal(t, merge.Done, w.run(request()).Stop)
+
+	w = newWorld(t)
+	w.reviews = []model.Review{approval(moved), head}
+	assert.Equal(t, merge.Refused, w.run(request()).Stop)
+	assert.Empty(t, w.writes)
+}
+
 func TestRun_AnApprovalOfTheHeadMerges(t *testing.T) {
 	t.Parallel()
 
