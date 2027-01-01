@@ -257,11 +257,12 @@ func (e *Engine) reopenJob(ctx dbos.Context, job, queue string) error {
 
 // rewindJob opens the canceled job on queue and on the build of this engine, in a recorded step of the run of ctx. The job keeps each step that it recorded.
 func (e *Engine) rewindJob(ctx dbos.Context, job, queue string) error {
-	err := ownedGate(e.rewindAtEnd(ctx, job, queue))
-	if err == nil || errors.Is(err, errGateLeft) {
-		return err
+	err := e.rewindAtEnd(ctx, job, queue)
+	if err == nil {
+		return nil
 	}
 
+	// The store refuses this step too when the run lost its row, and that run ends with errGateLeft.
 	open, readErr := dbos.RunAsStep(ctx, func(context.Context) (bool, error) { return e.openHere(job), nil }, dbos.WithStepName(jobOpenStepName))
 	if readErr != nil {
 		return ownedGate(readErr)
