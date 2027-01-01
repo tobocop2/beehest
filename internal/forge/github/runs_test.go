@@ -163,7 +163,7 @@ func TestActiveWorkflows_RefusesAFailedReadABadAnswerAndAListThatMayBeCutOff(t *
 	_, err = full.ActiveWorkflows(t.Context())
 	require.ErrorContains(t, err, "may be cut off")
 
-	none, _ := fixed(t, `[]`)
+	none, _ := fixed(t, "")
 	got, err := none.ActiveWorkflows(t.Context())
 	require.NoError(t, err)
 	assert.Zero(t, got)

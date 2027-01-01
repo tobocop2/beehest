@@ -9,6 +9,11 @@ if [ "$1 $2" = "auth token" ]; then
   echo fake-gh-token
   exit 0
 fi
+# The version of gh, which the engine reads at its start. It is not a call of the forge either.
+if [ "$1" = "--version" ]; then
+  echo "gh version 2.101.0 (2026-09-15)"
+  exit 0
+fi
 echo "gh $*" >> "@WORK@/gh.log"
 mkdir -p "@WORK@/gh"
 case "$1 $2" in

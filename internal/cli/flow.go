@@ -460,7 +460,7 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 
 	project, err := f.target(cfg, opts, args)
 	if err != nil {
-		return err
+		return interrupted(err)
 	}
 
 	file, err := f.checkedWorkflow(cmd, workflowFile, cfg.Projects[project], cfg.Runners)
@@ -471,7 +471,17 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 	// A folder without a workflow file may still hold an open run, which continues with the file that it pinned. runItem decides.
 	opts.OverCap = overCap
 
-	return sayProject(cmd.ErrOrStderr(), cfg, args[0], project, f.startItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file))
+	return sayProject(cmd.ErrOrStderr(), cfg, args[0], project, interrupted(f.startItem(cmd.OutOrStdout(), cmd.ErrOrStderr(), cfg, opts, args[0], project, file)))
+}
+
+// interrupted gives a start that was stopped the text of a stopped run in place of the failure of the step that the stop ended. The other errors stay.
+func interrupted(err error) error {
+	stopped, rest := flow.CutStopped(err)
+	if !stopped {
+		return err
+	}
+
+	return errors.Join(errInterrupted, rest)
 }
 
 // sayProject says the project that the command named, after an error. A stop text of a workflow file cannot name it, and beehest run needs it.
@@ -554,11 +564,11 @@ func (f flowCommands) runProject(cfg config.Config, opts flow.Options, args []st
 
 	client, err := f.factory.Client(f.ctx, cfg, opts)
 	if err != nil {
-		return "", err
+		return "", flow.StartFailure(f.ctx, err)
 	}
 
 	open, err := client.OpenRun(args[0])
-	if err = errors.Join(err, client.Close()); err != nil {
+	if err = errors.Join(flow.StartFailure(f.ctx, err), client.Close()); err != nil {
 		return "", err
 	}
 
@@ -651,19 +661,19 @@ func chooseProject(cfg config.Config, named []string) (string, error) {
 func (f flowCommands) runItem(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
 	client, err := f.factory.Client(f.ctx, cfg, opts)
 	if err != nil {
-		return err
+		return flow.StartFailure(f.ctx, err)
 	}
 
 	chosen, running, err := f.chooseRun(stdout, stderr, client, cfg, &opts, project, item, file)
 	if err != nil {
-		return errors.Join(err, client.Close())
+		return errors.Join(flow.StartFailure(f.ctx, err), client.Close())
 	}
 
 	if running {
 		return f.joinEngine(stdout, stderr, client, cfg, opts, item, project, chosen)
 	}
 
-	refused := client.CheckStart(f.ctx, item, project, chosen, startsOf(cfg, project, opts)...)
+	refused := flow.StartFailure(f.ctx, client.CheckStart(f.ctx, item, project, chosen, startsOf(cfg, project, opts)...))
 	if err := errors.Join(refused, client.Close()); err != nil {
 		return err
 	}
@@ -721,7 +731,7 @@ func (f flowCommands) chooseRun(stdout, stderr io.Writer, client Steering, cfg c
 func (f flowCommands) joinLater(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
 	client, err := f.factory.Client(f.ctx, cfg, opts)
 	if err != nil {
-		return err
+		return flow.StartFailure(f.ctx, err)
 	}
 
 	return f.joinEngine(stdout, stderr, client, cfg, opts, item, project, file)
@@ -760,6 +770,9 @@ func joinNotice(stderr io.Writer, item string) flow.RunOption {
 
 // runOnEngine opens the engine, runs the item on it and shuts it down.
 func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
+	signals := f.stopSignals()
+	defer signal.Stop(signals)
+
 	engine, err := f.factory.Engine(f.ctx, cfg, opts)
 	if err != nil {
 		return err
@@ -767,11 +780,27 @@ func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, o
 
 	refreshStubs(stderr, f.modules, cfg.Dir)
 
-	if err := engine.Launch(); err != nil {
+	if err := f.launchToRun(stderr, engine, signals); err != nil {
+		return err
+	}
+
+	err = f.continueOrStart(stdout, engine, item, project, file, startsOf(cfg, project, opts)...)
+
+	return exitStatus(stderr, err, f.stopListening(engine))
+}
+
+// launchToRun launches the engine, and stops it when the launch ends with an error. The first signal has stopped a stopped launch, so the next one ends that stop.
+func (f flowCommands) launchToRun(stderr io.Writer, engine Runner, signals <-chan os.Signal) error {
+	err := engine.Launch()
+	if flow.OnlyStartStopped(err) {
+		return exitStatus(stderr, errInterrupted, stopEngine(f.ctx, engine, signals, 1))
+	}
+
+	if err != nil {
 		return errors.Join(err, engine.Shutdown(f.ctx))
 	}
 
-	return f.shutDownWithExitStatus(engine, stderr, f.continueOrStart(stdout, engine, item, project, file, startsOf(cfg, project, opts)...))
+	return nil
 }
 
 // takeover returns the options of the start that continues the run with this id, which a join waited for: it joins that run, cancels nothing and holds nothing back.
@@ -788,15 +817,11 @@ func startsOf(cfg config.Config, project string, opts flow.Options) []flow.RunOp
 	return []flow.RunOption{flow.RunSandbox(cfg.Projects[project].RunSandboxMode()), flow.RunOnOpen(opts.OnOpen), flow.RunDebounce(opts.Debounce), flow.RunContinues(opts.Continues)}
 }
 
-// shutDownWithExitStatus shuts the engine down for beehest run.
-// The shutdown can wait for a start that waits for the store. Whatever ended the run (the result or the first interrupt), the command listens from here on:
-// the next signal exits at once, as beehest serve does.
+// exitStatus returns the error of beehest run from the error of the run and the error of the shutdown.
 // If no second signal ends the shutdown, it returns the error of the run joined with the error of the shutdown.
 // If a second signal ends the shutdown and the run was interrupted, it returns the exit error with code 130, and the run stays open for the next launch.
 // If a second signal ends the shutdown and the run ended, it returns the error of the run alone (nil for a finished run), and the line says the run is not open.
-func (f flowCommands) shutDownWithExitStatus(engine Runner, stderr io.Writer, runErr error) error {
-	downErr := f.stopListening(engine)
-
+func exitStatus(stderr io.Writer, runErr, downErr error) error {
 	var exit *ExitError
 	if !errors.As(downErr, &exit) || exit.Code != exitSecondSignal {
 		return errors.Join(runErr, downErr)
@@ -813,12 +838,13 @@ func (f flowCommands) shutDownWithExitStatus(engine Runner, stderr io.Writer, ru
 	return runErr
 }
 
-// stopListening shuts the engine down while it listens for a signal that ends the wait.
+// stopListening shuts the engine down after the run. The shutdown can wait for a start that waits for the store.
+// Whatever ended the run (the result or the first interrupt), the command listens from here on: the next signal exits at once, as beehest serve does.
 func (f flowCommands) stopListening(engine Runner) error {
 	signals := f.stopSignals()
 	defer signal.Stop(signals)
 
-	return stopEngine(f.ctx, engine, signals)
+	return stopEngine(f.ctx, engine, signals, 0)
 }
 
 func sayStoppedAtOnce(stderr io.Writer, what string) {
@@ -1311,7 +1337,7 @@ func answerTail(asked *flow.Asked) []string {
 	var parts []string
 
 	if len(asked.Choices) > 0 {
-		parts = append(parts, "choices "+strings.Join(asked.Choices, ", "))
+		parts = append(parts, "choices "+choiceList(asked))
 	}
 
 	if len(asked.Schema) > 0 {
@@ -1319,6 +1345,20 @@ func answerTail(asked *flow.Asked) []string {
 	}
 
 	return parts
+}
+
+// choiceList lists the choices, each after its code. A wait that takes its answers as comments shows the choices alone, because a comment holds the text of a choice.
+func choiceList(asked *flow.Asked) string {
+	if asked.Via != 0 || len(asked.Codes) != len(asked.Choices) {
+		return strings.Join(asked.Choices, ", ")
+	}
+
+	listed := make([]string, len(asked.Choices))
+	for i, code := range asked.Codes {
+		listed[i] = code + " " + asked.Choices[i]
+	}
+
+	return strings.Join(listed, " | ")
 }
 
 // notesTail is the tab-separated progress notes of a run: its cost, step, wait deadline, gate and rounds. It is empty for a run with none.
@@ -1442,7 +1482,7 @@ func (m *manyAnswer) answerArgs(cmd *cobra.Command, args []string) error {
 	switch {
 	case m.all && len(args) == 0:
 		return fmt.Errorf("%w: the text is missing", errAnswerShape)
-	case m.all && len(args) > 1 && itemID(args[0]) == nil:
+	case m.all && len(args) > 1 && !flow.IsCode(args[0]) && itemID(args[0]) == nil:
 		return fmt.Errorf("%w: %q looks like an item, and --all sends the text to every run. Use --items %s to pick the item, or quote the text as one argument", errAnswerShape, args[0], args[0])
 	case m.all:
 		return errors.Join(m.emptySelector(names), m.checkItems())
@@ -1547,7 +1587,8 @@ const answerLong = "Answer the question of a paused item.\n" +
 	"A wait that sets via takes no answer from this command: the people answer with a comment on the pull request or issue that via names.\n" +
 	"A wait that sets choices takes only those texts. A wait that sets a schema takes only a text that fits it, read as a JSON document or as plain text, so 500 fits an integer and a string. " +
 	"beehest status shows the people, the choices, the schema and who answered.\n" +
-	"For a wait with choices, the number of a choice works too, counted from 1 in the order of the list: beehest answer 7 2. A text that is a choice stands for itself, also when it is a number. The command prints the choice that it sent.\n" +
+	"For a wait with choices, beehest status shows a code for each choice, such as 2-kfmt. Answer with the code, and give a reason after it if you want: beehest answer 7 2-kfmt only after the release. While the open question has choices, a code of another question is refused. A question with no choices reads a code as plain text. " +
+	"The number of a choice works too, counted from 1 in the order of the list: beehest answer 7 2. A text that is a choice stands for itself, also when it is a number. The command prints the choice that it sent.\n" +
 	"Add --note <text> to give the agent a condition or a reason with the answer. The next agent step of the run that may edit gets the answer and the note, as with beehest say. A run that takes no message refuses the note and the answer.\n" +
 	"Add --key <key> to make a retry safe: an answer with a key that the run already got is not sent again.\n" +
 	"For a wait with no via, beehest does not prove the name: anyone who can run beehest answer on the run can give any name that the wait asks.\n\n" +

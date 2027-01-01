@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tobocop2/beehest/internal/cli"
+	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 )
@@ -58,6 +59,10 @@ func startsWithin(limit time.Duration) func(ctx context.Context, path string) er
 
 // newDoctor composes the doctor from the adapter table: the Keychain through `security`, the tool versions, the logins and the fix texts that the table declares, and the test scope of the steps.
 func newDoctor(table adapters, security proc.Runner) cli.Doctor {
+	versions := table.toolVersions()
+	// The version of gh is not in the table: check config runs the checks of the table, and it needs no gh.
+	versions[forgegithub.Tool] = requireGh
+
 	return cli.Doctor{
 		TokenReadable: func(ctx context.Context, entry string) bool {
 			// The token is read to prove the entry holds one. It is never kept or printed.
@@ -66,7 +71,7 @@ func newDoctor(table adapters, security proc.Runner) cli.Doctor {
 			return done.ExitCode == 0 && strings.TrimSpace(done.Stdout) != ""
 		},
 		Starts:         startsWithin(startLimit),
-		ToolVersions:   table.toolVersions(),
+		ToolVersions:   versions,
 		Logins:         table.logins(),
 		ConfigDirFixes: table.configFixes(),
 		TokenFixes:     table.tokenFixes(),

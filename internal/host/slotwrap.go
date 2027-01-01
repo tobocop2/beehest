@@ -32,8 +32,9 @@ rm -f "$bh_m"; exit "$bh_rc"
 
 // slotLoop tries every lock file without waiting and succeeds when one is taken. The lock lives on file descriptor 9, which the command and its children
 // inherit, so the kernel frees the slot when the last of them ends. The arguments are the folder at index 1 and the count at index 3.
+// The job that takes a slot empties its lock file, so the time of the file is the time of the take. A try opens the file for append, which leaves the time.
 // A redirect names its file as a literal word, because dash can change a letter such as "ü" of a variable there.
-const slotLoop = `bh_i=1; while [ "$bh_i" -le %[3]d ]; do exec 9>%[1]s/"$bh_i".lock; bh_lock 9 && break; exec 9>&-; bh_i=$((bh_i+1)); done; [ "$bh_i" -le %[3]d ]`
+const slotLoop = `bh_i=1; while [ "$bh_i" -le %[3]d ]; do exec 9>>%[1]s/"$bh_i".lock; bh_lock 9 && { true >%[1]s/"$bh_i".lock; break; }; exec 9>&-; bh_i=$((bh_i+1)); done; [ "$bh_i" -le %[3]d ]`
 
 // slotWait is the wait of a job that found no slot: it says so once, writes the marker and sleeps. A stop signal removes the marker. The arguments are the marker at index 2, the class at index 4 and the wait in seconds at index 5.
 const slotWait = `; do

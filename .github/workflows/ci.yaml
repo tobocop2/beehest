@@ -17,10 +17,10 @@ permissions:
   contents: read
 
 # CI runs the flow tests in more shards than a local "make test", which starts all shards at once on one host, and it divides the tests of
-# cmd/beehest into parts. The test-shards jobs run the parts and the shards, and the test job wants the coverage profile of each. The matrix
-# of test-shards has one job for each part of cmd/beehest and one for each three flow shards. Job 1 also runs the other packages.
+# cmd/beehest into parts. The test-shards jobs run the parts and the shards, and the test job wants the coverage profile of each. The plan
+# job takes the number of shards from the recorded times. The matrix of test-shards has one job for each part of cmd/beehest and one for
+# each three flow shards. Job 1 also runs the other packages.
 env:
-  FLOW_SHARD_COUNT: "45"
   CMD_SHARD_COUNT: "3"
   # A flow shard runs as many tests at one time as it has procs. With one proc each, the three shards of a job left a 4-core runner idle and
   # each shard took almost twice the time. The runs of the parts of cmd/beehest keep their four procs.
@@ -28,6 +28,20 @@ env:
 
 # No job runs while the pull request is a draft. A push and a start by hand have no pull request, so the condition of each job is true for them.
 jobs:
+  plan:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      slices: ${{ steps.plan.outputs.slices }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Plan the flow shards from the recorded times
+        id: plan
+        run: make -s ci-shards >> "$GITHUB_OUTPUT"
+
   check:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
@@ -85,19 +99,20 @@ jobs:
       - name: Agent rules
         run: make governance-verify
 
-  # The race tests need more CPU time than one 4-core runner gives in the 30 minute limit of a job, so eighteen jobs run them. The slice of a job
+  # The race tests need more CPU time than one 4-core runner gives in the 30 minute limit of a job, so many jobs run them. The slice of a job
   # (make GO_TEST_SLICE) is its share of the go test runs. Each run starts when its job starts to test, and it ends at the go test timeout of
   # 18 minutes (GO_TEST_TIMEOUT) at the latest. The job limit of 35 minutes is that timeout plus 17 minutes for the setup and the build, so
   # a hung run is stopped by its own timeout, which prints the goroutines, and not by the job limit.
   test-shards:
     name: test-shards (${{ matrix.slice }})
+    needs: plan
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        slice: ["1/18", "2/18", "3/18", "4/18", "5/18", "6/18", "7/18", "8/18", "9/18", "10/18", "11/18", "12/18", "13/18", "14/18", "15/18", "16/18", "17/18", "18/18"]
+        slice: ${{ fromJSON(needs.plan.outputs.slices) }}
     # The store tests run on SQLite and on Postgres. Each Postgres run makes its own database on this server and drops it at the end.
     services:
       postgres:
@@ -112,6 +127,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      FLOW_SHARD_COUNT: ${{ needs.plan.outputs.shards }}
       BEEHEST_TEST_POSTGRES: postgres://postgres:beehest@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7
@@ -160,12 +176,14 @@ jobs:
             reports/junit-*.xml
           if-no-files-found: error
 
-  # The check that the pull request needs. It merges the profiles of the eighteen jobs and runs the coverage gate and the smoke test.
+  # The check that the pull request needs. It merges the profiles of the test-shards jobs and runs the coverage gate and the smoke test.
   test:
-    needs: [test-shards, casefold]
+    needs: [plan, test-shards, casefold]
     if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      FLOW_SHARD_COUNT: ${{ needs.plan.outputs.shards }}
     steps:
       - name: Stop when a test job failed
         run: test "${{ needs.test-shards.result }}" = success -a "${{ needs.casefold.result }}" = success

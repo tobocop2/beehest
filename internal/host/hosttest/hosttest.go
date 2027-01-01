@@ -37,6 +37,9 @@ const (
 	UnreadableLog
 )
 
+// DFBoth is the answer to host.DiskScript on a host with room and with one file system.
+const DFBoth = DF + "/dev/sda1        104857600  10485760  94371840      10% /home\n"
+
 // DF is the answer of `df -P -k` on a machine with free space, for the fakes of every adapter.
 const DF = "Filesystem     1024-blocks      Used Available Capacity Mounted on\n/dev/sda1        104857600  10485760  94371840      10% /home\n"
 

@@ -80,7 +80,7 @@ project(
     # The first name of a list is the default. A run chooses another with the host argument of host_up. All the clusters share the host block below.
     # The host argument is required when build_host is a cluster name. For "local" it is optional and takes only the five keys below.
     # host = host(
-    #     disk_floor_gb = 10,      # a job, a gate or an agent step starts here only with this much free disk; required in the block
+    #     disk_floor_gb = 10,      # a job, a gate or an agent step starts here only with this much free disk; required in the block; the file system of TMPDIR or /tmp must have it too
     #     disk_wait_minutes = 10,  # a start under the floor waits this many minutes for space, then is refused (default 0: refused at once)
     #     max_run = "2h",          # the time limit of a host job and of the gate on this machine (default "1h")
     #     slots = {"mutation": 1}, # at most this many host jobs of a class at once, for a command call with slots = "<class>" (default: no class)
@@ -92,7 +92,7 @@ project(
     #     idle_minutes = 60,       # the host is deleted after this many idle minutes (default 60)
     #     stale_minutes = 20,      # a running job whose log does not grow for this many minutes is stopped (default 20)
     #     max_run = "24h",         # the host is deleted after this run time (default "24h"); SkyPilot documents this limit for GPU instances only
-    #     disk_floor_gb = 50,      # a host with less free space gets no new job; required
+    #     disk_floor_gb = 50,      # a host with less free space gets no new job; required; the file system of TMPDIR or /tmp must have it too
     #     disk_wait_minutes = 10,  # a job under the floor waits this many minutes for space, then is refused (default 0: refused at once)
     #     slots = {"mutation": 1}, # at most this many host jobs of a class at once, for a command call with slots = "<class>" (default: no class); on an ssh host the count "all" gives a job of the class the host alone
     #     gate_slots = 1,          # at most this many gates build on the host at once, from 0 up (default 1); 0 keeps gates off the host; projects that share a host give the same value

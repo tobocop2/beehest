@@ -115,6 +115,16 @@ func TestPRFeedback_TheDefaultsKeepTheUnresolvedThreadsOfEveryAuthorAndTheKeywor
 	assert.Equal(t, []string{testProject + "|" + testItem + "|9"}, f.feedbackAsked, "the keyword pr names the pull request to read")
 }
 
+func TestPRFeedback_AThreadThatTheProjectSetsAsideIsListedAndNotCountedAsUnresolved(t *testing.T) {
+	t.Parallel()
+
+	threads := []model.Thread{{ID: "t1", Aside: true}, {ID: "t2"}}
+	out := prFeedbackOutputs(PullFeedback{Number: 7, Threads: threads}, feedbackFilter{bots: true, state: threadsUnresolved}, false)
+
+	assert.Len(t, out[threadsField], 2)
+	assert.Equal(t, 1, out[unresolvedField], "the merge counts one thread")
+}
+
 // emptyThreadFlow reads the feedback with the keywords and passes the count of threads, the count omitted, and the id, author, bot mark, foreign mark and comment count of each thread to the command seen.
 func emptyThreadFlow(keywords string) string {
 	return `def main(item):

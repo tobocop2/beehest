@@ -1,0 +1,115 @@
+# scripts/mutation-pr.sh keeps what a run with no verdict judged, for the next run of the same commit against the same base.
+# A run with a verdict drops it. Only gremlins, timeout and go are stubs. The stub gremlins writes one line for each start to starts:
+# the folder of a run on the diff, or the id of a run on one mutant. It ends with the status that ENDS_<id> names.
+[!exec:jq] skip
+[!exec:git] skip
+env HOME=$WORK/home
+env XDG_CACHE_HOME=$WORK/cache
+env GIT_CONFIG_GLOBAL=/dev/null
+env GIT_CONFIG_NOSYSTEM=1
+chmod 755 fake/gremlins
+chmod 755 fake/timeout
+chmod 755 fake/go
+env PATH=$WORK/fake:$PATH
+
+exec git init -q -b main repo
+mkdir repo/a repo/internal/flow
+cp base.go repo/a/a.go
+cp flow_base.go repo/internal/flow/f.go
+cp gomod repo/go.mod
+script mutation-pr.sh repo/scripts/mutation-pr.sh
+exec git -C repo add a internal go.mod scripts
+exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m base
+exec git -C repo checkout -q -b change
+cp chg.go repo/a/a.go
+cp flow_chg.go repo/internal/flow/f.go
+exec git -C repo add a internal
+exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m change
+
+# The folder a is judged whole, and in internal/flow the mutant m1 lives before the time ends at m2: no verdict.
+env ENDS_m1=13
+env ENDS_m2=124
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: no verdict: the run exceeded '
+grep -count=1 '^diff a$' starts
+grep -count=1 '^mutant m1$' starts
+
+# The next run does not start on a again, nor on m1, and reaches a verdict with both of them in it.
+rm starts
+env ENDS_m2=0
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: a: judged in an earlier run of this commit$'
+stdout '^mutation-pr: internal/flow/f\.go:F:m1: LIVED in an earlier run of this commit$'
+stdout '^finding: internal/flow/f\.go:3: a mutant lived: CONDITIONALS_NEGATION$'
+stdout '^mutation-pr: applied=3 killed=2 lived=1 timed_out=0$'
+! grep '^diff a$' starts
+! grep '^mutant m1$' starts
+grep -count=1 '^mutant m2$' starts
+
+# The verdict dropped what was kept.
+rm starts
+env ENDS_m1=0
+exec sh repo/scripts/mutation-pr.sh main
+grep -count=1 '^diff a$' starts
+grep -count=1 '^mutant m1$' starts
+
+# A signal that ends gremlins in the run of one mutant gives no verdict and keeps nothing of that mutant.
+rm starts
+env ENDS_m1=143
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: no verdict: a signal ended gremlins in the run of the mutant internal/flow/f\.go:F:m1$'
+! stdout 'exited with status'
+rm starts
+env ENDS_m1=0
+exec sh repo/scripts/mutation-pr.sh main
+! grep '^diff a$' starts
+grep -count=1 '^mutant m1$' starts
+
+# A tree with a change that is not committed keeps nothing.
+cp gomod repo/untracked
+env ENDS_m2=124
+! exec sh repo/scripts/mutation-pr.sh main
+rm starts
+! exec sh repo/scripts/mutation-pr.sh main
+grep -count=1 '^diff a$' starts
+grep -count=1 '^mutant m1$' starts
+
+-- gomod --
+module example.com/r
+
+go 1.27
+-- base.go --
+package a
+-- chg.go --
+package a
+
+func F(x int) bool { return x > 0 }
+-- flow_base.go --
+package flow
+-- flow_chg.go --
+package flow
+
+func F(x int) bool { return x > 0 }
+func G(x int) bool { return x > 1 }
+-- a.json --
+{"files":[{"file_name":"a.go","mutations":[{"id":"a.go:F:m0","line":3,"type":"CONDITIONALS_NEGATION","status":"KILLED"}]}]}
+-- flow.json --
+{"files":[{"file_name":"f.go","mutations":[{"id":"internal/flow/f.go:F:m1","line":3,"type":"CONDITIONALS_NEGATION","status":"LIVED"},{"id":"internal/flow/f.go:G:m2","line":4,"type":"CONDITIONALS_NEGATION","status":"LIVED"}]}]}
+-- fake/gremlins --
+#!/bin/sh
+if [ "$2" = --mutant ]; then
+	id=${3##*:}
+	echo "mutant $id" >>"$WORK/starts"
+	eval "exit \${ENDS_$id:-0}"
+fi
+case $PWD in
+(*/internal/flow) cp "$WORK/flow.json" "$5" ;;
+(*) echo "diff a" >>"$WORK/starts" && cp "$WORK/a.json" "$5" ;;
+esac
+-- fake/timeout --
+#!/bin/sh
+shift 3
+exec "$@"
+-- fake/go --
+#!/bin/sh
+exit 0

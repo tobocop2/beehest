@@ -38,7 +38,7 @@ const (
 var errRefusedAnswer = errors.New("the wait refuses this answer")
 
 // Asked is what an open wait asks of people. It is shown by status and read by beehest answer.
-// From names the people who answer, and Quorum is how many of them must. Choices is the closed set of texts an answer may be.
+// From names the people who answer, and Quorum is how many of them must. Choices is the closed set of texts an answer may be, and Codes holds the short code of each, in the same order.
 // Schema is the JSON Schema that an answer must fit, as its text.
 // Heard lists the people who answered so far, in the order of their first answer.
 type Asked struct {
@@ -47,6 +47,7 @@ type Asked struct {
 	From     []string `json:"from,omitempty"`
 	Quorum   int      `json:"quorum,omitempty"`
 	Choices  []string `json:"choices,omitempty"`
+	Codes    []string `json:"codes,omitempty"`
 	// Schema is left out of the event of a wait that sets none.
 	Schema json.RawMessage `json:"schema,omitempty"`
 	Heard  []string        `json:"heard,omitempty"`
@@ -101,7 +102,7 @@ func (a Asked) refuses(from, text string) error {
 	case len(a.From) > 0 && !slices.Contains(a.From, from):
 		return fmt.Errorf("%w: %q is not one of the people this wait asks: %s", errRefusedAnswer, from, strings.Join(a.From, ", "))
 	case len(a.Choices) > 0 && !slices.Contains(a.Choices, text):
-		return fmt.Errorf("%w: %q is not one of the choices: %s", errRefusedAnswer, text, strings.Join(a.Choices, ", "))
+		return fmt.Errorf("%w: %q is not one of the choices. %s", errRefusedAnswer, text, a.howToAnswer())
 	}
 
 	return a.refusesText(text)
@@ -185,7 +186,7 @@ func (t *tally) enough(a Asked) bool {
 func (s *script) waitVoices(plan waitPlan) (heard, error) {
 	item := s.in.Item
 	asked, count := plan.asked, newTally()
-	asked.Question, asked.Wait = s.e.redact(plan.question), plan.id
+	asked.Question, asked.Wait, asked.Codes = s.e.redact(plan.question), plan.id, choiceCodes(plan.question, asked.Choices)
 
 	if err := s.openWait(plan, asked); err != nil {
 		return heard{}, err
@@ -505,7 +506,7 @@ type Reply struct {
 	From string
 	Text string
 	Key  string
-	// Note is a text for the agent that goes with the answer. The wait does not receive it.
+	// Note is a text for the agent that goes with the answer. The wait does not receive it. The text after the code of a choice is a Note too.
 	Note string
 }
 
@@ -565,13 +566,13 @@ func (c *Client) AnswerWithin(ctx context.Context, item string, reply Reply) (st
 
 // deliver sends an answer to the inbox of the run, after the open wait accepts it. The key of the message is the key of the answer under the reserved topic, so it cannot equal the key of a beehest send: that key may not start with the reserved prefix.
 func (c *Client) deliver(info RunInfo, reply Reply) (string, error) {
-	text, err := info.Asked.takes(reply)
+	text, reason, err := info.Asked.takes(reply)
 	if err != nil {
 		return "", err
 	}
 
 	reply.Key = cmp.Or(reply.Key, NewKey())
-	reply.Text = c.redact(text)
+	reply.Text, reply.Note = c.redact(text), cmp.Or(reply.Note, reason)
 
 	return info.Asked.picked(reply.Text), c.send(info, reply)
 }
@@ -604,20 +605,28 @@ func (a *Asked) picked(text string) string {
 	return text
 }
 
-// takes returns the text that the open wait takes from an answer, or why it refuses the answer. A nil wait names no people and sets no choices.
-func (a *Asked) takes(reply Reply) (string, error) {
+// takes returns the text that the open wait takes from an answer and the reason that the answer gives after a code, or why it refuses the answer.
+// A nil wait names no people and sets no choices.
+func (a *Asked) takes(reply Reply) (text, reason string, err error) {
 	switch {
 	case a == nil && reply.From != "":
-		return "", fmt.Errorf("%w: this wait names no people, so leave out --as", errRefusedAnswer)
+		return "", "", fmt.Errorf("%w: this wait names no people, so leave out --as", errRefusedAnswer)
 	case a == nil:
-		return reply.Text, nil
+		return reply.Text, "", nil
 	case a.Via != 0:
-		return "", fmt.Errorf("%w: this wait takes answers as comments on #%d by: %s", errRefusedAnswer, a.Via, strings.Join(a.From, ", "))
+		return "", "", fmt.Errorf("%w: this wait takes answers as comments on #%d by: %s", errRefusedAnswer, a.Via, strings.Join(a.From, ", "))
 	}
 
-	text := a.chosenBy(reply.Text)
+	text, reason, err = a.pick(reply.Text)
 
-	return text, a.refuses(reply.From, text)
+	switch {
+	case err != nil:
+		return "", "", err
+	case reason != "" && reply.Note != "":
+		return "", "", fmt.Errorf("%w: give the reason after the code or with --note, not both", errRefusedAnswer)
+	}
+
+	return text, reason, a.refuses(reply.From, text)
 }
 
 // chosenBy returns the choice that the text of an answer names by its number, counted from 1 in the order of the choices.

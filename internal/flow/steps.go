@@ -44,8 +44,8 @@ const stopOnRC = "stop_on_rc"
 // unrecordedStep names the step that an open run is in when it has recorded no row for it yet: a command records its row when it ends.
 const unrecordedStep = "step in progress"
 
-// callName matches the name of the DBOS step that a builtin call records: `<builtin>[:label]#<n>`.
-var callName = regexp.MustCompile(`^([a-z_]+)(:.*)?#[0-9]+$`)
+// callName matches the name of the DBOS step that a builtin call records: `<builtin>[:label]#<n>`. The label is free text, so it can hold a number sign and a line break.
+var callName = regexp.MustCompile(`(?s)^([a-z_]+)(:.*)?#[0-9]+$`)
 
 // StepLine is one step of a run, as the per-run view shows it. The fields after Error are the ones that decide the flow. A field the step does not have is empty.
 type StepLine struct {
