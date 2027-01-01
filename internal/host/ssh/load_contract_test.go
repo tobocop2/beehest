@@ -177,7 +177,9 @@ func holderRows() map[string]slotRow {
 		"a_holder_is_named_after_the_host_clock_steps_forward":               {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "100", boot: "9000000000"}}, wantPID: 4242},
 		"a_program_that_started_within_a_second_of_the_take_is_named":        {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "50100"}}, wantPID: 4242},
 		"a_program_that_started_two_seconds_after_the_take_is_not_named":     {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "50200"}}},
-		"a_lock_file_with_no_time_of_a_take_refutes_no_holder":               {locks: flockOne, holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "900000000000"}}, wantPID: 4242},
+		// A job of an older build empties the lock file, and so does a take whose write fails on a full disk.
+		"a_lock_file_with_no_time_of_a_take_names_no_hidden_holder":           {locks: flockOne, holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "900000000000"}}},
+		"a_lock_file_with_no_time_of_a_take_names_a_holder_that_opens_it":     {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: map[string]string{"3": "SLOT1"}, info: other.info}}, wantPID: 4242},
 		"a_program_with_the_number_of_an_ended_holder_is_not_named":          {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: other.opens, info: map[string]string{"3": "pos:\t0\n"}}}},
 
 		"the_first_holder_that_is_not_refuted_is_named": {locks: flockOne + "2: FLOCK  ADVISORY  WRITE 4243 KEY1 0 EOF\n", holders: map[int]*plannedHolder{4242: other}, wantPID: 4243},
