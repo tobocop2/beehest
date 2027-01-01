@@ -175,7 +175,19 @@ func (c *Client) giveUnrecorded(ctx context.Context, id string) error {
 		return err
 	}
 
-	return c.give.release(context.WithoutCancel(ctx), in.Project, in.Item, c.give.Lifecycle.Owner(in.claimKey(id)))
+	return c.releaseOwn(ctx, in, c.give.Lifecycle.Owner(in.claimKey(id)))
+}
+
+// releaseOwn gives the claim of the owner on the item back, under a timeout. An item that another owner holds is no error: this owner has no claim to give back.
+func (c *Client) releaseOwn(ctx context.Context, in ItemInput, owner string) error {
+	bound, cancel := c.give.limit(context.WithoutCancel(ctx))
+	defer cancel()
+
+	if err := c.give.Lifecycle.Release(bound, in.Project, in.Item, owner); err != nil && !claimHeld(err) {
+		return fmt.Errorf("%s of item %s: %w", model.StepRelease, in.Item, err)
+	}
+
+	return nil
 }
 
 // giveUnstarted gives back the claim of a run that failed before its work began, and nothing else.

@@ -436,12 +436,15 @@ func (e *Engine) giveBackWhenEnded(a *attempt, stop <-chan struct{}) {
 
 // giveBack removes the worktree of a canceled item and releases the claim of the attempt.
 // The files of the run go only while they name the token of the attempt: a resume can take the item once the release frees it.
+// A release that another holder refuses is not tried again: this attempt has no claim to give back.
 func (e *Engine) giveBack(ctx context.Context, a *attempt) {
 	owner, err := e.asClient().giveHeld(ctx, a)
 	if err != nil {
 		e.logger.WarnContext(ctx, "cannot release the canceled item", "item", a.in.Item, "error", err)
 
-		return
+		if !claimHeld(err) {
+			return
+		}
 	}
 
 	e.forgetAttempt(a.id, owner)
