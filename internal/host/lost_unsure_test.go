@@ -81,6 +81,31 @@ func TestBankAfterJob_WritesNoWarningForACommitThatCannotBeRead(t *testing.T) { 
 	}
 }
 
+// git can open a damaged object and cannot read the commit from it. That is no proof that the commit is not there.
+func TestBankAfterJob_WritesNoWarningForADamagedObject(t *testing.T) { //nolint:paralleltest // sets the git environment
+	for name, bytesOfObject := range map[string]string{"garbage": "not a git object", "empty": ""} { //nolint:paralleltest // each subtest sets the git environment
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+
+			root, _, clone, tip := killedJob(t)
+			object := filepath.Join(clone, ".git", "objects", tip[:2], tip[2:])
+			log, warn := warnings()
+			damage := atSecondList(func() {
+				// git writes an object with no write permission.
+				require.NoError(t, os.Remove(object))
+				require.NoError(t, os.WriteFile(object, []byte(bytesOfObject), 0o600))
+			})
+
+			// A look that cannot read the clone can refuse. Only the warning counts here.
+			if err := host.BankAfterJob(t.Context(), tool("git"), damage, tool("sh"), root, "", warn); err != nil {
+				t.Log(err)
+			}
+
+			assert.Empty(t, log.String())
+		})
+	}
+}
+
 func TestBankAfterJob_WarnsOfALostCommitInACloneThatBorrowsFromAFolderWithLettersOutsideASCII(t *testing.T) { //nolint:paralleltest // sets the git environment
 	isolate(t)
 
