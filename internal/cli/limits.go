@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"sync"
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/pool"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // warned is the warning of a check with the text, and nil for no text.
@@ -54,7 +56,7 @@ func (f flowCommands) sayStartLimits(ctx context.Context, stderr io.Writer, cfg 
 // reads holds the usage read of each agent that reports one.
 func sayLimits(ctx context.Context, stderr io.Writer, cfg config.Config, reads map[model.Agent]func(context.Context, model.Runner) model.Reading) {
 	limited := limitedRunners(cfg, reads)
-	readings := readRunners(ctx, limited, reads)
+	readings := readRunners(notingLeft(ctx, stderr, "warning: "), limited, reads)
 
 	if ctx.Err() != nil {
 		return
@@ -71,6 +73,19 @@ func sayLimits(ctx context.Context, stderr io.Writer, cfg config.Config, reads m
 			_, _ = fmt.Fprintf(stderr, "warning: %s\n", text)
 		}
 	}
+}
+
+// notingLeft returns a context for usage reads. It writes one line to out, after the prefix, for the processes that the kill at the end of a read could not end.
+func notingLeft(ctx context.Context, out io.Writer, prefix string) context.Context {
+	var mu sync.Mutex // the reads run side by side
+
+	return proc.WithLeft(ctx, func(err error) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		// A failed write to the terminal has no recovery.
+		_, _ = fmt.Fprintf(out, "%sprocesses may still run after a usage read: %s\n", prefix, err)
+	})
 }
 
 // readRunners reads the usage of each runner. A runner whose agent reports none reads empty.
