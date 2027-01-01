@@ -96,4 +96,4 @@ RestartSec=5
 WantedBy=default.target
 ```
 
-`Restart=on-failure` does not restart the unit after `systemctl --user stop`, because the command exits with code 0 on SIGTERM. A second engine that finds the state folder or the Postgres database busy exits with code 1, and the unit restarts it every 5 seconds until the first engine stops. The same restart brings an engine back that stopped because the database was away. After a cut of the network, the server holds the lock of the old engine until 90 to 100 seconds after the cut, and it refuses the starts in that time.
+systemd does not restart the unit after `systemctl --user stop`, whatever the exit code. A second engine that finds the state folder or the Postgres database busy exits with code 1, and the unit restarts it every 5 seconds until the first engine stops. The same restart brings an engine back that stopped because the database was away. After a cut of the network, the server holds the lock of the old engine until 90 to 100 seconds after the cut, and it refuses the starts in that time.

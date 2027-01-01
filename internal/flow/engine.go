@@ -342,7 +342,7 @@ type Engine struct {
 }
 
 // NewEngine opens the state folder and registers the workflows and the agents queue. Nothing runs until Launch.
-// One engine owns a state folder at a time: a second NewEngine on the same folder fails until Shutdown.
+// One engine owns a state folder at a time: a second NewEngine on the same folder fails until the last work of the first has ended.
 // A Ctrl-C of the caller must not end the runs, so the engine does not take the cancel of ctx: Shutdown stops it and leaves the runs open.
 func NewEngine(ctx context.Context, opts Options, deps Deps) (*Engine, error) {
 	registry, err := buildRegistry(opts.Modules)
