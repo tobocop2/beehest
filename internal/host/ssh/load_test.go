@@ -49,10 +49,10 @@ func TestReadHost_ReadsTheStateTheDiskAndTheLoadInOneCallForEveryWorkRoot(t *tes
 		root, answer string
 		want         model.HostState
 	}{
-		"absolute_root_up":            {sshtest.Root + "/work", loadHead + "beehest-df\n" + hosttest.DF, model.HostUp},
-		"absolute_root_draining":      {sshtest.Root + "/work", loadHead + "beehest-draining\nbeehest-df\n" + hosttest.DF, model.HostDraining},
-		"login_folder_root":           {"", loadHead + "beehest-df\n" + hosttest.DF, model.HostUp},
-		"folder_under_login_draining": {"~/work", loadHead + "beehest-draining\nbeehest-df\n" + hosttest.DF, model.HostDraining},
+		"absolute_root_up":            {sshtest.Root + "/work", loadHead + "beehest-df\n" + hosttest.DFBoth, model.HostUp},
+		"absolute_root_draining":      {sshtest.Root + "/work", loadHead + "beehest-draining\nbeehest-df\n" + hosttest.DFBoth, model.HostDraining},
+		"login_folder_root":           {"", loadHead + "beehest-df\n" + hosttest.DFBoth, model.HostUp},
+		"folder_under_login_draining": {"~/work", loadHead + "beehest-draining\nbeehest-df\n" + hosttest.DFBoth, model.HostDraining},
 	}
 
 	for name, tc := range cases {
@@ -92,17 +92,17 @@ func TestReadLoad_ADrainingLineHoldsTheTextOfTheMarkerAndNoMore(t *testing.T) {
 	t.Parallel()
 
 	for _, text := range []string{"yes!", "eWVz eWVz"} {
-		_, err := readAnswer(t, loadHead+"beehest-draining "+text+"\nbeehest-df\n"+hosttest.DF)
+		_, err := readAnswer(t, loadHead+"beehest-draining "+text+"\nbeehest-df\n"+hosttest.DFBoth)
 		require.ErrorIs(t, err, ssh.ErrLoadText, text)
 	}
 
 	marker := base64.StdEncoding.EncodeToString([]byte(note("ana@desk", "kernel update").Line() + "\n"))
-	got, err := readAnswer(t, loadHead+"beehest-draining "+marker+"\nbeehest-df\n"+hosttest.DF)
+	got, err := readAnswer(t, loadHead+"beehest-draining "+marker+"\nbeehest-df\n"+hosttest.DFBoth)
 	require.NoError(t, err)
 	assert.True(t, got.Draining)
 	assert.Equal(t, note("ana@desk", "kernel update"), got.Drain)
 
-	_, err = readAnswer(t, loadHead+"beehest-draining\nbeehest-draining\nbeehest-df\n"+hosttest.DF)
+	_, err = readAnswer(t, loadHead+"beehest-draining\nbeehest-draining\nbeehest-df\n"+hosttest.DFBoth)
 	require.ErrorIs(t, err, ssh.ErrLoadText)
 }
 
@@ -111,7 +111,7 @@ func TestReadLoad_ReadsEveryFigureOfAFullAnswer(t *testing.T) {
 
 	text := "beehest-load 0.42 0.30 0.25\nbeehest-cores 4\nbeehest-pressure avg10=1.50\nbeehest-waiting-count 2\n" +
 		"beehest-held default 1 4242 beehest-abc123.service\nbeehest-held default 2 4243\nbeehest-held gate 1 4244 session-3.scope\n" +
-		"beehest-df\n" + hosttest.DF
+		"beehest-df\n" + hosttest.DFBoth
 
 	got, err := readAnswer(t, text)
 	require.NoError(t, err)
@@ -131,7 +131,7 @@ func TestReadLoad_ReadsEveryFigureOfAFullAnswer(t *testing.T) {
 func TestReadLoad_AHostWithNoPressureFileHasNoPressureAndNoSlotHeld(t *testing.T) {
 	t.Parallel()
 
-	got, err := readAnswer(t, loadHead+"beehest-df\n"+hosttest.DF)
+	got, err := readAnswer(t, loadHead+"beehest-df\n"+hosttest.DFBoth)
 	require.NoError(t, err)
 
 	assert.False(t, got.PressureKnown)
@@ -143,7 +143,7 @@ func TestReadLoad_AHostWithNoPressureFileHasNoPressureAndNoSlotHeld(t *testing.T
 func TestReadLoad_RefusesAnAnswerItCannotReadWhole(t *testing.T) {
 	t.Parallel()
 
-	tail := "beehest-df\n" + hosttest.DF
+	tail := "beehest-df\n" + hosttest.DFBoth
 
 	cases := map[string]string{
 		"empty_output":         "",
@@ -215,7 +215,7 @@ func TestReadLoad_MakesOneReadOnlyCallWithTheHostLimit(t *testing.T) {
 	t.Parallel()
 
 	m := sshtest.New(hosttest.Working)
-	m.Say = map[string]string{loadCall: loadHead + "beehest-df\n" + hosttest.DF}
+	m.Say = map[string]string{loadCall: loadHead + "beehest-df\n" + hosttest.DFBoth}
 	h, _, _ := newHost(t, m, config())
 
 	_, err := h.ReadLoad(t.Context())
@@ -487,13 +487,13 @@ func TestReadLoad_TheLineOfTheWholeHostNamesAJobUnitOrNoJob(t *testing.T) {
 		"held other.service":  {Held: true},
 		"waiting beehest-abc": {Waiting: true, Unit: "beehest-abc"},
 	} {
-		got, err := readAnswer(t, loadHead+"beehest-whole "+text+"\nbeehest-df\n"+hosttest.DF)
+		got, err := readAnswer(t, loadHead+"beehest-whole "+text+"\nbeehest-df\n"+hosttest.DFBoth)
 		require.NoError(t, err, text)
 		assert.Equal(t, want, got.Whole, text)
 	}
 
 	for _, text := range []string{"", "free", "held beehest-abc more"} {
-		_, err := readAnswer(t, loadHead+"beehest-whole "+text+"\nbeehest-df\n"+hosttest.DF)
+		_, err := readAnswer(t, loadHead+"beehest-whole "+text+"\nbeehest-df\n"+hosttest.DFBoth)
 		require.ErrorIs(t, err, ssh.ErrLoadText, text)
 	}
 }

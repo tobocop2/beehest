@@ -45,9 +45,9 @@ r=$run/` + cleanupUnit + `
 )
 
 // cleanupRecent is a part of the two formats below and of loadScript. It defines plain, which says whether the record is plain numbers, and recent, which reads the record in the file $r into s, e and rc, and succeeds when the last run is less than the quiet time before $now.
-// The record is the start of the run, then its end and its exit status, in seconds since 1970. A run with no end counts to its limit. A record that is not three plain numbers, or that is from the future, counts as none.
+// The record is the start of the run, then its end and its exit status, in seconds since 1970. A run with no end counts to its limit. A record that is not three plain numbers, or whose start has under ten digits, which a cut write leaves, or that is from the future, counts as none.
 const cleanupRecent = `num() { case $1 in '' | 0?* | *[!0-9]* | ????????????*) return 1 ;; esac; }
-plain() { num "$s" && { test -z "$e" || { num "$e" && num "$rc"; }; }; }
+plain() { num "$s" && test "$s" -ge 1000000000 && { test -z "$e" || { num "$e" && num "$rc"; }; }; }
 recent() {
 s=; e=; rc=
 test -f "$r" || return 1

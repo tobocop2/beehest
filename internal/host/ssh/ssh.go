@@ -334,13 +334,23 @@ func (h *Host) Status(ctx context.Context) (model.HostStatus, error) {
 	return status, err
 }
 
+// readable is the disk reading of the df answer, and the zero reading, which is not readable, for an answer that does not parse.
+func readable(out string) model.DiskReading {
+	disk, err := host.ParseDisk(out)
+	if err != nil {
+		return model.DiskReading{}
+	}
+
+	return disk
+}
+
 func (h *Host) readings(ctx context.Context) (model.HostStatus, error) {
 	root, err := h.WorkRoot(ctx)
 	if err != nil {
 		return model.HostStatus{}, err
 	}
 
-	out, err := h.run(ctx, "df", "df", "-P", "-k", root)
+	out, err := h.run(ctx, "df", "sh", "-c", host.UnitDiskScript, "sh", root)
 	if err != nil {
 		return model.HostStatus{}, err
 	}
@@ -350,9 +360,7 @@ func (h *Host) readings(ctx context.Context) (model.HostStatus, error) {
 		return model.HostStatus{}, err
 	}
 
-	free, parseErr := host.ParseFreeBytes(out)
-
-	return model.HostStatus{State: state, Disk: model.DiskReading{FreeBytes: free, Readable: parseErr == nil}}, nil
+	return model.HostStatus{State: state, Disk: readable(out)}, nil
 }
 
 func (h *Host) upOrDraining(ctx context.Context) (model.HostState, error) {
