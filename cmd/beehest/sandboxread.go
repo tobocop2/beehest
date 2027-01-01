@@ -130,9 +130,9 @@ func workLinkNote(folders []string, dir string) string {
 	return ""
 }
 
-// belowLink reports whether a folder above a name of the path (linkNames) is a link in the home folder. The sandbox closes the home folder, so the shell
+// closedByLink reports whether a folder above a name of the path (linkNames) is a link in the home folder. The sandbox closes the home folder, so the shell
 // cannot follow that link.
-func belowLink(path, home string) bool {
+func closedByLink(path, home string) bool {
 	return slices.ContainsFunc(linkNames(path), func(name string) bool {
 		above, in := strings.CutPrefix(filepath.Dir(name), home+string(filepath.Separator))
 
@@ -146,7 +146,7 @@ func unreadPaths(read []string, home string) []string {
 
 	for _, path := range read {
 		switch {
-		case isFolder(path) && belowLink(path, home):
+		case isFolder(path) && closedByLink(path, home):
 			texts = append(texts, fmt.Sprintf("sandbox_read lists %s, which lies below a link. The shell of the agent cannot read the folder by that path. List its real path %s.", path, shell.RealPath(path)))
 		case isFolder(path):
 		case isFile(path):
