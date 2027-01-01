@@ -41,7 +41,7 @@ added() {
   '
 """
 
-def secrets(check):
+def secrets(check, item):
     """A check of this project: no commit of the item adds a line with a key, also when a later commit removes the line. A key that the base holds passes.
     A hit stops the item: the branch is on the remote already, and no new commit takes a key out of its history. The text names commits and files, never the key, which the run would record."""
     found = command(name = "secrets", run = ["sh", "-c", SCAN, "secrets", facts().base_branch, check.head, "|".join(SECRETS)], at = "")
@@ -49,7 +49,7 @@ def secrets(check):
     if found.rc != 0:
         fail("REFUSE: the key check could not read the commits of head %s (code %d): %s" % (check.head, found.rc, found.stderr.strip()))
     if found.stdout != "":
-        fail("REFUSE: commits of this item add a line with a key. Revoke each key: the branch is on the remote, and its history keeps the key. Then close the pull request, delete the branch and start the item again with beehest resume, cancel and run. Commit and file:\n" + found.stdout)
+        fail("REFUSE: commits of this item add a line with a key. Revoke each key: the branch is on the remote, and its history keeps the key. Close the pull request and delete the branch of the item first. %s Commit and file:\n%s" % (restart_steps(item), found.stdout))
     return ""
 
 def main(item):
@@ -79,7 +79,7 @@ def main(item):
     draft = pr_open(name = "draft", title = item.title, body = item.body, base = base)
 
     # The loop pushes each fix to the branch of the draft.
-    loop = review_fix(item, sweep, "prompts/review.md", "prompts/fix.md", base = base, steps = STEPS, rounds = ROUNDS, design_prompt = "prompts/design.md", checks = [secrets], push_branch = item.id)
+    loop = review_fix(item, sweep, "prompts/review.md", "prompts/fix.md", base = base, steps = STEPS, rounds = ROUNDS, design_prompt = "prompts/design.md", checks = [lambda check: secrets(check, item)], push_branch = item.id)
 
     # The stop for the owner. The loop ends with no approval at the round limit, at a reject, or when its design step wants another design.
     if loop.exhausted or loop.design != None or loop.verdict != "approve":

@@ -30,7 +30,7 @@ The first command prints one line for each run, starting with the run id. The se
 beehest run 12 <name> --workflow examples/one-item/workflow.star
 ```
 
-To add a rule of your project, write a function that takes the passed gate and returns an empty text or the findings, and add it to `checks`. The function `secrets` in the workflow is one. It reads the lines that each commit of the item adds, so a key that the base holds passes, and a key that a later commit removes does not. It knows three forms only: an AWS access key id, a private key in PEM form and a classic GitHub token. It does not find a fine-grained token or a PGP private key block, and it reads no commit message. A hit stops the run at once, because no fix takes a key out of the history: the check runs after the push of the draft, so revoke the key.
+To add a rule of your project, write a function that takes the passed gate and returns an empty text or the findings, and add it to `checks`. The function `secrets` in the workflow is one: a `lambda` also gives it the item, for the text of its stop. It reads the lines that each commit of the item adds, so a key that the base holds passes, and a key that a later commit removes does not. It knows three forms only: an AWS access key id, a private key in PEM form and a classic GitHub token. It does not find a fine-grained token or a PGP private key block, and it reads no commit message. A hit stops the run at once, because no fix takes a key out of the history: the check runs after the push of the draft, so revoke the key.
 
 Pick the example by the review that the change needs:
 
