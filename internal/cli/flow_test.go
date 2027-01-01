@@ -180,10 +180,10 @@ func (r *fakeRunner) count() int {
 type fakeSteering struct {
 	// openProject is the project of the open run.
 	openProject string
-	poll      *flow.PollOutput
-	pollErr   error
-	notSched  string
-	notSchedE error
+	poll        *flow.PollOutput
+	pollErr     error
+	notSched    string
+	notSchedE   error
 	// schedules and schedulesErr are what Schedules returns.
 	schedules    []flow.ScheduleInfo
 	schedulesErr error
