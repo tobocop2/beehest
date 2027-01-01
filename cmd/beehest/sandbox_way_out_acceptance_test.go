@@ -155,8 +155,8 @@ func wayOutCells(entries map[model.Agent]agentAdapter) []wayOutCell {
 	return cells
 }
 
-// wayOutRow runs one cell through its route and judges the text. It returns whether the cell is red and whether the route does not apply to the cell.
-func wayOutRow(t *testing.T, entries map[model.Agent]agentAdapter, c wayOutCell, with, without []string) (red, skip bool) {
+// wayOutRow runs one cell through its route and judges the text. It returns whether the cell is red, and skips the subtest when the route does not apply to the cell.
+func wayOutRow(t *testing.T, entries map[model.Agent]agentAdapter, c wayOutCell, with, without []string) bool {
 	t.Helper()
 
 	adapter := entries[c.agent].build()
@@ -164,7 +164,7 @@ func wayOutRow(t *testing.T, entries map[model.Agent]agentAdapter, c wayOutCell,
 
 	got, skip := wayOutRoute(t, c, adapter)
 	if skip {
-		return false, true
+		t.Skip("the route does not apply to this cell")
 	}
 
 	if c.route == "dry-keyword" && kind != "" && got != "" {
@@ -188,7 +188,7 @@ func wayOutRow(t *testing.T, entries map[model.Agent]agentAdapter, c wayOutCell,
 		t.Errorf("ROW %v: %s", c, verdict)
 	}
 
-	return verdict != "", false
+	return verdict != ""
 }
 
 func TestAcceptance_SandboxRefusalNamesEveryAgentWithASandbox(t *testing.T) {
@@ -213,7 +213,7 @@ func TestAcceptance_SandboxRefusalNamesEveryAgentWithASandbox(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			if isRed, _ := wayOutRow(t, entries, c, with, without); isRed {
+			if isRed := wayOutRow(t, entries, c, with, without); isRed {
 				red.Add(1)
 			}
 		})
@@ -305,16 +305,17 @@ func wayOutDryShape(c wayOutCell) (model.SandboxMode, string, bool) {
 	return model.SandboxOff, "", false
 }
 
+// wayOutFrame is the text that the dry run prints before the refusal line.
+const wayOutFrame = "the runner main cannot run this step: "
+
 // wayOutFrameLine returns the refusal line that follows the frame of the dry run, or "" when the output holds no frame.
 func wayOutFrameLine(out string) string {
-	const frame = "the runner main cannot run this step: "
-
-	i := strings.Index(out, frame)
+	i := strings.Index(out, wayOutFrame)
 	if i < 0 {
 		return ""
 	}
 
-	line := out[i+len(frame):]
+	line := out[i+len(wayOutFrame):]
 	if j := strings.IndexByte(line, '\n'); j >= 0 {
 		line = line[:j]
 	}
@@ -338,7 +339,7 @@ func wayOutDry(t *testing.T, c wayOutCell) (string, bool) {
 	out := dryOutput(t, more, mode, check)
 
 	line := wayOutFrameLine(out)
-	if strings.Contains(out, "the runner main cannot run this step: ") {
+	if strings.Contains(out, wayOutFrame) {
 		assert.NotEmpty(t, line)
 	}
 
