@@ -2,10 +2,13 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 const stateDirMode os.FileMode = 0o700
@@ -45,11 +48,41 @@ func EnsureStateDir(dir string) error {
 	return ensureStateDir(dir, os.Getuid())
 }
 
-// CheckStateDir refuses the state folder that EnsureStateDir refuses for what is there, and writes nothing. A folder that is not there passes, because a run makes it.
+// CheckStateDir refuses the state folder that EnsureStateDir refuses, and writes nothing. A folder that is not there passes when a run can make it.
 func CheckStateDir(dir string) error {
-	_, err := lookAtStateDir(dir, os.Getuid())
+	missing, err := lookAtStateDir(dir, os.Getuid())
+	if !missing {
+		return err
+	}
 
-	return err
+	if err = canMake(dir); err != nil {
+		return refuse("cannot create the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar)
+	}
+
+	return nil
+}
+
+// canMake says why a run cannot make the folder dir, which is not there. It writes nothing.
+func canMake(dir string) error {
+	// The nearest name that is there decides. The root folder is there, so the walk ends.
+	path := dir
+	for {
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+
+		path = filepath.Dir(path)
+	}
+
+	if _, err := os.Stat(path); err != nil {
+		return fmt.Errorf("%s is a link to nothing: %w", path, err)
+	}
+
+	if err := unix.Access(path, unix.W_OK|unix.X_OK); err != nil {
+		return &fs.PathError{Op: "mkdir in", Path: path, Err: err}
+	}
+
+	return nil
 }
 
 func ensureStateDir(dir string, uid int) error {

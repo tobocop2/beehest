@@ -162,9 +162,9 @@ The checks are a table of a name and a function that returns an error, the fix, 
 - `bd` when a project names beads for the tracker or the claims,
 - `gh` when a project names GitHub for the tracker or the forge.
 
-`bd` has a version check, and so has `gh`: `gh` must be 2.94.0 or newer, the first release with every command and flag that beehest uses. A run reads the version of a `gh` on the path at its start too, and refuses an older one there.
+`bd` has a version check, and so has `gh`: `gh` must be 2.94.0 or newer, the first release with every command and flag of `gh` itself that beehest uses. `gh stack` is an extension. A run reads the version of a `gh` on the path at its start too, and refuses an older one there.
 
-The line `state folder` reads the state folder as a run does: its mode, its owner, and that it lies outside every source folder. It writes nothing. A folder that is not there passes, because a run makes it.
+The line `state folder` reads the state folder as a run does: its mode, its owner, and that it lies outside every source folder. It writes nothing. A folder that is not there passes when a run can make it: the user can write and enter the nearest folder above it that is there. A link to nothing is refused.
 
 The checks run in this order:
 

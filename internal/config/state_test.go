@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
 )
 
 func TestStateDir(t *testing.T) { //nolint:paralleltest // sets HOME
@@ -221,7 +222,7 @@ func TestCheckStateDir_RefusesWhatEnsureStateDirRefusesAndWritesNothing(t *testi
 	open := filepath.Join(home, "open")
 	require.NoError(t, os.Mkdir(open, 0o700))
 	require.NoError(t, config.CheckStateDir(open))
-	require.NoError(t, os.Chmod(open, 0o750)) //nolint:gosec // the test makes the folder that is refused
+	require.NoError(t, exectest.ChmodFolder(open, 0o750))
 
 	file := filepath.Join(home, "file")
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
@@ -231,4 +232,37 @@ func TestCheckStateDir_RefusesWhatEnsureStateDirRefusesAndWritesNothing(t *testi
 		require.ErrorIs(t, checked, config.ErrRefused, dir)
 		require.EqualError(t, config.EnsureStateDir(dir), checked.Error(), dir)
 	}
+}
+
+func TestCheckStateDir_RefusesAMissingFolderThatARunCannotMake(t *testing.T) {
+	t.Parallel()
+
+	if os.Getuid() == 0 {
+		t.Skip("root writes into every folder")
+	}
+
+	home := t.TempDir()
+	require.NoError(t, config.CheckStateDir(filepath.Join(home, "a", "b")))
+
+	closed := filepath.Join(home, "closed")
+	require.NoError(t, os.Mkdir(closed, 0o700))
+	require.NoError(t, exectest.ChmodFolder(closed, 0o500))
+	t.Cleanup(func() { require.NoError(t, exectest.ChmodFolder(closed, 0o700)) })
+
+	dangling := filepath.Join(home, "dangling")
+	require.NoError(t, os.Symlink(filepath.Join(home, "gone"), dangling))
+
+	for dir, why := range map[string]string{
+		filepath.Join(closed, "state"):           "mkdir in " + closed + ": permission denied",
+		filepath.Join(closed, "a", "state"):      "mkdir in " + closed + ": permission denied",
+		dangling:                                 dangling + " is a link to nothing",
+		filepath.Join(dangling, "a", "state"):    dangling + " is a link to nothing",
+	} {
+		err := config.CheckStateDir(dir)
+		require.ErrorIs(t, err, config.ErrRefused, dir)
+		require.ErrorContains(t, err, "cannot create the state folder "+dir+": "+why, dir)
+		require.Error(t, config.EnsureStateDir(dir), dir)
+	}
+
+	require.NoDirExists(t, filepath.Join(home, "gone"))
 }
