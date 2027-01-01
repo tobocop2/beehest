@@ -504,6 +504,7 @@ func TestItemGate_ARedCheckEndsTheGateBeforeTheFirstTestStep(t *testing.T) {
 		failed string
 		held   string
 	}{
+		"native":       {change: everyTestStep(), red: "make:liter-llm-native", failed: "native", held: held},
 		"vet":          {change: everyTestStep(), red: "go:vet", failed: "vet", held: held},
 		"format":       {change: everyTestStep(), red: "make:format-check", failed: "format", held: held},
 		"lint":         {change: everyTestStep(), red: "make:lint", failed: "lint", held: held},
