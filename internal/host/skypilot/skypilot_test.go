@@ -284,7 +284,7 @@ func TestStatus_AcceptsThePrefixedStatusAndReadsTheDiskAndTheDrainOfTheHeadNode(
 
 	h, sky, ssh := newHost(t, hostConfig(nil))
 	sky.Plan(`[{"name": "lane-host", "status": "ClusterStatus.UP"}]`, "status")
-	ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e")
+	ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
 	ssh.Plan(hosttest.DF, "df")
 
 	got, err := h.Status(context.Background())
@@ -298,7 +298,7 @@ func TestStatus_AMarkerOnTheHeadNodeReadsAsDraining(t *testing.T) {
 
 	h, sky, ssh := newHost(t, hostConfig(nil))
 	sky.Plan(upCluster, "status")
-	ssh.Plan("", "test", "-e", ".beehest/draining")
+	ssh.Plan("", "sh", ".beehest/draining")
 	ssh.Plan(hosttest.DF, "df")
 
 	got, err := h.Status(context.Background())
@@ -317,14 +317,18 @@ func TestStatus_ReportsTheFailureOfSkyStatusAndOfEachReadOfTheHeadNode(t *testin
 	require.ErrorIs(t, err, link.ErrCommand)
 
 	for name, plan := range map[string]func(ssh *proctest.Scripted){
-		"the marker read drops": func(ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 255}, "test", "-e") },
-		"the marker read fails": func(ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 2}, "test", "-e") },
+		"the marker read drops": func(ssh *proctest.Scripted) {
+			ssh.PlanResult(model.CommandResult{ExitCode: 255}, "sh", ".beehest/draining")
+		},
+		"the marker read fails": func(ssh *proctest.Scripted) {
+			ssh.PlanResult(model.CommandResult{ExitCode: 2}, "sh", ".beehest/draining")
+		},
 		"the disk read fails": func(ssh *proctest.Scripted) {
-			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e")
+			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
 			ssh.PlanFail("df: boom", "df")
 		},
 		"the disk answer is no table": func(ssh *proctest.Scripted) {
-			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e")
+			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
 			ssh.Plan("no disk", "df")
 		},
 	} {

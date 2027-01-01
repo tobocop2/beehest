@@ -23,14 +23,18 @@ const (
 )
 
 // hasScript asks the repository at $1 for the commit $2. A folder that is gone holds nothing. A repository that is there and cannot be read gives no answer:
-// git looks for it in that folder only, so no repository above the folder answers in its place.
-const hasScript = `[ -e "$1" ] || exit 4; export GIT_CEILING_DIRECTORIES="${1%/*}"; cd "$1" && git rev-parse --git-dir >/dev/null 2>&1 || exit 3; git cat-file -e "$2^{commit}" 2>/dev/null && exit 0; exit 4`
+// git looks for it in that folder only, so no repository above the folder answers in its place. The commit is not there only when git reports the object
+// as missing and nothing else, and every file of the object folders, the borrowed ones too, can be read. git reports a pack that it cannot read as missing.
+const hasScript = ThereScript + `there "$1" || exit 4; export GIT_CEILING_DIRECTORIES="${1%/*}"; cd "$1" && git rev-parse --git-dir >/dev/null 2>&1 || exit 3
+case "$(echo "$2" | git cat-file --batch-check 2>&1)" in "$2 commit "*) exit 0 ;; "$2 missing") ;; *) exit 3 ;; esac
+test -z "$({ git rev-parse --git-path objects; git -c core.quotePath=false count-objects -v | sed -n 's/^alternate: //p'; } | tr '\n' '\0' | xargs -0 -I@@ find -H @@ -exec sh -c 'while [ $# -gt 0 ]; do test -r "$1" && { test ! -d "$1" || test -x "$1"; } || echo "$1"; shift; done' sh {} + 2>&1)" || exit 3
+exit 4`
 
 // holdsScript asks the remote at $1 for the commit $2, into a new repository that it deletes again. The repository takes the object format of the commit.
-// The remote does not hold the commit when the fetch fails and the remote still lists its refs. A remote that does not list them gives no answer.
+// The remote does not hold the commit only when it says so: a fetch that fails for any other reason, such as a full disk, is no answer.
 // A commit that is below the tip of a branch counts too, so a commit that someone pushed more work on top of is not lost.
 const holdsScript = `d=$(mktemp -d) || exit 3; s=3; cd "$d" && git init -q --bare $([ ${#2} = 64 ] && echo --object-format=sha256) . && ` +
-	`{ git -c core.hooksPath=/dev/null fetch -q --depth=1 --no-tags -- "$1" "$2" && s=0 || { git ls-remote -q -- "$1" >/dev/null && s=4; }; }; ` +
+	`{ out=$(LC_ALL=C git -c core.hooksPath=/dev/null fetch -q --depth=1 --no-tags -- "$1" "$2" 2>&1) && s=0 || case $out in *"not our ref $2"*) s=4 ;; esac; }; ` +
 	`rm -rf -- "$d"; exit "$s"`
 
 // sightings keeps what the looks of one end of a job named, so a commit that goes away between two looks does not go with no message.

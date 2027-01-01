@@ -104,12 +104,23 @@ func cleanupText(low *host.DiskLow) string {
 	case low.Started == nil:
 		return "No run of the cleanup is on record. The next job starts it"
 	case !low.Recent:
-		return "The last cleanup " + pastRun(low) + ". It starts again with the next job"
+		return "The last cleanup " + pastRun(low) + nextRun(low.ClockBack)
 	case low.Exit == nil:
 		return "The cleanup that started at " + clockOf(low.Started) + " was stopped and did not free enough"
 	default:
 		return fmt.Sprintf("The cleanup ended at %s with exit %d and did not free enough", clockOf(low.Ended), *low.Exit)
 	}
+}
+
+// nextRun says when the cleanup starts again after a run that is no longer the reason that the host is low.
+func nextRun(clockBack bool) string {
+	const again = ". It starts again with the next job"
+
+	if clockBack {
+		return ". The clock of the host went back since then" + again
+	}
+
+	return again
 }
 
 // pastRun says how a run ended that is no longer recent, with its date.

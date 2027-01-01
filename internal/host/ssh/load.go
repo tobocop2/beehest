@@ -71,23 +71,30 @@ const (
 	// cleanupTag is printed only when a cleanup wrote its record. The word for its age and the figures of the record follow it.
 	cleanupTag       = "beehest-cleanup-record"
 	cleanupTagRecent = "recent"
+	cleanupTagAhead  = "ahead"
 	cleanupTagOld    = "old"
 )
 
 // loadScript reads the state, the load, the waiting jobs, the held slots and the disk of the host, and changes nothing. Its argument is the work root as the config names it: an absolute path, a path under the login folder, or empty for the login folder.
 // A slot is held when a flock probe of its file fails. /proc/locks only names the holder, and a holder that it does not name has pid 0.
 // /proc/locks names the process that took a lock. For a job of beehest that is the flock program, which ended at once, so openers names each process of a job that has the lock through a descriptor. A job that waits opens the file too, and has no lock.
+// A program that holds the lock has the file open. So a process of the table whose descriptors can be read and do not open it is not named: the holder
+// ended, and another program got its number.
 // A job writes its marker again at each try, so a marker that is old is left by a job that no signal could end with its trap, and it names no wait.
+// The script changes into the work root and names each path from there, in ASCII. So no variable holds the work root and no redirect names it: dash 0.5.13
+// in the C locale can change a letter such as "ü" in the value of a variable that it sets from an argument, and in the target of a redirect.
 // A slot file that cannot be probed stops the read with a line that names flock.
-const loadScript = `proc=/proc
+// The record of the cleanup is read before the probe of the whole host, because a run takes the lock first and writes its start second: a read after
+// a free probe can see the start of a run that holds the lock by then. It is read again when the lock is held, and when it held only a start, which
+// a run that ended during the probe has completed by then.
+const loadScript = host.ThereScript + `proc=/proc
 die() { echo "beehest-load: $1: $2" >&2; exit 3; }
-root=$1
-case $root in /*) ;; *)
-login=$(pwd -P) || die login "exit $?"
-case $root in '') root=$login ;; *) root=$login/${root#\~/} ;; esac ;;
+case $1 in /*) ;; *)
+pwd -P >/dev/null || die login "exit $?"
+case $1 in '') set -- . ;; *) set -- "./${1#\~/}" ;; esac ;;
 esac
-test -d "$root" || die root "$root is not a folder"
-d=$root/` + stateFolder + `
+test -d "$1" && cd "$1" || die root "$1 is not a folder"
+d=./` + stateFolder + `
 canceled() {
 if test -e "$d/$1` + canceledSuffix + `"; then echo ` + canceledWord + `; fi
 }
@@ -102,9 +109,7 @@ done
 refuted() {
 case $1 in ''|*[!0-9]*|0*) return 1 ;; esac
 fds=$(ls "$proc/$1/fd" 2>/dev/null) || return 1
-mine=$(awk -v k="$2" '$1 == "lock:" && $3 == "FLOCK" && $7 == k { n++ } END { print n + 0 }' "$proc"/"$1"/fdinfo/* 2>/dev/null)
-test "$mine" -ge 1 || return 1
-for fd in $fds; do test "$proc/$1/fd/$fd" -ef "$3" && return 1; done
+for fd in $fds; do test "$proc/$1/fd/$fd" -ef "$2" && return 1; done
 return 0
 }
 holder() {
@@ -115,14 +120,16 @@ ino=$(stat -c %i "$1" 2>/dev/null) || return 0
 case $ino in ''|*[!0-9]*) return 0 ;; esac
 key=$(printf '%02x:%02x:%s' "${dev%:*}" "${dev#*:}" "$ino")
 for p in $(printf '%s\n' "$locks" | awk -v k="$key" '$2 == "FLOCK" && $6 == k { print $5 }'); do
-refuted "$p" "$key" "$1" && continue
+refuted "$p" "$1" && continue
 echo "$p $(sed -n '1s#.*/##p' "$proc/$p/cgroup" 2>/dev/null)"
 return 0
 done
 }
 awk 'NR == 1 { print "` + loadTag + `", $1, $2, $3 }' /proc/loadavg || exit 3
 echo "` + coresTag + ` $(nproc --all)"
-if test -e "$d/` + host.DrainMarker + `"; then echo "` + drainingTag + ` $(head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" 2>/dev/null | base64 | tr -d '\n')"; fi
+if there "$d/` + host.DrainMarker + `"; then
+head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" >/dev/null || ! there "$d/` + host.DrainMarker + `" || die drain "the marker cannot be read"
+echo "` + drainingTag + ` $(head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" 2>/dev/null | base64 | tr -d '\n')"; fi
 taken() {
 test -e "$1" || return 1
 { flock -s -n -E 200 7; } 7<"$1"; rc=$?
@@ -131,9 +138,15 @@ test $rc -eq 200 || die flock "exit $rc"
 by=$(head -c ` + unitBytes + ` "$1" | tr -cd 'A-Za-z0-9._-')
 echo "` + wholeTag + ` $2 $by $(canceled "$by")"
 }
-taken "$d/` + host.SlotsFolder + `/` + host.WholeLock + `" ` + wholeHeld + ` || taken "$d/` + host.SlotsFolder + `/` + host.TurnLock + `" ` + wholeWaiting + `
-` + cleanupFolder + cleanupRecent + `now=$(date +%s)
-if recent; then echo "` + cleanupTag + ` ` + cleanupTagRecent + ` $s $e $rc"; elif plain; then echo "` + cleanupTag + ` ` + cleanupTagOld + ` $s $e $rc"; fi
+` + cleanupFolder + cleanupRecent + `last() {
+now=$(date +%s); record=
+if recent; then record="` + cleanupTag + ` ` + cleanupTagRecent + ` $s $e $rc"; elif plain; then
+if test "$now" -lt "${e:-$s}"; then record="` + cleanupTag + ` ` + cleanupTagAhead + ` $s $e $rc"; else record="` + cleanupTag + ` ` + cleanupTagOld + ` $s $e $rc"; fi
+fi
+}
+last
+if taken "$d/` + host.SlotsFolder + `/` + host.WholeLock + `" ` + wholeHeld + `; then last; else taken "$d/` + host.SlotsFolder + `/` + host.TurnLock + `" ` + wholeWaiting + `; test -z "$s" || test -n "$e" || last; fi
+test -z "$record" || echo "$record"
 awk '$1 == "some" { print "` + pressureTag + `", $2 }' /proc/pressure/memory 2>/dev/null
 n=0; for f in "$d"/*.waiting; do if test -e "$f"; then n=$((n+1)); fi; done; echo "` + waitingTag + ` $n"
 locks=$(cat /proc/locks 2>/dev/null)
@@ -160,7 +173,7 @@ unit=${f#./}
 echo "` + waitsTag + ` ${unit%` + host.WaitingSuffix + `} $(head -c ` + unitBytes + ` "$d/$f" 2>/dev/null | tr -cd '[:alnum:][:punct:] ')"
 done
 echo ` + diskTag + `
-df -P -k "$root"
+df -P -k .
 `
 
 // ReadLoad reads the load, the cores, the memory pressure, the disk, the waiting jobs and the held slots in one read-only call that ends within the read timeout.
@@ -247,7 +260,13 @@ func parseLoad(out string) (model.HostLoad, error) {
 func cleanupOf(load model.HostLoad) model.Cleanup {
 	unnamed := load.Whole.Unit == "" && load.Cleanup.Recent && load.Cleanup.State == model.CleanupStopped
 	if load.Whole.Held && (unnamed || load.Whole.Unit == cleanupUnit) {
-		return model.Cleanup{State: model.CleanupRunning, Started: load.Cleanup.Started}
+		run := model.Cleanup{State: model.CleanupRunning}
+		// A run that holds the lock and has not written its start yet leaves the record of the run before it, which gives no start.
+		if load.Cleanup.Recent && load.Cleanup.State == model.CleanupStopped {
+			run.Started = load.Cleanup.Started
+		}
+
+		return run
 	}
 
 	return load.Cleanup
@@ -342,7 +361,7 @@ func readRecord(fields []string) model.Cleanup {
 		return model.Cleanup{}
 	}
 
-	run.Recent = fields[0] == cleanupTagRecent
+	run.Recent, run.Ahead = fields[0] == cleanupTagRecent, fields[0] == cleanupTagAhead
 
 	return run
 }

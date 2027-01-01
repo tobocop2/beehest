@@ -64,9 +64,10 @@ const (
 	noteDrained = "drained"
 )
 
-// noteScript prints noteOpen for a host with no drain marker, or the text of the marker and then noteDrained on a line of its own. It fails for a marker that it cannot read. Its argument is the marker.
+// noteScript prints noteOpen for a host with no drain marker, or the text of the marker and then noteDrained on a line of its own. It fails for a marker
+// that it cannot read, and when it cannot tell whether there is one (see host.ThereScript). Its argument is the marker.
 // The text goes straight to the output, because a shell variable can change it (see drainScript). The word comes last, because only the read itself says whether the marker is there.
-const noteScript = `if head -c ` + drainNoteBytes + ` "$1"; then printf '\n%s\n' ` + noteDrained + `; elif test -e "$1"; then exit 1; else echo ` + noteOpen + `; fi`
+const noteScript = host.ThereScript + `if head -c ` + drainNoteBytes + ` "$1"; then printf '\n%s\n' ` + noteDrained + `; elif there "$1"; then exit 1; else echo ` + noteOpen + `; fi`
 
 // Host is a machine with systemd that beehest reaches over ssh.
 //
@@ -83,7 +84,8 @@ type Host struct {
 
 	readTimeout time.Duration
 	// log gets a line when a job starts to wait and when the job that has its place changes, and the warnings of the bank.
-	log *slog.Logger
+	// lostLog gets the warning for a commit that goes away, and is nil for a host with no logger, which asks no question.
+	log, lostLog *slog.Logger
 
 	mu   sync.Mutex
 	root string // the work root, once read
@@ -144,7 +146,7 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 
 	h.nonce, h.bank, h.readTimeout, h.clock = set.nonce, set.bank, set.readTimeout, set.clock
 	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.jobBank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
-	h.log = cmp.Or(set.log, slog.New(slog.DiscardHandler))
+	h.log, h.lostLog = cmp.Or(set.log, slog.New(slog.DiscardHandler)), set.log
 
 	return h, nil
 }
@@ -343,7 +345,7 @@ func (h *Host) readings(ctx context.Context) (model.HostStatus, error) {
 		return model.HostStatus{}, err
 	}
 
-	state, err := h.upOrDraining(ctx, root)
+	state, err := h.upOrDraining(ctx)
 	if err != nil {
 		return model.HostStatus{}, err
 	}
@@ -353,8 +355,8 @@ func (h *Host) readings(ctx context.Context) (model.HostStatus, error) {
 	return model.HostStatus{State: state, Disk: model.DiskReading{FreeBytes: free, Readable: parseErr == nil}}, nil
 }
 
-func (h *Host) upOrDraining(ctx context.Context, root string) (model.HostState, error) {
-	draining, err := h.draining(ctx, root)
+func (h *Host) upOrDraining(ctx context.Context) (model.HostState, error) {
+	_, draining, err := h.DrainNote(ctx)
 	if err != nil || !draining {
 		return model.HostUp, err
 	}
@@ -364,23 +366,6 @@ func (h *Host) upOrDraining(ctx context.Context, root string) (model.HostState, 
 
 // drainFile is the path of the drain marker under the work root.
 func drainFile(root string) string { return path.Join(root, stateFolder, host.DrainMarker) }
-
-// draining says whether the drain marker exists. test exits 1 for a file that is not there.
-func (h *Host) draining(ctx context.Context, root string) (bool, error) {
-	result := h.link.Exec(ctx, "test", "-e", drainFile(root))
-	if err := h.link.Drop(result); err != nil {
-		return false, err
-	}
-
-	switch result.ExitCode {
-	case 0:
-		return true, nil
-	case 1:
-		return false, nil
-	}
-
-	return false, link.Failure("test", result)
-}
 
 // Down sends nothing and stops no job. beehest did not create the machine, so it never deletes it.
 func (*Host) Down(context.Context) error { return nil }
@@ -424,9 +409,9 @@ func (h *Host) bankFolder(ctx context.Context, folder string) error {
 	return host.BankFolder(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("test"), folder, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget), h.lostWarnings())
 }
 
-// lostWarnings sends the warning for a commit that goes away during the bank to the log of the host.
+// lostWarnings sends the warning for a commit that goes away during the bank to the log of the host. A host with no log asks no question.
 func (h *Host) lostWarnings() host.ScanOption {
-	return host.WithLostWarnings(h.link.Runner("sh"), h.log)
+	return host.WithLostWarnings(h.link.Runner("sh"), h.lostLog)
 }
 
 // WorkRoot is the absolute path where the repositories live: `host.ssh.work_root`, or the login folder of the machine.

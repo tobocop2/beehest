@@ -27,4 +27,6 @@ type Cleanup struct {
 	Recent         bool
 	Started, Ended time.Time
 	Exit           int
+	// Ahead is true for a run that is dated after the clock of the host, so the clock went back since then.
+	Ahead bool
 }

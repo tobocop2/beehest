@@ -20,8 +20,8 @@ const (
 	kernelPressureFile = "/proc/pressure/memory"
 )
 
-// slotHead starts the job script: folder, marker (index 2), stop trap and bh_lock, which returns 1 for a held lock and ends the job on any other failure of flock (class at index 4).
-const slotHead = `mkdir -p %[1]s || exit 1; bh_d=%[1]s; bh_m=%[2]s; bh_w=0
+// slotHead starts the job script: folder (index 1), marker (index 2), stop trap and bh_lock, which returns 1 for a held lock and ends the job on any other failure of flock (class at index 4).
+const slotHead = `mkdir -p %[1]s || exit 1; bh_m=%[2]s; bh_w=0
 trap 'rm -f "$bh_m"; exit 143' HUP INT TERM
 bh_lock() {
 flock -n "$1"; bh_rc=$?
@@ -31,12 +31,13 @@ rm -f "$bh_m"; exit "$bh_rc"
 `
 
 // slotLoop tries every lock file without waiting and succeeds when one is taken. The lock lives on file descriptor 9, which the command and its children
-// inherit, so the kernel frees the slot when the last of them ends. The argument is the count at index 3.
-const slotLoop = `bh_i=1; while [ "$bh_i" -le %[3]d ]; do exec 9>"$bh_d/$bh_i.lock"; bh_lock 9 && break; exec 9>&-; bh_i=$((bh_i+1)); done; [ "$bh_i" -le %[3]d ]`
+// inherit, so the kernel frees the slot when the last of them ends. The arguments are the folder at index 1 and the count at index 3.
+// A redirect names its file as a literal word, because dash can change a letter such as "ü" of a variable there.
+const slotLoop = `bh_i=1; while [ "$bh_i" -le %[3]d ]; do exec 9>%[1]s/"$bh_i".lock; bh_lock 9 && break; exec 9>&-; bh_i=$((bh_i+1)); done; [ "$bh_i" -le %[3]d ]`
 
-// slotWait is the wait of a job that found no slot: it says so once, writes the marker and sleeps. A stop signal removes the marker. The arguments are the class at index 4 and the wait in seconds at index 5.
+// slotWait is the wait of a job that found no slot: it says so once, writes the marker and sleeps. A stop signal removes the marker. The arguments are the marker at index 2, the class at index 4 and the wait in seconds at index 5.
 const slotWait = `; do
-[ "$bh_w" = 1 ] || { echo "waiting for a slot of class %[4]s on this host"; bh_w=1; }; : > "$bh_m"; sleep %[5]d; done
+[ "$bh_w" = 1 ] || { echo "waiting for a slot of class %[4]s on this host"; bh_w=1; }; : > %[2]s; sleep %[5]d; done
 trap - HUP INT TERM; rm -f "$bh_m"
 `
 
@@ -44,15 +45,15 @@ trap - HUP INT TERM; rm -f "$bh_m"
 const leaveBusy = `|| { exec 8>&-; return 1; }`
 
 // admitOpen starts the admission function of a job. The admit lock on file descriptor 8 lets one job at a time read the figures and take a slot, and the stamp
-// file holds the second of the last admitted start. The function closes the lock on every way out, so the lock is held only for the check. The argument is the settle time.
+// file holds the second of the last admitted start. The function closes the lock on every way out, so the lock is held only for the check. The arguments are the settle time and the folder.
 const admitOpen = `bh_try() {
-exec 8>"$bh_d/../.admit.lock"; bh_lock 8 ` + leaveBusy + `
-bh_t=0; read -r bh_t 2>/dev/null < "$bh_d/../.admit.at"; [ $(( $(date +%%s) - ${bh_t:-0} )) -ge %d ] ` + leaveBusy + `
+exec 8>%[2]s/../.admit.lock; bh_lock 8 ` + leaveBusy + `
+bh_t=0; read -r bh_t 2>/dev/null < %[2]s/../.admit.at; [ $(( $(date +%%s) - ${bh_t:-0} )) -ge %[1]d ] ` + leaveBusy + `
 `
 
-// admitClose ends the admission function: the stamp of the start, and the release of the admit lock.
+// admitClose ends the admission function: the stamp of the start, and the release of the admit lock. The argument is the folder.
 const admitClose = ` ` + leaveBusy + `
-date +%s > "$bh_d/../.admit.at"; exec 8>&-; return 0
+date +%%s > %s/../.admit.at; exec 8>&-; return 0
 }
 `
 
@@ -71,10 +72,10 @@ type Admission struct {
 func (a Admission) On() bool { return a.MaxPressure > 0 || a.TargetLoad > 0 }
 
 // function returns the shell function that tests the figures and takes a slot. The slot loop is the one of a job with no admission.
-func (a Admission) function(loop string) string {
+func (a Admission) function(folder, loop string) string {
 	var sb strings.Builder
 
-	fmt.Fprintf(&sb, admitOpen, admitSettleSeconds)
+	fmt.Fprintf(&sb, admitOpen, admitSettleSeconds, folder)
 
 	if a.MaxPressure > 0 {
 		fmt.Fprintf(&sb, `awk -v m=%d '$1=="some" && $2 ~ /^avg10=[0-9.]+$/ { sub(/avg10=/,"",$2); ok = ($2+0 <= m) } END { exit !ok }' %s %s`+"\n", a.MaxPressure, model.ShellQuote(orDefault(a.PressureFile, kernelPressureFile)), leaveBusy)
@@ -84,7 +85,7 @@ func (a Admission) function(loop string) string {
 		fmt.Fprintf(&sb, `awk -v t=%s -v n="$(nproc --all)" 'NR == 1 && $1 ~ /^[0-9.]+$/ { ok = ($1 / n <= t) } END { exit !ok }' %s %s`+"\n", strconv.FormatFloat(a.TargetLoad, 'f', -1, 64), model.ShellQuote(orDefault(a.LoadFile, kernelLoadFile)), leaveBusy)
 	}
 
-	sb.WriteString(loop + admitClose)
+	sb.WriteString(loop + fmt.Sprintf(admitClose, folder))
 
 	return sb.String()
 }
