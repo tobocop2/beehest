@@ -3,7 +3,6 @@ package cli_test
 import (
 	"context"
 	"path/filepath"
-	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -24,11 +23,11 @@ func leavingRead(t *testing.T) func(context.Context, model.Runner) model.Reading
 
 	return func(ctx context.Context, _ model.Runner) model.Reading {
 		cmd := proc.GroupCommand(ctx, "/bin/sleep", []string{"30"}, ps)
-		assert.NoError(t, cmd.Start())
+		require.NoError(t, cmd.Start())
 
 		t.Setenv("PATH", ps)
-		assert.NoError(t, proc.KillGroupNoted(ctx, cmd))
-		assert.Error(t, cmd.Wait(), "the program ended by a signal")
+		require.NoError(t, proc.KillGroupNoted(ctx, cmd))
+		require.Error(t, cmd.Wait(), "the program ended by a signal")
 
 		return model.Known(model.Usage{})
 	}
@@ -41,7 +40,7 @@ func TestDoctor_AUsageReadThatLeavesProcessesWarnsAndNamesThem(t *testing.T) { /
 	code, out := runDoctor(t, m, cli.Doctor{Logins: claudeLogin(leavingRead(t))}, m.env())
 
 	require.Equal(t, 0, code, out)
-	assert.Regexp(t, regexp.MustCompile(`(?m)^WARN processes may still run after a usage read: .*\d+`), out)
+	assert.Regexp(t, `(?m)^WARN processes may still run after a usage read: .*\d+`, out)
 }
 
 func TestRun_AUsageReadOfTheStartOfARoundThatLeavesProcessesWarnsAndNamesThem(t *testing.T) { //nolint:paralleltest // the read changes PATH for the process
@@ -52,5 +51,5 @@ func TestRun_AUsageReadOfTheStartOfARoundThatLeavesProcessesWarnsAndNamesThem(t 
 	code, _, stderr := rig.execute(t.Context(), "run", "round/integration/s1")
 
 	require.Equal(t, 0, code, stderr)
-	assert.Regexp(t, regexp.MustCompile(`(?m)^warning: processes may still run after a usage read: .*\d+`), stderr)
+	assert.Regexp(t, `(?m)^warning: processes may still run after a usage read: .*\d+`, stderr)
 }

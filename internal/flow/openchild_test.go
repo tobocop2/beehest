@@ -643,7 +643,7 @@ func TestResumeChild_ARunThatRoundPassAdoptedStaysAsItEnded(t *testing.T) {
 			return errFake
 		}
 
-		pollRunState(t, client, childRun, runFailed)
+		pollRunState(t, client, childRun, runFailed) //nolint:contextcheck // the status reads the process file with a limit of its own
 
 		if stops.Add(1) == 1 {
 			return errFake

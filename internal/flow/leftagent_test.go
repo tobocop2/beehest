@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"testing"
@@ -35,12 +36,16 @@ func newKeptRig(t *testing.T, newOn func(*testing.T) *harness) keptRig {
 	rig.h.opts.Progress = rig.shown
 	rig.h.jobStop = time.Second
 	rig.tree = realTree(t, rig.h)
-	rig.engine = rig.h.opened(t)
+	rig.engine = rig.h.engine(t)
 	rig.client = rig.h.client(t, testVersion)
 
+	// The start ends each left agent that it can, so this one gets its row after the start, as one that the start could not end.
 	pid, row := leaveAgent(t, rig.engine.dir)
-	rig.pid, rig.engine.procs.rows = pid, []groupRow{row}
-	require.NoError(t, rig.engine.Launch())
+	rig.pid = pid
+
+	rig.engine.procs.mu.Lock()
+	rig.engine.procs.rows = []groupRow{row}
+	rig.engine.procs.mu.Unlock()
 
 	rig.done = startFile(rig.engine, testItem, testProject, rig.file)
 	waitOn(t, condition(func() bool { return strings.Contains(rig.shown.String(), rig.told()) || len(rig.done) == 1 }))
@@ -229,7 +234,7 @@ func TestShutdown_TheSpendOfAnAgentThatEndsDuringTheStopIsRecorded(t *testing.T)
 			rig.agents(t, 1)
 			rig.cancelAndName(t, "21", first)
 			rig.markedStuck(t)
-			require.False(t, spendRows(t, rig.engine)[0].Cost.Valid, "the cost is not known while the agent runs")
+			require.False(t, costIn(t, rig.engine.ledger).Valid, "the cost is not known while the agent runs")
 
 			stopped := make(chan error, 1)
 
@@ -239,25 +244,25 @@ func TestShutdown_TheSpendOfAnAgentThatEndsDuringTheStopIsRecorded(t *testing.T)
 			rig.free["21"]()
 			require.NoError(t, receive(t, stopped))
 
-			assert.InDelta(t, 1.25, storedCost(t, rig.h), 0.001)
+			held, err := ledger.Open(t.Context(), rig.h.opts.Database, rig.h.opts.StateDir)
+			require.NoError(t, err)
+
+			defer func() { require.NoError(t, held.Close()) }()
+
+			assert.Equal(t, sql.NullFloat64{Float64: 1.25, Valid: true}, costIn(t, held))
 		})
 	}
 }
 
-// storedCost opens the ledger of a stopped engine and returns the cost of its one agent run.
-func storedCost(t *testing.T, h *harness) float64 {
+// costIn returns the cost of the one agent run in the ledger.
+func costIn(t *testing.T, held *ledger.Ledger) sql.NullFloat64 {
 	t.Helper()
 
-	held, err := ledger.Open(t.Context(), h.opts.Database, h.opts.StateDir)
-	require.NoError(t, err)
+	var cost sql.NullFloat64
 
-	defer func() { require.NoError(t, held.Close()) }()
+	require.NoError(t, held.DB().QueryRowContext(t.Context(), `SELECT cost FROM spend`).Scan(&cost))
 
-	rows := spendRows(t, &Engine{ledger: held})
-	require.Len(t, rows, 1)
-	require.True(t, rows[0].Cost.Valid, "the cost is recorded")
-
-	return rows[0].Cost.Float64
+	return cost
 }
 
 func TestStatus_AnAgentThatKeepsItsItemAndCannotBeReadIsAnError(t *testing.T) {
