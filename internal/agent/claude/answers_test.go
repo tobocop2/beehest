@@ -49,7 +49,7 @@ func TestAnswers_EachAnswerFromTheStartOnCountsOnce(t *testing.T) {
 
 	got := claude.New(nil).Profile().Answers(config, "s", start(t))
 
-	assert.Equal(t, agent.Answers{Tokens: agent.Tokens{Input: 7, CachedInput: 4, Output: 8}, Found: true, Whole: true}, got)
+	assert.Equal(t, agent.Answers{Tokens: agent.Tokens{Input: 7, CachedInput: 4, Output: 8}, WriteSurcharge: 2, Model: "m", Found: true, Whole: true}, got)
 }
 
 func TestAnswers_ACountThatCanLeaveOutWorkIsNotWhole(t *testing.T) {
@@ -60,6 +60,7 @@ func TestAnswers_ACountThatCanLeaveOutWorkIsNotWhole(t *testing.T) {
 		"a_message_that_waits":  `{"type":"user","timestamp":"` + afterStart + `"}`,
 		"an_answer_with_no_end": `{"type":"assistant","timestamp":"` + afterStart + `","message":{"id":"b","model":"m","stop_reason":null,"usage":{}}}`,
 		"a_cut_line":            `{"type":"assist`,
+		"a_second_model":        `{"type":"assistant","timestamp":"` + afterStart + `","message":{"id":"b","model":"big","stop_reason":"end_turn","usage":{}}}`,
 		"a_subagent_answer":     `{"type":"assistant","isSidechain":true,"timestamp":"` + afterStart + `","message":{"id":"s","stop_reason":"end_turn"}}`,
 		"a_summary_message":     `{"type":"user","isCompactSummary":true,"timestamp":"` + afterStart + `"}`,
 		"a_summary_boundary":    `{"type":"system","subtype":"compact_boundary","timestamp":"` + afterStart + `"}`,

@@ -422,19 +422,24 @@ func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec,
 // countAnswers gives a run that ended with no result line the cost of its tokens, from what its CLI wrote on disk since the start. A count that is
 // not whole, or a model with no price, leaves a partial spend with no dollars, so the run counts at its cost cap.
 func (a agents) countAnswers(spec agent.Spec, tap *sessionTap, modelName string, spend agent.Spend, started time.Time) agent.Spend {
-	session, ended := tap.ending()
-	// A runner with an agent that beehest does not know has no adapter, and its run starts no CLI.
-	if ended || spec.Adapter == nil || spec.Adapter.Profile().Answers == nil {
+	session, named, ended := tap.ending()
+	// A runner with an agent that beehest does not know has no adapter, and its run starts no CLI. A run that named no session did not start one.
+	if ended || session == "" || spec.Adapter == nil || spec.Adapter.Profile().Answers == nil {
 		return spend
 	}
 
 	answers := spec.Adapter.Profile().Answers(spec.ConfigFolder, session, started)
 	if !answers.Found {
+		// The run can have used tokens that no answer on disk shows.
+		spend.Partial = true
+
 		return spend
 	}
 
+	// The CLI can take another model than the one that it named, also before its first answer.
+	whole := answers.Whole && (named == "" || named == answers.Model)
 	out := agent.Spend{Tokens: answers.Tokens, Counted: true}
-	if dollars, priced := a.prices.Estimate(modelName, answers.Tokens); priced && answers.Whole {
+	if dollars, priced := a.prices.Estimate(modelName, answers.Priced()); priced && whole {
 		out.Cost, out.Estimated = dollars, true
 	} else {
 		out.Partial = true
@@ -462,7 +467,7 @@ func (a agents) CountLost(_ context.Context, login, modelName, session string, s
 	}
 
 	answers := adapter.Profile().Answers(folder, session, since)
-	dollars, priced := a.prices.Estimate(modelName, answers.Tokens)
+	dollars, priced := a.prices.Estimate(modelName, answers.Priced())
 
 	return dollars, priced && answers.Whole
 }
@@ -796,6 +801,8 @@ type sessionTap struct {
 	adapter agent.Adapter
 	mu      sync.Mutex
 	session string
+	// model is the model that the CLI named at the start of the run.
+	model string
 	text    string
 	skills  []agent.Call
 	// succeeded holds the ids of the calls whose result reported no error.
@@ -891,6 +898,7 @@ func (t *sessionTap) see(line string) {
 	t.speak(seen.Said)
 
 	mark(t.succeeded, seen.Succeeded)
+	t.model = cmp.Or(t.model, seen.Model)
 
 	t.addEnd(seen)
 	t.addCost(seen)
@@ -1017,12 +1025,12 @@ func (t *sessionTap) spent(modelName string, streamed float64) agent.Spend {
 	return spend
 }
 
-// ending returns the session id of the run, and whether a result line ended it.
-func (t *sessionTap) ending() (session string, ended bool) {
+// ending returns the session id of the run, the model that its CLI named at the start, and whether a result line ended it.
+func (t *sessionTap) ending() (session, named string, ended bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	return t.session, t.ended
+	return t.session, t.model, t.ended
 }
 
 // reported says whether a result line of the run gave its cost.

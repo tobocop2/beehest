@@ -304,7 +304,7 @@ When a Claude Code step resumes a session, that total holds the earlier runs of 
 
 The total counts in full, or in a larger part, when a cost of the session is in no such record or row. A cap can then stop early and never late:
 
-- A run that the engine lost before it reported its cost can count twice: at its cost cap, and in the total of the run that resumes its session.
+- A run that the engine lost before it reported its cost can count twice: at its cost cap or the price of its tokens, and in the total of the run that resumes its session.
 - A session of another item run has no record in this run.
 - A run whose edits the agent CLI refused has a cost on record and no session.
 - A Claude Code that does not report the cost of each turn does not show whether its total holds the earlier runs.
@@ -314,7 +314,7 @@ The total counts in full, or in a larger part, when a cost of the session is in 
 |---|---|
 | The CLI reports no cost, or a dry run | `cost_usd` is 0. |
 | The CLI reports tokens and no dollars | beehest multiplies the tokens by the price of the model: the `price(...)` of `runners.star` ([configuration](configuration.md#price)), or else the row of the table `internal/agent/prices.json`. `cost_estimated` is true. A CLI that reports 0 dollars reports no dollars. |
-| A run of Claude Code ended with no cost, and its transcript holds every answer of the run | The tokens of the answers count at the price of the model, and `cost_estimated` is true (see [the tokens of the answers](#the-tokens-of-the-answers)). The three rows below then do not apply. |
+| A run of Claude Code ended with no cost, and the count of the answers in its transcript is whole | The tokens of the answers count at the price of the model, and `cost_estimated` is true (see [the tokens of the answers](#the-tokens-of-the-answers)). The three rows below then do not apply. |
 | A stop or a crash of the engine ended the run before it reported a cost | The run counts at its cost cap: the lower of `max_budget_usd` of the call and `agents.max_budget_usd`. `cost_estimated` is true. With no cap, `cost_unknown` is true. |
 | A timeout or a cancel ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_usd` is 0. |
 | The context cap ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_unknown` is true. |
@@ -334,13 +334,15 @@ All three caps count an unknown cost as free when the config declares its model 
 
 A forked run copies the records of its origin and no ledger row. Its run cap therefore reads the executions of the run and of each run that it was forked from, up to the first run, and every one of them must be free. The cost stays unknown when an origin run cannot be read. It also stays unknown when a step with an unknown cost has no execution in the ledger. An execution of the same call name anywhere in the chain counts, so if the ledger lost the rows of one run only, a paid step with no price can count as free. Nothing in beehest deletes such rows.
 
-The cost is recorded in the phase and in the read step of the agent call, and in the limit step of a run that a provider limit stopped. A replay returns the recorded cost and never asks the CLI again. The agent step of a failed run records its cost in the same record as its error, so a stop after that record loses no cost. A run that fails before its result line leaves no cost.
+The cost is recorded in the phase and in the read step of the agent call, and in the limit step of a run that a provider limit stopped. A replay returns the recorded cost and never asks the CLI again. The agent step of a failed run records its cost in the same record as its error, so a stop after that record loses no cost. A run that fails before its result line leaves no cost, unless it is a Claude Code run that named its session (see [the tokens of the answers](#the-tokens-of-the-answers)).
 
 #### The tokens of the answers
 
-The output of a Claude Code step holds a placeholder for the output tokens of an answer. The transcript of the session holds the count of each answer, one line for each content block, all with the id of the answer. When a run ends with no result line, beehest counts the answers that the transcript holds from the start of the run, each id once, at the price of the model. A run that a timeout, a cancel, the context cap, a stop of the engine or a crash of the CLI ended is such a run.
+The output of a Claude Code step holds a placeholder for the output tokens of an answer. The transcript of the session holds the count of each answer, one line for each content block, all with the id of the answer. When a run ends with no result line, beehest counts the answers that the transcript holds from the start of the run, each id once, at the price of the model of the step. A write to the cache costs 1.25 times an input token when it lives 5 minutes, and 2 times when it lives 1 hour or names no lifetime. A run that a timeout, a cancel, the context cap, a stop of the engine or a crash of the CLI ended is such a run.
 
-The count serves only when it is whole: each answer has a stop reason, no answer is to come, no subagent wrote and the session was not summarized. A count that is not whole, or a model with no price, counts the cost cap, also after a crash of the CLI. So a stop while the model writes an answer counts the cap, and a stop while a tool runs can count the tokens. The four token outputs of such a run hold the counts of the answers that the transcript holds.
+The count serves only when it is whole: each answer has a stop reason, no answer is to come, every answer comes from one model, which is the one that the CLI named at the start, no subagent wrote and the session was not summarized. A run that named its session and left no answer on disk has no whole count either. A count that is not whole, or a model with no price, counts the cost cap when the run has one, also after a crash of the CLI. So a stop while the model writes an answer counts the cap, and a stop while a tool runs can count the tokens. The four token outputs of such a run hold the counts of the answers that the transcript holds.
+
+The count sees only the transcript as it is when the run ends. It does not see the fee of a web search, a call that the CLI does not write there, or an answer that the CLI had not written yet when the run was killed.
 
 After a stop or a crash of the engine, the next start of the step prices the newest lost run from the transcript before it looks at the caps, and writes it to the `spend` row. The row keeps its empty session, so the sums still show an estimate.
 
@@ -395,7 +397,7 @@ A CLI with no budget option refuses the run, unless it reports the dollars of ea
 **The cap of an item tree: `agents.max_tree_budget_usd`** (or `BEEHEST_AGENTS_MAX_TREE_BUDGET_USD`). It caps the sum for the root run and every run it spawns.
 
 - The sum is read from the ledger: the `spend` rows of the tree, one for each agent execution, with the id of the root run. A restart and the retention of the runs keep it.
-- An execution that a stopped engine left counts at its cost cap. With no cost cap, or with a model that has no price, the row has no cost. An unknown cost fails the check as it does for the run cap. An execution that runs in this engine adds 0 until it ends.
+- An execution that a stopped engine left counts at its cost cap, or at the price of its tokens when the next start can count them all. With no cost cap, or with a model that has no price, the row has no cost. An unknown cost fails the check as it does for the run cap. An execution that runs in this engine adds 0 until it ends.
 - The tree cap and the week cap count a step whose code panics at its cost cap.
 - At the start and at the end of an agent step, the engine writes to the ledger. Each write takes at most 30 seconds, the wait for a connection included. If the write at the start fails or reaches the limit, the step ends with an error and no agent starts. If the write at the end fails or reaches the limit, the row keeps its cost cap and the log of the engine says so. The caps count the cost of the step while that write runs. On Postgres these writes use at most 4 of the 8 connections, so the sums and the workflow engine still get one. When 4 writes are stuck, the next one waits for its turn, within its 30 seconds.
 - A spawned run uses the cap of its root. It does not start a new sum and cannot raise the cap.
@@ -405,7 +407,7 @@ A CLI with no budget option refuses the run, unless it reports the dollars of ea
 
 - The sum reads the `spend` rows of the ledger. No run record is read, so the cost of a check does not grow with the history of the runs.
 - A cost counts when its agent execution started at or after the time of the check minus seven days. An execution that started exactly seven days ago counts.
-- An execution that a stopped engine left counts at its cost cap. With no cost cap, or with a model that has no price, the row has no cost. An unknown cost fails the check. An execution that runs in this engine adds 0 until it ends.
+- An execution that a stopped engine left counts at its cost cap, or at the price of its tokens when the next start can count them all. With no cost cap, or with a model that has no price, the row has no cost. An unknown cost fails the check. An execution that runs in this engine adds 0 until it ends.
 - The rule and the wait are the same as for the run cap. The stop has the scope `week`. All set caps apply.
 - An agent that runs now adds 0 to the sum. Two agent steps that start at the same time both read the same sum, so both can start under the cap. The overshoot is at most the cost of the steps that run at once.
 - The retention of the runs (`agents.retention_days`) never changes the sum, because the ledger is a separate file.

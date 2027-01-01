@@ -43,7 +43,7 @@ func TestSettleSpend_APartialCostOfAStoppedRunNeverCountsBelowTheBound(t *testin
 			engine := &Engine{ctx: ctx, maxBudget: c.global}
 			out := PhaseOutput{Outcome: c.outcome, Session: "s", Spend: agent.Spend{Cost: c.cost, Partial: c.cost > 0}}
 
-			got := engine.settleSpend(PhaseInput{Model: "m"}, out)
+			got := engine.settleSpend(PhaseInput{Model: "m"}, out, c.cost)
 
 			assert.InDelta(t, c.wantCost, got.Cost, 1e-12)
 			assert.Equal(t, c.estimated, got.Estimated)

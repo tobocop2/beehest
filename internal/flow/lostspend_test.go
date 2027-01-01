@@ -189,7 +189,7 @@ func TestSettleSpend_ARunWithNoReportCountsAtItsCapWhenItWasCutShort(t *testing.
 
 			engine := &Engine{ctx: ctx, maxBudget: c.global}
 
-			got := engine.settleSpend(PhaseInput{Model: "m", MaxBudget: c.step}, PhaseOutput{Outcome: c.outcome, Session: session, Spend: c.spend})
+			got := engine.settleSpend(PhaseInput{Model: "m", MaxBudget: c.step}, PhaseOutput{Outcome: c.outcome, Session: session, Spend: c.spend}, 0)
 
 			assert.Equal(t, c.want, got.Spend)
 			assert.Equal(t, c.session, got.Session, "only the row of a lost run names no session")

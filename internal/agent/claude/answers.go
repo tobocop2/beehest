@@ -35,8 +35,9 @@ type answerTally struct {
 	since time.Time
 	// usage is the last usage of each answer by its message id, and final holds the ids whose answer has a stop reason. The CLI writes a line for each
 	// content block, all with the id of the answer, and the output count of an answer is final only with its stop reason.
-	usage map[string]map[string]any
-	final map[string]bool
+	usage  map[string]map[string]any
+	final  map[string]bool
+	models map[string]bool
 	// awaited is true when the last entry is a message to the model, so an answer was still to come. left is true when the file holds work that the count leaves out.
 	awaited, left bool
 }
@@ -70,7 +71,7 @@ func sessionAnswers(configDir, session string, since time.Time) agent.Answers {
 
 // tallyOf counts the answers of the open transcript of the session at base.
 func tallyOf(file io.Reader, base string, since time.Time) agent.Answers {
-	tally := &answerTally{since: since, usage: map[string]map[string]any{}, final: map[string]bool{}}
+	tally := &answerTally{since: since, usage: map[string]map[string]any{}, final: map[string]bool{}, models: map[string]bool{}}
 	tally.left = subagentsWrote(filepath.Join(base, "subagents"), since)
 	tally.read(file)
 
@@ -137,12 +138,19 @@ func (t *answerTally) answer(entry transcriptEntry) {
 
 	if entry.Message.Model != syntheticModel {
 		t.usage[entry.Message.ID] = entry.Message.Usage
+		t.models[entry.Message.Model] = true
 		t.final[entry.Message.ID] = t.final[entry.Message.ID] || entry.Message.Stop != nil
 	}
 }
 
 func (t *answerTally) answers() agent.Answers {
-	found := agent.Answers{Found: len(t.usage) > 0, Whole: len(t.usage) > 0 && !t.awaited && !t.left}
+	// One price covers the count, so answers of two models leave it not whole.
+	found := agent.Answers{Found: len(t.usage) > 0, Whole: len(t.models) == 1 && !t.awaited && !t.left}
+	if len(t.models) == 1 {
+		for model := range t.models {
+			found.Model = model
+		}
+	}
 
 	for id, usage := range t.usage {
 		cached := usageCount(usage, "cache_read_input_tokens")
@@ -152,7 +160,18 @@ func (t *answerTally) answers() agent.Answers {
 			Output:      usageCount(usage, "output_tokens"),
 		})
 		found.Whole = found.Whole && t.final[id]
+		found.WriteSurcharge += writeSurcharge(usage)
 	}
 
 	return found
+}
+
+// writeSurcharge is the input tokens that the cache writes of an answer cost on top of their count: a write that lives 5 minutes costs 1.25 times
+// an input token, and a write that lives 1 hour costs 2 times. A write that names no lifetime counts as 1 hour. A part of a token rounds up.
+func writeSurcharge(usage map[string]any) int64 {
+	split, _ := usage["cache_creation"].(map[string]any) //nolint:errcheck // no split leaves every write at 1 hour
+	short := usageCount(split, "ephemeral_5m_input_tokens")
+	long := max(usageCount(usage, "cache_creation_input_tokens")-short, usageCount(split, "ephemeral_1h_input_tokens"))
+
+	return (short+3)/4 + long
 }

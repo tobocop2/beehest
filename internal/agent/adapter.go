@@ -363,6 +363,8 @@ type Denial struct {
 // Behind is the shell command that the line says went to the background and still runs, or nil.
 // Begins is true when the line starts a model call, so a turn that ended before it is not the last one.
 type Seen struct {
+	// Model is the model that the CLI names at the start of the run, or "" for any other line.
+	Model      string
 	Cost       float64
 	Turn       float64
 	TurnPriced bool

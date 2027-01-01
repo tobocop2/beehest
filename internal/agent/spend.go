@@ -17,7 +17,8 @@ type Spend struct {
 	Unknown    bool    `json:"cost_unknown,omitempty"`
 	Counted    bool    `json:"tokens_counted,omitempty"`
 	Unreadable bool    `json:"-"`
-	// Partial is true for a run that beehest stopped with no closing cost: Cost is then only a lower bound.
+	// Partial is true for a run with no report of its whole cost: one that beehest stopped after an earlier report, or one with no result line
+	// whose count of tokens is not whole or has no price. Cost is then only a lower bound.
 	Partial bool `json:"-"`
 	// Firm is, in a sum that is estimated, the dollars that are no estimate. Rough gives the rest.
 	Firm float64 `json:"-"`

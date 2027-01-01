@@ -129,6 +129,44 @@ func TestPriceLost_ASessionWithNoLostStartInTheLedgerPricesNothing(t *testing.T)
 	require.Len(t, spendRows(t, engine), 1)
 }
 
+func TestPriceLost_ACostThatTheCLIReportedIsNotReplacedByACount(t *testing.T) {
+	t.Parallel()
+
+	stopped := costing(3)
+	stopped.Outcome, stopped.Estimated, stopped.ReportedAfterStop = agent.OutcomeTimedOut, true, 3
+	partial := costing(6)
+	partial.Outcome, partial.Partial = agent.OutcomeTimedOut, true
+
+	// The CLI wrote its cost after a timeout stopped it, or before the stop with more than the cap, and the engine stops before the step is on record.
+	for name, result := range map[string]agent.Result{"after_the_stop": stopped, "before_the_stop_over_the_cap": partial} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			harness := newHarness(t)
+			harness.opts.MaxBudget = 5
+			harness.flowIs(t, `def main(item):
+    agent(name = "a", prompt = "prompts/work.md", model = "m")
+`)
+			result.Session = "s1"
+			harness.agents.named, harness.agents.countLost = "s1", func(string, time.Time) (float64, bool) { return 0.5, true }
+			harness.agents.result = func(AgentRequest) agent.Result { return result }
+
+			loseAgent(t, harness, time.Minute)
+
+			harness.agents.mu.Lock()
+			harness.agents.result = func(AgentRequest) agent.Result { return costing(1.5) }
+			harness.agents.mu.Unlock()
+
+			engine := harness.engine(t)
+
+			_, err := engine.Run(testItem, testProject)
+			require.NoError(t, err)
+
+			assert.Equal(t, sql.NullFloat64{Float64: result.Cost, Valid: true}, spendRows(t, engine)[0].Cost)
+		})
+	}
+}
+
 func TestPriceLost_NoStartBeforeAReportedOneIsPriced(t *testing.T) {
 	t.Parallel()
 
