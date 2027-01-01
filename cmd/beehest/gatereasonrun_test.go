@@ -29,6 +29,8 @@ func TestGateReason_ARedSandboxedGateGivesTheOutputOfTheCommandAndNoPathOfThisMa
 		require.True(t, ok)
 
 		box := gates.sandbox
+		// A second set of folders on the temporary folder of this test binary would remove the live folders of the gates that other tests run.
+		box.Folders = nil
 		box.Enforcer = func(string) (sandbox.Enforcer, error) { return &fakeEnforcer{code: 1}, nil }
 		box.Home = func() (string, error) { return home, nil }
 
