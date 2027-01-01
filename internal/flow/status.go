@@ -567,15 +567,20 @@ func (c *Client) requireResumable(item string, last run) error {
 }
 
 // reopenRun puts a canceled or failed run back to work. DBOS resumes a canceled run but ignores one that ended with an error: that one needs a rewind.
-// A given-up run needs a rewind too, also after a cancel: a job of the run can fail after the give-up, and only a rewind reopens a failed job.
+// A given-up run needs a rewind too. A run that was given up before its cancel gets its canceled gates and jobs back first: a rewind does not reopen them.
 func (c *Client) reopenRun(last run) error {
-	if last.Status.Status == dbos.WorkflowStatusError || last.givenUp() || last.pastRecoveries() {
+	if last.Status.Status == dbos.WorkflowStatusError || last.givenUp() {
 		return c.reopen(last.Status.ID)
 	}
 
 	// The cancel reached the gates and the merges that the run waited for. The run replays its steps, and a child that stays canceled would fail it again.
 	if err := c.reopenCanceledPhases(last.Status.ID); err != nil {
 		return err
+	}
+
+	// A job of the run can fail after the give-up, and only a rewind reopens a failed job.
+	if last.pastRecoveries() {
+		return c.reopen(last.Status.ID)
 	}
 
 	return c.resumeCanceled(last.Status.ID, "")

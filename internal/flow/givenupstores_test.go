@@ -95,6 +95,61 @@ func (c *storeCase) status(t *testing.T, id string) dbos.WorkflowStatusType {
 	return dbos.WorkflowStatusType(status)
 }
 
+// exec runs a statement on the store. %s in the statement names the schema of the library.
+func (c *storeCase) exec(t *testing.T, statement string) {
+	t.Helper()
+
+	if c.postgres {
+		storetest.Exec(t, c.database, fmt.Sprintf(statement, "dbos."))
+
+		return
+	}
+
+	storeExec(t, c.harness, fmt.Sprintf(statement, ""))
+}
+
+// count reads one number from the store. %s in the query names the schema of the library.
+func (c *storeCase) count(t *testing.T, query string) (count int) {
+	t.Helper()
+
+	if !c.postgres {
+		require.NoError(t, sqlOf(t, c.harness).QueryRowContext(t.Context(), fmt.Sprintf(query, "")).Scan(&count))
+
+		return count
+	}
+
+	conn, err := pgx.Connect(t.Context(), c.database.URL())
+	require.NoError(t, err)
+
+	defer func() { _ = conn.Close(t.Context()) }()
+
+	require.NoError(t, conn.QueryRow(t.Context(), fmt.Sprintf(query, "dbos.")).Scan(&count))
+
+	return count
+}
+
+// beside readies the store for a client beside an engine that runs.
+func (c *storeCase) beside(t *testing.T) {
+	t.Helper()
+
+	if c.postgres {
+		c.opts.Database = sameDatabase(t, c.database)
+	}
+}
+
+// dropNotices removes the notice rows, as a killed engine writes none.
+func (c *storeCase) dropNotices(t *testing.T) {
+	t.Helper()
+
+	if !c.postgres {
+		killed(t, c.harness)
+
+		return
+	}
+
+	storetest.Exec(t, c.database, "DO $$ DECLARE s text; BEGIN SELECT table_schema INTO s FROM information_schema.tables WHERE table_name = 'notices'; EXECUTE 'DELETE FROM ' || quote_ident(s) || '.notices'; END $$")
+}
+
 // open leaves the run of item open at its first agent, with no notice row, as after a killed engine.
 func (c *storeCase) open(t *testing.T, item string) {
 	t.Helper()
@@ -109,14 +164,7 @@ func (c *storeCase) open(t *testing.T, item string) {
 	soon(t, func() bool { return len(c.agents.seen()) >= 1 }, "the agent holds")
 	require.NoError(t, engine.Shutdown(t.Context()))
 	<-ended
-
-	if !c.postgres {
-		killed(t, c.harness)
-
-		return
-	}
-
-	storetest.Exec(t, c.database, "DO $$ DECLARE s text; BEGIN SELECT table_schema INTO s FROM information_schema.tables WHERE table_name = 'notices'; EXECUTE 'DELETE FROM ' || quote_ident(s) || '.notices'; END $$")
+	c.dropNotices(t)
 }
 
 // outOfAttempts sets the count of each open run past the limit.
