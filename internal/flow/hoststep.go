@@ -11,6 +11,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // hostKeeper starts and stops the build host of a project. The host package owns the order of a stop: scan, bank, then stop.
@@ -164,9 +165,8 @@ func (e *Engine) gatesWaiting(project string, list lister) func(cluster string) 
 // The host belongs to the chain of passes: this run stops it when this run launched it, or when the row of the pass says an earlier pass of the chain did.
 // A run that asked for a next pass and ended with no error stops nothing, because the next pass uses the host. A host that another run launched is never stopped.
 func (s *script) hostTeardown(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
-	var label, cluster string
-
-	if err := unpack(b, args, kwargs, map[string]any{nameKeyword: &label, hostKeyword: &cluster}); err != nil {
+	label, cluster, err := teardownArgs(b, args, kwargs)
+	if err != nil {
 		return nil, err
 	}
 
@@ -182,6 +182,19 @@ func (s *script) hostTeardown(b *starlark.Builtin, args starlark.Tuple, kwargs [
 	s.noteRefusedStop(outputs, cluster)
 
 	return starlarkstruct.FromStringDict(starlarkstruct.Default, outputs), nil
+}
+
+// teardownArgs reads the name and the cluster of a host_teardown call. It refuses the name that the engine keeps for its own stop.
+func teardownArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (label, cluster string, err error) {
+	if err := unpack(b, args, kwargs, map[string]any{nameKeyword: &label, hostKeyword: &cluster}); err != nil {
+		return "", "", err
+	}
+
+	if err := workflow.CheckTeardownName(label); err != nil {
+		return "", "", fmt.Errorf("host_teardown: %w", err)
+	}
+
+	return label, cluster, nil
 }
 
 // stopOrRefuse is the recorded decision of host_teardown: refuse while the chain goes on, refuse a host that the chain did not launch, else stop the host.

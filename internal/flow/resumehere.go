@@ -2,9 +2,11 @@ package flow
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/gofrs/flock"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/atomicfile"
 	"github.com/tobocop2/beehest/internal/claim"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/workflow"
@@ -189,17 +192,18 @@ type moveSpan struct {
 }
 
 // beginMove takes move.lock and marks the run and each open run below it with the version that the move goes to, before the cancel. A failure leaves no mark and no lock.
+// The caller holds probe.lock, so no other move runs.
 func (c *Client) beginMove(last run) (*moveSpan, error) {
-	lock := lockFile(c.dir, moveLockName)
-	if err := lock.Lock(); err != nil {
-		return nil, fmt.Errorf("lock %s: %w", moveLockName, err)
+	id, lock, err := c.lockMove()
+	if err != nil {
+		return nil, err
 	}
 
 	span := &moveSpan{client: c, root: last.Status.ID, lock: lock}
 
 	below, err := c.openRowsUnder(last.Status.ID)
 	if err == nil {
-		err = c.markMove(append([]dbos.WorkflowStatus{last.Status}, below...))
+		err = c.markMove(id, append([]dbos.WorkflowStatus{last.Status}, below...))
 	}
 
 	if err != nil {
@@ -209,10 +213,25 @@ func (c *Client) beginMove(last run) (*moveSpan, error) {
 	return span, nil
 }
 
-// markMove sets the move mark on each row, with the queue of the row.
-func (c *Client) markMove(rows []dbos.WorkflowStatus) error {
+// lockMove writes the id of a new move and takes move.lock. The id comes before the lock: a reader that finds the lock held reads the id of its holder.
+func (c *Client) lockMove() (string, *flock.Flock, error) {
+	id := rand.Text()
+	if err := atomicfile.Write(filepath.Join(c.dir, moveIDName), []byte(id), versionMode); err != nil {
+		return "", nil, fmt.Errorf("write the id of the move: %w", err)
+	}
+
+	lock := lockFile(c.dir, moveLockName)
+	if err := lock.Lock(); err != nil {
+		return "", nil, fmt.Errorf("lock %s: %w", moveLockName, err)
+	}
+
+	return id, lock, nil
+}
+
+// markMove sets the mark of the move with this id on each row, with the queue of the row.
+func (c *Client) markMove(id string, rows []dbos.WorkflowStatus) error {
 	for _, row := range rows {
-		mark := map[string]any{moveAttribute: moveMark{To: c.version, Queue: row.QueueName}}
+		mark := map[string]any{moveAttribute: moveMark{Move: id, To: c.version, Queue: row.QueueName}}
 		if err := dbos.SetWorkflowAttributes(c.flow, row.ID, mark, dbos.WithMergeAttributes()); err != nil {
 			return fmt.Errorf("mark run %s as moving: %w", row.ID, err)
 		}

@@ -589,10 +589,8 @@ func TestResumeClaim_AResumeWhileTheStoppedAgentStillEndsFinishesTheRun(t *testi
 		resumed := make(chan error, 1)
 		go func() { resumed <- client.Resume(testItem) }()
 
-		time.Sleep(100 * time.Millisecond) // the resume starts while the agent works: it ends only after end
+		err := receive(t, resumed) // the resume has its answer while the agent works: the agent ends only after end
 		end()
-
-		err := receive(t, resumed)
 
 		for range 2 {
 			rig.h.tick(t)

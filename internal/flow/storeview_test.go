@@ -24,6 +24,7 @@ type moveSpy struct {
 	dbos.Client
 
 	onCancel    func(id string)
+	onCanceled  func() // runs once, after the first cancel of the children of a run
 	failSet     bool
 	failPin     bool
 	failClear   bool
@@ -86,6 +87,17 @@ func (s *moveSpy) CancelWorkflow(_ dbos.Client, id string, opts ...dbos.CancelWo
 	return s.Client.CancelWorkflow(s.Client, id, opts...)
 }
 
+func (s *moveSpy) CancelWorkflows(_ dbos.Client, ids []string, opts ...dbos.CancelWorkflowOption) error {
+	err := s.Client.CancelWorkflows(s.Client, ids, opts...)
+
+	if act := s.onCanceled; act != nil {
+		s.onCanceled = nil
+		act()
+	}
+
+	return err
+}
+
 func (s *moveSpy) RewindWorkflow(_ dbos.Client, id string, opts ...dbos.RewindWorkflowOption) (dbos.WorkflowHandle[any], error) {
 	s.rewinds++
 
@@ -132,7 +144,7 @@ func markedMove(t *testing.T, client *Client) run {
 
 	below, err := client.openRowsUnder(testRun)
 	require.NoError(t, err)
-	require.NoError(t, client.markMove(append([]dbos.WorkflowStatus{last.Status}, below...)))
+	require.NoError(t, client.markMove("", append([]dbos.WorkflowStatus{last.Status}, below...)))
 	require.NoError(t, dbos.CancelWorkflow(client.flow, testRun, dbos.WithCancelChildren()))
 
 	return last
@@ -313,6 +325,125 @@ func TestStoreView_OpenAddsTheMovingRunsOfTheQueueOnce(t *testing.T) {
 	anywhere, err := client.store().Open(t.Context(), "", dbos.WithFilterName(itemName))
 	require.NoError(t, err)
 	assert.Len(t, anywhere, 1)
+}
+
+// canceledRows puts a canceled item run in the store for each id, and returns the rows.
+func canceledRows(t *testing.T, h *harness, client *Client, ids ...string) []run {
+	t.Helper()
+
+	rows := make([]run, len(ids))
+
+	for i, id := range ids {
+		execOnStore(t, h, fmt.Sprintf("INSERT INTO %s (workflow_uuid, status, name) VALUES ('%s', '%s', '%s')", workflowTable(h.opts.Database), id, dbos.WorkflowStatusCancelled, itemName))
+
+		rows[i] = run{Status: storedRun(t, client, id)}
+	}
+
+	return rows
+}
+
+// TestStoreView_TheMarkOfADeadMoverReadsAsCanceledWhileAnotherMoveRuns has the mover of one run die, and then moves another run of the same state folder.
+func TestStoreView_TheMarkOfADeadMoverReadsAsCanceledWhileAnotherMoveRuns(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
+		client := h.engine(t).asClient()
+		rows := canceledRows(t, h, client, "item-old-r1", "item-new-r1")
+
+		dead, err := client.beginMove(rows[0])
+		require.NoError(t, err)
+		require.NoError(t, dead.end(false), "a mover that dies frees its lock and leaves its mark")
+
+		lives, err := client.beginMove(rows[1])
+		require.NoError(t, err)
+
+		assert.Equal(t, runCancelled, stateOfRun(t, client, "item-old-r1"), "no mover holds this run")
+		assert.Equal(t, runRunning, stateOfRun(t, client, "item-new-r1"), "the mover of this run lives")
+
+		require.NoError(t, lives.end(true))
+		assert.Equal(t, runCancelled, stateOfRun(t, client, "item-new-r1"))
+	})
+}
+
+// TestStoreView_TheMarkOfADeadMoverReadsAsCanceledWhileAnotherReaderLooks holds the lock as a second reader does, for example the engine beside a status command.
+func TestStoreView_TheMarkOfADeadMoverReadsAsCanceledWhileAnotherReaderLooks(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
+		client := h.engine(t).asClient()
+		rows := canceledRows(t, h, client, testRun)
+
+		dead, err := client.beginMove(rows[0])
+		require.NoError(t, err)
+		require.NoError(t, dead.end(false))
+
+		reader := lockFile(client.dir, moveLockName)
+		require.NoError(t, reader.RLock())
+
+		assert.Equal(t, runCancelled, stateOfRun(t, client, testRun), "a reader is no mover")
+		require.NoError(t, reader.Unlock())
+	})
+}
+
+// TestStoreView_ARowReadBeforeTheNextMoveOfTheRunReadsAsThatMove gives the view a row with the mark of a dead mover, after the next mover marked the same run.
+func TestStoreView_ARowReadBeforeTheNextMoveOfTheRunReadsAsThatMove(t *testing.T) {
+	t.Parallel()
+	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
+		client := h.engine(t).asClient()
+		rows := canceledRows(t, h, client, testRun)
+
+		dead, err := client.beginMove(rows[0])
+		require.NoError(t, err)
+		require.NoError(t, dead.end(false))
+
+		old := storedRun(t, client, testRun)
+		lives, err := client.beginMove(rows[0])
+		require.NoError(t, err)
+
+		read, err := client.store().settled([]dbos.WorkflowStatus{old})
+		require.NoError(t, err)
+		assert.Equal(t, dbos.WorkflowStatusPending, read[0].Status, "the mover that marked the run last lives")
+
+		require.NoError(t, lives.end(true))
+	})
+}
+
+func TestStoreView_AMoveWhoseIDCannotBeWrittenOrReadIsAnError(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	client := h.engine(t).asClient()
+	rows := canceledRows(t, h, client, testRun)
+
+	span, err := client.beginMove(rows[0])
+	require.NoError(t, err)
+
+	marked := storedRun(t, client, testRun)
+	view := viewOf(&moveSpy{Client: client.flow, listFailAt: 1}, client.dir)
+	mark, _ := moveMarkOf(marked)
+
+	require.NoError(t, client.markMove("another", []dbos.WorkflowStatus{marked}))
+	_, err = view.asMoved(marked, moveMark{Move: "another", To: mark.To})
+	require.ErrorIs(t, err, errSpy, "the row with the mark of another move is read again")
+
+	path := filepath.Join(client.dir, moveIDName)
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, os.Mkdir(path, 0o700))
+
+	_, err = client.store().settled([]dbos.WorkflowStatus{marked})
+	require.ErrorContains(t, err, "read the id of the move")
+
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, span.end(true))
+	require.NoError(t, os.Mkdir(path, 0o700))
+
+	_, err = client.beginMove(rows[0])
+	require.ErrorContains(t, err, "write the id of the move")
+	requireMoveLockFree(t, client)
 }
 
 func TestStoreView_OpenNamesTheReadThatFailed(t *testing.T) {
@@ -696,7 +827,7 @@ func deadMoverRig(t *testing.T, base *agentRig) *staleRig {
 
 	row, err := rig.client.row(testRun)
 	require.NoError(t, err)
-	require.NoError(t, rig.client.markMove([]dbos.WorkflowStatus{row}))
+	require.NoError(t, rig.client.markMove("", []dbos.WorkflowStatus{row}))
 	rig.write(t)
 
 	return rig

@@ -250,7 +250,7 @@ func (c *Client) forkClaim(in ItemInput, id string, records []dbos.StepInfo, sta
 		return "", nil
 	}
 
-	return c.claimFresh(context.Background(), in.Project, in.Item, id, again)
+	return c.claimFresh(context.Background(), in.Project, in.Item, id, in.forkKey(id, c.dir), again)
 }
 
 // forkRun stores the vars overlay of the new run on the row of the source run, then forks. The fork copies the attribute in the transaction that creates the new run,

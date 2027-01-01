@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 const (
@@ -56,7 +58,7 @@ func pastAt(steps []dbos.StepInfo) int {
 // later holds the steps after a job, a wait or the start of a child. So the undos and finish of a failed run are no work after a step of main, and they are work after an earlier step of finish.
 func workOf(later []dbos.StepInfo) []dbos.StepInfo {
 	at := slices.IndexFunc(later, func(step dbos.StepInfo) bool {
-		return slices.Contains([]string{mainFailedStep, treeStepName, gateCutStepName}, step.StepName) || strings.HasPrefix(step.StepName, stepPrefix(kindHostTeardown, chainEndedLabel))
+		return slices.Contains([]string{mainFailedStep, treeStepName, gateCutStepName}, step.StepName) || strings.HasPrefix(step.StepName, stepPrefix(kindHostTeardown, workflow.ChainEndedLabel))
 	})
 	if at < 0 {
 		return later
