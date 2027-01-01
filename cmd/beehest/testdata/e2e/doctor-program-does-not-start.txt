@@ -1,5 +1,5 @@
-# A program that is on the PATH and cannot run is red in doctor, with its full path and the first line of its error. The error at the start of an item
-# names gh and that line too. The first gh here is a wrapper script whose real program is gone.
+# A program that is on the PATH and cannot run is red in doctor, with its full path and the first line of its error. The start of a run refuses such a gh
+# too, and names gh and that line. The first gh here is a wrapper script whose real program is gone.
 isolate
 
 subst fake/gh
@@ -12,7 +12,7 @@ stdout '^ok   git on the path$'
 
 ! exec beehestreal run 412 issues --workflow flow/pass.star
 # The error keeps 200 bytes of the line, so a long folder name can cut the end of the line.
-stderr 'item 412 was not started: beehest cannot read who wrote it \(cannot read who wrote issue or pull request #412: gh: .*fake/gh: '
+stderr 'project issues: cannot run .gh --version.\. beehest needs gh 2\.94\.0 or newer\. Repair or reinstall gh, or put another gh first on the PATH: gh: .*fake/gh: '
 ! stdout 'finished'
 
 # A gh that starts, says that it cannot go on and ends with an error is red too.

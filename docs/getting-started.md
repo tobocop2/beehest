@@ -6,6 +6,8 @@ This page takes you from the install to a first run. Then it explains what `beeh
 
 Pick one way.
 
+A project on GitHub also needs [`gh`](https://cli.github.com) 2.94.0 or newer. `beehest doctor` and the start of a run refuse an older one.
+
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
 curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh   # macOS and Linux, no package manager

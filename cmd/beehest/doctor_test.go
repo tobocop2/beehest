@@ -15,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
+	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/mutation"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -108,13 +109,14 @@ func TestDoctor_TheBdVersionCheckAcceptsANewBdAndRefusesAnOldOne(t *testing.T) {
 	require.ErrorContains(t, oldBd(context.Background()), "found 0.56.1")
 }
 
-func TestDoctor_OnlyBdHasAVersionCheck(t *testing.T) {
+func TestDoctor_BdAndGhHaveAVersionCheck(t *testing.T) {
 	t.Parallel()
 
 	versions := newDoctor(newAdapters(nil, nil, nil), nil).ToolVersions
 
-	require.Len(t, versions, 1)
+	require.Len(t, versions, 2)
 	require.Contains(t, versions, beads.Tool)
+	require.Contains(t, versions, forgegithub.Tool)
 }
 
 func TestDoctor_ATableWithNoAgentDeclaresEveryReaderEmptyNotMissing(t *testing.T) {

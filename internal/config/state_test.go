@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
 )
 
 func TestStateDir(t *testing.T) { //nolint:paralleltest // sets HOME
@@ -208,4 +209,60 @@ func TestTempInsideSource_NamesTMPDIRAndTheFix(t *testing.T) {
 
 	require.ErrorIs(t, err, config.ErrRefused)
 	require.EqualError(t, err, "the temporary folder /a/tmp is inside the source folder /a of project alpha. Set TMPDIR to a folder outside the source folder.")
+}
+
+func TestCheckStateDir_RefusesWhatEnsureStateDirRefusesAndWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+	missing := filepath.Join(home, "missing")
+	require.NoError(t, config.CheckStateDir(missing))
+	require.NoDirExists(t, missing)
+
+	open := filepath.Join(home, "open")
+	require.NoError(t, os.Mkdir(open, 0o700))
+	require.NoError(t, config.CheckStateDir(open))
+	require.NoError(t, exectest.ChmodFolder(open, 0o750))
+
+	file := filepath.Join(home, "file")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+
+	for _, dir := range []string{open, file, filepath.Join(file, "below")} {
+		checked := config.CheckStateDir(dir)
+		require.ErrorIs(t, checked, config.ErrRefused, dir)
+		require.EqualError(t, config.EnsureStateDir(dir), checked.Error(), dir)
+	}
+}
+
+func TestCheckStateDir_RefusesAMissingFolderThatARunCannotMake(t *testing.T) {
+	t.Parallel()
+
+	if os.Getuid() == 0 {
+		t.Skip("root writes into every folder")
+	}
+
+	home := t.TempDir()
+	require.NoError(t, config.CheckStateDir(filepath.Join(home, "a", "b")))
+
+	closed := filepath.Join(home, "closed")
+	require.NoError(t, os.Mkdir(closed, 0o700))
+	require.NoError(t, exectest.ChmodFolder(closed, 0o500))
+	t.Cleanup(func() { require.NoError(t, exectest.ChmodFolder(closed, 0o700)) })
+
+	dangling := filepath.Join(home, "dangling")
+	require.NoError(t, os.Symlink(filepath.Join(home, "gone"), dangling))
+
+	for dir, why := range map[string]string{
+		filepath.Join(closed, "state"):        "mkdir in " + closed + ": permission denied",
+		filepath.Join(closed, "a", "state"):   "mkdir in " + closed + ": permission denied",
+		dangling:                              dangling + " is a link to nothing. Remove the link or create its target, or set BEEHEST_STATE_DIR.",
+		filepath.Join(dangling, "a", "state"): dangling + " is a link to nothing. Remove the link or create its target, or set BEEHEST_STATE_DIR.",
+	} {
+		err := config.CheckStateDir(dir)
+		require.ErrorIs(t, err, config.ErrRefused, dir)
+		require.ErrorContains(t, err, "cannot create the state folder "+dir+": "+why, dir)
+		require.Error(t, config.EnsureStateDir(dir), dir)
+	}
+
+	require.NoDirExists(t, filepath.Join(home, "gone"))
 }
