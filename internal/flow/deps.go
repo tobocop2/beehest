@@ -59,6 +59,8 @@ type AgentRequest struct {
 	Started  func(pid int, scope string)
 	// Replaced receives the pid of each server that Started got and that the run stopped because its port was in use.
 	Replaced func(pid int)
+	// Stopped is called once when the run tells its agent to stop: at a time limit, at a cap or at the end of its context. A run whose agent ends on its own never calls it.
+	Stopped func()
 	// Scope is the name of the systemd user scope for the agent of this request. The caller gives it back through Started, and the engine records it with the process row, so the next start can stop a scope that a crash left.
 	// The engine leaves it empty when agents.reap_leftovers is off and on a host where no scope starts. The caller runs the agent in the scope when it is not empty, and gives each server of the CLI a scope of its own.
 	Scope string
