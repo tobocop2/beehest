@@ -72,7 +72,7 @@ func newHoldRig(t *testing.T, gated stopGate) holdRig {
 	return newStoppedHoldRig(t, gated, nil)
 }
 
-// newStoppedHoldRig is a hold rig whose engine calls stopped in a gate run between the recorded stop of the build job and its resume. A nil stopped calls nothing.
+// newStoppedHoldRig is a hold rig whose engine calls stopped in a gate run between the recorded stop of the build job and its rewind. A nil stopped calls nothing.
 func newStoppedHoldRig(t *testing.T, gated stopGate, stopped func(engine *Engine, ctx dbos.Context)) holdRig {
 	t.Helper()
 

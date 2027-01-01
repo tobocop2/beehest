@@ -83,7 +83,7 @@ var goldenRecorded = map[string]string{
 	"core23.agent21.tracker6.forge23.land18.gate10.host1.round10.inbox1": "acc84d053d3a3c5540d910de8aed70e8b147cb47fe13dbbaa410dd6c49acbec3",
 	// A wait for a usage cap records a new field in the login record and a new sub-step of an agent call, and no golden list holds them.
 	"core23.agent22.tracker6.forge23.land18.gate10.host1.round10.inbox1": "acc84d053d3a3c5540d910de8aed70e8b147cb47fe13dbbaa410dd6c49acbec3",
-	// A gate records a rewind of its canceled job in place of a resume, and no golden list holds that step.
+	// A gate records a rewind of its canceled job, and no golden list holds that step.
 	"core23.agent22.tracker6.forge23.land18.gate11.host1.round10.inbox1": "acc84d053d3a3c5540d910de8aed70e8b147cb47fe13dbbaa410dd6c49acbec3",
 }
 

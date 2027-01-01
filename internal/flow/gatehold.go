@@ -255,9 +255,7 @@ func (e *Engine) reopenJob(ctx dbos.Context, job, queue string) error {
 	return e.rewindJob(ctx, job, queue)
 }
 
-// rewindJob opens the canceled job again on queue, on the build of this engine, in a recorded step of the run of ctx. A move of the run leaves the job of a held gate
-// on the old build, which no engine serves, and only a rewind changes the build of a run. The rewind starts after the last recorded step, so the job keeps its record.
-// The store refuses the step of a run that no longer owns its row, and the rewind of a job that is open. An open job on this build needs nothing more.
+// rewindJob opens the canceled job on queue and on the build of this engine, in a recorded step of the run of ctx. The job keeps each step that it recorded.
 func (e *Engine) rewindJob(ctx dbos.Context, job, queue string) error {
 	steps, err := dbos.GetWorkflowSteps(e.ctx, job)
 	if err == nil {
