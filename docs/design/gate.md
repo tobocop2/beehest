@@ -301,7 +301,7 @@ The step prints its own lines and never the output of gitleaks. A name in a line
 - A gate that exits non-zero fails, and the report is not read. The step is `fail` with its exit code, and its report is not read. The later steps still run.
 - A local gate that the gate time limit (`host.max_run` of the block for `"local"`, one hour by default) kills, or that a signal kills, has no result. Every step is `unknown`, and the report says what killed the command. The review loop reads it as a void gate.
 - A gate command that exits 124 on its own is a failure.
-- A local gate that fails while the temporary folder is on a file system of its own that is under `host.disk_floor_gb` has no result (see [hosts](hosts.md), disk floor).
+- A local gate that fails while the temporary folder is on a file system of its own that is under `host.disk_floor_gb` has no result (see [hosts](hosts.md), disk floor). A command that exits 0 with a report that holds a failed test fails the gate, so it has no result either.
 
 ### Void gates
 
