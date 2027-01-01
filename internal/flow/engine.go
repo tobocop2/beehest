@@ -240,7 +240,7 @@ type Engine struct {
 	ledger *ledger.Ledger
 	// inbox holds the messages to the runs. The retention deletes the messages of a run before the run.
 	inbox *inbox.Store
-	// childWaits holds, by the id of each run that only waits for its child runs, the ids of the runs that first_of watches.
+	// childWaits holds the *childWait of each run that only waits for its child runs, by the id of the run.
 	childWaits sync.Map
 	// database is where the state lives, and holder is the lock that this engine holds on a Postgres database. It is nil on SQLite.
 	database config.Database
@@ -299,7 +299,7 @@ type Engine struct {
 	serving bool
 	// setSchedule sets or deletes the schedule of the review poll at launch. A test replaces it to fail the call.
 	setSchedule func(*Engine) error
-	// jobStopped runs in a gate run between the recorded stop of its build job and the resume of the job, when set. A test sets it to cancel the gate there.
+	// jobStopped runs in a gate run between the recorded stop of its build job and the rewind of the job, when set. A test sets it to cancel the gate there.
 	jobStopped func(dbos.Context)
 	version    string
 
