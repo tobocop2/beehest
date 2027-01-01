@@ -400,7 +400,7 @@ func (e *Engine) planOne(ctx context.Context, in ItemInput, id string, taken []s
 	case found && !last.terminal():
 		return spawnedRun{}, openRunError(last, id, in.Project, e.version)
 	case found && last.failed():
-		return spawnedRun{}, failedError(last, id, e.version)
+		return spawnedRun{}, e.asClient().replacedFailure(failedError(last, id, e.version), last, id)
 	case found && last.Status.Status == dbos.WorkflowStatusSuccess && !again:
 		return spawnedRun{Item: id, Run: last.Status.ID}, nil
 	}
@@ -500,7 +500,7 @@ func (s *script) startRun(one spawnedRun, in ItemInput) error {
 
 	s.children.started[one.Run] = true
 
-	if _, err := s.children.open(s.ctx, one.Run); err != nil {
+	if _, err := s.children.open(s.ctx, one.Run, time.Time{}); err != nil {
 		return fmt.Errorf("open the run of item %s again: %w", one.Item, err)
 	}
 
@@ -723,7 +723,7 @@ func (e *Engine) gather(ctx context.Context, in ItemInput, refs []spawnedRun, ru
 // gatherOnce is one poll of the wait of gather: it reads the runs, fires the raise, and reports the output of the step when the wait is over.
 // A run that failed with retries left ends the wait first, before the deadline, so gather starts it again and waits once more for the same deadline.
 func (e *Engine) gatherOnce(ctx context.Context, in ItemInput, refs []spawnedRun, rule gatherRule, fired *raiseResult) (gathered, bool, error) {
-	looks, err := e.readAndOpen(ctx, rule.children, refs)
+	looks, err := e.readAndOpen(ctx, rule.children, refs, rule.due)
 	if err == nil && rule.raise && fired.trigger < 0 {
 		*fired, err = e.cancelOnFailure(in.Project, looks)
 	}

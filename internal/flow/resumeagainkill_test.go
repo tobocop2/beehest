@@ -305,6 +305,8 @@ func resumeAfterKill(t *testing.T, base *agentRig) {
 	}
 
 	engine := rig.h.engine(t)
+	defer dumpWhenStill(t, engine)()
+
 	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, last.Status.ID)
 	require.NoError(t, err)
 

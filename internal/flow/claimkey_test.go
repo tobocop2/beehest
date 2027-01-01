@@ -253,9 +253,41 @@ func TestClaimKey_EachClaimOfANewRunHasItsOwnToken(t *testing.T) {
 	client := rig.h.client(t, testVersion)
 	client.give.Lifecycle = life
 
-	first, err := client.claimFresh(t.Context(), testProject, testItem, testRun, "again")
+	first, err := client.claimFresh(t.Context(), testProject, testItem, testRun, "one", "again")
 	require.NoError(t, err)
 
-	_, err = client.claimFresh(t.Context(), testProject, testItem, testRun, "again")
-	require.ErrorContains(t, err, "is held by session-"+first, "a second fork never shares the claim of the first")
+	_, err = client.claimFresh(t.Context(), testProject, testItem, testRun, "two", "again")
+	require.ErrorContains(t, err, "is held by session-"+first, "another key never shares the claim of the first")
+}
+
+// TestForkClaim_AForkThatStoppedAfterItsTakeTakesItsOwnClaimAgain stops a fork between the take of its claim and the save of its token, as a killed command does, and gives the same command again.
+func TestForkClaim_AForkThatStoppedAfterItsTakeTakesItsOwnClaimAgain(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newRowRig(t, base)
+		rig.failed(t)
+
+		fork := ForkRequest{Run: testRun, Step: "command#2"}
+		stopped, other := rig.folder(t, false), rig.folder(t, true)
+		stopped.life.after = func(context.Context) error { return errHalfway }
+
+		_, err := stopped.client.Fork(fork)
+		require.ErrorIs(t, err, errHalfway)
+
+		held := holdersOf(t, rig.rows)
+		require.Len(t, held, 1, "the stopped fork holds the item")
+
+		_, err = other.client.Fork(fork)
+		require.ErrorContains(t, err, "is held by "+held[0], "a fork from another folder is refused")
+
+		id, err := stopped.client.Fork(fork)
+		require.NoError(t, err)
+		require.Equal(t, held, holdersOf(t, rig.rows), "the same command takes its own claim again")
+
+		rig.launch(t, "")
+		require.NoError(t, rig.ends(t, id))
+		require.Empty(t, holdersOf(t, rig.rows), "the end of the run frees the item")
+	})
 }

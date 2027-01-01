@@ -341,27 +341,75 @@ func (q *Queue) Cancel(ctx context.Context, id model.JobID) error {
 // LostProof runs scancel and then reads the state of the job. A final state that the scheduler named (succeeded, failed, canceled or timed out) is the proof
 // that the job no longer runs. A state that is not final, a read that fails and a link that is down are no proof, and the note says which.
 // The result of scancel is not read: it fails for a job that already ended, and the state read owns that fact.
-// An empty record (died) is no proof either: the accounting record can come late.
+// An empty record (died) is no proof either: the accounting record can come late. The result says so in NoRecord.
+// A controller that lost its state counts its job numbers from the start again, so a number can belong to another job by now. LostProof cancels no such job, and says NoRecord.
 func (q *Queue) LostProof(ctx context.Context, id model.JobID) (model.LostProof, error) {
 	job, err := parseJobID(id)
 	if err != nil {
 		return model.LostProof{}, err
 	}
 
+	owned, err := q.owns(ctx, job)
+
+	switch {
+	case err != nil:
+		return unreadable(job, err), nil
+	case !owned:
+		return model.LostProof{NoRecord: true, Note: fmt.Sprintf("job %s: another job has its number now, and Slurm holds no record of this one", job)}, nil
+	}
+
 	q.link.Exec(ctx, "scancel", job.ID)
 
+	return q.stateProof(ctx, job), nil
+}
+
+// unreadable is the answer for a job whose record the scheduler did not give.
+func unreadable(job jobwait.Job, err error) model.LostProof {
+	return model.LostProof{Note: fmt.Sprintf("job %s: the state cannot be read, so it may still run (%v)", job, err)}
+}
+
+// owns reports whether the number of the job is still the number of this job. A keyed Submit names its job by the nonce, so the name says it.
+// A job with no key has nothing to compare, and a number that Slurm has no record of belongs to no other job.
+func (q *Queue) owns(ctx context.Context, job jobwait.Job) (bool, error) {
+	if !keyedNonce.MatchString(job.Nonce) {
+		return true, nil
+	}
+
+	name, err := q.nameOf(ctx, job.ID)
+
+	return name == "" || strings.HasSuffix(name, "-"+job.Nonce), err
+}
+
+// nameOf reads the name of the job with this number: from squeue while the controller knows the job, and from sacct afterwards. It is empty when neither holds the number.
+func (q *Queue) nameOf(ctx context.Context, id string) (string, error) {
+	result := q.link.Exec(ctx, "squeue", "-h", "-j", id, "-o", "%j")
+	if err := q.link.Drop(result); err != nil {
+		return "", err
+	}
+
+	if name := strings.TrimSpace(result.Stdout); result.ExitCode == 0 && name != "" {
+		return name, nil
+	}
+
+	out, err := q.read(ctx, "sacct", "sacct", "-X", "-n", "-P", "-j", id, "-o", "JobName")
+
+	return strings.TrimSpace(out), err
+}
+
+// stateProof reads the state of the job after its cancel.
+func (q *Queue) stateProof(ctx context.Context, job jobwait.Job) model.LostProof {
 	state, err := scheduler{q.link}.state(ctx, job)
 
 	switch {
 	case err != nil:
-		return model.LostProof{Note: fmt.Sprintf("job %s: the state cannot be read, so it may still run (%v)", job, err)}, nil
+		return unreadable(job, err)
 	case ended(state):
-		return model.LostProof{Kind: model.LostEnded, Note: fmt.Sprintf("job %s: Slurm reads the state %s", job, state)}, nil
+		return model.LostProof{Kind: model.LostEnded, Note: fmt.Sprintf("job %s: Slurm reads the state %s", job, state)}
 	case state == model.JobDied:
-		return model.LostProof{Note: fmt.Sprintf("job %s: Slurm holds no record of the job yet, and the accounting record can come late", job)}, nil
+		return model.LostProof{NoRecord: true, Note: fmt.Sprintf("job %s: Slurm holds no record of the job yet, and the accounting record can come late", job)}
 	}
 
-	return model.LostProof{Note: fmt.Sprintf("job %s: Slurm reads the state %s, so it may still run", job, state)}, nil
+	return model.LostProof{Note: fmt.Sprintf("job %s: Slurm reads the state %s, so it may still run", job, state)}
 }
 
 // ended reports whether the state is one that Slurm names for a job that no longer runs. The empty record (died) is not.
