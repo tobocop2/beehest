@@ -96,3 +96,26 @@ func TestServe_WarnsAboutALoginAtItsLimit(t *testing.T) { //nolint:paralleltest 
 		t.Fatal("serve did not end after SIGTERM")
 	}
 }
+
+func TestServe_AStopEndsTheUsageReadAtOnce(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
+	rig := newRig(t)
+	reading := make(chan struct{})
+	rig.logins = map[model.Agent]func(context.Context, model.Runner) model.Reading{"claude": func(ctx context.Context, _ model.Runner) model.Reading {
+		close(reading)
+		<-ctx.Done()
+
+		return model.Unknown("the read was stopped")
+	}}
+
+	done := startServe(t, rig)
+	waitFor(t, reading, "the usage read")
+	signalSelf(t, syscall.SIGTERM)
+
+	select {
+	case got := <-done:
+		require.Equal(t, 0, got.code, got.stderr)
+		assert.NotContains(t, got.stderr, "warning: ")
+	case <-time.After(serveWait):
+		t.Fatal("serve did not end after SIGTERM")
+	}
+}

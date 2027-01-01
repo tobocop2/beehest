@@ -38,18 +38,19 @@ func countedWarning(login string) string {
 // sayRoundLimits is sayLimits for a command that starts the items, when one of them is a round item.
 func (f flowCommands) sayRoundLimits(stderr io.Writer, cfg config.Config, opts flow.Options, items ...string) {
 	if slices.ContainsFunc(items, model.IsRoundItem) {
-		f.sayStartLimits(stderr, cfg, opts)
+		f.sayStartLimits(f.ctx, stderr, cfg, opts)
 	}
 }
 
 // sayStartLimits is sayLimits with the usage reads of the factory. A factory with none says nothing.
-func (f flowCommands) sayStartLimits(stderr io.Writer, cfg config.Config, opts flow.Options) {
+func (f flowCommands) sayStartLimits(ctx context.Context, stderr io.Writer, cfg config.Config, opts flow.Options) {
 	if f.factory.Logins != nil {
-		sayLimits(f.ctx, stderr, cfg, f.factory.Logins(opts))
+		sayLimits(ctx, stderr, cfg, f.factory.Logins(opts))
 	}
 }
 
 // sayLimits writes one warning for each login of the config that is at or over a limit now, or whose usage cannot be read. It stops nothing.
+// A context that ended during the reads writes none.
 // reads holds the usage read of each agent that reports one.
 func sayLimits(ctx context.Context, stderr io.Writer, cfg config.Config, reads map[model.Agent]func(context.Context, model.Runner) model.Reading) {
 	limited := limitedRunners(cfg, reads)
@@ -60,6 +61,9 @@ func sayLimits(ctx context.Context, stderr io.Writer, cfg config.Config, reads m
 
 		return model.Reading{}
 	})
+	if ctx.Err() != nil {
+		return
+	}
 
 	for _, runner := range limited {
 		text := countedWarning(runner.Name)

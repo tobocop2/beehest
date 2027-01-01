@@ -1669,7 +1669,7 @@ func (f flowCommands) fork(cmd *cobra.Command, flag, run, step, varsFile string)
 	return f.withConfig(cmd, flag, func(client Steering, cfg config.Config, opts flow.Options) error {
 		id, err := forkRun(cmd.OutOrStdout(), client, run, step, varsFile)
 		if flow.IsRoundRun(id) {
-			f.sayStartLimits(cmd.ErrOrStderr(), cfg, opts)
+			f.sayStartLimits(f.ctx, cmd.ErrOrStderr(), cfg, opts)
 		}
 
 		return err
