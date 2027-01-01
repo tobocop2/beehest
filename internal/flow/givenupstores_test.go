@@ -44,11 +44,11 @@ type storeCase struct {
 
 func onNoticeStores(t *testing.T, test func(t *testing.T, c *storeCase)) {
 	t.Helper()
-	onStores(t, noticeHarness, test)
+	onStoreCases(t, noticeHarness, test)
 }
 
-// onStores runs test on each store, with a harness of build.
-func onStores(t *testing.T, build func(t *testing.T) *harness, test func(t *testing.T, c *storeCase)) {
+// onStoreCases runs test on each store, with a harness of build.
+func onStoreCases(t *testing.T, build func(t *testing.T) *harness, test func(t *testing.T, c *storeCase)) {
 	t.Helper()
 
 	storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
