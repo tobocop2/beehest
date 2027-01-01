@@ -392,10 +392,12 @@ func TestRun_ANewRunOfTheItemWaitsForALeftAgentOnlyUpToTheStopLimit(t *testing.T
 		takes := countOf(h.life.seen(), "claim")
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
+		began := time.Now()
 
 		_, _, err := engine.take(ctx, input, next)
 
 		require.ErrorIs(t, err, context.Canceled)
+		assert.Less(t, time.Since(began), time.Minute, "the wait for the agent ends before its limit")
 		assert.Equal(t, takes, countOf(h.life.seen(), "claim"))
 	})
 }
