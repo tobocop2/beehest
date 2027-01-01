@@ -79,7 +79,10 @@ func (c *storeCase) start(t *testing.T) *Engine {
 	t.Helper()
 	c.next(t)
 
-	return started(t, c.harness)
+	engine := started(t, c.harness)
+	t.Cleanup(func() { _ = engine.Shutdown(context.WithoutCancel(t.Context())) })
+
+	return engine
 }
 
 func (c *storeCase) status(t *testing.T, id string) dbos.WorkflowStatusType {
