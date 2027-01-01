@@ -74,6 +74,27 @@ func TestBankAfterJob_WritesNoWarningForACommitThatCannotBeRead(t *testing.T) { 
 	}
 }
 
+func TestBankAfterJob_WarnsOfALostCommitInACloneThatBorrowsFromAFolderWithLettersOutsideASCII(t *testing.T) { //nolint:paralleltest // sets the git environment
+	isolate(t)
+
+	root, _, clone, first := killedJob(t)
+	lender := filepath.Join(t.TempDir(), "w\u00fc")
+	git(t, t.TempDir(), "init", "-q", "--bare", lender)
+	require.NoError(t, os.WriteFile(filepath.Join(clone, ".git", "objects", "info", "alternates"), []byte(filepath.Join(lender, "objects")+"\n"), 0o600))
+	git(t, clone, "checkout", "-q", "--orphan", "zzz")
+	commit(t, clone, "stays")
+	remoteOf(t, clone, originURL+".other")
+
+	log, warn := warnings()
+	gone := atSecondList(func() { prune(t, clone) })
+
+	// The commit that stays has no remote, so the bank refuses.
+	require.ErrorIs(t, host.BankAfterJob(t.Context(), tool("git"), gone, tool("sh"), root, "", warn), host.ErrUnbanked)
+
+	assert.Contains(t, log.String(), "no remote of its repository gives it back")
+	assert.Contains(t, log.String(), "commit="+first)
+}
+
 func TestBankAfterJob_AFetchThatFailsIsNoAnswerOfTheRemote(t *testing.T) { //nolint:paralleltest // sets the git environment
 	isolate(t)
 

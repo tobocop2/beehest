@@ -27,7 +27,7 @@ const (
 // as missing and nothing else, and every file of the object folders, the borrowed ones too, can be read. git reports a pack that it cannot read as missing.
 const hasScript = ThereScript + `there "$1" || exit 4; export GIT_CEILING_DIRECTORIES="${1%/*}"; cd "$1" && git rev-parse --git-dir >/dev/null 2>&1 || exit 3
 case "$(echo "$2" | git cat-file --batch-check 2>&1)" in "$2 commit "*) exit 0 ;; "$2 missing") ;; *) exit 3 ;; esac
-test -z "$({ git rev-parse --git-path objects; git count-objects -v | sed -n 's/^alternate: //p'; } | tr '\n' '\0' | xargs -0 -I{} find -H {} \( ! -readable -o -type d ! -executable \) -print 2>&1)" || exit 3
+test -z "$({ git rev-parse --git-path objects; git -c core.quotePath=false count-objects -v | sed -n 's/^alternate: //p'; } | tr '\n' '\0' | xargs -0 -I{} find -H {} \( ! -readable -o -type d ! -executable \) -print 2>&1)" || exit 3
 exit 4`
 
 // holdsScript asks the remote at $1 for the commit $2, into a new repository that it deletes again. The repository takes the object format of the commit.
