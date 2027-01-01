@@ -93,7 +93,7 @@ func (g projectGate) withTools(path string) projectGate {
 func resolveGateTools(path string) (gate.Tools, error) {
 	var found []string
 
-	for _, names := range [][]string{{model.ToolGit}, {"env"}, {"find"}, {"sort"}, {"readlink"}, {"cat"}, {"sha256sum", "shasum"}, {"tail"}} {
+	for _, names := range [][]string{{model.ToolGit}, {"env"}, {"find"}, {"sort"}, {"readlink"}, {"cat"}, {"sha256sum", "shasum"}, {"tail"}, {"od"}, {"awk"}} {
 		binary, err := proc.LookFirst(names, path)
 		if err != nil {
 			return gate.Tools{}, fmt.Errorf("find the tool %s for the gate program: %w", strings.Join(names, " or "), err)
@@ -102,7 +102,7 @@ func resolveGateTools(path string) (gate.Tools, error) {
 		found = append(found, binary)
 	}
 
-	return gate.Tools{Git: found[0], Env: found[1], Find: found[2], Sort: found[3], Readlink: found[4], Cat: found[5], Digest: found[6], Tail: found[7]}, nil
+	return gate.Tools{Git: found[0], Env: found[1], Find: found[2], Sort: found[3], Readlink: found[4], Cat: found[5], Digest: found[6], Tail: found[7], Od: found[8], Awk: found[9]}, nil
 }
 
 // anchor reads, once, the commit that the base branch names at the source of the project, and makes sure that the clone of the item holds it.
