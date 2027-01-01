@@ -62,8 +62,8 @@ func (r keptRig) requireKept(t *testing.T) {
 	require.DirExists(t, r.tree)
 }
 
-// heldOf returns what the status shows of the agent that keeps the item of the test run.
-func heldOf(t *testing.T, client *Client) *HeldAgent {
+// shownHeld returns what the status shows of the agent that keeps the item of the test run.
+func shownHeld(t *testing.T, client *Client) *HeldAgent {
 	t.Helper()
 
 	infos, err := client.Status()
@@ -86,7 +86,7 @@ func TestRun_AFailedStepKeepsItsItemUntilTheAgentThatStillRunsEnds(t *testing.T)
 			beats := len(rig.h.beats.seen())
 			waitOn(t, condition(func() bool { rig.h.tick(t); return len(rig.h.beats.seen()) > beats }))
 			require.Error(t, rig.client.Resume(testItem), "an open run is not resumed")
-			assert.Equal(t, &HeldAgent{Process: rig.pid}, heldOf(t, rig.client))
+			assert.Equal(t, &HeldAgent{Process: rig.pid}, shownHeld(t, rig.client))
 
 			// A new start of the item joins the open run and takes nothing.
 			joined := startFile(rig.engine, testItem, testProject, rig.file)
@@ -101,7 +101,7 @@ func TestRun_AFailedStepKeepsItsItemUntilTheAgentThatStillRunsEnds(t *testing.T)
 			assert.NoDirExists(t, rig.tree)
 			assert.Empty(t, rig.h.agents.seen(), "no agent starts beside the one that still runs")
 			assert.Equal(t, 1, strings.Count(rig.shown.String(), rig.told()), "the terminal says it once")
-			assert.Nil(t, heldOf(t, rig.client))
+			assert.Nil(t, shownHeld(t, rig.client))
 		})
 	}
 }
@@ -150,8 +150,8 @@ func TestCancel_ARunThatWaitsForALeftAgentGoesBackAfterTheAgentEnds(t *testing.T
 			require.NoError(t, rig.client.Cancel(testItem))
 			waitOn(t, condition(func() bool { rig.h.tick(t); return len(rig.done) == 1 }))
 			require.Error(t, receive(t, rig.done).err)
-			waitOn(t, condition(func() bool { return heldOf(t, rig.client) != nil }))
-			assert.Equal(t, &HeldAgent{Process: rig.pid}, heldOf(t, rig.client))
+			waitOn(t, condition(func() bool { return shownHeld(t, rig.client) != nil }))
+			assert.Equal(t, &HeldAgent{Process: rig.pid}, shownHeld(t, rig.client))
 			assert.Empty(t, rig.h.life.releasedBy())
 			assert.DirExists(t, rig.tree)
 
@@ -159,7 +159,7 @@ func TestCancel_ARunThatWaitsForALeftAgentGoesBackAfterTheAgentEnds(t *testing.T
 			waitOn(t, condition(func() bool { return !markedOn(t, rig.client.flow, testRun) }))
 			assert.Equal(t, []string{"owner-12"}, rig.h.life.releasedBy())
 			assert.NoDirExists(t, rig.tree)
-			assert.Nil(t, heldOf(t, rig.client))
+			assert.Nil(t, shownHeld(t, rig.client))
 		})
 	}
 }

@@ -508,8 +508,7 @@ func TestRunner_AStopOfTheRunIsToldOnceAndANormalEndIsNot(t *testing.T) { //noli
 		got := agent.Runner{}.Run(context.Background(), f.spec)
 
 		assert.Equal(t, agent.OutcomeTimedOut, got.Outcome)
-		<-told
-		assert.Empty(t, told)
+		require.Eventually(t, func() bool { return len(told) == 1 }, 30*time.Second, time.Millisecond, "the caller learns of the stop")
 	})
 
 	t.Run("a normal end", func(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
