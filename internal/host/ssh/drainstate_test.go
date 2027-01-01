@@ -71,23 +71,17 @@ func TestHostDrain_AMarkerOrFolderThatCannotBeTrustedIsAnErrorInEachShell(t *tes
 	}
 }
 
-func TestHostDrain_AHostWithNoStateFolderOrNoWorkRootIsOpenInEachShell(t *testing.T) {
+func TestHostDrain_AHostWithNoStateFolderIsOpenInEachShell(t *testing.T) {
 	t.Parallel()
 
 	for _, shell := range hostShells {
 		t.Run(shell, func(t *testing.T) {
 			t.Parallel()
 
-			first := shellFolder(t, shell)
+			_, drained, err := hostIn(t, t.TempDir(), shellFolder(t, shell)).DrainNote(t.Context())
 
-			for name, root := range map[string]string{
-				"no state folder": t.TempDir(),
-				"no work root":    filepath.Join(t.TempDir(), letters, "work"),
-			} {
-				_, drained, err := hostIn(t, root, first).DrainNote(t.Context())
-				require.NoError(t, err, name)
-				assert.False(t, drained, name)
-			}
+			require.NoError(t, err)
+			assert.False(t, drained)
 		})
 	}
 }

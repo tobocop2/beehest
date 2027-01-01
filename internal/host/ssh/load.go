@@ -81,22 +81,21 @@ const (
 // A program that holds the lock has the file open. So a process of the table whose descriptors can be read and do not open it is not named: the holder
 // ended, and another program got its number.
 // A job writes its marker again at each try, so a marker that is old is left by a job that no signal could end with its trap, and it names no wait.
-// Each path from the work root is an argument or an exported copy of one, and a lock file is opened by its own name from inside its folder: dash can change
-// a letter such as "ü" in a plain assignment, in the target of a redirect and in all that it takes from a command or from PWD. So a work root under the
-// login folder stays a relative path.
+// The script changes into the work root and names each path from there, and it opens a lock file by its own name from inside its folder. So no variable
+// holds the work root and no redirect names it: dash 0.5.13 in the C locale can change a letter such as "ü" in the value of a variable that it sets from
+// an argument, and in the target of a redirect.
 // A slot file that cannot be probed stops the read with a line that names flock.
 // The record of the cleanup is read before the probe of the whole host, because a run takes the lock first and writes its start second: a read after
 // a free probe can see the start of a run that holds the lock by then. It is read again when the lock is held, and when it held only a start, which
 // a run that ended during the probe has completed by then.
 const loadScript = host.ThereScript + `proc=/proc
 die() { echo "beehest-load: $1: $2" >&2; exit 3; }
-export root="$1"
-case $root in /*) ;; *)
+case $1 in /*) ;; *)
 pwd -P >/dev/null || die login "exit $?"
-case $root in '') export root=. ;; *) export root="./${root#\~/}" ;; esac ;;
+case $1 in '') set -- . ;; *) set -- "./${1#\~/}" ;; esac ;;
 esac
-test -d "$root" || die root "$root is not a folder"
-export d="$root/` + stateFolder + `"
+test -d "$1" && cd "$1" || die root "$1 is not a folder"
+d=./` + stateFolder
 canceled() {
 if test -e "$d/$1` + canceledSuffix + `"; then echo ` + canceledWord + `; fi
 }
@@ -166,7 +165,7 @@ test -n "$by" || { by=$(openers "$f" | head -n 1); test -z "$by" || who=$by; by=
 echo "` + heldTag + ` $class $(basename "$f" .lock) ${who:-0} $(canceled "${by%.service}")"
 done
 done
-export whole="$d/` + host.SlotsFolder + `/` + host.WholeLock + `"
+whole="$d/` + host.SlotsFolder + `/` + host.WholeLock + `"
 test ! -e "$whole" || for unit in $(openers "$whole" | awk '{ print $2 }' | sort -u); do
 echo "` + sharedTag + ` $unit $(canceled "${unit%.service}")"
 done
@@ -175,7 +174,7 @@ unit=${f#./}
 echo "` + waitsTag + ` ${unit%` + host.WaitingSuffix + `} $(head -c ` + unitBytes + ` "$d/$f" 2>/dev/null | tr -cd '[:alnum:][:punct:] ')"
 done
 echo ` + diskTag + `
-df -P -k "$root"
+df -P -k .
 `
 
 // ReadLoad reads the load, the cores, the memory pressure, the disk, the waiting jobs and the held slots in one read-only call that ends within the read timeout.

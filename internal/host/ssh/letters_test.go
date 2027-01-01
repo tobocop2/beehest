@@ -59,6 +59,29 @@ func TestReadLoad_AWorkRootWithLettersIsReadInEachShell(t *testing.T) {
 	}
 }
 
+func TestCleanup_ADrainedWorkRootWithLettersStartsNoCommandInEachShell(t *testing.T) {
+	t.Parallel()
+
+	for _, shell := range hostShells {
+		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
+
+			tools := newCleanupTools(t)
+			tools.root = filepath.Join(tools.root, letters)
+			markDrain(t, tools.root)
+			require.NoError(t, os.Symlink(filepath.Join(shellFolder(t, shell), "sh"), filepath.Join(tools.folder, "sh")))
+
+			var runner proc.Runner = cLocale{tools.runner()}
+
+			run, err := cleanupHost(t, tools.root, "true", runner).Cleanup(t.Context())
+
+			require.NoError(t, err)
+			assert.Equal(t, model.Cleanup{State: model.CleanupDrained}, run)
+			assert.Zero(t, tools.starts(t))
+		})
+	}
+}
+
 func TestCleanup_AWorkRootWithLettersRunsItsCommandInEachShell(t *testing.T) {
 	t.Parallel()
 

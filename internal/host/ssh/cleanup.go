@@ -83,16 +83,16 @@ echo " $(date +%%s) $rc" >> "$r"
 const cleanupLog = "cleanup.log"
 
 // cleanupAsk prints what the cleanup does now. In the mode start it first starts the unit when none runs, none ran a short time ago and the host is not drained.
-// Its arguments are the state folder, the mode, the work root and the script of the unit as base64.
-const cleanupAsk = `export d="$1"
-` + cleanupFolder + cleanupRecent + `answer() {
+// Its arguments are the state folder, the mode, the work root and the script of the unit as base64. The state folder goes to answer as an argument,
+// because dash 0.5.13 in the C locale can change a letter such as "ü" in the value of a variable that it sets from an argument.
+const cleanupAsk = cleanupFolder + cleanupRecent + `answer() {
 state=$(systemctl --user show -p ActiveState --value ` + cleanupUnit + `) || exit 1
 case $state in active | activating | deactivating | reloading) echo ` + cleanupActive + `; return ;; esac
 now=$(date +%%s)
 if recent; then echo "` + cleanupRecord + ` $s $e $rc"; return; fi
-there "$d/` + host.DrainMarker + `" && echo ` + cleanupDrained + `
+there "$1/` + host.DrainMarker + `" && echo ` + cleanupDrained + `
 }
-answer && exit 0
+answer "$1" && exit 0
 if test "$2" = ` + cleanupRead + `; then
 if test -s "$r.held" && test -w "$r.held"; then echo ` + cleanupHeld + `; else echo ` + cleanupNone + `; fi
 exit 0
@@ -100,7 +100,7 @@ fi
 systemd-run --user --quiet --collect --unit=` + cleanupUnit + ` -p RuntimeMaxSec=` + cleanupSeconds + ` -p TimeoutStopSec=%d -p "WorkingDirectory=$3" -- sh -c "eval \"\$(printf %%s $4 | base64 -d)\"" sh "$run"
 rc=$?
 test $rc -eq 0 && { echo ` + cleanupActive + `; exit 0; }
-answer || exit $rc
+answer "$1" || exit $rc
 `
 
 // Cleanup runs `host.cleanup_command` as a unit of the job user while no job of beehest runs on the host, and waits for its end. It gives the empty state when the project sets no command.
