@@ -13,6 +13,8 @@ import (
 )
 
 const (
+	// maxRecoveries is the number of times that the workflow library starts an item run again before it gives the run up.
+	maxRecoveries = 100
 	// givenUpAttribute holds on a run the time of the last give-up that an engine recorded, so each give-up gives one notice.
 	givenUpAttribute = "beehest.givenUp"
 	// givenUpCause is what a notice says of a run that the workflow library gave up.
@@ -23,6 +25,9 @@ const (
 
 // givenUp reports whether the workflow library gave the run up after too many starts.
 func (r run) givenUp() bool { return r.Status.Status == dbos.WorkflowStatusMaxRecoveryAttemptsExceeded }
+
+// pastRecoveries reports whether the run was started more often than the library allows. A cancel of a given-up run keeps this count.
+func (r run) pastRecoveries() bool { return r.Status.Attempts > maxRecoveries+1 }
 
 // recordGivenUp records each item run that the workflow library gave up since the last look. Such a run never reaches the end that releases its claim and records its notice.
 // An engine that lost its database records none, and neither does the engine of a dry run.

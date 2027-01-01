@@ -549,7 +549,7 @@ func (e *Engine) openWorkflows(ctx context.Context, opts Options, state store, h
 
 	flowCtx, err := dbos.NewContext(context.WithoutCancel(ctx), setup)
 	if err != nil {
-		return fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error()))
+		return trackerstore.AdviseWorkflowFile(ctx, opts.Database, state.dir, fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())))
 	}
 
 	// The check reads on the context of the start, so a stop of the start ends it.
@@ -608,7 +608,7 @@ func describeStepList(steps string) string {
 // register adds the workflows, the agents queue (implement steps), the reviews queue (review steps) and the items queue of spawn.
 // Each agent queue runs at most agents.per_login agents for each login, at most its own cap in all. The two caps do not lend slots to each other.
 func (e *Engine) register(opts Options) error {
-	dbos.RegisterWorkflow(e.ctx, e.item, dbos.WithWorkflowName(itemName))
+	dbos.RegisterWorkflow(e.ctx, e.item, dbos.WithWorkflowName(itemName), dbos.WithMaxRecoveryAttempts(maxRecoveries))
 	dbos.RegisterWorkflow(e.ctx, e.phase, dbos.WithWorkflowName(phaseName))
 	dbos.RegisterWorkflow(e.ctx, e.exclusive, dbos.WithWorkflowName(exclusiveName))
 	dbos.RegisterWorkflow(e.ctx, e.hostJob, dbos.WithWorkflowName(hostJobName))
