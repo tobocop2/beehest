@@ -115,8 +115,8 @@ func folderNote(folders, places []string) string {
 	return ""
 }
 
-// linkNote says why a step cannot read a folder by a path in its work folder that leads out of it, or returns "". A step could point such a link at any folder.
-func linkNote(folders []string, dir string) string {
+// workLinkNote says why a step cannot read a folder by a path in its work folder that leads out of it, or returns "". A step could point such a link at any folder.
+func workLinkNote(folders []string, dir string) string {
 	work := shell.RealPath(dir)
 
 	for _, folder := range folders {
