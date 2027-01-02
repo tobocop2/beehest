@@ -947,7 +947,6 @@ It returns `merged`, `rejected`, `deferred`, `tip`, `tree`, `gates`, `findings`,
 
 `issue_audit(landed, integration = 0, name = "", parts = [])` reads the issue of each landed item with `issue_state`, and returns `findings` and `note`:
 
-- Give each call of a run its own `name`. Two calls with the same name and the same `landed` can stop the run.
 - `parts` lists the landed items that fixed only a part of their issue. The audit does not read such an issue, because it stays open. If the integration pull request closes it, that is a finding. `batch_merge` takes the same list as `parts`.
 - An issue that is not closed is a finding. A read that fails is the finding "cannot read issue #N: <error>", never a pass, and the audit reads the next issue.
 - The id of an item of the GitHub tracker is the number of its issue. An id that is not a plain number is a finding, and its issue is not read.

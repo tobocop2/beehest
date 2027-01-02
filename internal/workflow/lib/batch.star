@@ -283,13 +283,10 @@ def _land(st, members):
                 waiting.extend(held)
             stack = [waiting]
 
-_PATCH_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-"
-
 def issue_audit(landed, integration = 0, name = "", parts = []):
     """Reads the issue of each landed item and, when integration is not 0, the issues that the integration pull request closes.
     An issue of a landed item that is still open is a finding, and so is an issue that the integration pull request closes, that no landed item names and that is not closed: an earlier landing of the round closed its own.
     `parts` lists the landed items that fixed only a part of their issue. Such an issue stays open, and a pull request that closes it is a finding.
-    Give each call of a run its own `name`.
     A read that fails, of an issue or of the closing references, is a finding, never a pass, and the audit goes on. The id of an item of the GitHub tracker is the number of its issue.
     A tracker with no issue numbers gives no findings and the note NO_ISSUE_NUMBERS_NOTE: the first issue read tells it, or facts() when no id is a plain number.
     Returns struct(findings, note)."""
@@ -319,13 +316,9 @@ def issue_audit(landed, integration = 0, name = "", parts = []):
         for number in sorted([int(ref[1:]) for ref in closing.issues if ref.startswith("#")]):
             if str(number) in parts:
                 findings.append("pull request #%d closes issue #%d, and item %d fixed only a part of it" % (integration, number, number))
-            elif number not in claimed and not (patched("audit-closed-refs-%s.%d" % (_patch_text("%s.%s" % (name, "-".join(landed))), number)) and _is_closed(number, "%s.ref#%d" % (name, number))):
+            elif number not in claimed and not _is_closed(number, "%s.ref#%d" % (name, number)):
                 findings.append("pull request #%d closes issue #%d and no landed item names it" % (integration, number))
     return struct(findings = findings, note = "")
-
-def _patch_text(text):
-    """The text with each character that a patch name cannot hold, and each underscore, written as its number. Two texts give two results."""
-    return "".join([c if c in _PATCH_CHARS else "_%d_" % ord(c) for c in text.codepoints()])
 
 def _is_closed(number, name):
     """True when the forge says that issue `number` is closed. A read that fails says nothing, so the issue stays a finding."""

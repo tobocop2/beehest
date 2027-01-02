@@ -586,6 +586,28 @@ def main(item):
 	}, h.commands.ran(), "an issue that is closed already is no finding, and an open one stays one")
 }
 
+func TestBatchLibrary_TwoAuditsWithOneNameAndOneLandedListBothReturnTheirFinding(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.queue = &fakeQueue{issueStates: map[int]string{4: issueClosed, 8: issueOpen}, pullClosing: map[int][]model.IssueRef{70: {"#4", "#8"}}}
+
+	body := `load("@beehest//batch.star", "issue_audit")
+
+def main(item):
+    for label in ["first", "second"]:
+        for line in issue_audit(landed = ["4"], integration = 70, name = "a").findings:
+            command(name = "seen-" + label, run = [label, line])
+`
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, body), modeOff())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"first pull request #70 closes issue #8 and no landed item names it",
+		"second pull request #70 closes issue #8 and no landed item names it",
+	}, h.commands.ran())
+}
+
 func TestBatchLibrary_AnIssueReadThatFailsIsAFindingAndTheAuditGoesOn(t *testing.T) {
 	t.Parallel()
 
