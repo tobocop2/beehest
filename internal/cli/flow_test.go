@@ -232,6 +232,8 @@ type fakeSteering struct {
 	forkErr error
 	// forked is the run id that Fork returns. Empty means item-12-r2.
 	forked string
+	// forkWarns is the line that Fork gives to the Warn of its request. Empty gives none.
+	forkWarns string
 	// failed and failedErr are what FailedRuns returns. filters lists the filter of each call.
 	failed    []flow.FailedRun
 	failedErr error
@@ -242,6 +244,8 @@ type fakeSteering struct {
 	// running is what EngineRuns returns, and runningErr its error.
 	running    bool
 	runningErr error
+	// serving is what ServeContinues returns.
+	serving bool
 	// engine is what Engine returns while running is true, and engineErr its error.
 	engine    flow.EngineInfo
 	engineErr error
@@ -275,6 +279,8 @@ type fakeSteering struct {
 	followed  []flow.FollowedEntry
 	followErr error
 }
+
+func (s *fakeSteering) ServeContinues() bool { return s.serving }
 
 func (s *fakeSteering) EngineRuns() (bool, error) { return s.running, s.runningErr }
 

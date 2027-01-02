@@ -2,22 +2,20 @@
 # The fake claude of the one-item scripts. It names the step from the first words of the shipped prompt and adds it to calls.log.
 # The file mode holds the case. defect plants a fault in the change, endless makes each review ask for changes, empty changes nothing, and broken makes the gate red for good.
 # keys adds three keys, gone adds a key that the sweep removes, rename renames a file of the base, merge merges a newer base, evil adds keys in that merge, and octopus does so in a merge of three parents.
+# leak asks for changes once and the fix adds a key. nofix asks for changes and the fix changes nothing. garbage gives a verdict that is no verdict, and silent gives none.
 # With the file hang, the first review never ends.
 step=
 answer=done
-asked=
 quiet=
 write=
 while IFS= read -r line; do
   case $line in
-    'Read the task below and write a short design'*) step=plan ;;
+    'Read the task below and write a short design'*) step=design ;;
     'Make the change that'*) step=implement ;;
     'Sweep your own change'*) step=sweep ;;
-    'Review the diff of'* | 'Review the whole pull request'*) step=review ;;
+    'Review the change of another agent'*) step=review ;;
     'Fix each problem'*) step=fix ;;
-    'The fix agent gets your answer.'*) asked=yes ;;
     'Never write the value of a key'*) quiet=yes ;;
-    'The fixes of'*) step=design ;;
     'greeting.txt: the greeting is wrong') [ "$step" = fix ] && echo "$line" >> "@WORK@/told.log" ;;
     'Write the commit message to '* | 'If you changed a file, write the commit message to '*) write=${line#*'message to '}; write=${write%% as JSON*} ;;
     'Write to '*) write=${line#Write to }; write=${write%% as JSON*} ;;
@@ -93,20 +91,27 @@ case $step in
       printf '{"commit_subject":"remove the key"}\n' > "$write"
     fi ;;
   fix)
-    echo hello > greeting.txt
-    echo fixed >> fixed.txt
-    printf '{"commit_subject":"fix the greeting","resolved":"[]","wontfix":"[]"}\n' > "$write" ;;
+    if [ "$mode" != nofix ]; then
+      echo hello > greeting.txt
+      echo fixed >> fixed.txt
+      [ "$mode" != leak ] || printf '%s%s\n' AKIA IOSFODNN7EXAMPLE > late.txt
+    fi
+    printf '{"commit_subject":"fix the greeting"}\n' > "$write" ;;
   review)
     if [ -e "@WORK@/hang" ] && [ ! -e "@WORK@/hung" ]; then : > "@WORK@/hung"; exec sleep 30; fi
-    verdict=approve findings='[]' mechanism=
-    if [ "$mode" = endless ] || { [ "$mode" = defect ] && [ ! -e "@WORK@/found" ]; }; then
+    verdict=approve findings=
+    case $mode in
+      endless | nofix) verdict=changes ;;
+      defect | leak) [ -e "@WORK@/found" ] || verdict=changes ;;
+      garbage) verdict=maybe ;;
+      silent) write= ;;
+    esac
+    if [ "$verdict" = changes ]; then
       : > "@WORK@/found"
-      # The fix agent gets the answer of the review. As a real agent, this one puts the finding there only when the prompt asks for it, and quotes a value unless the prompt forbids it.
-      [ -n "$asked" ] && answer='greeting.txt: the greeting is wrong'
-      [ -n "$quiet" ] || answer='greeting.txt: the greeting is wrong, and here is the value that I saw'
-      verdict=changes mechanism=greeting.txt findings='[{\"id\":\"\",\"severity\":\"blocking\",\"path\":\"greeting.txt\",\"text\":\"the greeting is wrong\"}]'
+      # As a real agent, this one quotes a value that it saw unless the prompt forbids it.
+      findings='greeting.txt: the greeting is wrong'
+      [ -n "$quiet" ] || findings="$findings, and here is the value that I saw"
     fi
-    printf '{"verdict":"%s","findings":"%s","mechanism":"%s","dependency":""}\n' "$verdict" "$findings" "$mechanism" > "$write" ;;
-  design) printf '{"decision":"keep","reason":"one slip"}\n' > "$write" ;;
+    [ -z "$write" ] || printf '{"verdict":"%s","findings":"%s"}\n' "$verdict" "$findings" > "$write" ;;
 esac
 printf '{"type":"result","session_id":"s1","result":"%s"}\n' "$answer"

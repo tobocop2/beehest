@@ -1,5 +1,11 @@
 # Another account writes an instruction in a comment, and quotes the owner in it. Each step of the lane reads that the comment exists, and no agent gets its text.
-exec beehest run 7 --workflow flow/workflow.star
+# No agent of this set-up reads the comment, so the run asks the owner before it starts the item.
+exec beehest run 7 --workflow flow/workflow.star &
+waitstatus 'start the item | 2-'
+
+! exists calls.log
+exec beehest answer 7 start the item
+wait
 stdout 'item 7 finished'
 
 # The plan, the implement step and both reviews read the count. The point of the owner is there as the control of the search.

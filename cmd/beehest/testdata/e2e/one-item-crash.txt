@@ -7,12 +7,11 @@ exec git -C origin add readme.txt Makefile .gitignore
 exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
 
 example one-item/workflow.star
-example one-item/prompts/plan.md
+example one-item/prompts/design.md
 example one-item/prompts/implement.md
 example one-item/prompts/sweep.md
 example one-item/prompts/review.md
 example one-item/prompts/fix.md
-example one-item/prompts/design.md
 example one-item/project.star config/projects/local.star
 replace config/projects/local.star 'tracker = "github",' 'source = "'$WORK'/origin",'
 replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
@@ -38,11 +37,11 @@ wait
 exec beehestreal run 1 local --workflow one-item/workflow.star
 stdout 'item 1 finished'
 
-grep -count=1 '^plan$' calls.log
+grep -count=1 '^design$' calls.log
 grep -count=1 '^implement$' calls.log
 grep -count=1 '^sweep$' calls.log
-# The killed review and its second start, then the full review.
-grep -count=3 '^review$' calls.log
+# The killed review and its second start.
+grep -count=2 '^review$' calls.log
 grep -count=1 '^pr create --draft' gh.log
 grep -count=1 '^pr comment 1' gh.log
 grep -count=1 gate gates.log

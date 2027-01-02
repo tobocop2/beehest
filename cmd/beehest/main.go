@@ -79,15 +79,15 @@ func buildInfo(env map[string]string, version string, flow cli.Flow) cli.BuildIn
 
 		RunnerSkills:  runnerSkills(table, os.UserHomeDir),
 		RunnerSandbox: runnerSandbox(table, env),
+		SandboxRead:   sandboxRead(table, env),
 		Registry:      table.registry(),
 		Items:         table.itemOpener(),
 		Hosts:         hostDrains{table: table, by: person, now: time.Now},
 		Doctor:        newDoctor(table, newSecurityRunner()),
 		Flow:          flow,
 		Agents:        initAgents(agentEntries(nil)),
-
-		GateRefusal: enforcers.Refusal,
-		OwnProgram:  ownProgramFor,
-		GateList:    githubactions.Derive,
+		GateRefusal:   enforcers.Refusal,
+		OwnProgram:    ownProgramFor,
+		GateList:      githubactions.Derive,
 	}
 }

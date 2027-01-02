@@ -67,7 +67,7 @@ func requestOf(request flow.CommandRequest) program.Request {
 
 // outputOf translates the output of the programs to the output of the engine.
 func outputOf(out program.Output) flow.CommandOutput {
-	return flow.CommandOutput{Stdout: out.Stdout, Stderr: out.Stderr, RC: out.RC}
+	return flow.CommandOutput{Stdout: out.Stdout, Stderr: out.Stderr, RC: out.RC, Printed: out.Printed}
 }
 
 // sandboxOf gives the programs the runs of the gate sandbox.

@@ -16,6 +16,7 @@ import (
 // ItemStore is the item list of one project with the local tracker. Close ends its use of the file.
 type ItemStore interface {
 	Add(ctx context.Context, id, title, body string) error
+	Edit(ctx context.Context, id string, title, body *string) error
 	Item(ctx context.Context, id string) (map[string]string, error)
 	ItemList(ctx context.Context, label string) ([]model.Item, error)
 	Close() error
@@ -35,61 +36,125 @@ func (f flowCommands) addItems(root *cobra.Command) {
 		return
 	}
 
-	item := &cobra.Command{Use: "item", Short: "Add and list the items of a project that has the local tracker"}
-	item.AddCommand(f.itemAddCommand(), f.itemListCommand())
+	item := &cobra.Command{Use: "item", Short: "Add, change and list the items of a project that has the local tracker"}
+	item.AddCommand(f.itemAddCommand(), f.itemEditCommand(), f.itemListCommand())
 	root.AddCommand(item)
 }
 
+// itemText is what the flags of item add and item edit give.
+type itemText struct {
+	title, bodyFile string
+}
+
+// addTextFlags adds the flags that give the title and the body of an item. note ends the help of each flag.
+func addTextFlags(command *cobra.Command, text *itemText, note string) {
+	command.Flags().StringVar(&text.title, titleFlag, "", "the title of the item "+note)
+	command.Flags().StringVar(&text.bodyFile, bodyFileFlag, "", "the file that holds the body of the item "+note)
+}
+
 func (f flowCommands) itemAddCommand() *cobra.Command {
-	var flag, title, bodyFile string
+	var flag string
+
+	var text itemText
 
 	command := &cobra.Command{
 		Use:   "add <project> <id> --title <title> --body-file <file>",
 		Short: "Add an open item to a project that has the local tracker",
 		Long:  "Add an open item to a project that has the local tracker. The item id is a name such as fix-login. The body is the text of the file: the agent reads it as the task.",
-		Args:  cobra.ExactArgs(maxItemAddArgs),
+		Args:  cobra.ExactArgs(projectAndItem),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return f.itemAdd(cmd, flag, newItem{project: args[0], id: args[1], title: title, bodyFile: bodyFile})
+			return f.itemAdd(cmd, flag, itemChange{project: args[0], id: args[1], itemText: text})
 		},
 	}
 	addConfigFlag(command, &flag)
-	command.Flags().StringVar(&title, titleFlag, "", "the title of the item (required)")
-	command.Flags().StringVar(&bodyFile, bodyFileFlag, "", "the file that holds the body of the item (required)")
+	addTextFlags(command, &text, "(required)")
 
 	return command
 }
 
-// maxItemAddArgs is the project and the item id.
-const maxItemAddArgs = 2
+func (f flowCommands) itemEditCommand() *cobra.Command {
+	var flag string
 
-// newItem is what the user gives to add an item.
-type newItem struct {
-	project, id, title, bodyFile string
+	var text itemText
+
+	command := &cobra.Command{
+		Use:   "edit <project> <id> [--title <title>] [--body-file <file>]",
+		Short: "Change the title or the body of an item of a project that has the local tracker",
+		Long:  "Change the title, the body or both of an item that is not closed, in a project that has the local tracker. A flag that you leave out keeps its value. The next run of the item reads the new text. A run that is open or failed keeps the text that it read, also after beehest resume.",
+		Args:  cobra.ExactArgs(projectAndItem),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return f.itemEdit(cmd, flag, itemChange{project: args[0], id: args[1], itemText: text})
+		},
+	}
+	addConfigFlag(command, &flag)
+	addTextFlags(command, &text, "(default: keep it)")
+
+	return command
 }
 
-// body refuses an item with a bad id, no title or no body file, and returns the text of the body file.
-func (n newItem) body() (string, error) {
+// projectAndItem is the count of the arguments: the project and the item id.
+const projectAndItem = 2
+
+// itemChange is what the user gives to add or to edit an item.
+type itemChange struct {
+	project, id string
+	itemText
+}
+
+// read checks the id and each flag that given names, and returns the title and the text of the body file. A flag that given does not name gives nil.
+func (n itemChange) read(given func(flag string) bool) (title, body *string, err error) {
+	if err := n.check(given); err != nil {
+		return nil, nil, err
+	}
+
+	if given(titleFlag) {
+		title = &n.title
+	}
+
+	if given(bodyFileFlag) {
+		body, err = n.bodyText()
+	}
+
+	return title, body, err
+}
+
+// edited reads the flags of item edit. It refuses an edit that names none.
+func (n itemChange) edited(given func(flag string) bool) (title, body *string, err error) {
+	if !given(titleFlag) && !given(bodyFileFlag) {
+		return nil, nil, fmt.Errorf("give what to change with --%s, --%s or both", titleFlag, bodyFileFlag)
+	}
+
+	return n.read(given)
+}
+
+// check refuses a flag with no value and a bad item id.
+func (n itemChange) check(given func(flag string) bool) error {
 	switch {
-	case n.title == "":
-		return "", fmt.Errorf("give the title of the item with --%s", titleFlag)
-	case n.bodyFile == "":
-		return "", fmt.Errorf("give the file that holds the body of the item with --%s", bodyFileFlag)
+	case given(titleFlag) && n.title == "":
+		return fmt.Errorf("give the title of the item with --%s", titleFlag)
+	case given(bodyFileFlag) && n.bodyFile == "":
+		return fmt.Errorf("give the file that holds the body of the item with --%s", bodyFileFlag)
 	}
 
-	if err := itemID(n.id); err != nil {
-		return "", err
-	}
+	return itemID(n.id)
+}
 
+func (n itemChange) bodyText() (*string, error) {
 	text, err := os.ReadFile(filepath.Clean(n.bodyFile))
 	if err != nil {
-		return "", fmt.Errorf("read the body file: %w. Name a file that exists with --%s", err, bodyFileFlag)
+		return nil, fmt.Errorf("read the body file: %w. Name a file that exists with --%s", err, bodyFileFlag)
 	}
 
-	return string(text), nil
+	content := string(text)
+
+	return &content, nil
 }
 
-func (f flowCommands) itemAdd(cmd *cobra.Command, flag string, item newItem) error {
-	body, err := item.body()
+// everyFlag is the choice of item add, which needs each flag.
+func everyFlag(string) bool { return true }
+
+func (f flowCommands) itemAdd(cmd *cobra.Command, flag string, item itemChange) error {
+	title, body, err := item.read(everyFlag)
 	if err != nil {
 		return err
 	}
@@ -99,7 +164,7 @@ func (f flowCommands) itemAdd(cmd *cobra.Command, flag string, item newItem) err
 		return err
 	}
 
-	err = f.withItems(project, func(items ItemStore) error { return items.Add(f.ctx, item.id, item.title, body) })
+	err = f.withItems(project, func(items ItemStore) error { return items.Add(f.ctx, item.id, *title, *body) })
 	if err != nil {
 		return err
 	}
@@ -108,6 +173,35 @@ func (f flowCommands) itemAdd(cmd *cobra.Command, flag string, item newItem) err
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "added item %s to project %s\n", item.id, item.project)
 
 	return nil
+}
+
+func (f flowCommands) itemEdit(cmd *cobra.Command, flag string, item itemChange) error {
+	title, body, err := item.edited(cmd.Flags().Changed)
+	if err != nil {
+		return err
+	}
+
+	project, err := f.localProject(cmd, flag, item.project)
+	if err != nil {
+		return err
+	}
+
+	err = f.withItems(project, func(items ItemStore) error { return items.Edit(f.ctx, item.id, title, body) })
+	if err != nil {
+		return err
+	}
+
+	item.printEdited(cmd.OutOrStdout())
+
+	return nil
+}
+
+// printEdited says that the item changed and which runs keep the old text.
+func (n itemChange) printEdited(out io.Writer) {
+	// A failed write to stdout has no recovery.
+	_, _ = fmt.Fprintf(out, "changed item %s of project %s\n"+
+		"The next run of the item reads the new text. A run that is open or failed keeps the text that it read, also after beehest resume. "+
+		"To give such a run the new text, run beehest cancel %s, then beehest run %s %s.\n", n.id, n.project, n.id, n.id, n.project)
 }
 
 func (f flowCommands) itemListCommand() *cobra.Command {
@@ -182,7 +276,7 @@ func (f flowCommands) localProject(cmd *cobra.Command, flag, name string) (model
 
 	project := cfg.Projects[name].Project
 	if f.items[project.Tracker] == nil {
-		return model.Project{}, fmt.Errorf("project %s has the %s tracker. beehest item works only on a project with a tracker that holds a local list", name, project.Tracker)
+		return model.Project{}, fmt.Errorf("project %s has the %s tracker. beehest item works only on a project with a tracker that holds a local list. Add and change the items of this project in the %s tracker", name, project.Tracker, project.Tracker)
 	}
 
 	return project, nil

@@ -13,7 +13,7 @@ grep '^pr create ' gh.log
 grep -count=1 '^pr edit 1' gh.log
 
 grep '^It retries once\.$' pull/body
-grep '^Addresses #7$' pull/body
+grep '^Closes #7$' pull/body
 ! grep 'It does the change' pull/body
 ! grep 'the edit of the pull request was refused' state/flow.log
 

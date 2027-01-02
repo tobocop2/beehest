@@ -1,4 +1,4 @@
-# The two refusals of examples/one-item before its review loop can judge a change: a change that is empty, and commits that the key check cannot read.
+# The refusals of examples/one-item: a change that is empty, commits that the key check cannot read, a review with no usable answer and a fix with no commit.
 isolate
 env HOME=$WORK/home
 
@@ -7,12 +7,11 @@ exec git -C origin add readme.txt Makefile .gitignore
 exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
 
 example one-item/workflow.star
-example one-item/prompts/plan.md
+example one-item/prompts/design.md
 example one-item/prompts/implement.md
 example one-item/prompts/sweep.md
 example one-item/prompts/review.md
 example one-item/prompts/fix.md
-example one-item/prompts/design.md
 example one-item/project.star config/projects/local.star
 replace config/projects/local.star 'tracker = "github",' 'source = "'$WORK'/origin",'
 replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
@@ -42,18 +41,49 @@ replace one-item/workflow.star '"origin/$1..$2"' '"no-such-ref..$2"'
 exec beehestreal item add local 2 --title 'Add a second greeting' --body-file body.txt
 ! exec beehestreal run 2 local --workflow one-item/workflow.star
 stderr 'the key check could not read the commits of head [0-9a-f]+ \(code 2\)'
-! grep '^pr comment' gh.log
+! grep '^pr create' gh.log
+! exec git -C origin rev-parse --verify -q refs/heads/2
 
 # Nor a search that a signal ends.
-rm pull/title pull/body
 replace one-item/workflow.star 'export LC_ALL=C' 'kill -9 $$'
 exec beehestreal item add local 3 --title 'Add a third greeting' --body-file body.txt
 ! exec beehestreal run 3 local --workflow one-item/workflow.star
 stderr 'the key check could not read the commits of head [0-9a-f]+ \(code -1\)'
+! grep '^pr create' gh.log
+! exec git -C origin rev-parse --verify -q refs/heads/3
+
+# A review that gives no usable answer is no approval: another word than approve or changes, and no answer at all.
+replace one-item/workflow.star 'kill -9 $$' 'export LC_ALL=C'
+cp garbage mode
+exec beehestreal item add local 4 --title 'Add a fourth greeting' --body-file body.txt
+! exec beehestreal run 4 local --workflow one-item/workflow.star
+stderr 'verdict'
+! grep '^pr comment' gh.log
+
+rm pull/title pull/body
+cp silent mode
+exec beehestreal item add local 5 --title 'Add a fifth greeting' --body-file body.txt
+! exec beehestreal run 5 local --workflow one-item/workflow.star
+! grep '^pr comment' gh.log
+
+# A fix that makes no commit stops the item. The same commit is not judged twice.
+rm pull/title pull/body calls.log
+cp nofix mode
+exec beehestreal item add local 6 --title 'Add a sixth greeting' --body-file body.txt
+! exec beehestreal run 6 local --workflow one-item/workflow.star
+stderr 'stays a draft\. The fix step made no commit\.'
+stderr 'greeting\.txt: the greeting is wrong'
+grep -count=1 '^review$' calls.log
 ! grep '^pr comment' gh.log
 
 -- empty --
 empty
+-- garbage --
+garbage
+-- silent --
+silent
+-- nofix --
+nofix
 -- origin/readme.txt --
 The source repository.
 -- origin/Makefile --

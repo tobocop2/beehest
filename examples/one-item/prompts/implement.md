@@ -10,4 +10,4 @@ Write the commit message to {{ .output_file }} as JSON with one line of text. Fo
 
 ## The design
 
-{{ .plan }}
+{{ .design }}

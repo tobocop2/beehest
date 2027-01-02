@@ -75,6 +75,8 @@ type agentRig struct {
 	dependencies func(review int) string
 	// words is the title and the text of the draft that a lane of the example writes. A nil value writes "a title" and "a body".
 	words func(AgentRequest) (title, text string)
+	// partial holds the items whose full review says that the change fixes a part only. The review of every other item says that it fixes the whole item.
+	partial []string
 
 	mu     sync.Mutex
 	failed []error
@@ -420,7 +422,7 @@ func TestOutputFile_ASeparatorOrADotInAnItemOrAStepNeverMakesTwoPairsShareAFolde
 	for _, pair := range [][2]string{{"a/b", "c"}, {"a", "b/c"}, {"a.b", "c"}, {"a", "b.c"}, {"..", "a#1"}, {"a", "a#1"}} {
 		path := outputFile(state, pair[0], pair[1])
 
-		assert.Equal(t, filepath.Join(state, outputsFolder), filepath.Dir(filepath.Dir(path)), "the outputs folder holds the folder of every call")
+		assert.Equal(t, OutputsFolder(state), filepath.Dir(filepath.Dir(path)), "the outputs folder holds the folder of every call")
 		assert.False(t, seen[filepath.Dir(path)], "%v shares a folder", pair)
 
 		seen[filepath.Dir(path)] = true

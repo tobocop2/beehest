@@ -211,7 +211,7 @@ The engine names no slot class. A module declares the classes it owns in `Comman
 
 A class can also declare a `Line`: the extra fields that the step line of a command call in the class shows. The `Line` names each field and its kind (integer, text or boolean) in print order, and gives a function that reads the recorded output of one step. The engine records the slot class of a command call in the record of the step. The step view reads the registry, finds the `Line` of the class, and checks that the fields it returns match the declaration. The check refuses a `Line` with no field, a repeated name, and a name that the core step line already prints. An output that the `Line` cannot read, or whose fields do not match, shows `output_unreadable` and no fields. A record with no class, from an older run, shows no fields.
 
-Today one module, built inside `flow`, holds every builtin. A table in `flow` assigns each recorded step kind to its future module (core, agent, tracker, forge, land, gate, host, round or inbox), and each of the nine modules has a version of its recorded steps. The application version holds those nine versions after the build version, such as `+core23.agent22.tracker6.forge23.land18.gate11.host1.round10.inbox1`. `resume --on-this-build` compares only the modules whose kinds the run recorded, and always the inbox module. A stored version that ends in the old single version `+star30` stands for every module but the inbox module at version 1.
+Today one module, built inside `flow`, holds every builtin. A table in `flow` assigns each recorded step kind to its future module (core, agent, tracker, forge, land, gate, host, round or inbox), and each of the nine modules has a version of its recorded steps. The application version holds those nine versions after the build version, such as `+core23.agent22.tracker6.forge23.land18.gate12.host1.round11.inbox1`. `resume --on-this-build` compares only the modules whose kinds the run recorded, and always the inbox module. A stored version that ends in the old single version `+star30` stands for every module but the inbox module at version 1.
 
 ### Layer 2 interfaces
 
@@ -274,9 +274,12 @@ The package `inbox` holds the messages to the runs in `inbox.db` in the state fo
 | Command | Does |
 |---|---|
 | `beehest item add <project> <id> --title <title> --body-file <file>` | Files an open item |
+| `beehest item edit <project> <id> [--title <title>] [--body-file <file>]` | Changes the title, the body or both of an item that is not closed |
 | `beehest item list <project>` | Shows the open items |
 
-Both commands refuse a project whose tracker is not `local`. `beehest run <id>` refuses an id that the local project never added, and names the fix: `beehest item add`.
+A run reads the title and the body of its item in a recorded step at its start, and `main` and `finish` get that text. The next run reads the text that `item edit` wrote. A run that has read the item keeps that text, also after `beehest resume`, and `item edit` says so. A run from `beehest fork` keeps it too, unless `--from` names the step `item` or a step before it: that run reads the item again. Each `item_read` call is a recorded step of its own: a call that the run had not finished before the edit reads the new text. To give a failed or open run the new text, cancel it and run the item again.
+
+These commands refuse a project whose tracker is not `local`. `beehest run <id>` refuses an id that the local project never added, and names the fix: `beehest item add`.
 
 ### Where the clone comes from
 

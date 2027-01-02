@@ -31,6 +31,20 @@ func mustRead(t *testing.T, path string) []byte {
 	return data
 }
 
+// loopFile is a file of the review loop, which the remediation example holds.
+func loopFile(name string) string { return filepath.Join("..", "..", "examples", "remediation", name) }
+
+// copyLoopFiles puts beside a flow each file of the review loop that the flow loads.
+func copyLoopFiles(t *testing.T, dir, text string) {
+	t.Helper()
+
+	for _, name := range []string{"review_fix.star", "scope.star"} {
+		if strings.Contains(text, `"//`+name+`"`) {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, name), mustRead(t, loopFile(name)), 0o600))
+		}
+	}
+}
+
 const reviewMarker = "What every review here must do"
 
 // fullReview is the phrase of the prompt of a review of the whole pull request: the full review of a candidate, not a scoped review.
@@ -195,7 +209,7 @@ func (rig *agentRig) answerLikeTheExample(skill string, verdicts, findings, mech
 
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		if strings.Contains(request.Prompt, reviewMarker) {
-			rig.answerReview(promptOutput(request.Prompt), int(count.Add(1)), verdicts, findings, mechanisms, limit)
+			rig.answerReview(request.Item, promptOutput(request.Prompt), int(count.Add(1)), verdicts, findings, mechanisms, limit)
 		}
 
 		if !strings.Contains(request.Prompt, reviewMarker) {
@@ -214,13 +228,16 @@ func (rig *agentRig) answerLikeTheExample(skill string, verdicts, findings, mech
 // answerReview writes the outputs of the review with the given number to the file `path`.
 // A loop that does not stop where the test expects would run to the rounds cap and then wait for a person. Past the limit the
 // review writes no output, so the run fails at once and the test reports it as an assertion, not as a timeout.
-func (rig *agentRig) answerReview(path string, reviews int, verdicts, findings, mechanisms func(review int) string, limit int) {
+func (rig *agentRig) answerReview(item, path string, reviews int, verdicts, findings, mechanisms func(review int) string, limit int) {
 	verdict := verdicts(reviews)
 	if verdict == "" || reviews > limit {
 		return
 	}
 
-	outputs := map[string]string{"verdict": verdict, "regressions": "0", "open": openOf(findings(reviews)), "findings": findings(reviews)}
+	outputs := map[string]string{"verdict": verdict, "regressions": "0", "open": openOf(findings(reviews)), "findings": findings(reviews), "fixes": "full"}
+	if slices.Contains(rig.partial, item) {
+		outputs["fixes"] = "part"
+	}
 
 	if mechanisms != nil {
 		outputs["mechanism"] = mechanisms(reviews)
@@ -413,9 +430,9 @@ func TestExample_AnApproveWithAnOpenFindingIsAChangesVerdictAndSendsTheRunToAFix
 	assert.True(t, childOf(t, result).Approved, "the child returns the approved head for the round to land")
 }
 
-// libraryLoop is a workflow that runs the review loop of the library on the base integration, with the implementer at head and the extra arguments.
+// libraryLoop is a workflow that runs the review loop of the example on the base integration, with the implementer at head and the extra arguments.
 func libraryLoop(head, extra string) string {
-	return "load(\"@beehest//review_fix.star\", \"review_fix\")\n" +
+	return "load(\"//review_fix.star\", \"review_fix\")\n" +
 		"def main(item):\n" +
 		"    impl = struct(violations = \"\", session = \"\", rewrote = False, head_sha = \"" + head + "\")\n" +
 		"    review_fix(item, impl, \"prompts/review.md\", \"prompts/fix.md\", base = \"integration\", facts = facts(), steps = facts().vars[\"round\"][\"steps\"]" + extra + ")\n"

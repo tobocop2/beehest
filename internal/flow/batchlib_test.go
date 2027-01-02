@@ -91,7 +91,7 @@ func (r *batchRig) libCall(items, extra string) string {
 
 def main(item):
     out = batch_merge(prs = [` + strings.Join(prs, ", ") + `], base = "main", repo = "o/r", ` + extra + `name = "b")
-    command(name = "report", run = ["report", ",".join(out.merged), ",".join([r.item + ":" + r.reason for r in out.rejected]), ",".join([d.item + ":" + d.reason for d in out.deferred]), str(out.gates), "|".join(out.findings), out.note])
+    command(name = "report", run = ["report", ",".join(out.merged), ",".join([r.item + ":" + r.reason.split("\n")[0] for r in out.rejected]), ",".join([d.item + ":" + d.reason for d in out.deferred]), str(out.gates), "|".join(out.findings), out.note])
 `
 }
 
@@ -466,7 +466,7 @@ func TestBatchLibrary_TheIssuesOfTheLandedItemsAreReadAfterTheBatch(t *testing.T
 	require.NoError(t, rig.libWalk(t, rig.libCall("1 3", `integration = 70, `)))
 
 	assert.Equal(t, `report 1,3   1 issue #1 of item 1 is not closed after the batch landed (the forge says "OPEN")|pull request #70 closes issue #9 and no landed item names it `, rig.libReport(t))
-	assert.Equal(t, []int{1, 3}, q.issueAsked)
+	assert.Equal(t, []int{1, 3, 9}, q.issueAsked, "issue 9 is read because no landed item names it")
 	assert.Equal(t, []int{70}, q.closingAsked)
 }
 
@@ -532,8 +532,80 @@ def main(item):
 	}
 
 	assert.Equal(t, baseAuditText(), seen)
-	assert.Equal(t, []int{4, 9}, q.issueAsked, "the id that is not a plain number is not read")
+	assert.Equal(t, []int{4, 9, 8, 11}, q.issueAsked, "the id that is not a plain number is not read, and each issue that no item names is read")
 	assert.Equal(t, []int{70}, q.closingAsked)
+}
+
+func TestBatchLibrary_ThePartOfAnItemStaysOpenAndNoPullRequestMayCloseIt(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	q := &fakeQueue{issueStates: map[int]string{4: issueOpen, 9: issueOpen}, pullClosing: map[int][]model.IssueRef{70: {"#9"}}}
+	h.queue = q
+
+	body := `load("@beehest//batch.star", "issue_audit")
+
+def main(item):
+    out = issue_audit(landed = ["4", "9"], integration = 70, name = "a", parts = ["9"])
+    for line in out.findings:
+        command(name = "seen", run = ["seen", line])
+`
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, body), modeOff())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		`seen issue #4 of item 4 is not closed after the batch landed (the forge says "OPEN")`,
+		"seen pull request #70 closes issue #9, and item 9 fixed only a part of it",
+	}, h.commands.ran(), "a full fix that stays open is still a finding, and a part may stay open")
+	assert.Equal(t, []int{4}, q.issueAsked, "the state of the issue of a part is not read")
+}
+
+func TestBatchLibrary_ALaterLandingPassesTheIssuesThatAnEarlierLandingClosed(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	// The integration pull request collects every landing of the round: the second one reads the issue of the first one too. Issue 8 is open and no item names it.
+	q := &fakeQueue{issueStates: map[int]string{4: issueClosed, 8: issueOpen, 9: issueClosed}, pullClosing: map[int][]model.IssueRef{70: {"#4", "#8", "#9"}}}
+	h.queue = q
+
+	body := `load("@beehest//batch.star", "issue_audit")
+
+def main(item):
+    for label, name, landed in [("first", "round 1", ["4"]), ("second", "round/1", ["9"]), ("third", "", ["4"]), ("fourth", "", ["9"])]:
+        for line in issue_audit(landed = landed, integration = 70, name = name).findings:
+            command(name = "seen-" + label, run = [label, line])
+`
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, body), modeOff())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"first pull request #70 closes issue #8 and no landed item names it",
+		"second pull request #70 closes issue #8 and no landed item names it",
+		"third pull request #70 closes issue #8 and no landed item names it",
+		"fourth pull request #70 closes issue #8 and no landed item names it",
+	}, h.commands.ran(), "an issue that is closed already is no finding, and an open one stays one")
+}
+
+func TestBatchLibrary_TwoAuditsWithOneNameAndOneLandedListBothReturnTheirFinding(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.queue = &fakeQueue{issueStates: map[int]string{4: issueClosed, 8: issueOpen}, pullClosing: map[int][]model.IssueRef{70: {"#4", "#8"}}}
+
+	body := `load("@beehest//batch.star", "issue_audit")
+
+def main(item):
+    for label in ["first", "second"]:
+        for line in issue_audit(landed = ["4"], integration = 70, name = "a").findings:
+            command(name = "seen-" + label, run = [label, line])
+`
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, body), modeOff())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"first pull request #70 closes issue #8 and no landed item names it",
+		"second pull request #70 closes issue #8 and no landed item names it",
+	}, h.commands.ran())
 }
 
 func TestBatchLibrary_AnIssueReadThatFailsIsAFindingAndTheAuditGoesOn(t *testing.T) {

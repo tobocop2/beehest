@@ -1,4 +1,4 @@
-# The key check of examples/one-item, a function in checks. It reads the lines that the commits of the item add, and a hit stops the item.
+# The key check of examples/one-item, which runs before each push. It reads the lines that the commits of the item add, and a hit stops the item with nothing pushed.
 isolate
 env HOME=$WORK/home
 env BEEHEST_STATE_DIR=$WORK/state
@@ -13,12 +13,11 @@ exec git -C origin add notes.txt
 exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
 
 example one-item/workflow.star
-example one-item/prompts/plan.md
+example one-item/prompts/design.md
 example one-item/prompts/implement.md
 example one-item/prompts/sweep.md
 example one-item/prompts/review.md
 example one-item/prompts/fix.md
-example one-item/prompts/design.md
 example one-item/project.star config/projects/local.star
 replace config/projects/local.star 'tracker = "github",' 'source = "'$WORK'/origin",'
 replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
@@ -55,11 +54,12 @@ stderr ' a token\.txt'
 ! stderr 'old\.pem'
 ! stderr 'IOSFODNN7'
 ! stderr 'ghp_0123'
+stderr 'Nothing of them was pushed'
 stderr 'delete the folder <state>/repos/<project>\.lane\.2,'
+! exec git -C origin rev-parse --verify -q refs/heads/2
 
-# The steps of that stop start the item again with no key: close the pull request, delete the branch and the lane clone, resume, cancel and run.
-rm pull/title pull/body mode
-exec git -C origin branch -q -D 2
+# The steps of that stop start the item again with no key. It has no pull request yet, so: delete the lane clone, resume, cancel and run.
+rm mode
 exists state/repos/local.lane.2
 mv state/repos/local.lane.2 removed-lane
 exec beehestreal resume 2
@@ -79,7 +79,7 @@ cp gone mode
 exec beehestreal item add local 3 --title 'Add the certificate' --body-file body.txt
 ! exec beehestreal run 3 local --workflow one-item/workflow.star
 stderr ' gone\.pem'
-! exec git -C origin show 3:gone.pem
+! exec git -C origin rev-parse --verify -q refs/heads/3
 
 # A merge of a newer base that holds a key of its own does not blame the item.
 rm pull/title pull/body
@@ -100,6 +100,7 @@ stderr ' merged\.pem'
 stderr ' merged\.bin'
 stderr ' merged\.key'
 ! stderr ' notes\.txt'
+! exec git -C origin rev-parse --verify -q refs/heads/5
 
 # A merge of three parents: the key that it adds is found, and the key that the base brings is not blamed on the item.
 rm pull/title pull/body
@@ -108,6 +109,41 @@ exec beehestreal item add local 6 --title 'Add a fourth greeting' --body-file bo
 ! exec beehestreal run 6 local --workflow one-item/workflow.star
 stderr ' third\.pem'
 ! stderr 'newer\.pem'
+
+# A fix round pushes again, and the same check runs first: the branch and the draft keep the head that passed.
+rm pull/title pull/body
+cp leak mode
+exec beehestreal item add local 7 --title 'Add a fifth greeting' --body-file body.txt
+! exec beehestreal run 7 local --workflow one-item/workflow.star
+stderr 'commits of item 7 add a line with a key'
+stderr ' late\.txt'
+! stderr 'IOSFODNN7'
+exec git -C origin show 7:greeting.txt
+! exec git -C origin show 7:late.txt
+
+# No object of the remote holds a key that a run of this script wrote, on a branch or not.
+exec git -C origin cat-file --batch-all-objects --batch
+! stdout 'IOSFODNN7'
+! stdout 'ghp_0123'
+
+# The steps of that stop, with the pull request: close it, delete the branch and the lane clone, resume, cancel and run.
+rm pull/title pull/body mode
+exec git -C origin branch -q -D 7
+mv state/repos/local.lane.7 removed-lane-7
+exec beehestreal resume 7
+exec beehestreal cancel 7
+exec beehestreal run 7 local --workflow one-item/workflow.star
+stdout 'item 7 finished'
+exec git -C origin log --branches -p --text
+! stdout 'IOSFODNN7'
+
+# A key that the text of the issue quotes does not go into the text of a pull request.
+rm pull/title pull/body
+exec sh -c 'printf "The key is %s%s.\n" AKIA IOSFODNN7EXAMPLE > quoted.txt'
+exec beehestreal item add local 8 --title 'Use the key' --body-file quoted.txt
+! exec beehestreal run 8 local --workflow one-item/workflow.star
+! exists pull/body
+! grep 'IOSFODNN7' gh.log
 
 ! grep '^pr merge' gh.log
 
@@ -123,6 +159,8 @@ merge
 evil
 -- octopus --
 octopus
+-- leak --
+leak
 -- origin/readme.txt --
 The source repository.
 -- origin/Makefile --

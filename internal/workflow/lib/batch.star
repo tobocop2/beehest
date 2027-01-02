@@ -218,6 +218,22 @@ def _post_red(st, m, g):
     red = "the gate failed on the union commit %s." % g.head
     return note[len(red):].strip() if note.startswith(red) else note
 
+def _explain(st, g):
+    """What the reason of a red member says after its first line: where it failed and what the owner can do. The output of the gate is in a code block,
+    so the tracker reads no name and no issue number in it. A line that forbid_text matches is left out, because the step that posts the reason refuses it."""
+    lines = g.failure.split("\n")
+    kept = [line for line in lines if not forbidden_patterns(text = line, forbid_text = st["forbid_text"])]
+    body = "\n".join(kept)
+    fence = "```"
+    for _ in range(len(body)):
+        if fence not in body:
+            break
+        fence += "`"
+    text = "The gate of the joined items failed, on this item together with the base and the members before it.\n\n%s\n%s\n%s\n" % (fence, body, fence)
+    if len(kept) < len(lines):
+        text += "Lines left out because they match a rule for public text: %d.\n" % (len(lines) - len(kept))
+    return text + "\nFix the cause and run the item again. The run record holds the whole output."
+
 def _confirm(st, u, first):
     """Gates the tree of the one member that the call would reject a second time, with no regard to the memo. A green confirm run lands the member and records the step that failed once.
     A red confirm run rejects it, and its gate is the one that posts the failure status. Returns the sets to land next and whether the member was rejected."""
@@ -231,7 +247,7 @@ def _confirm(st, u, first):
     if st["stopped"]:
         return struct(next = [], rejected = False)
     reason = REASON_RED_ON_TOP if len(st["merged"]) > 0 else REASON_RED
-    _reject(st, m.item, reason + " " + skipped if skipped else reason)
+    _reject(st, m.item, (reason + " " + skipped if skipped else reason) + "\n\n" + _explain(st, again.gate))
     return struct(next = [], rejected = True)
 
 def _step(st, members):
@@ -267,9 +283,10 @@ def _land(st, members):
                 waiting.extend(held)
             stack = [waiting]
 
-def issue_audit(landed, integration = 0, name = ""):
+def issue_audit(landed, integration = 0, name = "", parts = []):
     """Reads the issue of each landed item and, when integration is not 0, the issues that the integration pull request closes.
-    An issue of a landed item that is still open is a finding, and so is an issue that the integration pull request closes and no landed item names.
+    An issue of a landed item that is still open is a finding, and so is an issue that the integration pull request closes, that no landed item names and that is not closed: an earlier landing of the round closed its own.
+    `parts` lists the landed items that fixed only a part of their issue. Such an issue stays open, and a pull request that closes it is a finding.
     A read that fails, of an issue or of the closing references, is a finding, never a pass, and the audit goes on. The id of an item of the GitHub tracker is the number of its issue.
     A tracker with no issue numbers gives no findings and the note NO_ISSUE_NUMBERS_NOTE: the first issue read tells it, or facts() when no id is a plain number.
     Returns struct(findings, note)."""
@@ -280,6 +297,8 @@ def issue_audit(landed, integration = 0, name = ""):
     for item in landed:
         if not _plain_number(item):
             findings.append("the id \"%s\" of a landed item is not a plain issue number, so its issue was not read" % item)
+            continue
+        if item in parts:
             continue
         number = int(item)
         claimed[number] = True
@@ -295,18 +314,26 @@ def issue_audit(landed, integration = 0, name = ""):
         if closing.error != "":
             findings.append("cannot read the closing references of pull request #%d: %s" % (integration, closing.error))
         for number in sorted([int(ref[1:]) for ref in closing.issues if ref.startswith("#")]):
-            if number not in claimed:
+            if str(number) in parts:
+                findings.append("pull request #%d closes issue #%d, and item %d fixed only a part of it" % (integration, number, number))
+            elif number not in claimed and not _is_closed(number, "%s.ref#%d" % (name, number)):
                 findings.append("pull request #%d closes issue #%d and no landed item names it" % (integration, number))
     return struct(findings = findings, note = "")
+
+def _is_closed(number, name):
+    """True when the forge says that issue `number` is closed. A read that fails says nothing, so the issue stays a finding."""
+    read = issue_state(number = number, name = name)
+    return read.error == "" and read.found and read.state == "CLOSED"
 
 def _plain_number(item):
     """True for an id that is a plain issue number: digits only, with no leading zero."""
     return item != "" and item.lstrip("0123456789") == "" and not item.startswith("0")
 
-def batch_merge(name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0, land = True):
+def batch_merge(name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0, land = True, parts = []):
     """Lands the pull requests of prs with one gate run for the whole set. The members fold in item order onto the base tip, the union is gated, and a red union splits in halves.
     A member that conflicts only with an earlier member is retried once on the new tip. gate_run replaces the project gate with a program.
     A single red member is rejected after a second gate run of its tree, and the sets that wait after it are gated together. A member whose second run is green lands, and flaky names the step that failed once.
+    parts lists the items of prs that fix only a part of their issue, for issue_audit.
     With land = False nothing is merged and merged holds the members that the gate passed, for a round that hands the pull requests to the owner.
     Returns struct(merged, rejected, deferred, tip, tree, gates, findings, flaky, note, unproven, moved, host_loss, host_losses)."""
     members = _members(name, prs)
@@ -352,7 +379,7 @@ def batch_merge(name, prs, base, repo, hold = "", own = {}, forbid_text = [], ga
     findings, note = [], NO_LANDING_NOTE
     if st["land"] and len(landed) > 0:
         unproven = landing_proof(base = base, start = start, end = st["tip"], landed = landed, name = name + ".prove").unproven
-        audit = issue_audit(landed = st["merged"], integration = integration, name = name)
+        audit = issue_audit(landed = st["merged"], integration = integration, name = name, parts = parts)
         findings, note = audit.findings, audit.note
 
     return struct(

@@ -29,7 +29,7 @@ const (
 	leftWait = 100 * 365 * 24 * time.Hour
 )
 
-// errLostAtLaunch ends a launch whose engine lost the database before it resumed the runs. Shutdown returns the reason.
+// errLostAtLaunch ends a launch whose engine lost the database before it resumed the runs. The error of the launch holds the reason too.
 var errLostAtLaunch = errors.New("the engine did not resume the open runs")
 
 // errStoppedAtLaunch ends a launch that its caller stopped.
@@ -51,8 +51,10 @@ func (e *Engine) awaitTakeover() error {
 	case <-e.startStop:
 	}
 
-	if e.holder.reason() != nil {
-		return errLostAtLaunch
+	if reason := e.holder.reason(); reason != nil {
+		e.reasonSaid.Store(true)
+
+		return errors.Join(errLostAtLaunch, reason)
 	}
 
 	return nil
@@ -73,8 +75,8 @@ func (e *Engine) mayResume() error {
 
 // Shutdown stops the workers and closes the log. Runs that are not finished resume at the next Launch.
 // The stops of the agent scopes run even when ctx is canceled. A second call returns the result of the first.
-// An engine that lost its database returns the reason. When the database does not answer, the stop leaves the workers that wait for it after a short limit.
-// A stop that left work returns an error, and the state folder stays locked until that work has ended or the process ends.
+// An engine that lost its database returns the reason, unless its failed launch returned it. When the database does not answer, the stop leaves the workers that wait for it after a short limit.
+// A stop that left work returns an error, and the state folder and the database stay locked until that work has ended or the process ends.
 func (e *Engine) Shutdown(ctx context.Context) error {
 	e.down.Do(func() { e.downErr = e.shutdown(ctx) })
 
@@ -91,19 +93,36 @@ func (e *Engine) shutdown(ctx context.Context) error {
 	e.sayLeftOpen(gone)
 	e.holds.clear()
 
-	return errors.Join(e.closeStores(), ended, e.log.Close(), removeEngineFiles(e.dir), e.freeFolder(quiet))
+	closed := errors.Join(e.ledger.Close(), e.places.Close(), e.inbox.Close())
+	logged := errors.Join(e.log.Close(), removeEngineFiles(e.dir))
+	freed := e.freeLocks(quiet)
+
+	// An engine that lost the lock of its database has its reason for sure only after the release in freeLocks.
+	reason := e.holder.reason()
+	if e.reasonSaid.Load() {
+		reason = nil
+	}
+
+	return errors.Join(reason, closed, ended, logged, freed)
 }
 
-// freeFolder gives up the lock of the state folder once quiet is closed, because work that goes on can still write there. It does not wait for that.
-func (e *Engine) freeFolder(quiet <-chan struct{}) error {
-	if isClosed(quiet) {
+// freeLocks gives up the lock of the database and then the one of the state folder once quiet is closed, because work that goes on can still write to both. It does not wait for that.
+// The database goes first, so an engine that gets the state folder finds the database free.
+func (e *Engine) freeLocks(quiet <-chan struct{}) error {
+	free := func() error {
+		e.holder.release()
+
 		return e.lock.Unlock()
+	}
+
+	if isClosed(quiet) {
+		return free()
 	}
 
 	go func() {
 		<-quiet
 
-		_ = e.lock.Unlock() //nolint:errcheck // the stop has returned, and the end of the process frees the lock too
+		_ = free() //nolint:errcheck // the stop has returned, and the end of the process frees the locks too
 	}()
 
 	return nil
@@ -185,15 +204,6 @@ func (e *Engine) settleSideWork(gone <-chan struct{}) <-chan struct{} {
 	}
 
 	return settled
-}
-
-// closeStores closes the stores and then gives up the lock of the database. It returns the reason when the engine had lost the lock.
-func (e *Engine) closeStores() error {
-	closed := errors.Join(e.ledger.Close(), e.places.Close(), e.inbox.Close())
-
-	e.holder.release()
-
-	return errors.Join(e.holder.reason(), closed)
 }
 
 // endSideWork ends the work that the engine does beside the runs, cuts the runs that were canceled since the last tick, and sends the notices that still wait.

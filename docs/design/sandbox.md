@@ -48,8 +48,21 @@ The project file also takes these keys. Each path is absolute or starts with `~/
 
 | Key | Meaning |
 |---|---|
-| `sandbox_read` | Extra paths that the shell can read. |
+| `sandbox_read` | Extra paths that a step can read. An agent step cannot write to them. A gate or a `command` step can write to one only when `gate_allow_write` covers it. For a Claude step, list folders (see [The paths of `sandbox_read`](#the-paths-of-sandbox_read)). |
 | `sandbox_deny` | Extra credential paths. |
+
+### The paths of `sandbox_read`
+
+A Claude step reads each folder of the list, with the shell and with the Read tool. It cannot write to one, also through a link and also when the folder lies in the work folder.
+
+- **A listed folder opens everything in it for reading.** This includes a `.env` file in it, because the `.env*` patterns cover only the work folder. List a folder that holds no private file. The credential paths stay closed.
+- **The agent cannot read a single file of the list with its Read tool, or with a shell command that names the file.** Claude Code opens a path outside the work folder only as a folder. A script that the shell starts can still read the file. A gate and a `command` step can read the file. To let the agent read it, list its folder.
+- A link in a listed folder opens nothing outside the list. When the listed path is a link to a folder, the step reads the folder through the link, through each other link of a chain and through its real path.
+- If a folder above the listed path is a link in the home folder, the shell cannot read the folder by that path, and the Read tool can. List the real path.
+- The files of a listed folder are data. The step does not load the settings, hooks, skills, commands, subagents, MCP servers or memory files (`CLAUDE.md`) of the folder. The agent can read these files as text.
+- A path that does not exist opens nothing, and the step starts without it.
+
+`beehest check config` and `beehest doctor` print a warning for a single file, for a folder below a link of the home folder and for a path that does not exist, when the project has the sandbox on and a runner of Claude. They apply the rules of [Refused paths](#refused-paths) as the step does.
 
 ### The record
 
@@ -85,23 +98,25 @@ In the sandbox, gh cannot read its config, and no forge credential may reach the
 
 ### Isolation flags
 
-The adapter passes three flags, and `--add-dir <data folder>` for a step with a data file:
+The adapter passes three flags, and `--add-dir` for the folder of a data file and for each `sandbox_read` folder:
 
 | Flag | Effect |
 |---|---|
 | `--setting-sources ""` | Loads no user, project or local settings file, so a planted `excludedCommands`, allow rule or hook has no effect. |
 | `--strict-mcp-config` | Loads no MCP server, because a local server runs with the access of the owner. |
 | `--disallowedTools WebFetch WebSearch Agent Task Workflow` | Removes the two tools that ignore the domain list, and the tools that start a subagent. A step with `subagents = True` keeps the last three (see [Subagents of a step](agent-runs.md#subagents-of-a-step)). |
-| `--add-dir <folder>` | Makes the folder of the data file a working directory, so the file tools and the shell read it. The CLI reference says the flag adds "additional working directories for Claude to read and edit files". |
+| `--add-dir <folder>` | Makes the folder a working directory, so the file tools and the shell read it. The sandbox and the permission rules deny the write. The CLI reference says the flag adds "additional working directories for Claude to read and edit files". |
 
 It passes one `--settings` JSON that holds the sandbox object, and the permission rules.
+
+Claude Code loads skills, commands, subagents and some settings from a folder of `--add-dir`. The empty `--setting-sources` stops that. It loads the memory files of such a folder only when `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` is on, so the adapter sets the variable to `0`.
 
 ### The sandbox object and the permission rules
 
 - The sandbox object sets `enabled`, `failIfUnavailable` and `allowUnsandboxedCommands: false`.
 - The base denies the home folder. `denyRead` holds `~/`. `allowRead` holds only the work folder, the shared git directory, the `sandbox_read` paths, the env file, the data file and the output file of the step. Outside the home folder, the sandbox reads every path that is not a credential path.
 - The network list sets `allowedDomains` with `strictAllowlist`.
-- The permission rules set `blockReadsOutsideWorkingDirectories`, deny the write of the data folder, and deny `WebFetch` and `WebSearch`. For a step with outputs, they allow `Read` and `Edit` of the output file alone.
+- The permission rules set `blockReadsOutsideWorkingDirectories`, deny the write of the data folder and of each `sandbox_read` folder, and deny `WebFetch` and `WebSearch`. For a step with outputs, they allow `Read` and `Edit` of the output file alone.
 
 The adapter does not set `excludedCommands`, `allowLocalBinding`, `allowAllUnixSockets` or `allowAppleEvents`. It sets no `allowWrite` list, so it never puts the shared git directory in it. Claude Code makes it writable for a linked work tree and keeps `hooks` and `config` read-only, and an explicit entry could open them.
 
@@ -111,7 +126,7 @@ The engine owns the credential list:
 
 `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.azure`, `~/.gnupg`, `~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.docker`, `~/.kube`, `~/.cargo/credentials*`, `~/.terraform.d`, `~/.config/op`, `~/.config/beehest`, `~/.claude*`, `~/Library/Keychains`, `~/.local/share/keyrings`, and the login folder of the runner. The login folder is the `config_dir` of the runner. For Gemini it is the folder `.gemini` in the `config_dir`.
 
-The login folder of a runner can be a link, or hold links. The place that a link leads to is then a credential path too, also at the end of a chain of links and when it is a folder. This holds for the login folder of each runner in `runners.star`, not only for the runner of the step. So a `sandbox_read` path that names that place, a folder above it or a path in it stops the step, and the error names the runner and the link. This holds for each link that lies directly in the login folder, or directly in the folder of a login file that beehest copies for a run, such as `opencode/auth.json`. A link with no target and a loop of links add nothing. A place that is or holds the home folder adds nothing, because the home folder has its own rule. When the place overlaps the work folder, the step does not start.
+The login folder of a runner can be a link, or hold links. The place that a link leads to is then a credential path too, also at the end of a chain of links and when it is a folder. This holds for the login folder of each runner in `runners.star`, not only for the runner of the step. So a `sandbox_read` path that names that place, a folder above it or a path in it stops the step, and the error names the runner and the link. This holds for each link that lies directly in the login folder, or directly in the folder of a login file that beehest copies for a run, such as `opencode/auth.json`. A link with no target and a loop of links add nothing. A place that is or holds the home folder adds nothing, because the home folder has its own rule. When the place overlaps the work folder, the step does not start. A `sandbox_read` path that overlaps the login folder of any runner in `runners.star` stops the step too, also when no link is involved.
 
 One place stays readable. An agent that runs under the enforcer of beehest reads the system folders, such as `/etc` and `/opt`, in each step. The enforcer does not close a login that a link leads to in such a folder. Keep a login out of the system folders.
 
@@ -146,7 +161,26 @@ A project whose `gate_allow_write` overlaps a credential path does not start its
 A `sandbox_read` path is refused, when the project loads and when the step starts, if it:
 
 - is `/`, the home folder or a folder above it;
-- equals, holds or lies inside a credential path or a `.env` file.
+- equals, holds or lies inside a credential path or a `.env` file;
+- is a link that leads through such a path, when the step starts;
+- lies below a `gate_allow_write` path of any project, or leads through a path below one, when the step starts.
+
+For a path below a `gate_allow_write` path, list the `gate_allow_write` folder itself in `sandbox_read`. For example, a project with `gate_allow_write = ["~/go/pkg"]` and `sandbox_read = ["~/go/pkg/mod"]` does not start a step. Write `sandbox_read = ["~/go/pkg"]`. The same path in both lists is allowed when it is a folder that exists. If it does not exist, make the folder first.
+
+A `gate_allow_write` path that is not a folder on this machine is refused when a step of its project starts, if:
+
+- it does not exist, and a `sandbox_read` path of any project is missing in the same folder. The names can differ, because a disk can read two spellings as one name. Make the `gate_allow_write` folder;
+- it is a file, and a `sandbox_read` path of any project is that file or leads through it. Remove the path from one of the lists.
+
+These rules hold for an agent step, a gate and a sandboxed `command` step.
+
+An agent step also does not start when a `sandbox_read` folder:
+
+- is or holds a place where a step writes: the work folder, the shared git directory, the folder of an output file, the folder of the work folders, of the clones or of the outputs in the state folder, or the folder of the temporary folders. The folder could not stay closed to writes. The rule holds also for a path that does not exist yet;
+- goes through a link in the work folder to a place outside it, because a step can change that link;
+- has a character in its path that Claude Code reads as a pattern, such as `*` or `[`.
+
+`beehest check config` reports the refusals that do not depend on the item.
 
 ### Write denies for hooks and git
 
@@ -385,11 +419,37 @@ The command of the project gate writes its report files (`test_report`, or the `
 
 ### The variables of the gate
 
-A gate in the sandbox gets the variables that a `command` step gets: the path, home, locale, proxy and certificate variables of beehest. It also gets each variable that `gate_env` names. This holds for the project gate, the gate program and the program gate, for the folder of the item and for a gate with `at`. The gate gets no other variable of beehest.
+A gate in the sandbox gets the variables that a `command` step gets: the path, home, locale, proxy and certificate variables of beehest. It also gets each variable that `gate_env` names. This holds for the project gate, the gate program and the program gate, for the folder of the item and for a gate with `at`. The gate gets no other variable of beehest. The two variables of [Git in the sandbox](#git-in-the-sandbox) are also set.
 
 A tool that reads `JAVA_HOME`, `GOFLAGS`, `DOCKER_HOST` or `DATABASE_URL` needs the name in `gate_env`. The code that the gate runs can read each value that the project names, and so can the code of a fetched pull request. Name no variable that this code must not know. The config refuses a short list of names (see [`project(...)`](configuration.md#project)) and accepts every other name, also the name of a secret that the gate needs, such as `SONAR_TOKEN`.
 
 The first line of the output of the gate names each variable that the command gets, and each `gate_env` variable that beehest does not have. When the command fails or reaches its time limit, beehest names them again after the output of the command, because the report of a gate keeps only the end of a long output. It does not do so when that output starts with `beehest sandbox: `, the start of the message for a command that did not start. No line holds a value.
+
+### Git in the sandbox
+
+The plan closes the home folder, and git stops on a config file that it may not read. So no run in this sandbox reads a git config file of the owner or of the machine: the project gate, the gate program, the program gate, the gate of joined items and a command step. A run with no sandbox reads them as before. Before this rule, a sandboxed run read the config file of the machine.
+
+For each run, `beehest` writes the file `beehest-gitconfig` in the temporary folder of the run, and sets:
+
+- `GIT_CONFIG_GLOBAL` to that file;
+- `GIT_CONFIG_NOSYSTEM=1`.
+
+The file holds `user.name` and `user.email`, as the git of the engine reads them for the work folder. It sets `core.excludesFile` and `core.attributesFile` to `/dev/null`, so git does not look for `~/.config/git/ignore` or `~/.config/git/attributes`, and prints no warning about them. It is the global config of the run. The config of a repository and `git -c` win over it, and `git config --global` writes to it until the run ends.
+
+A run does not have these settings of the owner and of the machine:
+
+- `user.name` and `user.email`: the file holds them. A test that commits works. When the git of the engine has no name or mail address, git refuses the commit.
+- `init.defaultBranch`: `git init` uses the default of git.
+- `url.<base>.insteadOf`: git fetches the address as written.
+- `safe.directory`: the folders of the run belong to the user of `beehest`, so git does not ask for it there.
+- A global ignore file: `git status` also shows the files that only this file ignores.
+- `filter.lfs`: git LFS sets its filters in the config of the owner or of the machine, so a checkout in a run keeps the pointer files.
+- `protocol.file.allow`: git uses its default, which refuses a submodule that is a local path.
+- Every other setting, such as a credential helper, `core.autocrlf` or `core.hooksPath`.
+
+A command that needs one of these sets it itself, for example with `git config --global init.defaultBranch main`. The two variables of `beehest` replace a `GIT_CONFIG_GLOBAL` or `GIT_CONFIG_NOSYSTEM` that `gate_env` or the call names, also when `sandbox_read` lists the file of the owner. A gate that must read that file sets the variable in its own command.
+
+A test that makes its own home folder and writes `.gitconfig` there does not get that file, because `GIT_CONFIG_GLOBAL` wins over the home folder. Such a test sets `GIT_CONFIG_GLOBAL` itself.
 
 ### The gate lists
 
@@ -398,7 +458,7 @@ The project file keeps three lists for the gate, and `beehest` records them. The
 | Key | Default | Meaning |
 |---|---|---|
 | `gate_network` | empty list | The domains that the gate command can reach. |
-| `gate_allow_write` | none | Extra paths that the gate command can write. A relative path starts at the work folder. |
+| `gate_allow_write` | none | Extra paths that the gate command can write. A relative path starts at the work folder. No `sandbox_read` path can lie below one, and a path in both lists must be a folder that exists (see [Refused paths](#refused-paths)). |
 | `gate_env` | empty list | The names of the extra variables of beehest that the gate command gets. |
 
 ### Choice of the enforcer
@@ -466,7 +526,7 @@ So it cannot plant a hook or an agent setting that runs later as the owner. A `g
 
 The copy removes these things from the gate:
 
-- The gate cannot write the git index or the git objects. `git add`, `git commit`, `git stash` and a tool that installs hooks (`pre-commit install`, a `go generate` that runs `git add`) fail with a permission error. Read-only git works: `git status`, `git diff`, `git ls-files`, `git rev-parse` and the version stamp of `go build`.
+- The gate cannot write the git index or the git objects. `git add`, `git commit`, `git stash` and a tool that installs hooks (`pre-commit install`, a `go generate` that runs `git add`) fail with a permission error. Read-only git works: `git status`, `git diff`, `git ls-files`, `git rev-parse` and the version stamp of `go build`. See [Git in the sandbox](#git-in-the-sandbox).
 - The copy holds the files of the head commit only. The gate tests the commit, not the working tree: a change that is not committed is not tested. Untracked and ignored files (`node_modules`, build output, `.env.local`, fixtures that are not tracked) are not in the copy, and submodules are not checked out.
 
 The `.env` files of the head are in the copy.
@@ -492,7 +552,7 @@ The sandbox does not limit stdin or `max_new_processes` of a program gate.
 ### The sandbox of a command step
 
 A `command` step with `sandbox = sandbox(network = [...])` runs under the same enforcer, the same copy and the same plan as the program gate. The step does not need `sandbox = "on"` in the project. The `network` list of the call replaces `gate_network`. `gate_env` does not apply: the call names its variables in `env`. The `sandbox_read` and `gate_allow_write` paths of the project apply, so a project grants the Go folders that its programs need there, and never the home folder. The gate gets them the same way, and the step has no other grant.
-The plan closes `~/.gitconfig`, so git would fail on it. The engine gives the program the git variables that it reads from its own git: `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, and `user.name` and `user.email` through `GIT_CONFIG_COUNT`. The step has no credential helper, no `gh` login and no SSH key. A write to the copy is lost when the step ends. See [`sandbox` of `command`](workflow-files.md#sandbox).
+Git in the step works as in a gate (see [Git in the sandbox](#git-in-the-sandbox)). The step has no credential helper, no `gh` login and no SSH key. A write to the copy is lost when the step ends. See [`sandbox` of `command`](workflow-files.md#sandbox).
 
 ### The folder of the gate copies
 

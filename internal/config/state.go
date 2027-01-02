@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
@@ -8,6 +9,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 const stateDirMode os.FileMode = 0o700
@@ -89,7 +92,8 @@ func ensureStateDir(dir string, uid int) error {
 	}
 
 	if err = os.MkdirAll(dir, stateDirMode); err != nil {
-		return refuse("cannot create the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar)
+		// canMake names the cause in the words of doctor. The second text is for a fault that it cannot see, such as a full disk.
+		return cmp.Or(canMake(dir), refuse("cannot create the state folder %s: %w. Check the parent folder, or set %s.", dir, err, stateDirVar))
 	}
 
 	return nil
@@ -120,7 +124,7 @@ func checkStateDir(dir string, info os.FileInfo, uid int) error {
 	}
 
 	if mode := info.Mode().Perm(); mode != stateDirMode {
-		return refuse("the state folder %s has mode %04o, and beehest needs 0700 (owner only). Run: chmod 700 %s", dir, mode, dir)
+		return refuse("the state folder %s has mode %04o, and beehest needs 0700 (owner only). Run: chmod 700 %s", dir, mode, model.ShellQuote(dir))
 	}
 
 	return nil

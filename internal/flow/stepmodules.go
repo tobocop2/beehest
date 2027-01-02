@@ -109,7 +109,7 @@ const agentVersion = 22
 // Version 12 adds the scope step at the first review read (preflight) and at the first merge call of a run that no gate fixed a scope for, and the no_forge field to the record of the scope step.
 // Version 13 records the closes field of each member in the input of the batch steps, and the merge audits its closing references against it.
 // Version 14 adds the call of merge with `member`: it records the step batch:<call>.tip after the merge, and the moved field of the intent step, when the tip has another tree than expect_tree.
-// Version 15 adds the kept and closing fields of each member to the input of the batch steps. The merge no longer records the steps batch:<call>.scope#<item> and batch:<call>.kept#<item>: the scope check is the library scope.star.
+// Version 15 adds the kept and closing fields of each member to the input of the batch steps. The merge no longer records the steps batch:<call>.scope#<item> and batch:<call>.kept#<item>: the scope check is scope.star of the remediation example.
 // Version 16 replaces the call of merge with `member` by the call with `members`: it records merge:<call>.plan, the fold of the member heads, then
 // merge:<call>.intent#<item> and merge:<call>.poll#<item> for each member, and merge:<call>.tip after the call. The intent step no longer reads the tree that the merge makes.
 // It also removes the call of merge with `prs`, its batch:<call>.* steps and the batch_gate run: the library function batch_merge gates and splits the batch.
@@ -151,13 +151,14 @@ const forgeVersion = 23
 // At the wait limit the host job run ends with no failure and records the lost job with its wait.
 // Version 4 records a lost job that has a proof in the item run (<call>/host-loss), and the gate step records host_losses, the count of the host losses of the item tree.
 // Version 5 added the revert field to the results of gate, and the revert run to the checks of a candidate gate.
-// Version 6 retires the kind before_review, which version 5 recorded. The function before_review of the library judges a head with command steps.
+// Version 6 retires the kind before_review, which version 5 recorded. The function before_review of the remediation example judges a head with command steps.
 // Version 7 adds the step field to the result of gate: the name of the step that recorded it.
 // Version 8 records, for a gate with a program, the head and the tree of the worktree of the item that the program ran on, in place of the head keyword and an empty tree.
 // Version 9 gives each entry of steps a code (rc) and an output, and retires the fields new_tests and revert and the new-tests part of checks: the compare is a step of the project.
 // Version 10 retires the checks field of the result of gate: the secret scan is a step of the project, so its code is an entry of steps.
 // Version 11 opens a canceled job again with a rewind that gives it the build of the run, recorded as DBOS.rewindWorkflow.
-const gateVersion = 11
+// Version 12 adds the failure field to the result of gate.
+const gateVersion = 12
 
 // roundVersion is the version of the round module. Version 2 added the step of the engine that makes the worktree at the start of every round item.
 // No builtin records that step, so a move to this build compares the round module for every run of a round item (requireSameRoundModule).
@@ -165,11 +166,12 @@ const gateVersion = 11
 // Version 4 adds the state stopped and the fields stop_step and stop_reason to each row.
 // Version 5 adds the field value to each row: the value that the last run of a done row returned.
 // Version 6 retires the kind queue, which version 5 recorded. The function queue of the library reads with the steps item_list, pr_list, run_read and pr_state.
-// Version 7 retires the kind scope, which version 6 recorded. The library scope.star fixes and checks the scope with the steps pr_closing, earlier_reads and wait.
+// Version 7 retires the kind scope, which version 6 recorded. scope.star of the remediation example fixes and checks the scope with the steps pr_closing, earlier_reads and wait.
 // Version 8 adds the steps round_pass and next_pass, and the step pass:end that ends a run of a round item that is a pass or asked for one.
 // Version 9 records the slot of the pass that next_pass queues in its own step, next_pass:<name>#<n>.number, before the step that writes the row.
 // Version 10 adds the field stop_code to each run of run_read: the exit code of the stop of a stopped run, and 0 for any other.
-const roundVersion = 10
+// Version 11 adds the fields waiting and gave_place to each run of run_read: a running item that waits for a person, and one that gave its place back.
+const roundVersion = 11
 
 // inboxVersion is the version of the inbox module: the waits, the sends and the step inbox:take, which records one take of a message from the inbox of the run.
 // The messages of a run stay in the store of the build that started it, so a move to a build with another version of the module is refused for every run (requireSameInbox).

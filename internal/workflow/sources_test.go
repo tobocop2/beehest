@@ -42,7 +42,7 @@ func TestPin_FollowsLoadsAndHashesTheEmbeddedLibrary(t *testing.T) {
 	t.Parallel()
 
 	file := folder(t, map[string]string{
-		"workflow.star": "load(\"//lib/a.star\", \"a\")\nload(\"@beehest//review_fix.star\", \"review_fix\")\ndef main(item):\n    return a\n",
+		"workflow.star": "load(\"//lib/a.star\", \"a\")\nload(\"@beehest//guards.star\", \"capped\")\ndef main(item):\n    return a\n",
 		"lib/a.star":    "load(\"//lib/b.star\", \"b\")\na = b\n",
 		"lib/b.star":    "b = 1\n",
 	}, "workflow.star")
@@ -50,7 +50,7 @@ func TestPin_FollowsLoadsAndHashesTheEmbeddedLibrary(t *testing.T) {
 	pinned, err := workflow.FixtureChecker().Pin(file)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"@beehest//claims.star", "@beehest//hold.star", "@beehest//review_fix.star", "lib/a.star", "lib/b.star", "workflow.star"}, paths(pinned))
+	assert.Equal(t, []string{"@beehest//claims.star", "@beehest//guards.star", "lib/a.star", "lib/b.star", "workflow.star"}, paths(pinned))
 
 	for _, p := range pinned {
 		assert.Len(t, p.SHA256, 64, p.Path)
@@ -166,7 +166,7 @@ func TestSourcesMain_RunsTheEmbeddedLibrary(t *testing.T) {
 	t.Parallel()
 
 	sources, _ := opened(t, map[string]string{
-		"workflow.star": "load(\"@beehest//review_fix.star\", \"MAX_INNER\")\ndef main(item):\n    return MAX_INNER\n",
+		"workflow.star": "load(\"@beehest//hold.star\", \"HOLD_ASKS\")\ndef main(item):\n    return HOLD_ASKS\n",
 	})
 
 	got, err := call(t, sources)
@@ -344,4 +344,58 @@ func TestStopCode(t *testing.T) {
 	assert.True(t, workflow.StopCode(1))
 	assert.True(t, workflow.StopCode(255))
 	assert.False(t, workflow.StopCode(256))
+}
+
+// removedLoads is each library name that the binary does not hold, with a function of it and the places that the refusal names.
+func removedLoads() map[string][]string {
+	return map[string][]string{
+		"review_fix.star": {`"@beehest//gate.star"`, `"@beehest//guards.star"`, "remediation/review_fix.star of the beehest repository", `"//review_fix.star"`},
+		"scope.star":      {"remediation/scope.star of the beehest repository", `"//scope.star"`},
+	}
+}
+
+func TestPin_ALoadOfARemovedLibraryNamesTheNewPlace(t *testing.T) {
+	t.Parallel()
+
+	for name, places := range removedLoads() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file := folder(t, map[string]string{"workflow.star": "load(\"@beehest//" + name + "\", \"x\")\ndef main(item):\n    return x\n"}, "workflow.star")
+
+			_, pinErr := workflow.FixtureChecker().Pin(file)
+			found, _ := workflow.FixtureChecker().Check(file)
+
+			require.Error(t, pinErr)
+			require.NotEmpty(t, found, "beehest check workflow refuses the load")
+
+			for _, place := range places {
+				require.ErrorContains(t, pinErr, place)
+				assert.Contains(t, found[0].Text, place)
+			}
+		})
+	}
+}
+
+func TestOpen_APinOfARemovedLibraryNamesTheNewPlaceAndNoRestore(t *testing.T) {
+	t.Parallel()
+
+	for name, places := range removedLoads() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file := folder(t, map[string]string{"workflow.star": "def main(item):\n    return 1\n"}, "workflow.star")
+			pinned, err := workflow.FixtureChecker().Pin(file)
+			require.NoError(t, err)
+
+			_, err = workflow.Open(file, append(pinned, workflow.PinnedFile{Path: "@beehest//" + name, SHA256: "0"}))
+
+			require.ErrorContains(t, err, "read @beehest//"+name)
+			assert.NotContains(t, err.Error(), "Restore the file")
+
+			for _, place := range places {
+				assert.ErrorContains(t, err, place)
+			}
+		})
+	}
 }

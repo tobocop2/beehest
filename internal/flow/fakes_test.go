@@ -1860,7 +1860,27 @@ func ownerAsks(t *testing.T, h *harness) waiting[struct{}] {
 		return guards%10 == 0
 	}
 
-	return waiting[struct{}]{what: "the open run to show a question", run: runOfClient(t, client), last: read.last, wake: h.wake, settling: settling, read: func() (struct{}, bool, error) {
+	// A wait that fails reads the whole status once more, so its report shows the runs as they are, and the error of the last look for a question.
+	var lookErr error
+
+	last := func() string {
+		read.next()
+
+		if lookErr != nil {
+			return fmt.Sprintf("%s; the last look for a question failed: %v", read.last(), lookErr)
+		}
+
+		return read.last()
+	}
+
+	return waiting[struct{}]{what: "the open run to show a question", run: runOfClient(t, client), last: last, wake: h.wake, settling: settling, read: func() (struct{}, bool, error) {
+		var asks bool
+
+		asks, lookErr = askingClient{client}.asks()
+		if lookErr != nil || !asks {
+			return struct{}{}, false, nil
+		}
+
 		infos := read.next()
 
 		return struct{}{}, read.err == nil && len(infos) == 1 && infos[0].Question != "", nil
@@ -2435,6 +2455,17 @@ type fakeTrees struct {
 	holdsErr error
 	// heads, when set, is what Heads returns in place of a read of a remote.
 	heads string
+	// refreshed records "<item> <base>" of each Refresh call when a test sets it, and refreshErr fails Refresh.
+	refreshed  *ensureLog
+	refreshErr error
+}
+
+func (f fakeTrees) Refresh(_ context.Context, _, item, base string) error {
+	if f.refreshed != nil {
+		f.refreshed.add(item + " " + base)
+	}
+
+	return f.refreshErr
 }
 
 // gitHold holds each git call of the engine while armed is true, until the context of the call ends. held gets a value when a call waits.

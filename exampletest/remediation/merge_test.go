@@ -78,7 +78,15 @@ func TestPublicRules_EveryForbidTextOfTheExampleHoldsThePrivateNames(t *testing.
 
 	for _, one := range given {
 		// `forbidden` holds the list of the hand-off, and `forbid_text` is the parameter that hand_to_owner passes on.
-		assert.Contains(t, []string{"public_rules", "forbidden", "forbid_text"}, one[1], one[0])
+		// `body_rules` and `rules` hold the list of a text with a closing line. The assertions below tie both to public_rules.
+		assert.Contains(t, []string{"public_rules", "body_rules", "rules", "forbidden", "forbid_text"}, one[1], one[0])
+	}
+
+	assert.Regexp(t, `(?s)\ndef body_rules\(project, base\):.{0,800}?\n    return public_rules\(project\) \+ `, string(text))
+
+	for _, set := range regexp.MustCompile(`(?m)^ +rules = (.+)$`).FindAllStringSubmatch(string(text), -1) {
+		// public_rules itself starts its list with ATTRIBUTION and holds the names of vars.private_names.
+		assert.Regexp(t, `^(body_rules\(|ATTRIBUTION \+ .*private_names)`, set[1], set[0])
 	}
 }
 

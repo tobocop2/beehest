@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -502,7 +503,7 @@ func (e *Engine) programGateOutputs(ctx context.Context, request CommandRequest,
 		status = failStatus
 	}
 
-	return e.judgedOutputs(out.RC == 0, state.Head, state.Tree, out.Stdout, []GateStep{{Name: gatepkg.StepCommand, Status: status}}, e.requiredSteps(request.Project)), nil
+	return e.judgedOutputs(out.RC == 0, state.Head, state.Tree, strings.Join(request.Run, " "), out.Stdout, out.Printed, []GateStep{{Name: gatepkg.StepCommand, Status: status}}, e.requiredSteps(request.Project)), nil
 }
 
 // programOnTree reads the worktree of the item before and after the program, as the project gate does. A worktree with changes that are not committed
@@ -530,13 +531,16 @@ func (e *Engine) programOnTree(ctx context.Context, request CommandRequest) (gat
 
 // settleProgram reads the worktree again after the program and returns the state and the output to record.
 func (e *Engine) settleProgram(ctx context.Context, request CommandRequest, dir string, before gatepkg.State, out CommandOutput) (gatepkg.State, CommandOutput, error) {
+	result := gatepkg.Result{Passed: out.RC == 0, Report: out.Stdout}
+
 	_, after, err := e.stateOf(ctx, request)
 	if err != nil {
-		return before, out, err
+		result, err = gatepkg.SettleUnread(ctx, dir, result, err)
+	} else {
+		result, err = gatepkg.Settle(dir, result, before, after)
 	}
 
-	settled, err := gatepkg.Settle(dir, gatepkg.Result{Passed: out.RC == 0, Report: out.Stdout}, before, after)
-	out.Stdout = settled.Report
+	out.Stdout = result.Report
 
 	return before, out, err
 }
@@ -697,7 +701,7 @@ func (e *Engine) awaitGate(ctx context.Context, in ExclusiveInput, job GateJob) 
 
 // recordPass gives the outputs of a judged project gate. A gate that passed on the tree of its key carries the digest of the key, and a gate with no base also posts the green status.
 func (e *Engine) recordPass(ctx context.Context, request CommandRequest, gated GateResult, start gateStart) map[string]any {
-	outputs := e.judgedOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required)
+	outputs := e.judgedOutputs(gated.Passed, gated.Head, gated.Tree, gateText(e.facts(request.Project)), gated.Report, gated.Printed, gated.Steps, start.Required)
 	if gated.Log != "" || gated.Host != "" {
 		outputs[gateHostField], outputs[gateLogField] = gated.Host, gated.Log
 	}

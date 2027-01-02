@@ -3,7 +3,6 @@ package host_test
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -60,9 +59,7 @@ func hold(t *testing.T, folder string) {
 func lockAs(t *testing.T, folder string, how int) {
 	t.Helper()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
+	exectest.RequireFlock(t)
 
 	lock, err := os.Open(folder) //nolint:gosec // a folder of the test
 	require.NoError(t, err)

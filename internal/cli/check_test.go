@@ -112,6 +112,37 @@ func runCheckConfigWhereTheGateRuns(t *testing.T, refusal cli.GateRefusal, dir s
 	return code, stderr.String()
 }
 
+func TestCheckConfig_TheSandboxReadPathsGiveAProblemThatFailsTheCheckOrAWarningThatDoesNot(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "runners.star", validRunners)
+	writeConfig(t, dir, "projects/p.star", validProject)
+
+	for _, c := range []struct {
+		refused config.Problems
+		code    int
+		want    string
+	}{
+		{nil, 0, "warning: project p: a file\n"},
+		{config.Problems{errors.New("project p: a folder")}, 2, "project p: a folder\n"},
+	} {
+		var stdout, stderr bytes.Buffer
+
+		read := func(cfg config.Config) (config.Problems, []string) {
+			require.Contains(t, cfg.Projects, "p")
+
+			return c.refused, []string{"project p: a file"}
+		}
+		info := cli.BuildInfo{Registry: registry(), Version: "x", SandboxRead: read}
+		code := cli.Execute(t.Context(), []string{"check", "config", "--config", dir}, info, map[string]string{}, &stdout, &stderr)
+
+		require.Equal(t, c.code, code, stderr.String())
+		require.Contains(t, stderr.String(), c.want)
+		require.Equal(t, c.code == 0, strings.Contains(stderr.String(), "warning: "), stderr.String())
+	}
+}
+
 const gateHomeNote = "its gate runs in the sandbox on this machine"
 
 func TestCheckConfig_AProjectWithNoSandboxKeyWhoseGateRunsHereGetsOneNoteThatTheGateCannotReadTheHomeFolder(t *testing.T) {

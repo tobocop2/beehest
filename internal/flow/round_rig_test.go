@@ -297,6 +297,7 @@ type roundRig struct {
 	*batchRig
 
 	file    string
+	agents  *agentRig
 	kids    *children
 	writer  *fakeWriter
 	remote  *remoteBranches
@@ -573,7 +574,7 @@ func newRoundRigOf(t *testing.T, items string) *roundRig {
 	rig.h.agents.result = kids.afterReview(rig.h.agents.result)
 
 	// A round over items selects them by the item list, so the queue rows need no label. A round over no item keeps the label of the example rig and reads an empty queue.
-	r := &roundRig{batchRig: rig, file: file, kids: kids, project: exampleProject()}
+	r := &roundRig{batchRig: rig, file: file, agents: agents, kids: kids, project: exampleProject()}
 	r.folder = &roundFolder{head: r.folderHead, jobs: map[string]bool{}}
 	r.setRound("base", "main")
 	r.setRound("owner", shipOwner)
@@ -727,6 +728,50 @@ type ownerClient interface {
 	Steps(id string) (RunSteps, error)
 	Reply(item string, reply Reply) error
 	records(id string) ([]dbos.StepInfo, error)
+}
+
+// askingClient is a client whose status is empty while no run asks a question. A whole status reads the steps of every run, so a
+// wait that reads it again and again spends more CPU time than the run that it waits for.
+type askingClient struct{ *Client }
+
+func (c askingClient) Status() ([]RunInfo, error) {
+	asks, err := c.asks()
+	if err != nil || !asks {
+		return nil, err
+	}
+
+	return c.Client.Status()
+}
+
+// asks reports whether an open run asks a question.
+func (c askingClient) asks() (bool, error) {
+	rows, err := c.itemRows()
+	if err != nil {
+		return false, err
+	}
+
+	for _, row := range rows {
+		if (run{Status: row}).terminal() {
+			continue
+		}
+
+		if question, _, err := c.waitOf(row.ID); err != nil || question != "" {
+			return question != "", err
+		}
+	}
+
+	return false, nil
+}
+
+// itemRows lists the rows that a status describes, with no input and no output.
+func (c askingClient) itemRows() ([]dbos.WorkflowStatus, error) {
+	rows, err := c.store().List(dbos.WithFilterWorkflowIDPrefix(runPrefix, passPrefix), dbos.WithFilterName(itemName),
+		dbos.WithFilterLoadInput(false), dbos.WithFilterLoadOutput(false))
+	if err != nil {
+		return nil, fmt.Errorf("list the rows of the runs: %w", err)
+	}
+
+	return rows, nil
 }
 
 // answerOnce reads the status and answers a question that shows and that the loop has not answered yet.

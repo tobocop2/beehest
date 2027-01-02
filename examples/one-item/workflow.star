@@ -1,18 +1,16 @@
-# One GitHub issue becomes one draft pull request that passed the review loop of the library. Nothing is merged: the owner merges.
+# One GitHub issue becomes one draft pull request that an agent other than its author accepted. Nothing is merged: the owner merges.
 # Run an item with `beehest run <item> <project> --workflow workflow.star`.
 
 load("@beehest//claims.star", "branch_stop")
-load("@beehest//review_fix.star", "capped", "kept_history", "review_fix", "restart_steps")
+load("@beehest//guards.star", "capped", "kept_history", "restart_steps")
 
-# The model of each step. implement also does the plan and the sweep, and design is the step that review_fix runs when a fix of one file keeps failing.
-STEPS = {
-    "implement": {"model": "sonnet"},
-    "review": {"model": "opus"},
-    "fix": {"model": "sonnet"},
-    "design": {"model": "opus"},
-}
+# The agent that writes: it does the design, the implementation, the sweep and each fix.
+AUTHOR = "sonnet"
 
-# The most candidates of the review loop. Each one goes through the gate, the checks and a full review.
+# The agent that judges. It has its own session and it changes no file.
+REVIEWER = "opus"
+
+# The most rounds of the review loop. A round is one gate and, when the gate passes, one review.
 ROUNDS = 3
 
 # The three forms of key that the check knows: an AWS access key id, a private key in PEM form and a classic GitHub token.
@@ -38,16 +36,25 @@ export LC_ALL=C
   '
 """
 
-def secrets(check, item):
-    """A check of this project: no commit of the item adds a line with a key, also when a later commit removes the line. A key that the base holds passes.
-    A hit stops the item: the branch is on the remote already, and no new commit takes a key out of its history. The text names commits and files, never the key, which the run would record."""
-    found = command(name = "secrets", run = ["sh", "-c", SCAN, "secrets", facts().base_branch, check.head, "|".join(SECRETS)], at = "")
+def finished(step, name, item):
+    """Stops the item when a cap ended the agent step, or when the step rewrote history."""
+    capped(step = step, name = name, item = item)
+    kept_history(step = step, name = name, item = item)
+
+def publish(item, head):
+    """Pushes head to the branch of the item. It is the only push, and the key check runs first, so a key that the check finds never reaches the remote.
+    A hit names commits and files, never the key, which the run would record. The push takes a new branch or a fast forward only."""
+    found = command(name = "secrets", run = ["sh", "-c", SCAN, "secrets", facts().base_branch, head, "|".join(SECRETS)])
     # A signal gives rc -1, so only 0 passes.
     if found.rc != 0:
-        fail("REFUSE: the key check could not read the commits of head %s (code %d): %s" % (check.head, found.rc, found.stderr.strip()))
+        fail("REFUSE: the key check could not read the commits of head %s (code %d): %s. Nothing of it was pushed. %s" % (head, found.rc, found.stderr.strip(), restart_steps(item = item)))
     if found.stdout != "":
-        fail("REFUSE: commits of this item add a line with a key. Revoke each key: the branch is on the remote, and its history keeps the key. Close the pull request, delete the branch of the item, and delete the folder <state>/repos/<project>.lane.%s, or the next run starts on the same commits. %s Commit and file:\n%s" % (item.id, restart_steps(item), found.stdout))
-    return ""
+        fail("REFUSE: commits of item %s add a line with a key. Nothing of them was pushed. To start again on new commits: close the pull request of the item if it has one, delete its branch, and delete the folder <state>/repos/<project>.lane.%s, which holds the commits with the key. %s Commit and file:\n%s" % (item.id, item.id, restart_steps(item = item), found.stdout))
+    push(name = "push", branch = item.id, head = head)
+
+def stop(item, pr, why, findings):
+    """Stops the item for the owner."""
+    fail("REFUSE: pull request #%d of item %s stays a draft. %s The findings:\n%s\n%s" % (pr, item.id, why, findings, restart_steps(item = item)))
 
 def main(item):
     # The push fails when the branch of the item holds commits that this run does not start with, so such an item stops before the first agent.
@@ -55,33 +62,45 @@ def main(item):
         return
 
     base = facts().base_branch
-    implement_model = STEPS["implement"]["model"]
 
-    plan = agent(name = "plan", prompt = "prompts/plan.md", model = implement_model, edits = False, inputs = {"item": item})
-    capped(plan, "plan", item)
+    design = agent(name = "design", prompt = "prompts/design.md", model = AUTHOR, edits = False, inputs = {"item": item})
+    capped(step = design, name = "design", item = item)
 
-    implement = agent(name = "implement", prompt = "prompts/implement.md", model = implement_model, inputs = {"item": item, "plan": plan.text})
-    capped(implement, "implement", item)
-    kept_history(implement, "implement", item)
+    implement = agent(name = "implement", prompt = "prompts/implement.md", model = AUTHOR, inputs = {"item": item, "design": design.text})
+    finished(step = implement, name = "implement", item = item)
 
     # The sweep goes on in the session of the implement step: it reads its own diff and repairs what it finds, before anybody else reads it.
-    sweep = agent(name = "sweep", prompt = "prompts/sweep.md", model = implement_model, resume = implement.session, inputs = {"item": item, "base": base})
-    capped(sweep, "sweep", item)
+    sweep = agent(name = "sweep", prompt = "prompts/sweep.md", model = AUTHOR, resume = implement.session, inputs = {"item": item, "base": base})
+    finished(step = sweep, name = "sweep", item = item)
     # A run that starts on the commits of an earlier run can add none, so the question is what the branch holds, not what this run committed.
-    ahead = command(name = "ahead", run = ["git", "rev-list", "--count", "origin/%s..%s" % (base, sweep.head_sha)], at = "")
+    ahead = command(name = "ahead", run = ["git", "rev-list", "--count", "origin/%s..%s" % (base, sweep.head_sha)])
     if ahead.rc != 0 or ahead.stdout.strip() == "0":
-        fail("REFUSE: the branch of item %s has no commit to review beyond %s (git rev-list ended with code %d). %s" % (item.id, base, ahead.rc, restart_steps(item)))
+        fail("REFUSE: the branch of item %s has no commit to review beyond %s (git rev-list ended with code %d). %s" % (item.id, base, ahead.rc, restart_steps(item = item)))
 
-    push(name = "push", branch = item.id, head = sweep.head_sha, expect = "")
-    draft = pr_open(name = "draft", title = item.title, body = item.body, base = base)
+    publish(item = item, head = sweep.head_sha)
+    # forbid_text keeps a key that the issue quotes out of the text of the pull request.
+    draft = pr_open(name = "draft", title = item.title, body = item.body, base = base, forbid_text = SECRETS)
 
-    # The loop pushes each fix to the branch of the draft.
-    loop = review_fix(item, sweep, "prompts/review.md", "prompts/fix.md", base = base, steps = STEPS, rounds = ROUNDS, design_prompt = "prompts/design.md", checks = [lambda check: secrets(check, item)], push_branch = item.id)
+    # The review loop. A verdict counts for check.head only: the review starts at that commit (pin) and changes no file.
+    for n in range(1, ROUNDS + 1):
+        check = gate(name = "check")
+        findings = check.report
+        if check.passed:
+            # An answer with no verdict, or with another word, fails the step. It is no approval.
+            review = agent(name = "review", prompt = "prompts/review.md", model = REVIEWER, edits = False, pin = check.head, inputs = {"item": item, "base": base, "head": check.head}, outputs = {"verdict": {"enum": ["approve", "changes"]}, "findings": {"type": "string"}})
+            capped(step = review, name = "review", item = item)
+            if review.verdict == "approve":
+                pr_comment(name = "owner", key = "owner", text = "The gate and the review accepted commit %s. Review and merge this pull request." % check.head)
+                return
+            findings = review.findings
 
-    # The stop for the owner. The loop ends with no approval at the round limit, at a reject, or when its design step wants another design.
-    if loop.exhausted or loop.design != None or loop.verdict != "approve":
-        reason = "the round limit of %d" % ROUNDS if loop.exhausted else "its design step: %s" % loop.design.reason if loop.design != None else "the review"
-        open = "\n".join(["- %s: %s" % (f["path"], f["text"]) for f in loop.ledger if f["state"] == "open"]) or "No finding of a review: the gate or a check refused the last candidate."
-        fail("REFUSE: pull request #%d of item %s stays a draft. The review loop stopped with no approval at %s. The open findings:\n%s\n%s" % (draft.number, item.id, reason, open, restart_steps(item)))
+        # No fix follows the last review, because no review would read it.
+        if n == ROUNDS:
+            stop(item = item, pr = draft.number, why = "No approval at the round limit of %d." % ROUNDS, findings = findings)
 
-    pr_comment(name = "owner", key = "owner", text = "The gate, the checks and the review accepted commit %s. Review and merge this pull request." % loop.head)
+        fix = agent(name = "fix", prompt = "prompts/fix.md", model = AUTHOR, inputs = {"item": item, "findings": findings})
+        finished(step = fix, name = "fix", item = item)
+        # The same commit is not judged twice: a second answer on it could differ from the first.
+        if fix.head_sha == check.head:
+            stop(item = item, pr = draft.number, why = "The fix step made no commit.", findings = findings)
+        publish(item = item, head = fix.head_sha)

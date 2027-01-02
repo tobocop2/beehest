@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"os/signal"
@@ -378,6 +379,9 @@ func (f e2eFiles) Holds(context.Context, string, string, string, string) (bool, 
 	return false, nil
 }
 
+// Refresh fetches nothing: the folder of the scripts has no remote.
+func (e2eFiles) Refresh(context.Context, string, string, string) error { return nil }
+
 // Ensure gives the git folder that e2eSetup makes. The gate reads the commit of that folder.
 func (f e2eFiles) Ensure(context.Context, string, string, string, string) (string, error) {
 	return filepath.Join(f.dir, "tree"), nil
@@ -741,10 +745,10 @@ if [ "$step" = review ] && [ -e points ]; then
       findings='[{\"id\":\"\",\"severity\":\"blocking\",\"path\":\"a.go\",\"text\":\"'"$lost"'\"}]'
     fi
   done < points
-  printf '{"verdict":"%s","mechanism":"","dependency":"","regressions":"0","open":"%s","findings":"%s"}\n' "$verdict" "$lost" "$findings" > "$(field write)"
+  printf '{"verdict":"%s","mechanism":"","dependency":"","regressions":"0","open":"%s","findings":"%s","fixes":"full"}\n' "$verdict" "$lost" "$findings" > "$(field write)"
 elif [ "$step" = review ]; then
   n=$(grep -c '^review ' calls.log)
-  printf '{"verdict":"%s","mechanism":"%s","dependency":"","regressions":"0","open":"","findings":"[]"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
+  printf '{"verdict":"%s","mechanism":"%s","dependency":"","regressions":"0","open":"","findings":"[]","fixes":"full"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
 fi
 if [ "$step" = domain ]; then
   printf '{"hold":""}\n' > "$(field write)"
@@ -949,18 +953,52 @@ func takeStopSignals() {
 	}
 }
 
-// e2eSetup writes the config folder and the fake claude into the work folder of a script.
-func e2eSetup(env *testscript.Env) error {
-	takeStopSignals()
-	e2eSetEnd(env)
-	env.Values[e2eInboxKey{}] = &e2eInbox{}
+// e2eSetup is the setup of the scripts of this test binary.
+var e2eSetup = e2eSetupSince(e2eStart)
 
-	work := env.WorkDir
+// e2eSetupSince is the setup of the scripts of a run that started no sooner than start. The waits of a script that starts late end by that time.
+func e2eSetupSince(start time.Time) func(*testscript.Env) error {
+	return func(env *testscript.Env) error {
+		takeStopSignals()
+		e2eSetEnd(env, start)
 
-	example, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+		return e2eWriteWork(env)
+	}
+}
+
+// addWorkflowFiles adds the one-item copy of the remediation workflow and the files that it loads from its own folder.
+func addWorkflowFiles(files map[string]e2eFile) error {
+	example := os.DirFS(filepath.Join("..", "..", "examples", "remediation"))
+	texts := map[string]string{}
+
+	for _, name := range []string{"workflow.star", "review_fix.star", "scope.star"} {
+		data, err := fs.ReadFile(example, name)
+		if err != nil {
+			return err
+		}
+
+		texts[name] = string(data)
+	}
+
+	copied, err := oneItemCopy(texts["workflow.star"])
 	if err != nil {
 		return err
 	}
+
+	texts["workflow.star"] = copied
+
+	for name, data := range texts {
+		files["flow/"+name] = e2eFile{data, false}
+	}
+
+	return nil
+}
+
+// e2eWriteWork writes the config folder and the fake claude into the work folder of a script.
+func e2eWriteWork(env *testscript.Env) error {
+	env.Values[e2eInboxKey{}] = &e2eInbox{}
+
+	work := env.WorkDir
 
 	// The fake claude keeps a transcript where the adapter looks for it: the agent of the scripts runs in the work folder with the work folder as its login folder.
 	transcripts := filepath.Dir(newAdapters(nil, nil, nil).agent(claude.Name).TranscriptPath(work, work, "session"))
@@ -972,12 +1010,9 @@ func e2eSetup(env *testscript.Env) error {
 		"config/projects/shop.star": {e2eProject, false},
 	}
 
-	copied, err := oneItemCopy(string(example))
-	if err != nil {
+	if err := addWorkflowFiles(files); err != nil {
 		return err
 	}
-
-	files["flow/workflow.star"] = e2eFile{copied, false}
 
 	prompts, err := examplePrompts()
 	if err != nil {

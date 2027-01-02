@@ -39,6 +39,11 @@ func runCommand(item, project string) string {
 	return strings.TrimSpace("beehest run " + item + " " + project)
 }
 
+// wayOn says how the owner frees branch for the runs of the item.
+func wayOn(branch, item, project string) string {
+	return fmt.Sprintf("first keep that commit on a branch with another name, then run git push <remote> --delete %s, then run %s", branch, runCommand(item, project))
+}
+
 // resumeThenRun is the pair of commands that goes on with a round whose first pass was refused.
 func resumeThenRun(item, project string) string {
 	return fmt.Sprintf("run `beehest resume %s` and then `%s`", item, runCommand(item, project))

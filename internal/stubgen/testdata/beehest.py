@@ -260,10 +260,11 @@ class GateResult:
     host_loss = None
     host_losses = None
     step = None
+    failure = None
 
 
 def gate(run: list = None, host: str = None, timeout: str = None, head: str = None, base: str = None, pin_base: str = None, at: str = None, name: str = None) -> GateResult:
-    """Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses and step. The gate passes when every step passes, or when the program exits with 0.
+    """Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses, step and failure. The gate passes when every step passes, or when the program exits with 0.
 
     Args:
         run: the program to run as the gate, as a list of text. The gate passes when the program exits with 0. No value runs the gate of the project.
@@ -372,7 +373,7 @@ class IntegrationPullResult:
     error = None
 
 
-def integration_pull(base: str, into: str, pr: int = None, title: str = None, failure: str = None, name: str = None) -> IntegrationPullResult:
+def integration_pull(base: str, into: str, pr: int = None, title: str = None, failure: str = None, forbid_text: list = None, name: str = None) -> IntegrationPullResult:
     """Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number, state and error.
 
     Args:
@@ -381,6 +382,7 @@ def integration_pull(base: str, into: str, pr: int = None, title: str = None, fa
         pr: the number of the integration pull request. No value finds it, and a round item uses the number that its round recorded.
         title: the title text, where {count} stands for the number of item pull requests merged into the round branch. No value leaves the title as it is.
         failure: "raise" stops the item when the forge refuses a write. "return" gives the cause in the field error.
+        forbid_text: the list of RE2 patterns that no title in the body may match. A title that matches is left out.
         name: the suffix of the name of the step in the record.
     """
     pass

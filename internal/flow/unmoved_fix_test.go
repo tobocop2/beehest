@@ -53,7 +53,7 @@ func (g *redHeadGate) Run(ctx context.Context, project, item, base string, job G
 }
 
 // unmovedFlow is the review loop with the pushes of the fixes on the branch of the item.
-const unmovedFlow = "load(\"@beehest//review_fix.star\", \"review_fix\")\n\n" +
+const unmovedFlow = "load(\"//review_fix.star\", \"review_fix\")\n\n" +
 	"def main(item):\n" +
 	"    return pipeline(item)\n\n" +
 	"def pipeline(item):\n" +

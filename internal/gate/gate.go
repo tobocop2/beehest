@@ -111,9 +111,11 @@ type Hosts func(project model.Project) (Remote, error)
 type Result struct {
 	Passed bool
 	Report string
-	Head   string
-	Tree   string
-	Steps  []Step
+	// Printed is the end of what the commands of a gate that did not pass printed, with no line that beehest adds.
+	Printed string
+	Head    string
+	Tree    string
+	Steps   []Step
 	// Host and Log are the build host of the gate and the path of the log of its job there. Both are empty for a gate on this machine, which keeps no log file.
 	Host string
 	Log  string
@@ -228,7 +230,7 @@ func (g Gate) Run(ctx context.Context, request Request) (Result, error) {
 func (g Gate) settle(ctx context.Context, dir string, result Result, before State) (Result, error) {
 	after, err := g.read(ctx, dir)
 	if err != nil {
-		return Result{}, err
+		return SettleUnread(ctx, dir, result, err)
 	}
 
 	return Settle(dir, result, before, after)
@@ -333,6 +335,18 @@ func Settle(dir string, result Result, before, after State) (Result, error) {
 	return result, nil
 }
 
+// SettleUnread is Settle for a tree that could not be read after the gate. A pass is refused with the error of the read, and any other result stays with that error in its report.
+// A stop of the run cuts the read too, and it is no result.
+func SettleUnread(ctx context.Context, dir string, result Result, err error) (Result, error) {
+	if result.Passed || ctx.Err() != nil {
+		return Result{}, err
+	}
+
+	result.Report = endOf(result.Report + "\n" + dir + " could not be read after the gate ran: " + err.Error())
+
+	return result, nil
+}
+
 // changeNote says what a gate that did not pass changed in the tree in dir.
 func changeNote(dir string, before, after State) string {
 	note := dir + " changed while the gate ran."
@@ -410,11 +424,17 @@ func (g Gate) local(ctx context.Context, request Request, head string) (Result, 
 	ran, abort := g.runSpecs(ctx, request)
 
 	if stopped, result, err := stoppedGate(ctx, request, head, ran, abort); stopped {
+		result.Printed = endOf(ran.bare)
+
 		return result, err
 	}
 
 	result := Result{Report: localReport(ran), Head: head, Steps: ran.steps}
 	result.Passed = allPass(result.Steps)
+
+	if !result.Passed {
+		result.Printed = printedReport(ran)
+	}
 
 	return result, nil
 }
@@ -444,6 +464,9 @@ type specRun struct {
 	output string
 	// outputs holds the whole output of each step, in the order of steps.
 	outputs []string
+	// bare and bareOutputs are output and outputs with only what the commands of the steps printed.
+	bare        string
+	bareOutputs []string
 	// void is the reason when the probe of a pinned tool stopped the step, else empty.
 	void string
 }
@@ -456,10 +479,10 @@ func (g Gate) runSpecs(ctx context.Context, request Request) (specRun, int) {
 
 	for _, spec := range specs {
 		before := takeSnapshot(request.Dir, spec.Report)
-		out, code := g.runSpec(ctx, request, spec)
+		out, printed, code := g.runSpec(ctx, request, spec)
 		out, status := judged(request.Dir, spec, before, out, code)
 
-		if ran.add(spec, len(specs), out, code, status) {
+		if ran.add(spec, len(specs), out, printed, code, status) {
 			return ran, code
 		}
 
@@ -487,7 +510,7 @@ func judged(dir string, spec model.GateSpec, before snapshot, out string, code i
 
 // runSpec runs one step under its own limit. A step that its own limit killed while the gate still runs gives stepTimedOut and the reason in its output,
 // so the gate goes on with the next step. A kill by the limit of the whole gate keeps model.ExitTimedOut and stops the gate.
-func (g Gate) runSpec(ctx context.Context, request Request, spec model.GateSpec) (string, int) {
+func (g Gate) runSpec(ctx context.Context, request Request, spec model.GateSpec) (out, printed string, code int) {
 	stepCtx, cancel := ctx, context.CancelFunc(func() {})
 	if spec.Timeout > 0 {
 		stepCtx, cancel = context.WithTimeout(ctx, spec.Timeout)
@@ -495,13 +518,14 @@ func (g Gate) runSpec(ctx context.Context, request Request, spec model.GateSpec)
 
 	defer cancel()
 
-	out, code := g.shell(stepCtx, request.Dir, probed(request.pins, spec.Command))
+	shellCtx, kept := model.KeepPrinted(stepCtx)
+	out, code = g.shell(shellCtx, request.Dir, probed(request.pins, spec.Command))
 
 	if code == model.ExitTimedOut && ctx.Err() == nil && errors.Is(stepCtx.Err(), context.DeadlineExceeded) {
-		return out + "\n" + timeoutNote(spec) + "\n", stepTimedOut
+		return out + "\n" + timeoutNote(spec) + "\n", kept.Text(), stepTimedOut
 	}
 
-	return out, code
+	return out, kept.Text(), code
 }
 
 // timeoutNote is the reason that a step that its own limit killed gives.
@@ -520,8 +544,9 @@ func stepStatus(code int) Status {
 
 // add keeps the result of one step. It is true when the step stopped the gate: a probe that found a tool at another version, a signal, or the time limit.
 // A step that its own timeout killed keeps the code that `timeout` gives.
-func (r *specRun) add(spec model.GateSpec, count int, out string, code int, status Status) bool {
+func (r *specRun) add(spec model.GateSpec, count int, out, printed string, code int, status Status) bool {
 	r.output += labeled(spec, count, out)
+	r.bare += labeled(spec, count, printed)
 
 	if code == voidCode {
 		r.void = voidReason(out)
@@ -536,6 +561,7 @@ func (r *specRun) add(spec model.GateSpec, count int, out string, code int, stat
 	}
 
 	r.outputs = append(r.outputs, out)
+	r.bareOutputs = append(r.bareOutputs, printed)
 	r.steps = append(r.steps, Step{Name: spec.Name, Status: status, RC: code, Output: stepOutputOf(out, OutputLimit(count), false)})
 
 	return false
@@ -668,14 +694,14 @@ func waitEnd(ctx context.Context, host Remote, project model.Project, id model.J
 	return state, "", fmt.Errorf("wait for the gate on %s: %w", project.BuildHost, err)
 }
 
-// fromLog adds to the result of an ended job what its log says: why a failed job failed, and the test counts of a job that passed.
+// fromLog adds to the result of an ended job what its log says: why a failed job failed, and what the steps of a job that passed printed.
 func fromLog(ctx context.Context, host Remote, project model.Project, id model.JobID, state model.JobState, result Result) (Result, error) {
 	if state == model.JobFailed {
 		return explainFailure(ctx, host, project, id, result), logCut(ctx, project)
 	}
 
 	if state == model.JobSucceeded {
-		countedSteps(ctx, host, project, id, result.Steps)
+		return passedSteps(ctx, host, project, id, result), logCut(ctx, project)
 	}
 
 	return result, nil
@@ -701,27 +727,36 @@ func logPath(ctx context.Context, host Remote, id model.JobID) string {
 	return path
 }
 
-// countedSteps gives each step of a job that succeeded the test counts of its marker line. The job state alone decides the result: a log that cannot be read
-// only leaves the steps with no count.
-func countedSteps(ctx context.Context, host Remote, project model.Project, id model.JobID, steps []Step) {
+// passedSteps adds to the result of a succeeded job what its log says of each step. A log that cannot be read leaves the steps with no output and no count.
+func passedSteps(ctx context.Context, host Remote, project model.Project, id model.JobID, result Result) Result {
 	reader, ok := host.(LogReader)
-	if !ok || !hasReport(project) {
-		return
+	if !ok {
+		return result
 	}
 
 	log, err := reader.Log(ctx, id)
 	if err != nil {
-		return
+		return result
 	}
 
-	giveCounts(steps, log, project)
+	// The report can hold the note of a wait that `host.max_run` ended, which the log does not.
+	result.Report = passedReport(log, project, result.Steps) + result.Report
+
+	return result
 }
 
-// giveCounts gives each step the test counts of its marker line in the log.
-func giveCounts(steps []Step, log string, project model.Project) {
-	for i, step := range stepMarkerResults(log, project) {
-		steps[i].Tests = step.Tests
+// passedReport gives each step of a passed gate the output and test counts that the log holds, and returns the report that a local gate writes.
+func passedReport(log string, project model.Project, steps []Step) string {
+	specs := Specs(project)
+
+	var report strings.Builder
+
+	for i, read := range stepMarkerResults(log, project) {
+		steps[i].Output, steps[i].Tests = read.Output, read.Tests
+		report.WriteString(labeled(specs[i], len(specs), read.Output))
 	}
+
+	return tail(report.String())
 }
 
 // logCut is the error of a log read whose context ended. The end can cut the log, so the next wait reads it again.
@@ -757,6 +792,7 @@ func explainFailure(ctx context.Context, host Remote, project model.Project, id 
 
 	result.Steps = stepMarkerResults(log, project)
 	result.Report += jobReport(log, project, result.Steps)
+	result.Printed = printedInLog(log, project)
 
 	return result
 }

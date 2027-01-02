@@ -157,7 +157,7 @@ func (f flowCommands) startEngine(stderr io.Writer, cfg config.Config, opts flow
 
 	refreshStubs(stderr, f.modules, cfg.Dir)
 
-	if err := f.launchToServe(engine, signals); err != nil {
+	if err := f.launchToServe(stderr, engine, signals); err != nil {
 		return nil, err
 	}
 
@@ -165,14 +165,14 @@ func (f flowCommands) startEngine(stderr io.Writer, cfg config.Config, opts flow
 }
 
 // launchToServe launches the engine, and stops it when the launch ends with an error. The first signal has stopped a stopped launch, so the next one ends that stop.
-func (f flowCommands) launchToServe(engine Runner, signals <-chan os.Signal) error {
+func (f flowCommands) launchToServe(stderr io.Writer, engine Runner, signals <-chan os.Signal) error {
 	err := engine.Launch()
 	if flow.OnlyStartStopped(err) {
 		return errors.Join(err, stopEngine(f.ctx, engine, signals, 1))
 	}
 
 	if err != nil {
-		return errors.Join(err, engine.Shutdown(f.ctx))
+		return f.endFailedLaunch(stderr, engine, err)
 	}
 
 	return nil

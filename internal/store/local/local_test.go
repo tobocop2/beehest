@@ -12,6 +12,7 @@ import (
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	_ "modernc.org/sqlite"
 
@@ -253,7 +254,7 @@ func runAdd_Refuses(t *testing.T, database config.Database) {
 	tests := map[string]struct{ id, title, want string }{
 		"an_empty_id":    {"", "A title", "needs an id"},
 		"an_empty_title": {"1", "", "needs a title"},
-		"a_duplicate_id": {"1", "Another title", "item 1 already exists in project alpha"},
+		"a_duplicate_id": {"1", "Another title", "item 1 already exists in project alpha. To change its title or body: beehest item edit alpha 1"},
 	}
 
 	for name, tt := range tests {
@@ -290,6 +291,117 @@ func runAdd_KeepsTheOriginalOnADuplicate(t *testing.T, database config.Database)
 	require.NoError(t, err)
 	require.Equal(t, "First", got["title"])
 	require.Equal(t, "first body", got["body"])
+}
+
+func TestEdit_ChangesOnlyTheNamedTextAndKeepsTheRestOfTheItem(t *testing.T) {
+	t.Parallel()
+
+	storetest.OnEachBackend(t, runEdit_ChangesOnlyTheNamedTextAndKeepsTheRestOfTheItem)
+}
+
+func runEdit_ChangesOnlyTheNamedTextAndKeepsTheRestOfTheItem(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s := openOn(t, database, t.TempDir(), project, newClock())
+	require.NoError(t, s.Add(t.Context(), "epic", "Epic", ""))
+
+	id, _, err := s.Create(t.Context(), "run:a", store.NewItem{Title: "First", Body: "first body", Parent: "epic"})
+	require.NoError(t, err)
+	require.NoError(t, s.Add(t.Context(), "last", "Last", ""))
+	require.NoError(t, s.Comment(t.Context(), id, "k", "a note"))
+	require.NoError(t, s.SetStatus(t.Context(), id, store.StatusHold))
+
+	title, body := "Second", "second body"
+
+	require.NoError(t, s.Edit(t.Context(), id, &title, nil))
+	assertText(t, s, id, "Second", "first body")
+
+	require.NoError(t, s.Edit(t.Context(), id, nil, &body))
+	assertText(t, s, id, "Second", "second body")
+
+	empty := ""
+
+	require.NoError(t, s.Edit(t.Context(), id, nil, &empty))
+	assertText(t, s, id, "Second", "")
+
+	items, err := s.ItemList(t.Context(), "")
+	require.NoError(t, err)
+	require.Len(t, items, 3)
+	assert.Equal(t, []string{"epic", id, "last"}, []string{items[0].ID, items[1].ID, items[2].ID}, "the order stays")
+	assert.True(t, items[1].Hold, "the state stays")
+	assert.Equal(t, "epic", items[1].Parent)
+
+	comments, err := s.Comments(t.Context(), id)
+	require.NoError(t, err)
+	require.Len(t, comments, 1)
+	assert.Equal(t, "a note", comments[0].Text)
+
+	again, created, err := s.Create(t.Context(), "run:a", store.NewItem{Title: "First"})
+	require.NoError(t, err)
+	assert.False(t, created, "the key still finds the item")
+	assert.Equal(t, id, again)
+}
+
+// assertText reads the item and compares its title and its body.
+func assertText(t *testing.T, s *local.Store, id, title, body string) {
+	t.Helper()
+
+	got, err := s.Item(t.Context(), id)
+	require.NoError(t, err)
+	assert.Equal(t, title, got["title"])
+	assert.Equal(t, body, got["body"])
+}
+
+func TestEdit_Refuses(t *testing.T) {
+	t.Parallel()
+
+	storetest.OnEachBackend(t, runEdit_Refuses)
+}
+
+func runEdit_Refuses(t *testing.T, database config.Database) {
+	t.Helper()
+
+	tests := map[string]struct{ id, title, want string }{
+		"a_missing_item": {"9", "t", "no item 9 in project alpha. Add it: beehest item add"},
+		"a_closed_item":  {"closed", "t", "item closed of project alpha is closed. Add a new item with beehest item add"},
+		"an_empty_title": {"open", "", "needs a title"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := openOn(t, emptyOn(t, database), t.TempDir(), project, newClock())
+			require.NoError(t, s.Add(t.Context(), "open", "Open", "body"))
+			require.NoError(t, s.Add(t.Context(), "closed", "Closed", "body"))
+			require.NoError(t, s.SetStatus(t.Context(), "closed", store.StatusClosed))
+
+			body := "new body"
+			err := s.Edit(t.Context(), tt.id, &tt.title, &body)
+			require.ErrorContains(t, err, tt.want)
+
+			var refusal *store.Error
+			require.ErrorAs(t, err, &refusal)
+			require.Equal(t, store.CodeRefused, refusal.Code)
+			assertText(t, s, "open", "Open", "body")
+			assertText(t, s, "closed", "Closed", "body")
+		})
+	}
+}
+
+func TestEdit_AFileThatCannotBeReadOrWrittenIsAnError(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	s := openOn(t, config.Database{}, dir, project, newClock())
+	title := "t"
+
+	require.NoError(t, s.Add(t.Context(), "1", "First", ""))
+	execRaw(t, raw(t, dir), "CREATE TRIGGER stop_edit BEFORE UPDATE ON items BEGIN SELECT RAISE(ABORT, 'simulated'); END")
+	require.ErrorContains(t, s.Edit(t.Context(), "1", &title, nil), "cannot edit item 1")
+
+	require.NoError(t, s.Close())
+	require.ErrorContains(t, s.Edit(t.Context(), "1", &title, nil), "cannot edit item 1")
 }
 
 func TestItem_NamesTheMissingItem(t *testing.T) {

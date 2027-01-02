@@ -152,7 +152,7 @@ A success reply with `rate_limits_available` false has no Claude plan limits: th
 
 ## Doctor
 
-`beehest doctor` checks that the machine can run beehest. It prints one line for each check: `ok`, or `FAIL` with the fix. A `WARN` line names an effect that stops no run. It exits 1 when any check fails.
+`beehest doctor` checks that the machine can run beehest. It prints one line for each check: `ok`, or `FAIL` with the fix. A `WARN` line names an effect that stops no run. It exits 1 when any check fails. Before the check of the database and of the tokens, it prints a line `wait` with the name of the check.
 
 ### Checks
 
@@ -164,21 +164,34 @@ The checks are a table of a name and a function that returns an error, the fix, 
 
 `bd` has a version check, and so has `gh`: `gh` must be 2.94.0 or newer, the first release with every command and flag of `gh` itself that beehest uses. `gh stack` is an extension. A run reads the version of a `gh` on the path at its start too, and refuses an older one there.
 
-The line `state folder` reads the state folder as a run does: its mode, its owner, and that it lies outside every source folder. It writes nothing. A folder that is not there passes when a run can make it: the user can write and enter the nearest folder above it that is there. A link to nothing is refused.
+`doctor` makes the checks of the start of a run, in the order of a run, and names the same fault first. A line that says `FAIL` for the database, the log file or a token names the fault that stops a run. For `dbos.db` the words differ from the words of the run.
+
+The line `state folder` reads the mode and the owner of the state folder. A folder that is not there passes when a run can make it: the user can write and enter the nearest folder above it that is there. A link to nothing is refused.
+
+`doctor` writes nothing into the state folder or the database, makes no file there, and takes no lock of an engine. It can run beside an engine.
 
 The checks run in this order:
 
 1. The config folder loads.
-2. A run takes the state folder.
-3. The temporary folder (`TMPDIR`, else `/tmp`) lies outside the `source` folder of every project. The check adds one line and stops no other check.
-4. `git`, `bd` and `gh` are on the path and start. The check runs each one with `--version`, for at most 10 seconds. That call needs no network and no login. The check sets `DO_NOT_TRACK=1`, so `gh` and `bd` write no file in that call. On macOS, the `git` of Apple can write its own cache in the temporary folder of the user. A program that does not start is a `FAIL` with its full path and the first line of its error.
-5. The versions of `bd` and `gh` are new enough. Each check runs only when its program starts. A version error with no text is still a failure. The check of `bd` can write the config file of `bd`.
-6. On Linux with `agents.reap_leftovers` true, a systemd user scope starts. If none starts, one `WARN` line names the missing session, its effect on the steps and the cause. The exit code does not change. If one starts, the check prints nothing.
-7. For each Claude runner with a `config_dir`:
-   - the folder exists,
-   - the usage read shows plan limits (a runner with no login fails with the login command),
-   - its token is readable, when it has a Keychain entry.
-8. The [readiness checks](#readiness) of each project. A program check runs for each host that the project declares.
+2. The state folder, then the temporary folder (`TMPDIR`, else `/tmp`), lie outside the `source` folder of every project. A run uses the same list of these two checks.
+3. The address in `BEEHEST_DATABASE_URL` parses.
+4. The mode and the owner of the state folder.
+5. The log file `flow.log` opens for an append. When it is not there, its folder lets a run make it.
+6. The database:
+   - On Postgres, the server answers within 10 seconds. The check makes no schema and no table.
+   - On SQLite, no folder and no symbolic link stands at the name of `ledger.db`, `inbox.db` or `local.db`. The `-wal` and `-shm` names beside them are files or are not there, and so are the names beside `dbos.db`. `dbos.db` opens for a write.
+   - The check does not read what the database holds, and does not check the rights of the database role.
+7. `git`, `bd` and `gh` are on the path and start. The check runs each one with `--version`, for at most 10 seconds. That call needs no network and no login. The check sets `DO_NOT_TRACK=1`, so `gh` and `bd` write no file in that call. On macOS, the `git` of Apple can write its own cache in the temporary folder of the user. A program that does not start is a `FAIL` with its full path and the first line of its error.
+8. The versions of `bd` and `gh` are new enough. Each check runs only when its program starts. A version error with no text is still a failure. The check of `bd` can write the config file of `bd`.
+9. On Linux with `agents.reap_leftovers` true, a systemd user scope starts. If none starts, one `WARN` line names the missing session, its effect on the steps and the cause. The exit code does not change. If one starts, the check prints nothing.
+10. For each Claude runner with a `config_dir`:
+    - the folder exists,
+    - the usage read shows plan limits (a runner with no login fails with the login command),
+    - its token is readable, when it has a Keychain entry.
+11. The writer and tracker tokens, and the forge, as the start of a run reads them: each token loads, the writer token cannot change CI, and the forge has each ability that the project needs. A credential with a command runs that command. The gh config folder of this check is a temporary folder, and `doctor` removes it. No file stands where a run makes the gh config folder of a writer in the state folder. This check runs only when the config loads and the two checks of item 2 pass.
+12. The [readiness checks](#readiness) of each project. A program check runs for each host that the project declares.
+
+The last line is `skip`. It names what only a run checks: the item, the workflow file, the lock of an engine, what the database holds and the rights of the database role.
 
 A login that is at or over a limit now gets a `WARN` line that names the window, the use, the limit and the time of the reset. The exit code does not change. A runner with no `config_dir` gets the line `usage limits of <name>`, which also warns when its usage cannot be read. A runner with a counted window gets the same line, which says that the doctor cannot read its usage.
 
@@ -190,6 +203,7 @@ The doctor command lives in `cli`. `cli` does not import a backend. `BuildInfo.D
 - the start of a program, with `--version`,
 - the bd version check of the beads adapter and the gh version check of the GitHub adapters,
 - the readiness checks,
+- the checks of the tokens and the forge, which run the code of the start of an engine,
 - the start of a test scope.
 
 Each is required. The command refuses a `Doctor` with a nil value and runs no check.
@@ -220,6 +234,10 @@ This check runs for a project with the sandbox on. It takes the sandbox plan fro
 - **Codex.** It has no sandbox in beehest, so the check prints `skip`.
 
 The shell is `SHELL` when that is `bash`, `zsh` or `sh`, else `sh`. Gemini always starts `bash`.
+
+### The `sandbox_read` paths of an agent
+
+This check runs for a project with the sandbox on and a runner of Claude. `beehest doctor` prints one `WARN` line for each `sandbox_read` path that the agent cannot read: a single file, a folder below a link of the home folder, or a path that is not on this machine. The line names the path and the step to take. A warning does not change the exit code. A path that stops a step fails the git check of the same agent, because that check takes the plan of the step (see [Refused paths](sandbox.md#refused-paths)).
 
 ### In a run
 
@@ -324,7 +342,7 @@ A failed read stops the poll with an `UnreadError` that names the read and its c
 
 ## Closing issues
 
-The library `scope.star`, which a workflow calls before `batch_merge` of `lib/batch.star`, keeps the scope of the first review of an item. The remediation example has no tool for it. The first review row of the ledger records the issues that its pull request closes, as `remedy ledger add --pr` reads them.
+The file `scope.star` of the remediation example, which a workflow calls before `batch_merge` of `lib/batch.star`, keeps the scope of the first review of an item. The remediation example has no tool for it. The first review row of the ledger records the issues that its pull request closes, as `remedy ledger add --pr` reads them.
 
 ### How the closed issues are read
 
