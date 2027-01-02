@@ -143,9 +143,9 @@ type folderLoop struct {
 
 // folderValue is the result of the flow of a folderLoop.
 type folderValue struct {
-	Approved    bool   `json:"approved"`
-	Exhausted   bool   `json:"exhausted"`
-	Uncommitted string `json:"uncommitted"`
+	Approved    bool     `json:"approved"`
+	Exhausted   bool     `json:"exhausted"`
+	Uncommitted []string `json:"uncommitted"`
 	// Gated is true when the loop ends with the result of a gate.
 	Gated bool `json:"gated"`
 }
@@ -180,9 +180,9 @@ func playFolder(t *testing.T, rig *agentRig, play folderPlay) (*folderLoop, Item
 		return exited
 	}
 
-	implementer := `struct(session = impl.session, head_sha = impl.head_sha, rewrote = impl.rewrote, uncommitted = getattr(impl, "uncommitted", ""), violations = "` + play.violations + `")`
+	implementer := `struct(session = impl.session, head_sha = impl.head_sha, rewrote = impl.rewrote, uncommitted = getattr(impl, "uncommitted", []), violations = [v for v in ["` + play.violations + `"] if v])`
 	file := writeFlow(t, strings.NewReplacer("%s", "", "(item, impl,", "(item, "+implementer+",",
-		`"head": loop.head`, `"uncommitted": getattr(loop, "uncommitted", ""), "gated": loop.gate != None`).Replace(refusalFlow))
+		`"head": loop.head`, `"uncommitted": getattr(loop, "uncommitted", []), "gated": loop.gate != None`).Replace(refusalFlow))
 	for name, body := range map[string]string{"impl": "IMPL\n", "review": "REVIEW since={{ .since }}\nWrite to {{ .output_file }}\n", "fix": "FIX\n{{ .findings }}\n"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(filepath.Dir(file), "prompts"), 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), "prompts", name+".md"), []byte(body), 0o600))
@@ -303,7 +303,7 @@ func TestDirtyFolder_AnAgentThatNeverCleansTheFolderEndsTheRoundsWithTheFileAndN
 	loop, result, err := playFolder(t, rig, folderPlay{changes: 1, fix: func(int) { leaveStray(t, rig.dir) }})
 
 	require.NoError(t, err)
-	assert.Equal(t, folderValue{Exhausted: true, Uncommitted: `"` + strayFile + `"`}, folderValueOf(t, result))
+	assert.Equal(t, folderValue{Exhausted: true, Uncommitted: []string{`"` + strayFile + `"`}}, folderValueOf(t, result))
 	assert.Len(t, loop.fixes, 5, "the first review and five fixes are the six turns of two rounds")
 	assert.Len(t, loop.reviews, 1)
 	assert.Zero(t, loop.gate.submits.Load())
@@ -326,7 +326,7 @@ func TestDirtyFolder_ALoopThatEndsWithTheFileKeepsTheResultOfItsLastGate(t *test
 	}})
 
 	require.NoError(t, err)
-	assert.Equal(t, folderValue{Exhausted: true, Uncommitted: `"` + strayFile + `"`, Gated: true}, folderValueOf(t, result))
+	assert.Equal(t, folderValue{Exhausted: true, Uncommitted: []string{`"` + strayFile + `"`}, Gated: true}, folderValueOf(t, result))
 	assert.Len(t, loop.reviews, 4, "three scoped reviews and the full review of the first candidate")
 	assert.EqualValues(t, 1, loop.gate.runs.Load())
 }
@@ -572,7 +572,7 @@ func TestUncommitted_ARecordWithNoFieldReadsAsAnEmptyList(t *testing.T) {
 
 // uncommittedFlow is an agent call with the extra arguments, and a command that shows the output uncommitted of the call between brackets.
 func uncommittedFlow(extra string) string {
-	return bodyFlow("a = " + agentCallText(extra) + "command(name = \"left\", run = [\"left\", \"[\" + a.uncommitted + \"]\"])\n")
+	return bodyFlow("a = " + agentCallText(extra) + "command(name = \"left\", run = [\"left\", \"[\" + \"\\n\".join(a.uncommitted) + \"]\"])\n")
 }
 
 // verdictFlow runs a gate with the arguments, then a command that shows the verdict.

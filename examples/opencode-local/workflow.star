@@ -53,7 +53,7 @@ def fixed(item, check, findings, attempt):
     for asks in range(HOLD_ASKS + 1):
         fix = agent(name = "fix", prompt = "prompts/fix.md", runner = RUNNER, model = MODEL, sandbox = sandbox(), inputs = {"item": item, "findings": findings})
         capped(fix, "fix", item)
-        if attempt == PASSES - 1 or fix.head_sha != check.head or fix.uncommitted != "" or not patched("unmoved-%d-%d" % (attempt, asks)):
+        if attempt == PASSES - 1 or fix.head_sha != check.head or fix.uncommitted or not patched("unmoved-%d-%d" % (attempt, asks)):
             return
         asked = hold_unmoved("unmoved-%d-%d" % (attempt, asks), item.id, fix, check, AGAIN)
         if asked.stop:

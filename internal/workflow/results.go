@@ -111,6 +111,18 @@ func resultFields() map[string][]string {
 	return fields
 }
 
+// AgentLineFields are the fields of the result of an agent call that are lists of lines, each made from one recorded text.
+func AgentLineFields() []string { return []string{"violations", "uncommitted"} }
+
+// ListFields are the result fields of the builtin that the editor stubs type as a list.
+func ListFields(builtin string) []string {
+	if builtin != agentName {
+		return nil
+	}
+
+	return append(AgentLineFields(), "skills")
+}
+
 // runsResult is the result field that lists runs, and pullsResult the one that lists pull requests.
 const (
 	runsResult  = "runs"

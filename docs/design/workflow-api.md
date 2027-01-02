@@ -58,6 +58,10 @@ A member of the list `members` of `merge`, and of the list `prs` of `hand_off` a
 | `head` | The head commit that the gate ran on. |
 | `closes` | Required. The list of the issue numbers that the pull request must close. Each number is 1 or more, and none repeats. The merge refuses a pull request when the issues that the forge lists as closed by it differ from this list. Write `closes = []` for a pull request that closes none. |
 
+## The lists in the result of `agent`
+
+Three fields of the result of `agent` are lists of text: `violations`, `uncommitted` and `skills`. An empty list means none. To show one as text, join it, for example `"\n".join(done.violations)`.
+
 ## The builtins and keywords
 
 The Change column says how the pair differs from the contract that the five pieces of the API shrink started with. The Use column gives the number of files that use the pair and the first two.

@@ -188,7 +188,7 @@ func TestResumeOutput_AReadOnlyStepKeepsTheViolationOfTheTryThatWroteNothing(t *
 
 		return exited
 	}
-	flow := bodyFlow("a = " + agentCallText(`edits = False, outputs = ["verdict"], `) + `command(run = ["show", a.violations])` + "\n")
+	flow := bodyFlow("a = " + agentCallText(`edits = False, outputs = ["verdict"], `) + `command(run = ["show", "\n".join(a.violations)])` + "\n")
 	engine, client := rig.failedOnce(t, flow, againPrompt, noFile)
 
 	_, err := resumeAndJoin(t, engine, client)

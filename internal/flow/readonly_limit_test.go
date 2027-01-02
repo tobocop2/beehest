@@ -18,7 +18,7 @@ func TestAgentStep_AReadOnlyRerunAfterAProviderLimitStillSeesTheChangeOfTheLimit
 
 	h := newHarness(t)
 	commitIn(t, h.trees.dir, "tracked.txt")
-	h.flowIs(t, bodyFlow(`a = agent(name = "work", prompt = "prompts/work.md", model = "m", edits = False)`+"\n"+`command(run = ["show", a.violations])`+"\n"))
+	h.flowIs(t, bodyFlow(`a = agent(name = "work", prompt = "prompts/work.md", model = "m", edits = False)`+"\n"+`command(run = ["show", "\n".join(a.violations)])`+"\n"))
 	h.wall = func() time.Time { return limitReset }
 
 	var (

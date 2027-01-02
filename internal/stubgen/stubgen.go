@@ -213,6 +213,15 @@ func className(builtin string) string {
 	return name.String() + "Result"
 }
 
+// fieldLine is the line of one field in a result class.
+func fieldLine(field string, list bool) string {
+	if list {
+		field += ": list"
+	}
+
+	return bodyIndent + field + " = " + noDefault + "\n"
+}
+
 // resultClass is the class of the result of a builtin, with one field for each name in its Results, followed by two blank lines.
 // It is "" for a builtin whose result has no fixed fields.
 func resultClass(builtin step.Builtin) string {
@@ -225,8 +234,10 @@ func resultClass(builtin step.Builtin) string {
 	text.WriteString("class " + className(builtin.Name) + ":\n")
 	text.WriteString(bodyIndent + `"""The fields of the result of ` + builtin.Name + `."""` + "\n\n")
 
+	lists := workflow.ListFields(builtin.Name)
+
 	for _, field := range builtin.Results {
-		text.WriteString(bodyIndent + field + " = " + noDefault + "\n")
+		text.WriteString(fieldLine(field, slices.Contains(lists, field)))
 	}
 
 	return text.String() + "\n\n"

@@ -54,8 +54,8 @@ def run_step(name, prompt, inputs):
     )
     if done.stop != "":
         fail("REFUSE: the %s step stopped at the %s cap before it finished." % (name, done.stop))
-    if done.violations != "":
-        fail("REFUSE: the agent tried a refused command: " + done.violations)
+    if done.violations:
+        fail("REFUSE: the agent tried a refused command: " + "\n".join(done.violations))
     return done.head_sha
 
 def task(item):

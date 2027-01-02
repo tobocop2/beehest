@@ -434,7 +434,7 @@ func TestExample_AnApproveWithAnOpenFindingIsAChangesVerdictAndSendsTheRunToAFix
 func libraryLoop(head, extra string) string {
 	return "load(\"//review_fix.star\", \"review_fix\")\n" +
 		"def main(item):\n" +
-		"    impl = struct(violations = \"\", session = \"\", rewrote = False, head_sha = \"" + head + "\")\n" +
+		"    impl = struct(violations = [], session = \"\", rewrote = False, head_sha = \"" + head + "\")\n" +
 		"    review_fix(item, impl, \"prompts/review.md\", \"prompts/fix.md\", base = \"integration\", facts = facts(), steps = facts().vars[\"round\"][\"steps\"]" + extra + ")\n"
 }
 
