@@ -2,6 +2,7 @@ package flow
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -105,6 +106,25 @@ func TestExampleUses_AClosingKeywordInTheBodyOfTheItemReachesNoPullRequest(t *te
 			assert.NotContains(t, rig.h.forge.opened[0], "#9")
 		})
 	}
+}
+
+// A run that began before the lanes wrote the words of the draft opens it with the text of the item. Off the trunk that text may close nothing.
+func TestExampleUses_ARunWithNoWordsForTheDraftRefusesAClosingKeywordOfTheItemOffTheTrunk(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRig(t, func(int) string { return "approve" })
+	rig.h.items = &fakeItems{fields: map[string]string{"id": testItem, "title": "a title", "body": "Closes #9"}}
+	setRoundOf(&rig.project, "base", "integration")
+	rig.baseAt(t, "integration")
+
+	text := string(mustRead(t, file))
+	require.Equal(t, 1, strings.Count(text, draftTextRule), "the workflow turns the rule on once")
+	require.NoError(t, os.WriteFile(file, []byte(strings.Replace(text, draftTextRule, noDraftRule, 1)), 0o600)) //nolint:gosec // the file lies in the temp folder of this test
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.ErrorContains(t, err, "with a closing keyword, and only the closing line of the run may close an issue")
+	assert.Empty(t, rig.h.forge.opened)
 }
 
 func TestExampleUses_AnApprovedItemGetsTheApprovalAndThePlanAsOneKeyedCommentOnItsPullRequest(t *testing.T) {
