@@ -9,6 +9,12 @@ import (
 	"github.com/tobocop2/beehest/internal/step"
 )
 
+// RoundsGroup is the group of the builtins that serve rounds. The promise of the API does not cover them.
+const RoundsGroup = "Rounds (can change in any release)"
+
+// roundsNotice ends the text of each builtin of RoundsGroup, so the documents and the editor stubs say it.
+const roundsNotice = " It serves rounds and can change in any release."
+
 // blockList holds what the generated documents show of each builtin. A line in brackets starts a group, and each line below it is `name: sentence`,
 // with `forge` after the name for a builtin that reads or writes a forge. The order of the lines is the order of the documents: the ones to learn first
 // are at the top of their group. The generator refuses a builtin that is in
@@ -56,12 +62,8 @@ pr_merged: List the pull requests that were merged into a base.
 pr_history: List every pull request of an item.
 remote_branch: Read if the remote holds the branch of an item.
 pr_closing: Return the issues that a merge would close.
-pr_take forge: Post a notice on another person's pull request, or take it over.
 preflight forge: Check that the pull request of the item can go on.
-ci_sweep: Cancel or rerun Actions runs, if the project sets vars.ci_once.
 push_tag: Push a tag. The push never moves a tag.
-hand_off forge: Mark pull requests ready and wait until each is merged or set aside.
-landing_proof forge: Check that each merged pull request is on the base.
 base_tip forge: Fetch the base branch and return its newest commit.
 [Items and issues]
 item_read: Read the item of the run, or its parent.
@@ -75,13 +77,17 @@ issue_edit forge: Change the labels or the milestone of an issue or pull request
 issue_assignees forge: Return who holds an issue.
 keep_issues: Find the issues that a line says to keep open.
 closing_references: Find the issues that a text closes.
-[Rounds]
+[` + RoundsGroup + `]
 round_pass: Read the current pass of a round and its open runs.
 next_pass: Queue the next pass of the round.
 round_cut forge: Cut the next round branch.
 round_sync forge: Merge the trunk into the round branch through a pull request.
 round_land forge: Merge that sync pull request.
 integration_pull forge: Find or open the integration pull request of a round.
+pr_take forge: Post a notice on another person's pull request, or take it over.
+ci_sweep: Cancel or rerun Actions runs, if the project sets vars.ci_once.
+hand_off forge: Mark pull requests ready and wait until each is merged or set aside.
+landing_proof forge: Check that each merged pull request is on the base.
 [Read the run and match text]
 facts: Return the facts of the project.
 env: Read an environment variable of the engine.
@@ -129,6 +135,10 @@ func described(builtins []step.Builtin) (sorted []step.Builtin, stale []string) 
 	for i := range builtins {
 		row := rows[builtins[i].Name]
 		builtins[i].Group, builtins[i].Summary, builtins[i].NeedsForge = row.group, row.summary, row.forge
+
+		if row.group == RoundsGroup {
+			builtins[i].Doc += roundsNotice
+		}
 	}
 
 	slices.SortStableFunc(builtins, func(a, b step.Builtin) int { return cmp.Compare(rows[a.Name].rank, rows[b.Name].rank) })

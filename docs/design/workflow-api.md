@@ -58,6 +58,27 @@ A member of the list `members` of `merge`, and of the list `prs` of `hand_off` a
 | `head` | The head commit that the gate ran on. |
 | `closes` | Required. The list of the issue numbers that the pull request must close. Each number is 1 or more, and none repeats. The merge refuses a pull request when the issues that the forge lists as closed by it differ from this list. Write `closes = []` for a pull request that closes none. |
 
+## The functions that serve rounds
+
+The functions in this table serve the rounds of [the remediation example](../../examples/remediation). They hold the choices of that example. Their names, their keywords and the fields that they return can change in any release. The rest of the workflow API is the promise of v0.1.
+
+<!-- contract:rounds -->
+| Function |
+|---|
+| `round_pass` |
+| `next_pass` |
+| `round_cut` |
+| `round_sync` |
+| `round_land` |
+| `integration_pull` |
+| `pr_take` |
+| `ci_sweep` |
+| `hand_off` |
+| `landing_proof` |
+<!-- /contract:rounds -->
+
+The list is the group "Rounds (can change in any release)" of [the building blocks page](../building-blocks.md). The test `TestExamples_TheFunctionsThatServeRoundsAreInTheirGroup` in `exampletest/` fails when the list and the group differ. It also fails for a builtin that only the round files call and that is in neither the group nor the list of general functions of the test.
+
 ## The builtins and keywords
 
 The Change column says how the pair differs from the contract that the five pieces of the API shrink started with. The Use column gives the number of files that use the pair and the first two.

@@ -196,12 +196,8 @@ For the arguments and the results, see [building blocks](docs/building-blocks.md
 | `pr_history` | List every pull request of an item. | a repository |
 | `remote_branch` | Read if the remote holds the branch of an item. | a repository |
 | `pr_closing` | Return the issues that a merge would close. | a repository |
-| `pr_take` | Post a notice on another person's pull request, or take it over. | a forge |
 | `preflight` | Check that the pull request of the item can go on. | a forge |
-| `ci_sweep` | Cancel or rerun Actions runs, if the project sets vars.ci_once. | a repository |
 | `push_tag` | Push a tag. The push never moves a tag. | a repository |
-| `hand_off` | Mark pull requests ready and wait until each is merged or set aside. | a forge |
-| `landing_proof` | Check that each merged pull request is on the base. | a forge |
 | `base_tip` | Fetch the base branch and return its newest commit. | a forge |
 
 **Items and issues**
@@ -220,7 +216,7 @@ For the arguments and the results, see [building blocks](docs/building-blocks.md
 | `keep_issues` | Find the issues that a line says to keep open. |  |
 | `closing_references` | Find the issues that a text closes. |  |
 
-**Rounds**
+**Rounds (can change in any release)**
 
 | Block | What it does | Needs |
 |---|---|---|
@@ -230,6 +226,10 @@ For the arguments and the results, see [building blocks](docs/building-blocks.md
 | `round_sync` | Merge the trunk into the round branch through a pull request. | a forge |
 | `round_land` | Merge that sync pull request. | a forge |
 | `integration_pull` | Find or open the integration pull request of a round. | a forge |
+| `pr_take` | Post a notice on another person's pull request, or take it over. | a forge |
+| `ci_sweep` | Cancel or rerun Actions runs, if the project sets vars.ci_once. | a repository |
+| `hand_off` | Mark pull requests ready and wait until each is merged or set aside. | a forge |
+| `landing_proof` | Check that each merged pull request is on the base. | a forge |
 
 **Read the run and match text**
 

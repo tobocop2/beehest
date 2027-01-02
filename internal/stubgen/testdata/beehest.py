@@ -99,7 +99,7 @@ class CiSweepResult:
 
 
 def ci_sweep(branch: str, kind: str, tip: str = None, gate_green: bool = None, name: str = None) -> CiSweepResult:
-    """Cancel or rerun the Actions runs of a branch for a project that sets vars.ci_once, and return two lists, the ids of the runs that it canceled and the ids of the runs that it reran, and error, the failed read or write of the forge that ended the call early or the empty text. A lane branch has each run that is queued or in progress canceled. An integration branch has the runs of other commits canceled, and the runs of the tip canceled until gate_green is true. When gate_green is true, the newest canceled run of each workflow at the tip is rerun once. Only a run that a push or a pull request of this repository started is touched. A run of the commit that the branch is at now is not canceled because tip is old. The trunk is refused for every kind. A repository with no active workflow is left as it is. A forge that has no runs ability gives an error of the step.
+    """Cancel or rerun the Actions runs of a branch for a project that sets vars.ci_once, and return two lists, the ids of the runs that it canceled and the ids of the runs that it reran, and error, the failed read or write of the forge that ended the call early or the empty text. A lane branch has each run that is queued or in progress canceled. An integration branch has the runs of other commits canceled, and the runs of the tip canceled until gate_green is true. When gate_green is true, the newest canceled run of each workflow at the tip is rerun once. Only a run that a push or a pull request of this repository started is touched. A run of the commit that the branch is at now is not canceled because tip is old. The trunk is refused for every kind. A repository with no active workflow is left as it is. A forge that has no runs ability gives an error of the step. It serves rounds and can change in any release.
 
     Args:
         branch: the name of the branch whose Actions runs the call reads. It is not empty.
@@ -316,7 +316,7 @@ class HandOffResult:
 
 
 def hand_off(prs: list, base: str, repo: str, own: dict, hold: str = None, forbid_text: list = None, *, name: str) -> HandOffResult:
-    """Run the guards of merge on each pull request, mark it ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected, deferred, note and moved hold data. It lands nothing itself.
+    """Run the guards of merge on each pull request, mark it ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected, deferred, note and moved hold data. It lands nothing itself. It serves rounds and can change in any release.
 
     Args:
         prs: the pull requests to hand over, each as struct(item = ..., head = ..., closes = [...]). The list is not empty, and each member needs closes.
@@ -374,7 +374,7 @@ class IntegrationPullResult:
 
 
 def integration_pull(base: str, into: str, pr: int = None, title: str = None, failure: str = None, forbid_text: list = None, name: str = None) -> IntegrationPullResult:
-    """Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number, state and error.
+    """Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number, state and error. It serves rounds and can change in any release.
 
     Args:
         base: the name of the round branch.
@@ -588,7 +588,7 @@ class LandingProofResult:
 
 
 def landing_proof(base: str, start, end, landed: list, name: str = None) -> LandingProofResult:
-    """Check on the forge that each landed member is on the base, and return unproven, the members that the forge cannot show there, each with item and reason.
+    """Check on the forge that each landed member is on the base, and return unproven, the members that the forge cannot show there, each with item and reason. It serves rounds and can change in any release.
 
     Args:
         base: the base branch that the members landed on.
@@ -668,7 +668,7 @@ class NextPassResult:
 
 
 def next_pass(held: str = None, seen: int = None, acked: int = None, posted: list = None, name: str = None) -> NextPassResult:
-    """Queue the next pass of the round with the loop state that it carries, and return its id. The pass starts when this run ends with no error. Call it once in a run.
+    """Queue the next pass of the round with the loop state that it carries, and return its id. The pass starts when this run ends with no error. Call it once in a run. It serves rounds and can change in any release.
 
     Args:
         held: the text of the item that the loop holds. It reaches the next pass in the held field of round_pass.
@@ -983,7 +983,7 @@ class PrTakeResult:
 
 
 def pr_take(pr: int, me: str, idle: str, grace: str, step: str, name: str = None) -> PrTakeResult:
-    """Post a notice on a pull request of another person, or take it after the grace period. Return code, lines and pr, and a refusal ends the item.
+    """Post a notice on a pull request of another person, or take it after the grace period. Return code, lines and pr, and a refusal ends the item. It serves rounds and can change in any release.
 
     Args:
         pr: the number of the pull request, above 0.
@@ -1145,7 +1145,7 @@ class RoundCutResult:
 
 
 def round_cut(old: str, new: str, pr: int, trunk: str, name: str = None) -> RoundCutResult:
-    """Cut the next round branch at the trunk tip and move the open pull requests of the old branch to it. Return lines, and a refusal ends the item.
+    """Cut the next round branch at the trunk tip and move the open pull requests of the old branch to it. Return lines, and a refusal ends the item. It serves rounds and can change in any release.
 
     Args:
         old: the name of the old round branch. The open pull requests that target it move to the new branch.
@@ -1170,7 +1170,7 @@ class RoundLandResult:
 
 
 def round_land(pr: int, head: str, base_tip: str, gate=None, name: str = None) -> RoundLandResult:
-    """Merge the sync pull request of a round, pinned to the gated head and the base tip that round_sync recorded. Return state, branch, source, number, head, base_tip and reason.
+    """Merge the sync pull request of a round, pinned to the gated head and the base tip that round_sync recorded. Return state, branch, source, number, head, base_tip and reason. It serves rounds and can change in any release.
 
     Args:
         pr: the number of the sync pull request, above 0.
@@ -1196,7 +1196,7 @@ class RoundPassResult:
 
 
 def round_pass(name: str = None) -> RoundPassResult:
-    """Read the pass of this run and the open runs of its round. Return round, number, id, held, seen, acked, posted and runs. It runs only in a round item. For a project with a writer entry in credentials, the first pass fails on a base branch that does not require a pull request and the statuses beehest/gate and beehest/review. The first pass also fails on a base branch that does not accept a merge commit.
+    """Read the pass of this run and the open runs of its round. Return round, number, id, held, seen, acked, posted and runs. It runs only in a round item. For a project with a writer entry in credentials, the first pass fails on a base branch that does not require a pull request and the statuses beehest/gate and beehest/review. The first pass also fails on a base branch that does not accept a merge commit. It serves rounds and can change in any release.
 
     Args:
         name: the suffix of the name of the step in the record.
@@ -1217,7 +1217,7 @@ class RoundSyncResult:
 
 
 def round_sync(base: str, trunk: str, name: str = None) -> RoundSyncResult:
-    """Merge the trunk into a sync branch of the round branch and open a draft sync pull request. Return state, branch, source, number, head, base_tip and reason.
+    """Merge the trunk into a sync branch of the round branch and open a draft sync pull request. Return state, branch, source, number, head, base_tip and reason. It serves rounds and can change in any release.
 
     Args:
         base: the name of the round branch.

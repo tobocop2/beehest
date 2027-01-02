@@ -4,15 +4,17 @@ A workflow file is a [Starlark](https://github.com/google/starlark-go/blob/maste
 
 Each block takes its arguments by name, and some take the first ones by position. The [workflow API](design/workflow-api.md) gives the rules of the language, and [workflow files](design/workflow-files.md) says which steps are not safe to repeat after a crash.
 
+The blocks of the group [Rounds](design/workflow-api.md#the-functions-that-serve-rounds) serve the rounds of the [remediation example](../examples/remediation) and can change in any release. The rest of the workflow API is the promise of v0.1.
+
 <!-- blocks:begin, written by make docs-blocks -->
 ## The groups
 
 - Do work: [`agent`](#agent), [`command`](#command), [`gate`](#gate), [`write`](#write), [`sandbox`](#sandbox), [`host_up`](#host_up), [`host_teardown`](#host_teardown)
 - Wait and talk: [`wait`](#wait), [`sleep`](#sleep), [`send`](#send), [`recv`](#recv), [`publish`](#publish), [`progress`](#progress), [`stream`](#stream)
 - Run many: [`spawn`](#spawn), [`gather`](#gather), [`first_of`](#first_of), [`cancel`](#cancel), [`run_read`](#run_read), [`lease_take`](#lease_take), [`lease_release`](#lease_release)
-- Deliver: [`push`](#push), [`pr_open`](#pr_open), [`pr_review`](#pr_review), [`merge`](#merge), [`pr_checks`](#pr_checks), [`pr_feedback`](#pr_feedback), [`pr_thread_resolve`](#pr_thread_resolve), [`pr_comment`](#pr_comment), [`pr_edit`](#pr_edit), [`pr_read`](#pr_read), [`pr_state`](#pr_state), [`pr_fetch`](#pr_fetch), [`pr_list`](#pr_list), [`pr_merged`](#pr_merged), [`pr_history`](#pr_history), [`remote_branch`](#remote_branch), [`pr_closing`](#pr_closing), [`pr_take`](#pr_take), [`preflight`](#preflight), [`ci_sweep`](#ci_sweep), [`push_tag`](#push_tag), [`hand_off`](#hand_off), [`landing_proof`](#landing_proof), [`base_tip`](#base_tip)
+- Deliver: [`push`](#push), [`pr_open`](#pr_open), [`pr_review`](#pr_review), [`merge`](#merge), [`pr_checks`](#pr_checks), [`pr_feedback`](#pr_feedback), [`pr_thread_resolve`](#pr_thread_resolve), [`pr_comment`](#pr_comment), [`pr_edit`](#pr_edit), [`pr_read`](#pr_read), [`pr_state`](#pr_state), [`pr_fetch`](#pr_fetch), [`pr_list`](#pr_list), [`pr_merged`](#pr_merged), [`pr_history`](#pr_history), [`remote_branch`](#remote_branch), [`pr_closing`](#pr_closing), [`preflight`](#preflight), [`push_tag`](#push_tag), [`base_tip`](#base_tip)
 - Items and issues: [`item_read`](#item_read), [`item_list`](#item_list), [`item_create`](#item_create), [`item_comment`](#item_comment), [`item_status`](#item_status), [`item_stop`](#item_stop), [`issue_state`](#issue_state), [`issue_edit`](#issue_edit), [`issue_assignees`](#issue_assignees), [`keep_issues`](#keep_issues), [`closing_references`](#closing_references)
-- Rounds: [`round_pass`](#round_pass), [`next_pass`](#next_pass), [`round_cut`](#round_cut), [`round_sync`](#round_sync), [`round_land`](#round_land), [`integration_pull`](#integration_pull)
+- Rounds (can change in any release): [`round_pass`](#round_pass), [`next_pass`](#next_pass), [`round_cut`](#round_cut), [`round_sync`](#round_sync), [`round_land`](#round_land), [`integration_pull`](#integration_pull), [`pr_take`](#pr_take), [`ci_sweep`](#ci_sweep), [`hand_off`](#hand_off), [`landing_proof`](#landing_proof)
 - Read the run and match text: [`facts`](#facts), [`env`](#env), [`now`](#now), [`earlier_calls`](#earlier_calls), [`earlier_reads`](#earlier_reads), [`patched`](#patched), [`struct`](#struct), [`paths_outside`](#paths_outside), [`forbidden_patterns`](#forbidden_patterns)
 
 ## Do work
@@ -726,27 +728,6 @@ Returns: `found`, `issues`, `forge`, `error`.
 
 Needs a repository.
 
-### pr_take
-
-Post a notice on a pull request of another person, or take it after the grace period. Return code, lines and pr, and a refusal ends the item.
-
-```starlark
-pr_take(pr, me, idle, grace, step)
-```
-
-| Argument | Type | Required | Default | What it is |
-|---|---|---|---|---|
-| `pr` | int | Yes |  | the number of the pull request, above 0. |
-| `me` | text | Yes |  | the login that takes the pull request. The take adds it as assignee. |
-| `idle` | text | Yes |  | the hours with no activity after which the pull request counts as idle, as text such as "24". |
-| `grace` | text | Yes |  | the hours to wait after the notice before a take, as text such as "24". |
-| `step` | text | Yes |  | "apply" posts the notice once. "take" takes the pull request when the rules and the grace period allow it. |
-| `name` | text |  |  | the suffix of the name of the step in the record. |
-
-Returns: `code`, `lines`, `pr`.
-
-Needs a forge.
-
 ### preflight
 
 Read the pull request of the item and return ok, stop, code and reason. A stop is a result and no error. A stop that it finds also ends the item with that code.
@@ -767,26 +748,6 @@ Returns: `ok`, `stop`, `code`, `reason`.
 
 Needs a forge.
 
-### ci_sweep
-
-Cancel or rerun the Actions runs of a branch for a project that sets vars.ci_once, and return two lists, the ids of the runs that it canceled and the ids of the runs that it reran, and error, the failed read or write of the forge that ended the call early or the empty text. A lane branch has each run that is queued or in progress canceled. An integration branch has the runs of other commits canceled, and the runs of the tip canceled until gate_green is true. When gate_green is true, the newest canceled run of each workflow at the tip is rerun once. Only a run that a push or a pull request of this repository started is touched. A run of the commit that the branch is at now is not canceled because tip is old. The trunk is refused for every kind. A repository with no active workflow is left as it is. A forge that has no runs ability gives an error of the step.
-
-```starlark
-ci_sweep(branch, kind)
-```
-
-| Argument | Type | Required | Default | What it is |
-|---|---|---|---|---|
-| `branch` | text | Yes |  | the name of the branch whose Actions runs the call reads. It is not empty. |
-| `kind` | text | Yes |  | the kind of the branch: "lane", "integration" or "trunk". |
-| `tip` | text |  |  | the full 40-character commit id at the tip of the branch. An integration branch needs it. |
-| `gate_green` | bool |  |  | true when the host gate at the tip is green. It is false when left out. |
-| `name` | text |  |  | the suffix of the name of the step in the record. |
-
-Returns: `cancelled`, `rerun`, `error`.
-
-Needs a repository.
-
 ### push_tag
 
 Push a lightweight tag at a head of the clone of the project from the engine, and return tag and head. The push never moves a tag: a tag that is at the head already is no error, and a tag at another commit stops the step.
@@ -804,48 +765,6 @@ push_tag(tag, head)
 Returns: `tag`, `head`.
 
 Needs a repository.
-
-### hand_off
-
-Run the guards of merge on each pull request, mark it ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected, deferred, note and moved hold data. It lands nothing itself.
-
-```starlark
-hand_off(prs, base, repo, own, name)
-```
-
-| Argument | Type | Required | Default | What it is |
-|---|---|---|---|---|
-| `prs` | list | Yes |  | the pull requests to hand over, each as struct(item = ..., head = ..., closes = [...]). The list is not empty, and each member needs closes. |
-| `base` | text | Yes |  | the base branch of the pull requests. |
-| `repo` | text | Yes |  | the repository that holds the pull requests. |
-| `own` | dict | Yes |  | a dict with logins and emails that name the own identity of the run, as {"logins": [...], "emails": [...]}. A commit of a pull request of ours with another address is refused. |
-| `hold` | text |  |  | the label that holds a pull request. A member with this label is refused. |
-| `forbid_text` | list |  |  | the list of RE2 patterns that no line of the body or of a commit message may match. |
-| `name` | text | Yes |  | the name of the call. It makes the step names unique, so each call of a run needs its own. |
-
-Returns: `merged`, `rejected`, `deferred`, `tip`, `tree`, `gates`, `findings`, `note`, `unproven`, `moved`, `host_loss`, `host_losses`.
-
-Needs a forge.
-
-### landing_proof
-
-Check on the forge that each landed member is on the base, and return unproven, the members that the forge cannot show there, each with item and reason.
-
-```starlark
-landing_proof(base, start, end, landed)
-```
-
-| Argument | Type | Required | Default | What it is |
-|---|---|---|---|---|
-| `base` | text | Yes |  | the base branch that the members landed on. |
-| `start` | any | Yes |  | the tip of the base before the landing, as a struct with commit and tree, such as the result of base_tip. |
-| `end` | any | Yes |  | the tip of the base after the landing, as a struct with commit and tree. |
-| `landed` | list | Yes |  | the members that landed, each as struct(item = ..., head = ...). An empty list reads nothing. |
-| `name` | text |  |  | the suffix of the name of the step in the record. |
-
-Returns: `unproven`.
-
-Needs a forge.
 
 ### base_tip
 
@@ -1055,11 +974,11 @@ closing_references(text)
 |---|---|---|---|---|
 | `text` | text | Yes |  | the text to read for closing keywords. |
 
-## Rounds
+## Rounds (can change in any release)
 
 ### round_pass
 
-Read the pass of this run and the open runs of its round. Return round, number, id, held, seen, acked, posted and runs. It runs only in a round item. For a project with a writer entry in credentials, the first pass fails on a base branch that does not require a pull request and the statuses beehest/gate and beehest/review. The first pass also fails on a base branch that does not accept a merge commit.
+Read the pass of this run and the open runs of its round. Return round, number, id, held, seen, acked, posted and runs. It runs only in a round item. For a project with a writer entry in credentials, the first pass fails on a base branch that does not require a pull request and the statuses beehest/gate and beehest/review. The first pass also fails on a base branch that does not accept a merge commit. It serves rounds and can change in any release.
 
 ```starlark
 round_pass()
@@ -1073,7 +992,7 @@ Returns: `round`, `number`, `id`, `held`, `seen`, `acked`, `posted`, `runs`.
 
 ### next_pass
 
-Queue the next pass of the round with the loop state that it carries, and return its id. The pass starts when this run ends with no error. Call it once in a run.
+Queue the next pass of the round with the loop state that it carries, and return its id. The pass starts when this run ends with no error. Call it once in a run. It serves rounds and can change in any release.
 
 ```starlark
 next_pass()
@@ -1091,7 +1010,7 @@ Returns: `id`.
 
 ### round_cut
 
-Cut the next round branch at the trunk tip and move the open pull requests of the old branch to it. Return lines, and a refusal ends the item.
+Cut the next round branch at the trunk tip and move the open pull requests of the old branch to it. Return lines, and a refusal ends the item. It serves rounds and can change in any release.
 
 ```starlark
 round_cut(old, new, pr, trunk)
@@ -1111,7 +1030,7 @@ Needs a forge.
 
 ### round_sync
 
-Merge the trunk into a sync branch of the round branch and open a draft sync pull request. Return state, branch, source, number, head, base_tip and reason.
+Merge the trunk into a sync branch of the round branch and open a draft sync pull request. Return state, branch, source, number, head, base_tip and reason. It serves rounds and can change in any release.
 
 ```starlark
 round_sync(base, trunk)
@@ -1129,7 +1048,7 @@ Needs a forge.
 
 ### round_land
 
-Merge the sync pull request of a round, pinned to the gated head and the base tip that round_sync recorded. Return state, branch, source, number, head, base_tip and reason.
+Merge the sync pull request of a round, pinned to the gated head and the base tip that round_sync recorded. Return state, branch, source, number, head, base_tip and reason. It serves rounds and can change in any release.
 
 ```starlark
 round_land(pr, head, base_tip)
@@ -1149,7 +1068,7 @@ Needs a forge.
 
 ### integration_pull
 
-Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number, state and error.
+Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number, state and error. It serves rounds and can change in any release.
 
 ```starlark
 integration_pull(base, into)
@@ -1166,6 +1085,89 @@ integration_pull(base, into)
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 
 Returns: `number`, `state`, `error`.
+
+Needs a forge.
+
+### pr_take
+
+Post a notice on a pull request of another person, or take it after the grace period. Return code, lines and pr, and a refusal ends the item. It serves rounds and can change in any release.
+
+```starlark
+pr_take(pr, me, idle, grace, step)
+```
+
+| Argument | Type | Required | Default | What it is |
+|---|---|---|---|---|
+| `pr` | int | Yes |  | the number of the pull request, above 0. |
+| `me` | text | Yes |  | the login that takes the pull request. The take adds it as assignee. |
+| `idle` | text | Yes |  | the hours with no activity after which the pull request counts as idle, as text such as "24". |
+| `grace` | text | Yes |  | the hours to wait after the notice before a take, as text such as "24". |
+| `step` | text | Yes |  | "apply" posts the notice once. "take" takes the pull request when the rules and the grace period allow it. |
+| `name` | text |  |  | the suffix of the name of the step in the record. |
+
+Returns: `code`, `lines`, `pr`.
+
+Needs a forge.
+
+### ci_sweep
+
+Cancel or rerun the Actions runs of a branch for a project that sets vars.ci_once, and return two lists, the ids of the runs that it canceled and the ids of the runs that it reran, and error, the failed read or write of the forge that ended the call early or the empty text. A lane branch has each run that is queued or in progress canceled. An integration branch has the runs of other commits canceled, and the runs of the tip canceled until gate_green is true. When gate_green is true, the newest canceled run of each workflow at the tip is rerun once. Only a run that a push or a pull request of this repository started is touched. A run of the commit that the branch is at now is not canceled because tip is old. The trunk is refused for every kind. A repository with no active workflow is left as it is. A forge that has no runs ability gives an error of the step. It serves rounds and can change in any release.
+
+```starlark
+ci_sweep(branch, kind)
+```
+
+| Argument | Type | Required | Default | What it is |
+|---|---|---|---|---|
+| `branch` | text | Yes |  | the name of the branch whose Actions runs the call reads. It is not empty. |
+| `kind` | text | Yes |  | the kind of the branch: "lane", "integration" or "trunk". |
+| `tip` | text |  |  | the full 40-character commit id at the tip of the branch. An integration branch needs it. |
+| `gate_green` | bool |  |  | true when the host gate at the tip is green. It is false when left out. |
+| `name` | text |  |  | the suffix of the name of the step in the record. |
+
+Returns: `cancelled`, `rerun`, `error`.
+
+Needs a repository.
+
+### hand_off
+
+Run the guards of merge on each pull request, mark it ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected, deferred, note and moved hold data. It lands nothing itself. It serves rounds and can change in any release.
+
+```starlark
+hand_off(prs, base, repo, own, name)
+```
+
+| Argument | Type | Required | Default | What it is |
+|---|---|---|---|---|
+| `prs` | list | Yes |  | the pull requests to hand over, each as struct(item = ..., head = ..., closes = [...]). The list is not empty, and each member needs closes. |
+| `base` | text | Yes |  | the base branch of the pull requests. |
+| `repo` | text | Yes |  | the repository that holds the pull requests. |
+| `own` | dict | Yes |  | a dict with logins and emails that name the own identity of the run, as {"logins": [...], "emails": [...]}. A commit of a pull request of ours with another address is refused. |
+| `hold` | text |  |  | the label that holds a pull request. A member with this label is refused. |
+| `forbid_text` | list |  |  | the list of RE2 patterns that no line of the body or of a commit message may match. |
+| `name` | text | Yes |  | the name of the call. It makes the step names unique, so each call of a run needs its own. |
+
+Returns: `merged`, `rejected`, `deferred`, `tip`, `tree`, `gates`, `findings`, `note`, `unproven`, `moved`, `host_loss`, `host_losses`.
+
+Needs a forge.
+
+### landing_proof
+
+Check on the forge that each landed member is on the base, and return unproven, the members that the forge cannot show there, each with item and reason. It serves rounds and can change in any release.
+
+```starlark
+landing_proof(base, start, end, landed)
+```
+
+| Argument | Type | Required | Default | What it is |
+|---|---|---|---|---|
+| `base` | text | Yes |  | the base branch that the members landed on. |
+| `start` | any | Yes |  | the tip of the base before the landing, as a struct with commit and tree, such as the result of base_tip. |
+| `end` | any | Yes |  | the tip of the base after the landing, as a struct with commit and tree. |
+| `landed` | list | Yes |  | the members that landed, each as struct(item = ..., head = ...). An empty list reads nothing. |
+| `name` | text |  |  | the suffix of the name of the step in the record. |
+
+Returns: `unproven`.
 
 Needs a forge.
 

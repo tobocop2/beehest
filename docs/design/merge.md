@@ -451,6 +451,8 @@ Every other member, and every member whose read failed, is a line of the result 
 
 `examples/remediation/tools/` holds the tools of the remediation example, in the same Go module as the engine.
 
+The engine steps of a round that this section describes [serve rounds](workflow-api.md#the-functions-that-serve-rounds) and can change in any release.
+
 ### Binary and packages
 
 - The one binary is `examples/remediation/tools/cmd/remedy`. `make remedy` makes `bin/remedy`. `make build` does not make it. The release archive and the cask hold only `beehest`. A `command` step finds `remedy` on the `PATH` of the beehest process, so a round starts with `bin` on its `PATH`. See `examples/remediation/README.md`.
