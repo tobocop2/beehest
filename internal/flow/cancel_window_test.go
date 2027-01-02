@@ -154,7 +154,7 @@ func TestCancel_ABuildJobThatStartsDuringTheMarkOfItsRunIsCanceledWithIt(t *test
 	endsAfterTheCancel(t, h, done)
 }
 
-// The swarm cancels each open run with this call when a run of the swarm fails under fail="raise".
+// The swarm cancels each open run with this call when a run of the swarm fails under failure="raise".
 func TestSwarm_ABuildJobThatStartsDuringTheCancelOfAnOpenRunIsCanceledWithIt(t *testing.T) {
 	t.Parallel()
 

@@ -97,7 +97,7 @@ func TestFirstOf_ARunThatAnEarlierCallReturnedDoesNotWinAgain(t *testing.T) {
 
 def main(item):
     runs = spawn(items = ["21", "22", "23"], entry = "worker", name = "fan")
-    gather(runs, name = "all")
+    gather(runs, name = "all", failure = "return")
     seen = [r.item for r in first_of(runs = runs, name = "n0").runs]
     again = first_of(runs = runs, timeout = "1ms", name = "n1")
     command(name = "after", run = ["after", again.kind] + seen)
@@ -115,7 +115,7 @@ func TestGather_TheDefaultWaitsForEveryRun(t *testing.T) {
 	release := holdItems(h, "23")
 	engine := h.engine(t)
 	done := make(chan error, 1)
-	file := writeFlow(t, swarmFile(""))
+	file := writeFlow(t, swarmFile(`failure = "return", `))
 
 	go func() {
 		_, err := engine.RunFile(testItem, testProject, file, modeOff())
@@ -199,7 +199,7 @@ func TestGather_TheKeywordUntilIsGone(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, bodyFlow("gather([], until = \"any\")")), modeOff())
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, bodyFlow("gather([], until = \"any\", failure = \"return\")")), modeOff())
 
 	require.ErrorContains(t, err, "gather takes no argument until")
 }
@@ -492,7 +492,7 @@ func TestFirstOf_TheOrderOfTheListDecidesWhichEndedRunComesFirst(t *testing.T) {
 
 def main(item):
     runs = spawn(items = ["21", "22", "23"], entry = "worker", name = "fan")
-    gather(runs, name = "all")
+    gather(runs, name = "all", failure = "return")
     ordered = [runs.runs[2], runs.runs[1], runs.runs[0]]
     got = first_of(runs = ordered, name = "one")
     command(name = "after", run = ["after", got.run.item] + [r.item for r in got.runs])
@@ -512,7 +512,7 @@ func TestFirstOf_ARunThatTheListNamesTwiceComesOnce(t *testing.T) {
 
 def main(item):
     runs = spawn(items = ["21", "22"], entry = "worker", name = "fan")
-    gather(runs, name = "all")
+    gather(runs, name = "all", failure = "return")
     twice = runs.runs + runs.runs
     seen = [r.item for r in first_of(runs = twice, name = "one").runs]
     command(name = "after", run = ["after"] + seen)

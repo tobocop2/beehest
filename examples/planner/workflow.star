@@ -70,7 +70,7 @@ def main(item):
     again = spawn(items = [run.item for run in stalled], entry = "worker", on_open = "replace", name = "reassign")
 
     # One deadline bounds the new workers. At the deadline the planner cancels each one that is still open.
-    late = gather(again, timeout = DEADLINE, on_timeout = "cancel", name = "deadline").results
+    late = gather(again, timeout = DEADLINE, on_timeout = "cancel", name = "deadline", failure = "return").results
     done = sorted(ended, key = lambda one: one.item) + late
 
     final = progress(runs, KEY, name = "final")

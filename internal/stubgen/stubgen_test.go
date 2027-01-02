@@ -47,7 +47,7 @@ func TestRender_WritesATypedDefInTheDeclaredOrderAndADocstringOfTheKeywordDocs(t
 		},
 	}))
 
-	assert.Equal(t, `def ask(text: str, tries: int = 3, extra=None, flag: bool = None, items: list = None, data: dict = None) -> dict:
+	assert.Equal(t, `def ask(*, text: str, tries: int = 3, extra=None, flag: bool = None, items: list = None, data: dict = None) -> dict:
     """Ask a question.
 
     Args:
@@ -58,14 +58,14 @@ func TestRender_WritesATypedDefInTheDeclaredOrderAndADocstringOfTheKeywordDocs(t
 `, got)
 }
 
-func TestRender_MakesTheKeywordsFromTheFirstRequiredOneAfterAnOptionalOneKeywordOnlyInDeclaredOrder(t *testing.T) {
+func TestRender_PutsTheBareStarAfterTheKeywordsThatTakeAPositionInDeclaredOrder(t *testing.T) {
 	t.Parallel()
 
 	got := builtinsText(t, moduleOf(step.Builtin{
 		Name: "ask", Doc: "Ask a question.",
 		Params: []workflow.Param{
-			{Name: "first", Kind: workflow.KindText, Required: true},
-			{Name: "tries", Kind: workflow.KindInt, Default: "3", Doc: "the number of tries."},
+			{Name: "first", Kind: workflow.KindText, Required: true, Positional: true},
+			{Name: "tries", Kind: workflow.KindInt, Default: "3", Doc: "the number of tries.", Positional: true},
 			{Name: "gate", Kind: workflow.KindAny, Required: true, Doc: "the gate."},
 			{Name: "extra", Kind: workflow.KindAny},
 			{Name: "last", Kind: workflow.KindText, Required: true},
@@ -96,7 +96,7 @@ func TestRender_GivesABuiltinWithNoDocNoDocstringAndNoKeywordDocLine(t *testing.
 
 	got := builtinsText(t, moduleOf(step.Builtin{Name: "quiet", Params: []workflow.Param{{Name: "a", Kind: workflow.KindText, Doc: "text."}}}))
 
-	assert.Equal(t, "def quiet(a: str = None) -> dict:\n    pass\n", got)
+	assert.Equal(t, "def quiet(*, a: str = None) -> dict:\n    pass\n", got)
 }
 
 func TestRender_GivesABuiltinWithNoFixedKeywordsAnyKeyword(t *testing.T) {
@@ -197,7 +197,7 @@ func TestRender_AllowsAKeywordWhoseNameOnlyContainsTrueFalseOrNone(t *testing.T)
 
 	got := builtinsText(t, moduleOf(step.Builtin{Name: "go", Params: []workflow.Param{{Name: "true"}, {Name: "none"}, {Name: "None_of"}}}))
 
-	assert.Contains(t, got, "def go(true=None, none=None, None_of=None) -> dict:")
+	assert.Contains(t, got, "def go(*, true=None, none=None, None_of=None) -> dict:")
 }
 
 func TestRender_AllowsTwoBuiltinsThatGiveOneClassNameWhenOnlyOneHasResultFields(t *testing.T) {

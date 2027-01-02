@@ -190,7 +190,7 @@ const spawnOnceFlow = `def worker(item):
     pass
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker"))
+    gather(spawn(items = ["21"], entry = "worker"), failure = "return")
 `
 
 func TestClaimKey_EveryStartOfARunRecordsAKey(t *testing.T) {

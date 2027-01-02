@@ -17,7 +17,7 @@ import (
 
 const (
 	// placeFan starts the children 21 and 22 in one spawn and reads both results at once, so a resume walks every later step.
-	placeFan = "done = gather(spawn(items = [\"21\", \"22\"], entry = \"w\", name = \"fan\"))\nok1 = done.results[0].ok\nok2 = done.results[1].ok\n"
+	placeFan = "done = gather(spawn(items = [\"21\", \"22\"], entry = \"w\", name = \"fan\"), failure = \"return\")\nok1 = done.results[0].ok\nok2 = done.results[1].ok\n"
 	placeEnd = "if not (ok1 and ok2):\n    fail(\"" + againFails + "\")\n"
 	// placeWorker is the function of the children: the command "child" fails as often as the test says.
 	placeWorker = "def w(item):\n    command(run = [\"child\"])\n\n"
@@ -349,10 +349,10 @@ func TestResumePlace_OneResumeOnThisFileEndsARefusalAtEachDepth(t *testing.T) {
 				text.WriteString("def w" + deepest + "(item):\n    command(run = [\"child\"])\n\n")
 
 				for item := 20 + depth - 1; item > 20; item-- {
-					fmt.Fprintf(&text, "def w%d(item):\n    if not gather(spawn(items = [\"%d\"], entry = \"w%d\")).results[0].ok:\n        fail(\"%s\")\n\n", item, item+1, item+1, againFails)
+					fmt.Fprintf(&text, "def w%d(item):\n    if not gather(spawn(items = [\"%d\"], entry = \"w%d\"), failure = \"return\").results[0].ok:\n        fail(\"%s\")\n\n", item, item+1, item+1, againFails)
 				}
 
-				text.WriteString(bodyFlow("ok = gather(spawn(items = [\"21\"], entry = \"w21\")).results[0].ok\n" + placeCall(`"first"`, "a", "m", 1, "") + againEnd))
+				text.WriteString(bodyFlow("ok = gather(spawn(items = [\"21\"], entry = \"w21\"), failure = \"return\").results[0].ok\n" + placeCall(`"first"`, "a", "m", 1, "") + againEnd))
 				flow := text.String()
 				engine, client, file := rig.fails(t, flow, againFails)
 				require.NoError(t, os.WriteFile(file, []byte(flow+"\n# a note\n"), 0o600))

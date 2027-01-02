@@ -59,7 +59,7 @@ func TestGateRefusal_AProgramGateOnAHostIsNotRefused(t *testing.T) {
 	h.facts = func(project string) model.Project { return model.Project{Name: project, BuildHost: "cluster"} }
 	h.refuseGate = func(string, bool) error { return errNoGateHere }
 
-	_, err := walkBody(t, h, "gate(run = [\"true\"], host = \"cluster\", name = \"links\")\n")
+	_, err := walkBody(t, h, "gate(run = [\"true\"], host = \"build\", name = \"links\")\n")
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"true"}, h.commands.ran())

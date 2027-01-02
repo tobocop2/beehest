@@ -18,7 +18,6 @@ const (
 	gatherName   = "gather"
 	cancelName   = "cancel"
 	entryKeyword = "entry"
-	failKeyword  = "fail"
 	nameKeyword  = "name"
 	// firstOfName is the name of the builtin that waits for the first of a run that ended, a message and a timer.
 	firstOfName = "first_of"
@@ -30,8 +29,10 @@ const (
 	CancelledField = "cancelled" //nolint:misspell // the field name is part of the workflow API
 	// OnTimeoutKeyword is the keyword of a gather call that says what the deadline does with the runs that are still open.
 	OnTimeoutKeyword = "on_timeout"
-	// secondArgument is the position of entry in a spawn call and of fail in a gather call.
-	secondArgument = 1
+	// removedFailKeyword is the former name of the keyword failure of gather.
+	removedFailKeyword = "fail"
+	// gatherFailureAdvice says which value of the keyword failure of gather a call wants.
+	gatherFailureAdvice = "Use failure = \"raise\" to stop this run when a run failed, or failure = \"return\" to read each outcome."
 )
 
 // OnTimeout is what a gather call does at its deadline with the runs that are still open.
@@ -43,9 +44,6 @@ const (
 	// OnTimeoutReturn leaves each open run running, and its result reads open True.
 	OnTimeoutReturn OnTimeout = "return"
 )
-
-// FailModes lists the values of the fail argument of a gather call.
-func FailModes() []string { return []string{"return", "raise"} }
 
 // OnTimeoutModes lists the values of the on_timeout argument of a gather call.
 func OnTimeoutModes() []string { return []string{string(OnTimeoutCancel), string(OnTimeoutReturn)} }
@@ -191,7 +189,7 @@ func unknownKeyword(builtin, keyword string, allowed []string) string {
 	return fmt.Sprintf("%s takes no argument %s. Use one of: %s.", builtin, keyword, strings.Join(allowed, ", "))
 }
 
-// movedArgument is the sentence for an argument that moved out of the builtin: the claim of preflight, the batch of merge and the removed arguments of a pull request.
+// movedArgument is the sentence for an argument that moved out of the builtin or got another name: the claim of preflight, the batch of merge, the fail of gather and the removed arguments of a pull request.
 // It is empty for any other keyword.
 func movedArgument(builtin, keyword string) string {
 	switch {
@@ -199,6 +197,8 @@ func movedArgument(builtin, keyword string) string {
 		return PreflightClaimRefusal(keyword)
 	case builtin == mergeName && slices.Contains(BatchKeywords(), keyword):
 		return MergeBatchRefusal(keyword)
+	case builtin == gatherName && keyword == removedFailKeyword:
+		return "gather takes no argument fail. It is failure now. " + gatherFailureAdvice
 	}
 
 	return removedPRArgument(builtin, keyword)
@@ -251,7 +251,7 @@ func literal(expr syntax.Expr) (text string, ok bool) {
 
 // entry keeps the entry of a spawn call when it is a string literal. A computed entry is left to the run.
 func (g *graph) entry(call *syntax.CallExpr) {
-	value := argument(call, entryKeyword, secondArgument)
+	value := argument(call, entryKeyword, len(call.Args))
 	if value == nil {
 		return
 	}

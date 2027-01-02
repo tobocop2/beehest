@@ -18,7 +18,7 @@ func queue1401Child(step string, code int, own string) string {
     item_stop(name = "c", step = "` + step + `", code = ` + strconv.Itoa(code) + `, reason = "STOP: recorded")
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g")
+    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g", failure = "return")
     q = queue(name = "q", hold = "hold"` + own + `)
     command(name = "seen", run = ["seen"] + [r.item + "|" + r.state + "|" + r.stop_step for r in q.rows])
 `
@@ -104,7 +104,7 @@ func TestQueue_AStoppedRowShowsTheCodeOfItsStop(t *testing.T) {
     item_stop(name = "c", step = "claim_stop:c", code = 10, reason = "STOP: recorded")
 
 def main(item):
-    gather(spawn(items = ["21", "22"], entry = "work", name = "s"), name = "g")
+    gather(spawn(items = ["21", "22"], entry = "work", name = "s"), name = "g", failure = "return")
     q = queue(name = "q")
     command(name = "seen", run = ["seen"] + [r.item + "|" + str(r.stop_code) for r in q.rows])
 `
@@ -118,7 +118,7 @@ def main(item):
 
 // queue1401HeldStart spawns item 21 while the tracker holds it, so its run stops at the start with the stop queue. It then runs the command clear, and reads the queue.
 const queue1401HeldStart = queueLoad + `def main(item):
-    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g")
+    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g", failure = "return")
     command(name = "clear", run = ["clear"])
     q = queue(name = "q", hold = "hold")
     command(name = "seen", run = ["seen"] + [r.item + "|" + r.state + "|" + r.stop_step + "|" + str(r.stop_code) for r in q.rows])

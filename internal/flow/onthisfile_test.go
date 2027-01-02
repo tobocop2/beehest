@@ -351,7 +351,7 @@ func TestClient_SetPinReachesTheRunAndNoRunBelow(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	file := writeFlow(t, "def main(item):\n    agent(name = \"work\", prompt = \"prompts/work.md\", model = \"m\")\n    gather(spawn(items = [\"21\"], entry = \"worker\", name = \"fan\"), name = \"fan\")\n\ndef worker(item):\n    now()\n")
+	file := writeFlow(t, "def main(item):\n    agent(name = \"work\", prompt = \"prompts/work.md\", model = \"m\")\n    gather(spawn(items = [\"21\"], entry = \"worker\", name = \"fan\"), name = \"fan\", failure = \"return\")\n\ndef worker(item):\n    now()\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(filepath.Dir(file), "prompts"), 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), "prompts", "work.md"), []byte("Work.\n"), 0o600))
 
@@ -588,7 +588,7 @@ func TestAdopt_AChangeBeforeTheReachedStepFailsTheRunAndUndoesNoRecordedWrite(t 
 	assert.Contains(t, h.life.released, "owner-12#2", "the claim that the adoption took went back, so a second adoption can take it")
 }
 
-const childFlow = "def main(item):\n    now()\n    wait(name = \"ask\", question = \"What now?\")\n    gather(spawn(items = [\"21\"], entry = \"worker\", name = \"fan\"), name = \"fan\")\n\ndef worker(item):\n    now()\n"
+const childFlow = "def main(item):\n    now()\n    wait(name = \"ask\", question = \"What now?\")\n    gather(spawn(items = [\"21\"], entry = \"worker\", name = \"fan\"), name = \"fan\", failure = \"return\")\n\ndef worker(item):\n    now()\n"
 
 func TestAdopt_AChildOfAnAdoptedRunReplaysTheNewPin(t *testing.T) {
 	t.Parallel()

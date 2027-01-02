@@ -131,7 +131,7 @@ func TestStream_ACursorInAPhaseThatTheRunDoesNotHaveStartsAtTheFirstEntry(t *tes
 	rig.reply("", exited)
 	rig.h.agents.said = said()
 
-	_, err := rig.run(t, a853Parent("gather(runs, name = \"w\")\ns = stream(w, after = \"item-9-r1-phase/2\", timeout = \"5s\", name = \"peek\")\n"+a853Log), "Work.\n")
+	_, err := rig.run(t, a853Parent("gather(runs, name = \"w\", failure = \"return\")\ns = stream(w, after = \"item-9-r1-phase/2\", timeout = \"5s\", name = \"peek\")\n"+a853Log), "Work.\n")
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"log 3 LINE-ONE|KEY [redacted]|Bash: ls True"}, rig.h.commands.ranBy(testItem), "a cursor of another attempt gives the whole stream of this one")
@@ -147,7 +147,7 @@ func TestStream_AnEntryCountOverThePageCapGivesTheFirstPageWithTheChildNotEnded(
 		rig.h.agents.said = append(rig.h.agents.said, agent.Said{Text: "e" + string(rune('a'+i%26))})
 	}
 
-	body := "gather(runs, name = \"w\")\na = stream(w, timeout = \"5s\", name = \"a\")\nb = stream(w, after = a.next, timeout = \"5s\", name = \"b\")\n" +
+	body := "gather(runs, name = \"w\", failure = \"return\")\na = stream(w, timeout = \"5s\", name = \"a\")\nb = stream(w, after = a.next, timeout = \"5s\", name = \"b\")\n" +
 		`command(name = "log", run = ["log", str(len(a.entries)), str(a.ended), str(len(b.entries)), str(b.ended), str(b.entries[0].seq), str(b.entries[0].attempt)])`
 	_, err := rig.run(t, a853Parent(body), "Work.\n")
 
@@ -164,7 +164,7 @@ func TestStream_TextOverTheValueLimitEndsThePageBeforeTheEntryThatPassesIt(t *te
 	big := strings.Repeat("x", valueLimit/2-1)
 	rig.h.agents.said = []agent.Said{{Text: big}, {Text: big}, {Text: big}}
 
-	body := "gather(runs, name = \"w\")\na = stream(w, timeout = \"5s\", name = \"a\")\n" + `command(name = "log", run = ["log", str(len(a.entries)), str(a.ended)])`
+	body := "gather(runs, name = \"w\", failure = \"return\")\na = stream(w, timeout = \"5s\", name = \"a\")\n" + `command(name = "log", run = ["log", str(len(a.entries)), str(a.ended)])`
 	_, err := rig.run(t, a853Parent(body), "Work.\n")
 
 	require.NoError(t, err)
@@ -179,7 +179,7 @@ func TestStreamWait_ARunThatDoesNotExistAndACanceledWaitAreErrors(t *testing.T) 
 	rig.h.agents.gate = make(chan struct{})
 
 	engine := rig.h.engine(t)
-	done := runInBackground2(engine, flowFile(t, a853Parent("gather(runs, name = \"w\")"), "Work.\n"))
+	done := runInBackground2(engine, flowFile(t, a853Parent("gather(runs, name = \"w\", failure = \"return\")"), "Work.\n"))
 
 	_, err := engine.streamWait(t.Context(), "item-none-r1", workflow.StreamCursor{}, time.Now().Add(time.Minute))
 	require.ErrorIs(t, err, errNoSuchRun)

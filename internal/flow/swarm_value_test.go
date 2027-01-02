@@ -33,7 +33,7 @@ func TestGatherValue_AParentReadsTheDictThatTheChildReturned(t *testing.T) {
 
 def main(item):
     runs = spawn(items = ["21", "22"], entry = "worker", name = "fan")
-    done = gather(runs, name = "fan")
+    done = gather(runs, name = "fan", failure = "return")
     command(name = "after", run = ["after"] + [r.item + "=" + r.value["found"][0] + "/" + str(r.value["found"][1]) for r in done.results])
 `
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, file), modeOff())
@@ -46,7 +46,7 @@ func TestGatherValue_ATupleAndAFloatAreKept(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	file := valueFile(`    return ("a", 2.5, 12345678901234567890)`, "")
+	file := valueFile(`    return ("a", 2.5, 12345678901234567890)`, `failure = "return", `)
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, file), modeOff())
 
 	require.NoError(t, err)
@@ -65,7 +65,7 @@ func TestGatherValue_ARunThatReturnsNothingHasNone(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, valueFile("", "")), modeOff())
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, valueFile("", `failure = "return", `)), modeOff())
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"after 21:ok:None 22:ok:None 23:ok:None"}, h.commands.ranBy(testItem))
@@ -104,7 +104,7 @@ func TestGatherValue_AFailedChildHasNoValue(t *testing.T) {
 	failing.Store(true)
 	failItem(h, "22", &failing)
 
-	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, valueFile(`    return "found"`, `fail = "return", `)), modeOff())
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, valueFile(`    return "found"`, `failure = "return", `)), modeOff())
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"after 21:ok:found 22:failed:None 23:ok:found"}, h.commands.ranBy(testItem))
@@ -125,7 +125,7 @@ func TestGatherValue_AValueThatIsNotJSONSafeFailsTheChildWithAClearMessage(t *te
 			t.Parallel()
 
 			h := newHarness(t)
-			file := strings.Replace(valueFile(tail, `fail = "return", `), `str(r.value)`, `r.error`, 1)
+			file := strings.Replace(valueFile(tail, `failure = "return", `), `str(r.value)`, `r.error`, 1)
 			_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, file), modeOff())
 
 			require.NoError(t, err)
@@ -142,7 +142,7 @@ func TestGatherValue_AValueOverTheLimitFailsTheChild(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	file := strings.Replace(valueFile(`    return "x" * 70000`, `fail = "return", `), `str(r.value)`, `r.error`, 1)
+	file := strings.Replace(valueFile(`    return "x" * 70000`, `failure = "return", `), `str(r.value)`, `r.error`, 1)
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, file), modeOff())
 
 	require.NoError(t, err)

@@ -182,7 +182,7 @@ func CheckQuorum(quorum int, from []string) error {
 // waitParams are the keywords of a wait: the question, a deadline, the people who answer, how many of them must, the texts an answer may be, the name, and the schema of the answer.
 func waitParams() []Param {
 	return []Param{
-		opt("question", KindText), ruled("timeout", KindText, deadlineRule("timeout")),
+		byPosition(opt("question", KindText)), ruled("timeout", KindText, deadlineRule("timeout")),
 		ruled(fromKeyword, KindList, fromRule), ruled(quorumKeyword, KindInt, quorumRule), ruled(choicesKeyword, KindList, choicesRule),
 		ruled(remindKeyword, KindList, remindRule), opt(nameKeyword, KindText), ruled(schemaKeyword, KindAny, schemaRule), opt(holdsKeyword, KindText),
 		ruled(viaKeyword, KindInt, viaRule),

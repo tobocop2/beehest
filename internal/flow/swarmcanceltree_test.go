@@ -18,7 +18,7 @@ func nestedFlow(stop string) string {
     command(name = "hold", run = ["hold"])
 
 def outer(item):
-    gather(spawn(items = ["22"], entry = "inner", name = "deep"), name = "deep")
+    gather(spawn(items = ["22"], entry = "inner", name = "deep"), name = "deep", failure = "return")
 
 def main(item):
     runs = spawn(items = ["21"], entry = "outer", name = "fan")
@@ -55,7 +55,7 @@ func TestCancelTree_EndsTheChildAndTheChildOfThatChild(t *testing.T) {
 
 	cases := map[string]struct{ stop, want string }{
 		"cancel":   {`str(cancel(runs.runs[0], name = "drop").` + workflow.CancelledField + `)`, "True"},
-		"deadline": {`gather(runs, timeout = "1s", on_timeout = "cancel", name = "fan").results[0].error`, "deadline"},
+		"deadline": {`gather(runs, timeout = "1s", on_timeout = "cancel", name = "fan", failure = "return").results[0].error`, "deadline"},
 	}
 
 	for name, c := range cases {

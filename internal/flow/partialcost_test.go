@@ -80,7 +80,7 @@ def worker(item):
     agent(name = "a", prompt = "prompts/work.md", model = "m")
 
 def main(item):
-    r = gather(spawn(items = ["22"], entry = "worker", name = "fan"), name = "fan").results[0]
+    r = gather(spawn(items = ["22"], entry = "worker", name = "fan"), name = "fan", failure = "return").results[0]
     command(name = "after", run = ["after", line(r)])
 `)
 	inTurn(h, partialRun(0))

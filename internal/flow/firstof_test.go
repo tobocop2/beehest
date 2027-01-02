@@ -96,7 +96,7 @@ func TestFirstOf_ASpendThatCannotBeReadFailsTheLook(t *testing.T) {
     command(name = "w", run = ["w"])
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan")
+    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan", failure = "return")
 `
 	_, err := engine.RunFile(testItem, testProject, writeFlow(t, file), modeOff())
 	require.NoError(t, err)

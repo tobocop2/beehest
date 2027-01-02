@@ -36,7 +36,7 @@ func TestAcceptance853_KeepTheWorkerRunsAndTheParentGathersItAtTheBase(t *testin
 	rig.reply("", exited)
 	rig.h.agents.said = said()
 
-	_, err := rig.run(t, a853Parent("gather(runs, name = \"w\")\ncommand(name = \"log\", run = [\"log\", \"gathered\"])"), "Work.\n")
+	_, err := rig.run(t, a853Parent("gather(runs, name = \"w\", failure = \"return\")\ncommand(name = \"log\", run = [\"log\", \"gathered\"])"), "Work.\n")
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"log gathered"}, rig.h.commands.ranBy(testItem))
@@ -50,7 +50,7 @@ func TestAcceptance853_StreamGivesTheRedactedEntriesOfAnEndedChildInOrder(t *tes
 	rig.reply("", exited)
 	rig.h.agents.said = said()
 
-	_, err := rig.run(t, a853Parent("gather(runs, name = \"w\")\ns = stream(w, after = \"\", timeout = \"5s\", name = \"peek\")\n"+a853Log), "Work.\n")
+	_, err := rig.run(t, a853Parent("gather(runs, name = \"w\", failure = \"return\")\ns = stream(w, after = \"\", timeout = \"5s\", name = \"peek\")\n"+a853Log), "Work.\n")
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"log 3 LINE-ONE|KEY [redacted]|Bash: ls True"}, rig.h.commands.ranBy(testItem), "the three entries, redacted as status --follow redacts them, and ended")
@@ -63,7 +63,7 @@ func TestAcceptance853_ACursorOfTheLastCallGivesNothingNewAndDoesNotWaitForAnEnd
 	rig.reply("", exited)
 	rig.h.agents.said = said()
 
-	body := "gather(runs, name = \"w\")\nfirst = stream(w, after = \"\", timeout = \"5s\", name = \"one\")\n" +
+	body := "gather(runs, name = \"w\", failure = \"return\")\nfirst = stream(w, after = \"\", timeout = \"5s\", name = \"one\")\n" +
 		"s = stream(w, after = first.next, timeout = \"60s\", name = \"two\")\n" +
 		`command(name = "log", run = ["log", str(len(s.entries)), str(s.ended), str(s.next == first.next), str(first.next != "")])`
 
@@ -83,7 +83,7 @@ func TestAcceptance853_WithNoNewEntryTheStepWaitsTheTimeoutAndReturnsNothingWhil
 	rig.h.agents.gate = make(chan struct{})
 
 	engine := rig.h.engine(t)
-	done := runInBackground2(engine, flowFile(t, a853Parent("s = stream(w, after = \"\", timeout = \"1s\", name = \"peek\")\n"+a853Log+"\ngather(runs, name = \"w\")"), "Work.\n"))
+	done := runInBackground2(engine, flowFile(t, a853Parent("s = stream(w, after = \"\", timeout = \"1s\", name = \"peek\")\n"+a853Log+"\ngather(runs, name = \"w\", failure = \"return\")"), "Work.\n"))
 
 	// The read waits the timeout of 1 s. A parent that ends before it logs, or a log that is late, fails the test within the hang bound of 20 s and not at the guard of the harness.
 	deadline := time.After(soonBound)
@@ -130,7 +130,7 @@ func TestAcceptance853_TheCallIsOneRecordedStepWithItsDeadlineAndAReplayReturnsT
 	rig.h.agents.said = said()
 
 	engine := rig.h.engine(t)
-	_, err := engine.RunFile(testItem, testProject, flowFile(t, a853Parent("gather(runs, name = \"w\")\ns = stream(w, after = \"\", timeout = \"5s\", name = \"peek\")\n"+a853Log), "Work.\n"), modeOff())
+	_, err := engine.RunFile(testItem, testProject, flowFile(t, a853Parent("gather(runs, name = \"w\", failure = \"return\")\ns = stream(w, after = \"\", timeout = \"5s\", name = \"peek\")\n"+a853Log), "Work.\n"), modeOff())
 	require.NoError(t, err)
 
 	steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)

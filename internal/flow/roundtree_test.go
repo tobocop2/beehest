@@ -347,7 +347,7 @@ func TestRoundTree_AProjectGateWhoseRemovedWorktreeCannotBeMadeAgainStopsBeforeT
 	assert.Empty(t, gate.jobs, "the gate does not run in a folder that is missing")
 }
 
-const childAgentFlow = "def worker(item):\n    agent(name = \"a\", prompt = \"prompts/a.md\", model = \"m\")\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\", name = \"fan\"), name = \"fan\")\n"
+const childAgentFlow = "def worker(item):\n    agent(name = \"a\", prompt = \"prompts/a.md\", model = \"m\")\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\", name = \"fan\"), name = \"fan\", failure = \"return\")\n"
 
 func TestRoundTree_AChildItemOfARoundMakesItsWorktreeAtTheBaseOfTheRound(t *testing.T) {
 	t.Parallel()
@@ -401,7 +401,7 @@ func TestRoundTree_TheLostFolderOfAChildItemIsMadeAtTheBaseOfItsRound(t *testing
 
 // childFlowOnBase is childAgentFlow with the round base that the settings name passed to spawn.
 func childFlowOnBase(base string) string {
-	return "def worker(item):\n    agent(name = \"a\", prompt = \"prompts/a.md\", model = \"m\")\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\", base = \"" + base + "\", name = \"fan\"), name = \"fan\")\n"
+	return "def worker(item):\n    agent(name = \"a\", prompt = \"prompts/a.md\", model = \"m\")\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\", base = \"" + base + "\", name = \"fan\"), name = \"fan\", failure = \"return\")\n"
 }
 
 func TestRoundTree_ASpawnWhoseBaseIsTheBaseOfTheRoundItemStartsItsChild(t *testing.T) {
@@ -424,7 +424,7 @@ func TestRoundTree_AChildWhoseFirstStepIsTheProjectGateMakesItsWorktreeAtItsBase
 	rig.h.gate.results = []GateResult{{Passed: true, Head: rig.head}}
 	bases := &ensureLog{}
 	rig.h.trees = &fakeTrees{dir: rig.dir, bases: bases}
-	script := "def worker(item):\n    gate(name = \"start\")\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\", base = \"integration/s1\", name = \"fan\"), name = \"fan\")\n"
+	script := "def worker(item):\n    gate(name = \"start\")\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\", base = \"integration/s1\", name = \"fan\"), name = \"fan\", failure = \"return\")\n"
 
 	_, err := rig.h.engine(t).RunFile(testItem, testProject, flowFile(t, script, "Probe.\n"), modeOff())
 

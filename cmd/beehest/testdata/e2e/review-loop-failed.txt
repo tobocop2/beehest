@@ -1,0 +1,27 @@
+# A reviewer run of examples/review-loop that fails is seen by the author, also when it failed after it sent its approval.
+# The script plants the failure where the reviewer returns after an approval.
+isolate
+! exec bd version
+! exec gh version
+
+example review-loop/workflow.star
+example review-loop/project.star config/projects/review.star
+example review-loop/prompts/draft.md
+example review-loop/prompts/review.md
+example review-loop/prompts/revise.md
+reviewfakes
+
+exec sed -i.orig 's/^            return$/            fail("the reviewer broke after its verdict")/' review-loop/workflow.star
+grep 'the reviewer broke' review-loop/workflow.star
+
+exec beehestreal item add review note-1 --title 'Release note' --body-file body.txt
+! exec beehestreal run note-1 review --workflow review-loop/workflow.star
+stderr 'the reviewer broke after its verdict'
+
+exec beehestreal status
+! stdout 'note-1-r1\tdone'
+
+-- body.txt --
+Write the release note.
+-- verdicts --
+approve

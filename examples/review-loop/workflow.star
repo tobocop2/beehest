@@ -1,6 +1,7 @@
 # Two agents improve one draft by messages. The author writes the draft, and the reviewer judges it.
 # The author starts the reviewer as a child run and sends it each draft. The reviewer replies to "parent" with a verdict and notes.
 # The loop stops when the reviewer approves, or after ROUNDS drafts.
+# The author gathers the reviewer with failure = "raise": a reviewer run that failed fails this run, and no draft is posted.
 # Add an item with `beehest item add`, then run it with `beehest run <item> <project> --workflow workflow.star`.
 
 ROUNDS = 3
@@ -61,7 +62,7 @@ def main(item):
         capped(revise, "revise")
         text = revise.draft
 
-    gather(child, name = "reviewer")
+    gather(child, name = "reviewer", failure = "raise")
     if verdict != "approve":
         fail("REFUSE: the reviewer did not approve a draft in %d rounds. Change the item. A plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (ROUNDS, item.id, item.id, item.id))
     item_comment(name = "draft", id = item.id, key = "draft", text = text)

@@ -283,7 +283,7 @@ func TestNewPhase_TheIdOfANewPhaseIsNotTakenForARunId(t *testing.T) {
 func budgetRound(limit string) string {
 	return "def worker(item):\n    " + agentCallText("max_budget_usd = "+limit+", ") + `
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker", name = "fan").runs, fail = "raise", name = "fan")
+    gather(spawn(items = ["21"], entry = "worker", name = "fan").runs, failure = "raise", name = "fan")
     command(run = ["after"])
 `
 }
@@ -507,7 +507,7 @@ func TestNewPhase_ARoundWithAFailedAgentStepEndsAfterAResume(t *testing.T) {
 			rig.h.commands.before = func(_ context.Context, request CommandRequest) error { return breaks(request) }
 			inTurn(rig.h, notStarted, exited)
 
-			file := capFile(t, crowdedFlow(append(slices.Clone(c.early), c.last), "", ""))
+			file := capFile(t, crowdedFlow(append(slices.Clone(c.early), c.last), "", `, failure = "return"`))
 			engine := rig.h.engine(t)
 
 			_, err := engine.RunFile(testItem, testProject, file, modeOff())
@@ -562,7 +562,7 @@ func TestNewPhase_ARoundWithACanceledAgentStepEndsAfterAResume(t *testing.T) {
 			}
 
 			between := "    command(name = \"hold\", run = [\"hold\"])\n"
-			file := capFile(t, crowdedFlow(append(slices.Clone(c.early), c.last), between, ".runs, fail = \"raise\""))
+			file := capFile(t, crowdedFlow(append(slices.Clone(c.early), c.last), between, ".runs, failure = \"raise\""))
 			engine := rig.h.engine(t)
 
 			_, err := engine.RunFile(testItem, testProject, file, modeOff())
@@ -656,7 +656,7 @@ func TestNewPhase_AResumeOfACanceledRunLeavesItsFailedChildFailed(t *testing.T) 
     command(name = "w", run = ["w"])
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker", name = "fan").runs, fail = "return", name = "fan")
+    gather(spawn(items = ["21"], entry = "worker", name = "fan").runs, failure = "return", name = "fan")
     agent(model = "m", prompt = "prompts/a.md", name = "a")
 `)
 	engine := canceledAtTheAgent(t, rig, file)

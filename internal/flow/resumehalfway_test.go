@@ -238,7 +238,7 @@ func halfShapes() map[string]halfShape {
 			respawns: []string{"22"},
 		},
 		"a gather that raises": {
-			flow:   bodyFlow(halfBefore+"gather(spawn(items = [\"21\"], entry = \"w\"), fail = \"raise\")\n"+halfAfter) + halfWorker,
+			flow:   bodyFlow(halfBefore+"gather(spawn(items = [\"21\"], entry = \"w\"), failure = \"raise\")\n"+halfAfter) + halfWorker,
 			fails:  []string{"21"},
 			writes: []string{testRun},
 		},
@@ -556,7 +556,7 @@ func TestResumeHalfway_AHandledEndThatIsStillTheEndRunsNoStepAgain(t *testing.T)
 
 					return rig.command(ctx, q)
 				}
-				rig.start(t, bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\")"+end.wait+")\ncommand(run = [\"saw\", str(done.results[0].ok)])\n"+staleOwn)+halfWorker)
+				rig.start(t, bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\")"+end.wait+", failure = \"return\")\ncommand(run = [\"saw\", str(done.results[0].ok)])\n"+staleOwn)+halfWorker)
 				end.then(t, rig, late)
 
 				for nth := 2; nth <= 3; nth++ {
@@ -683,7 +683,7 @@ func TestResumeHalfway_TheFailureOfALaterItemRepeatsNothingBeforeIt(t *testing.T
 
 		rig := newHalfRig(t, base, map[string]int{"22": 2})
 		fan := func(name, item string) string {
-			return fmt.Sprintf("%s = gather(spawn(items = [\"%s\"], entry = \"w\", name = \"%s\"), name = \"%s\")\n", name, item, name, name)
+			return fmt.Sprintf("%s = gather(spawn(items = [\"%s\"], entry = \"w\", name = \"%s\"), name = \"%s\", failure = \"return\")\n", name, item, name, name)
 		}
 		rig.start(t, bodyFlow(fan("one", "21")+againCall("a", "")+"command(run = [\"between\"])\n"+fan("two", "22")+fmt.Sprintf(halfFail, "two.results")+halfAfter)+halfWorker)
 

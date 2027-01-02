@@ -39,7 +39,7 @@ runner(name = "one", agent = "opencode", config_dir = "~/.local/share")
 -- workflow.star --
 def main(item):
     runs = spawn(["kid-1"], entry = "kid", name = "start")
-    gather(runs.runs, name = "wait")
+    gather(runs.runs, name = "wait", failure = "return")
 
 def kid(item):
     agent(name = "work", prompt = "prompts/plan.md", model = "m", edits = False, inputs = {"item": item})

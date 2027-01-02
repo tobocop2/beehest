@@ -105,7 +105,7 @@ def close_watch(item, text):
     close_item(item)
 
 def await_incidents(watched):
-    done = gather(watched.runs, fail = "return", name = "wait-incidents")
+    done = gather(watched.runs, failure = "return", name = "wait-incidents")
     finished = len([result for result in done.results if result.ok])
     return "%d incidents: %d runs finished, %d need a person. See the child items." % (watched.count, finished, watched.count - finished)
 

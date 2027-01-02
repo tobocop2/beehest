@@ -62,7 +62,7 @@ def main(item):
     b = spawn(items = ["22"], entry = "quick", name = "b")
     first_of(runs = a.runs + b.runs, name = "first")
 ` + then + `
-    gather(a, name = "all")
+    gather(a, name = "all", failure = "return")
 `
 }
 
@@ -113,7 +113,7 @@ func TestSpawnRetries_ASendToAChildWithNoOpenAttemptIsRefused(t *testing.T) {
 
 def main(item):
     a = spawn(items = ["21"], entry = "child", name = "a")
-    gather(a, name = "all")
+    gather(a, name = "all", failure = "return")
     send(to = a.runs[0], topic = "job", value = "x", name = "late")
 `
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, body), modeOff())
@@ -176,7 +176,7 @@ func TestSpawnRetries_ASendWhoseReadOfTheChildFailsStopsTheStepAndFailsTheParent
 def main(item):
     a = spawn(items = ["21"], entry = "child", name = "a")
     send(to = a.runs[0], topic = "job", value = "x", name = "give")
-    gather(a, name = "all")
+    gather(a, name = "all", failure = "return")
 `
 	_, err := engine.RunFile(testItem, testProject, writeFlow(t, body), modeOff())
 

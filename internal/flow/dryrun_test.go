@@ -128,7 +128,7 @@ func TestDryRun_ACommandWithASlotClassRunsItsFakeProgram(t *testing.T) {
 
 	var out bytes.Buffer
 
-	file := dryFile(t, bodyFlow(`command(run = ["mutate"], host = "box", slots = "mutation", name = "mutate")`))
+	file := dryFile(t, bodyFlow(`command(run = ["mutate"], host = "build", slots = "mutation", name = "mutate")`))
 
 	require.NoError(t, DryRun(t.Context(), flowModules(), file, "12", map[string]string{}, &out), out.String())
 	assert.Contains(t, out.String(), "command:mutate")

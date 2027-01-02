@@ -10,7 +10,7 @@ func runSetPins() []docPin {
 
 	return []docPin{
 		{"builtin progress", "The call does not wait.", []string{"TestProgress_DoesNotWaitForAChildToPublish"}},
-		{"builtin gather", `With fail "raise", the call fails after the first failed run.`, []string{"TestSpawnGather_FailRaiseCancelsTheOpenChildrenAndRaisesAfterTheStep"}},
+		{"builtin gather", `With failure "raise", the call fails after the first failed run.`, []string{"TestSpawnGather_FailRaiseCancelsTheOpenChildrenAndRaisesAfterTheStep"}},
 		{"keyword progress.runs", "A run that neither call returned fails the call.", []string{"TestProgress_RefusesARunThatThisRunDidNotSpawn", "TestProgress_RefusesRunsThatSpawnDidNotReturn", stranger}},
 		{"keyword cancel.run", neverReturn, []string{"TestCancel_RefusesARunThatThisRunDidNotSpawnAndAValueThatIsNoRun", stranger}},
 		{"keyword first_of.runs", neverReturn, []string{"TestFirstOf_ARunThatIsNotAChildOfThisRunIsRefused", stranger}},
@@ -18,7 +18,7 @@ func runSetPins() []docPin {
 		{"keyword first_of.topics", `A message on one of them ends the call with kind "message".`, []string{"TestFirstOf_AMessageOfAnotherCallStaysForItsOwnCall"}},
 		{"keyword first_of.timeout", "No value waits with no deadline.", []string{"TestFirstOf_ATurnThatEndsWithNoEventReadsTheRunsAgain"}},
 		{"keyword gather.runs", neverReturn, []string{"TestGather_RefusesARunThatAUserStarted", "TestGather_RefusesARunThatAnotherRunSpawned", "TestGather_RefusesARunIdThatNoSpawnReturned", stranger}},
-		{"keyword gather.fail", `"raise" cancels the open runs at the first failed run and then fails the call.`, []string{"TestSpawnGather_FailRaiseCancelsTheOpenChildrenAndRaisesAfterTheStep"}},
+		{"keyword gather.failure", `"raise" cancels the open runs at the first failed run and then fails the call.`, []string{"TestSpawnGather_FailRaiseCancelsTheOpenChildrenAndRaisesAfterTheStep"}},
 		{"keyword gather.timeout", "No value waits with no deadline.", []string{"TestGather_TheDefaultWaitsForEveryRun"}},
 		{"keyword spawn.base", "For a round item it must equal the base of the round.", []string{
 			"TestRoundTree_ASpawnWhoseBaseDiffersFromTheBaseOfTheRoundItemStartsNoChildAndNamesBothBases",

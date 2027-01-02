@@ -91,7 +91,7 @@ func TestCheck_ALiteralFollowUpsInACallThatIsNotAnAgentCallOrIsPositionalIsLeftA
 	t.Parallel()
 
 	found, _ := workflow.FixtureChecker().Check(folder(t, map[string]string{
-		"workflow.star": "def main(item):\n    struct(follow_ups = \"maybe\")\n    return agent(\"p\", model = \"m\")\n",
+		"workflow.star": "def main(item):\n    struct(follow_ups = \"maybe\")\n    return agent(prompt = \"p\", model = \"m\")\n",
 	}, "workflow.star"))
 
 	assert.Empty(t, found)

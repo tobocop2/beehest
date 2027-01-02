@@ -43,7 +43,7 @@ def main(item):
         spawn(items = ["21"], entry = "worker", name = "fan")
         next_pass()
         return None
-    gather(p.runs, name = "fan")
+    gather(p.runs, name = "fan", failure = "return")
 `
 
 func passRow(t *testing.T, engine *Engine, round, number int) ledger.Pass {
@@ -443,7 +443,7 @@ const spawnThenReadFlow = `def worker(item):
 def main(item):
     spawn(items = ["21"], entry = "worker", name = "fan")
     p = round_pass(name = "read")
-    gather(p.runs, name = "fan")
+    gather(p.runs, name = "fan", failure = "return")
 `
 
 func TestRoundPass_AReadOfThePassAfterASpawnTakesTheSpawnedChildOnceAndGathersIt(t *testing.T) {

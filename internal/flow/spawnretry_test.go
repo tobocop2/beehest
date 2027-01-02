@@ -56,7 +56,7 @@ func TestSpawnRetries_AChildThatFailsOnceStartsAgainAsItsNextAttemptAndTheRaiseD
 	tries := failTimes(h, "22", 1)
 	engine := h.engine(t)
 
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, retryFile(`fail = "raise", `)), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, retryFile(`failure = "raise", `)), modeOff())
 
 	require.NoError(t, err, "a failure with retries left does not raise")
 	assert.Equal(t, []string{"after 21:ok:1 22:ok:2 23:ok:1"}, h.commands.ranBy(testItem))
@@ -82,8 +82,8 @@ def worker(item):
 
 def main(item):
     runs = spawn(items = ["21", "22"], entry = "worker", retries = 1, name = "fan")
-    gather(runs, name = "first")
-    again = gather(runs, name = "again")
+    gather(runs, name = "first", failure = "return")
+    again = gather(runs, name = "again", failure = "return")
     command(name = "after", run = ["after"] + [r.item + ":" + ("ok" if r.ok else "failed") + ":" + str(r.attempts) for r in again.results])
 `
 
@@ -106,8 +106,8 @@ def worker(item):
 
 def main(item):
     runs = spawn(items = ["22"], entry = "worker", retries = 1, name = "fan")
-    first = gather(runs, name = "first")
-    again = gather(runs, name = "again")
+    first = gather(runs, name = "first", failure = "return")
+    again = gather(runs, name = "again", failure = "return")
     command(name = "after", run = ["after"] + [r.item + ":" + str(r.attempts) for r in first.results + again.results])
 `
 
@@ -136,7 +136,7 @@ def worker(item):
 def main(item):
     runs = spawn(items = ["22"], entry = "worker", name = "fan")
     made = [struct(item = r.item, run = r.run, retries = 4) for r in runs.runs]
-    done = gather(made, name = "all")
+    done = gather(made, name = "all", failure = "return")
     command(name = "after", run = ["after"] + [r.item + ":" + str(r.attempts) for r in done.results])
 `
 
@@ -186,7 +186,7 @@ func TestSpawnRetries_AFailedChildStartsAgainWhileItsSiblingIsStillOpen(t *testi
 	engine := h.engine(t)
 	running.Store(engine)
 
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, retryFile(`fail = "raise", `)), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, retryFile(`failure = "raise", `)), modeOff())
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"after 21:ok:1 22:ok:2 23:ok:1"}, h.commands.ranBy(testItem), "21 saw the second attempt of 22 start while it was open")
@@ -198,7 +198,7 @@ func TestSpawnRetries_AChildThatFailsEachAttemptIsAFailedOutcomeAfterItsRetries(
 	h := newHarness(t)
 	tries := failTimes(h, "22", 5)
 
-	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, retryFile(`fail = "return", `)), modeOff())
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, retryFile(`failure = "return", `)), modeOff())
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"after 21:ok:1 22:failed:2 23:ok:1"}, h.commands.ranBy(testItem))
@@ -228,7 +228,7 @@ func TestSpawnRetries_AStartAgainWhoseLoginCannotBePickedFailsTheParent(t *testi
 	h.picker = secondPickFails{item: "22", picks: &atomic.Int32{}}
 	tries := failTimes(h, "22", 5)
 
-	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, retryFile(`fail = "return", `)), modeOff())
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, retryFile(`failure = "return", `)), modeOff())
 
 	require.ErrorContains(t, err, errFake.Error())
 	assert.Equal(t, int32(1), tries.Load(), "no second attempt started")
@@ -264,7 +264,7 @@ func TestSpawnRetries_ARaiseFiresWhenTheRetriesAreSpent(t *testing.T) {
 	h := newHarness(t)
 	tries := failTimes(h, "22", 5)
 
-	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, retryFile(`fail = "raise", `)), modeOff())
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, retryFile(`failure = "raise", `)), modeOff())
 
 	require.ErrorContains(t, err, errFake.Error())
 	assert.Equal(t, int32(2), tries.Load())
@@ -282,7 +282,7 @@ func TestSpawnRetries_AStartAgainThatTheQueueRefusesFailsTheParent(t *testing.T)
 	_, err := dbos.Enqueue[ItemResult](h.client(t, testVersion).flow, nobodyQueue, phaseName, PhaseInput{}, dbos.WithEnqueueWorkflowID(runID("22", 2)), dbos.WithEnqueueApplicationVersion(testVersion))
 	require.NoError(t, err)
 
-	_, err = engine.RunFile(testItem, testProject, writeFlow(t, retryFile(`fail = "return", `)), modeOff())
+	_, err = engine.RunFile(testItem, testProject, writeFlow(t, retryFile(`failure = "return", `)), modeOff())
 
 	require.ErrorContains(t, err, "start the run of item 22")
 	assert.Equal(t, int32(1), tries.Load(), "the refused start ran no second attempt")
@@ -349,7 +349,7 @@ func TestSpawnRetries_ACrashWhileThePlanOfAStartAgainRunsStartsTheNextAttemptOnc
 	engine := h.engine(t)
 	running.Store(engine)
 
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, retryFile(`fail = "raise", `)), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, retryFile(`failure = "raise", `)), modeOff())
 	require.Error(t, err, "the crash ends the parent")
 	require.Equal(t, []string{"spawn:fan#1", "gather:fan#1"}, stepNames(t, engine), "the crash cut the plan off before its record")
 
@@ -370,7 +370,7 @@ func TestSpawnRetries_AResumeOfTheParentReopensTheLastAttemptOfARetriedChildOnly
 	tries := failTimes(h, "22", 2)
 	engine := h.engine(t)
 
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, retryFile(`fail = "raise", `)), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, retryFile(`failure = "raise", `)), modeOff())
 	require.ErrorContains(t, err, errFake.Error(), "both attempts of item 22 failed")
 	require.Equal(t, []string{"spawn:fan#1", "gather:fan#1", "gather:fan#1.retry1", "gather:fan#1.1"}, stepNames(t, engine))
 
@@ -417,7 +417,7 @@ func TestSpawnRetries_AResumeThatReopensASiblingCanceledByTheRaiseStartsNoThirdA
 
 	engine := h.engine(t)
 
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, retryFile(`fail = "raise", `)), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, retryFile(`failure = "raise", `)), modeOff())
 	require.ErrorContains(t, err, errFake.Error(), "both attempts of item 22 failed")
 	require.Equal(t, dbos.WorkflowStatusCancelled, runStatus(t, engine, runID("23", 1)), "the raise canceled the open sibling")
 
@@ -480,17 +480,17 @@ func TestSpawnRetries_ARetriedChildStartsAgainOnTheQueueOfItsDepth(t *testing.T)
 
 	engine := h.engine(t)
 	body := `def l2(item):
-    gather(spawn(items = ["23"], entry = "l3", retries = 1, name = "s3"), name = "g3")
+    gather(spawn(items = ["23"], entry = "l3", retries = 1, name = "s3"), name = "g3", failure = "return")
 
 def l3(item):
     command(name = "at", run = ["at"])
-    gather(spawn(items = ["24"], entry = "l4", retries = 1, name = "s4"), name = "g4")
+    gather(spawn(items = ["24"], entry = "l4", retries = 1, name = "s4"), name = "g4", failure = "return")
 
 def l4(item):
     command(name = "leaf", run = ["leaf"])
 
 def main(item):
-    r = gather(spawn(items = ["21"], entry = "l2", name = "s2"), name = "g2").results[0]
+    r = gather(spawn(items = ["21"], entry = "l2", name = "s2"), name = "g2", failure = "return").results[0]
     if not r.ok:
         fail(r.error)
 `

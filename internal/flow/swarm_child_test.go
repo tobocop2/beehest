@@ -10,7 +10,7 @@ import (
 )
 
 const strangerFlow = `def main(item):
-    done = gather([struct(item = "21", run = "item-21-r1")], name = "other")
+    done = gather([struct(item = "21", run = "item-21-r1")], name = "other", failure = "return")
     command(name = "after", run = ["after", done.results[0].error])
 `
 
@@ -35,7 +35,7 @@ func TestGather_RefusesARunThatAnotherRunSpawned(t *testing.T) {
 	h := newHarness(t)
 	engine := h.engine(t)
 
-	spawner := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"))\n"
+	spawner := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"), failure = \"return\")\n"
 	_, err := engine.RunFile("13", testProject, writeFlow(t, spawner), modeOff())
 	require.NoError(t, err)
 
@@ -49,7 +49,7 @@ func TestGather_RefusesARunIdThatNoSpawnReturned(t *testing.T) {
 
 	h := newHarness(t)
 
-	flow := "def main(item):\n    gather([struct(item = \"99\", run = \"item-99-r1\")], name = \"none\")\n"
+	flow := "def main(item):\n    gather([struct(item = \"99\", run = \"item-99-r1\")], name = \"none\", failure = \"return\")\n"
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, flow), modeOff())
 
 	require.ErrorContains(t, err, "run item-99-r1 is not a child of this run")
@@ -60,7 +60,7 @@ func TestGather_RefusesAStructWhoseRunIsNotTheRunOfItsItem(t *testing.T) {
 
 	h := newHarness(t)
 
-	flow := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\")\n    gather([struct(item = \"21\", run = \"item-21-r9\")], name = \"forged\")\n"
+	flow := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\")\n    gather([struct(item = \"21\", run = \"item-21-r9\")], name = \"forged\", failure = \"return\")\n"
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, flow), modeOff())
 
 	require.ErrorContains(t, err, "run item-21-r9 is not a child of this run")
@@ -71,7 +71,7 @@ func TestGather_AcceptsARunThatAnEarlierSpawnOfTheSameRunReturned(t *testing.T) 
 
 	h := newHarness(t)
 
-	flow := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    first = spawn(items = [\"21\"], entry = \"worker\", name = \"a\")\n    second = spawn(items = [\"22\"], entry = \"worker\", name = \"b\")\n    done = gather(first.runs + second.runs, name = \"both\")\n    command(name = \"after\", run = [\"after\", str(len(done.results))])\n"
+	flow := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    first = spawn(items = [\"21\"], entry = \"worker\", name = \"a\")\n    second = spawn(items = [\"22\"], entry = \"worker\", name = \"b\")\n    done = gather(first.runs + second.runs, name = \"both\", failure = \"return\")\n    command(name = \"after\", run = [\"after\", str(len(done.results))])\n"
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, flow), modeOff())
 
 	require.NoError(t, err)
@@ -86,7 +86,7 @@ func TestGather_AReplayInAForkOfTheParentStillAcceptsItsChildren(t *testing.T) {
 	h := newHarness(t)
 	engine := h.engine(t)
 
-	flow := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    done = gather(spawn(items = [\"21\"], entry = \"worker\"), name = \"fan\")\n    command(name = \"after\", run = [\"after\", str(done.results[0].ok)])\n"
+	flow := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    done = gather(spawn(items = [\"21\"], entry = \"worker\"), name = \"fan\", failure = \"return\")\n    command(name = \"after\", run = [\"after\", str(done.results[0].ok)])\n"
 	_, err := engine.RunFile(testItem, testProject, writeFlow(t, flow), modeOff())
 	require.NoError(t, err)
 

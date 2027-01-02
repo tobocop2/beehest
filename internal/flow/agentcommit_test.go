@@ -376,7 +376,7 @@ func TestEngineCommit_ASettingOfTheAgentInAnEarlierStepDoesNotChangeTheIdentityO
 
 	text := "x = agent(model = \"m\", prompt = \"prompts/a.md\", name = \"a\")\n" +
 		"y = agent(model = \"m\", prompt = \"prompts/a.md\", name = \"b\")\n" +
-		"command([\"show\", y.head_sha])\n"
+		"command(run = [\"show\", y.head_sha])\n"
 
 	_, err := rig.run(t, bodyFlow(text), "Write to {{ .output_file }}\n")
 

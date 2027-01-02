@@ -50,7 +50,7 @@ func TestJobPlace_TheProgramRunOfACommandCarriesThePlaceOfItsItem(t *testing.T) 
 	h.items.severities = map[string]string{"21": string(model.SeverityP0)}
 	h.slots = func(_, _, _ string) (SlotGrant, error) { return SlotGrant{Host: "box", Count: 1}, nil }
 
-	text := "def worker(item):\n    command(name = \"w\", run = [\"w\"], host = \"build\")\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"))\n"
+	text := "def worker(item):\n    command(name = \"w\", run = [\"w\"], host = \"build\")\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"), failure = \"return\")\n"
 	_, err := walkText(t, h, text)
 
 	require.NoError(t, err)
@@ -66,7 +66,7 @@ func TestJobPlace_TheWaitForAHostJobOfACommandCarriesThePlaceOfItsItem(t *testin
 	jobs := &fakeHostJobs{}
 	h.commands.jobs = jobs
 
-	text := "def worker(item):\n    command(name = \"w\", run = [\"w\"], host = \"build\", slots = \"mutation\")\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"))\n"
+	text := "def worker(item):\n    command(name = \"w\", run = [\"w\"], host = \"build\", slots = \"mutation\")\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"), failure = \"return\")\n"
 	_, err := walkText(t, h, text)
 
 	require.NoError(t, err)
@@ -86,7 +86,7 @@ func TestJobPlace_TheProgramGateOfAnItemCarriesItsPlace(t *testing.T) {
 	h := newHarness(t)
 	h.items.severities = map[string]string{"21": string(model.SeverityP0)}
 
-	text := "def worker(item):\n    gate(run = [\"check\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"))\n"
+	text := "def worker(item):\n    gate(run = [\"check\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"), failure = \"return\")\n"
 	_, err := walkText(t, h, text)
 
 	require.NoError(t, err)

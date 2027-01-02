@@ -81,7 +81,7 @@ func TestPin_LeavesAProgramOnThePathAndAHostCommandUnpinned(t *testing.T) {
 	t.Parallel()
 
 	file := repository(t, map[string]string{
-		"flow.star": "def main(item):\n    command(run = [\"git\", \"status\"])\n    command(run = [\"./remote.sh\"], host = \"big\")\n",
+		"flow.star": "def main(item):\n    command(run = [\"git\", \"status\"])\n    command(run = [\"./remote.sh\"], host = \"build\")\n",
 		"remote.sh": "echo remote\n",
 	}, "flow.star")
 

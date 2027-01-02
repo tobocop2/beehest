@@ -13,15 +13,15 @@ func TestCheck_ReportsAFieldThatTheResultOfABuiltinDoesNotHave(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct{ name, call, want string }{
-		{"agent", `agent("p", "m")`, "3:11 haed is not a field of the result of agent. It has: text, session, transcript, head_sha, violations, stop, cost_usd, cost_estimated, cost_unknown, input_tokens, cached_input_tokens, output_tokens, reasoning_tokens, rewrote, committed, skills, commit_subject, commit_body, uncommitted."},
+		{"agent", `agent(prompt = "p", model = "m")`, "3:11 haed is not a field of the result of agent. It has: text, session, transcript, head_sha, violations, stop, cost_usd, cost_estimated, cost_unknown, input_tokens, cached_input_tokens, output_tokens, reasoning_tokens, rewrote, committed, skills, commit_subject, commit_body, uncommitted."},
 		{"merge", `merge(name = "n", members = [struct(item = "1", head = "h", closes = [])], base = "b", repo = "r")`, "3:11 haed is not a field of the result of merge. It has: merged, rejected, deferred, rest, moved, reason, tip."},
 		{"hand_off", `hand_off(name = "n", ` + ownWork + `prs = [struct(item = "1", head = "h", closes = [])], base = "b", repo = "r")`, "3:11 haed is not a field of the result of hand_off. It has: merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss, host_losses."},
-		{"command", `command(["a"])`, "3:11 haed is not a field of the result of command. It has: stdout, stderr, rc, attempts, error."},
+		{"command", `command(run = ["a"])`, "3:11 haed is not a field of the result of command. It has: stdout, stderr, rc, attempts, error."},
 		{"gate", `gate()`, "3:11 haed is not a field of the result of gate. It has: passed, head, tree, report, steps, required, host_loss, host_losses, step, failure."},
-		{"gather", `gather([])`, "3:11 haed is not a field of the result of gather. It has: results."},
-		{"item_comment", `item_comment("1", "t", "k")`, "3:11 haed is not a field of the result of item_comment. It has: id."},
-		{"item_create", `item_create("t", "k")`, "3:11 haed is not a field of the result of item_create. It has: id, created, error."},
-		{"item_status", `item_status("1", "open")`, "3:11 haed is not a field of the result of item_status. It has: id, status."},
+		{"gather", `gather([], failure = "return")`, "3:11 haed is not a field of the result of gather. It has: results."},
+		{"item_comment", `item_comment(id = "1", text = "t", key = "k")`, "3:11 haed is not a field of the result of item_comment. It has: id."},
+		{"item_create", `item_create(title = "t", key = "k")`, "3:11 haed is not a field of the result of item_create. It has: id, created, error."},
+		{"item_status", `item_status(id = "1", status = "open")`, "3:11 haed is not a field of the result of item_status. It has: id, status."},
 		{"pr_open", `pr_open(title = "t", base = "b")`, "3:11 haed is not a field of the result of pr_open. It has: number, created, stack."},
 		{"preflight", `preflight()`, "3:11 haed is not a field of the result of preflight. It has: ok, stop, code, reason."},
 		{"item_list", `item_list()`, "3:11 haed is not a field of the result of item_list. It has: items."},
@@ -58,7 +58,7 @@ func TestCheck_ReportsAFieldThatTheResultOfABuiltinDoesNotHave(t *testing.T) {
 func TestCheck_AcceptsTheCommitMessageFieldsOfAnAgentResult(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "def main(item):\n    a = agent(\"p\", \"m\")\n    command([\"x\", a.commit_subject, a.commit_body])\n")
+	got := checkText(t, "def main(item):\n    a = agent(prompt = \"p\", model = \"m\")\n    command(run = [\"x\", a.commit_subject, a.commit_body])\n")
 
 	assert.Empty(t, got)
 }
@@ -67,16 +67,16 @@ func TestCheck_AcceptsEachFieldThatABuiltinReturns(t *testing.T) {
 	t.Parallel()
 
 	got := checkText(t, `def main(item):
-    a = agent("p", "m", outputs = ["verdict", "findings"])
+    a = agent(prompt = "p", model = "m", outputs = ["verdict", "findings"])
     b = merge(name = "n", members = [struct(item = "1", head = "h", closes = [])], base = "b", repo = "r")
-    c = command(["a"])
+    c = command(run = ["a"])
     g = gate()
-    h = gather([])
-    i = item_create("t", "k")
+    h = gather([], failure = "return")
+    i = item_create(title = "t", key = "k")
     s = spawn(["1"])
     w = wait()
-    command(["x", a.text, a.verdict, a.findings, a.session, a.transcript, a.head_sha, a.violations, a.stop, a.cost_usd, a.rewrote, b.merged, b.tip, b.rest, b.moved, b.reason, c.stdout, c.rc])
-    command(["x", g.passed, g.head, g.tree, g.report, h.results, i.id, i.created, s.runs, w.answer, b.rejected, b.deferred])
+    command(run = ["x", a.text, a.verdict, a.findings, a.session, a.transcript, a.head_sha, a.violations, a.stop, a.cost_usd, a.rewrote, b.merged, b.tip, b.rest, b.moved, b.reason, c.stdout, c.rc])
+    command(run = ["x", g.passed, g.head, g.tree, g.report, h.results, i.id, i.created, s.runs, w.answer, b.rejected, b.deferred])
 `)
 
 	assert.Empty(t, got)
@@ -85,10 +85,10 @@ func TestCheck_AcceptsEachFieldThatABuiltinReturns(t *testing.T) {
 func TestCheck_AnAgentWithLiteralOutputsHasThemAsFields(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "def main(item):\n    out = agent(\"p\", \"m\", outputs = [\"verdict\"])\n    command([out.verdikt])\n    command([out.verdict])\n")
+	got := checkText(t, "def main(item):\n    out = agent(prompt = \"p\", model = \"m\", outputs = [\"verdict\"])\n    command(run = [out.verdikt])\n    command(run = [out.verdict])\n")
 
 	require.Len(t, got, 1)
-	assert.Contains(t, got[0], "3:18 verdikt is not a field of the result of agent. It has: text, session, transcript, head_sha, violations, stop, cost_usd, cost_estimated, cost_unknown, input_tokens, cached_input_tokens, output_tokens, reasoning_tokens, rewrote, committed, skills, commit_subject, commit_body, uncommitted, verdict.")
+	assert.Contains(t, got[0], "3:24 verdikt is not a field of the result of agent. It has: text, session, transcript, head_sha, violations, stop, cost_usd, cost_estimated, cost_unknown, input_tokens, cached_input_tokens, output_tokens, reasoning_tokens, rewrote, committed, skills, commit_subject, commit_body, uncommitted, verdict.")
 }
 
 func TestCheck_AnAgentWhoseOutputsAreNotLiteralHasItsOwnFieldsLeftToTheRun(t *testing.T) {
@@ -96,11 +96,11 @@ func TestCheck_AnAgentWhoseOutputsAreNotLiteralHasItsOwnFieldsLeftToTheRun(t *te
 
 	got := checkText(t, `def main(item):
     names = ["verdict"]
-    a = agent("p", "m", outputs = names)
-    b = agent("p", "m", outputs = ["verdict", names[0]])
-    c = agent("p", "m", **{"outputs": names})
-    d = agent("p", "m", outputs = names + ["x"])
-    command([a.verdikt, b.verdikt, c.verdikt, d.verdikt])
+    a = agent(prompt = "p", model = "m", outputs = names)
+    b = agent(prompt = "p", model = "m", outputs = ["verdict", names[0]])
+    c = agent(prompt = "p", model = "m", **{"outputs": names})
+    d = agent(prompt = "p", model = "m", outputs = names + ["x"])
+    command(run = [a.verdikt, b.verdikt, c.verdikt, d.verdikt])
 `)
 
 	assert.Empty(t, got)
@@ -109,7 +109,7 @@ func TestCheck_AnAgentWhoseOutputsAreNotLiteralHasItsOwnFieldsLeftToTheRun(t *te
 func TestCheck_AnAgentWithATupleOfOutputsIsRead(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "def main(item):\n    a = agent(\"p\", \"m\", outputs = (\"verdict\",))\n    command([a.verdict, a.nope])\n")
+	got := checkText(t, "def main(item):\n    a = agent(prompt = \"p\", model = \"m\", outputs = (\"verdict\",))\n    command(run = [a.verdict, a.nope])\n")
 
 	require.Len(t, got, 1)
 	assert.Contains(t, got[0], "nope is not a field of the result of agent")
@@ -119,21 +119,21 @@ func TestCheck_ANameThatTheCheckCannotKnowIsLeftToTheRun(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]string{
-		"reassigned":            "def main(item):\n    x = command([\"a\"])\n    x = struct(haed = 1)\n    command([x.haed])\n",
-		"reassigned by loop":    "def main(item):\n    x = command([\"a\"])\n    for x in [struct(haed = 1)]:\n        command([x.haed])\n",
-		"reassigned by augment": "def main(item):\n    x = command([\"a\"])\n    x += struct(haed = 1)\n    command([x.haed])\n",
-		"parameter":             "def helper(x):\n    return x.haed\n\ndef main(item):\n    helper(command([\"a\"]))\n",
-		"parameter bound":       "def helper(x):\n    x = command([\"a\"])\n    return x.haed\n\ndef main(item):\n    helper(1)\n",
-		"comprehension":         "def main(item):\n    x = command([\"a\"])\n    command([x.haed for x in [struct(haed = 1)]])\n",
-		"nested function":       "def main(item):\n    x = command([\"a\"])\n    def inner(x):\n        return x.haed\n    inner(1)\n",
-		"lambda parameter":      "def main(item):\n    x = command([\"a\"])\n    f = lambda x: x.haed\n    f(1)\n",
-		"not a builtin":         "def main(item):\n    x = struct(a = 1)\n    command([x.haed])\n",
-		"env is text":           "def main(item):\n    x = env(\"HOME\")\n    command([x.haed])\n",
-		"from a function":       "def make():\n    return command([\"a\"])\n\ndef main(item):\n    x = make()\n    command([x.haed])\n",
-		"a method result":       "def main(item):\n    x = \"a\".upper()\n    command([x.haed])\n",
-		"tuple target":          "def main(item):\n    x, y = command([\"a\"]), 1\n    command([x.haed])\n",
-		"shadowed builtin":      "def command(a):\n    return struct(haed = 1)\n\ndef main(item):\n    x = command([\"a\"])\n    gate(run = [x.haed])\n",
-		"local shadow":          "def main(item):\n    gate = lambda run: struct(haed = 1)\n    x = gate(run = [\"a\"])\n    command([x.haed])\n",
+		"reassigned":            "def main(item):\n    x = command(run = [\"a\"])\n    x = struct(haed = 1)\n    command(run = [x.haed])\n",
+		"reassigned by loop":    "def main(item):\n    x = command(run = [\"a\"])\n    for x in [struct(haed = 1)]:\n        command(run = [x.haed])\n",
+		"reassigned by augment": "def main(item):\n    x = command(run = [\"a\"])\n    x += struct(haed = 1)\n    command(run = [x.haed])\n",
+		"parameter":             "def helper(x):\n    return x.haed\n\ndef main(item):\n    helper(command(run = [\"a\"]))\n",
+		"parameter bound":       "def helper(x):\n    x = command(run = [\"a\"])\n    return x.haed\n\ndef main(item):\n    helper(1)\n",
+		"comprehension":         "def main(item):\n    x = command(run = [\"a\"])\n    command(run = [x.haed for x in [struct(haed = 1)]])\n",
+		"nested function":       "def main(item):\n    x = command(run = [\"a\"])\n    def inner(x):\n        return x.haed\n    inner(1)\n",
+		"lambda parameter":      "def main(item):\n    x = command(run = [\"a\"])\n    f = lambda x: x.haed\n    f(1)\n",
+		"not a builtin":         "def main(item):\n    x = struct(a = 1)\n    command(run = [x.haed])\n",
+		"env is text":           "def main(item):\n    x = env(\"HOME\")\n    command(run = [x.haed])\n",
+		"from a function":       "def make():\n    return command(run = [\"a\"])\n\ndef main(item):\n    x = make()\n    command(run = [x.haed])\n",
+		"a method result":       "def main(item):\n    x = \"a\".upper()\n    command(run = [x.haed])\n",
+		"tuple target":          "def main(item):\n    x, y = command(run = [\"a\"]), 1\n    command(run = [x.haed])\n",
+		"shadowed builtin":      "def command(a):\n    return struct(haed = 1)\n\ndef main(item):\n    x = command(run = [\"a\"])\n    gate(run = [x.haed])\n",
+		"local shadow":          "def main(item):\n    gate = lambda run: struct(haed = 1)\n    x = gate(run = [\"a\"])\n    command(run = [x.haed])\n",
 	}
 
 	for name, text := range cases {
@@ -149,7 +149,7 @@ func TestCheck_ALoadedNameIsLeftToTheRun(t *testing.T) {
 	t.Parallel()
 
 	found, _ := workflow.FixtureChecker().Check(folder(t, map[string]string{
-		"workflow.star": "load(\"//lib.star\", \"x\")\n\ndef main(item):\n    command([x.haed])\n",
+		"workflow.star": "load(\"//lib.star\", \"x\")\n\ndef main(item):\n    command(run = [x.haed])\n",
 		"lib.star":      "x = struct(haed = 1)\n",
 	}, "workflow.star"))
 
@@ -159,7 +159,7 @@ func TestCheck_ALoadedNameIsLeftToTheRun(t *testing.T) {
 func TestCheck_ATopLevelStatementThatIsNotAFunctionIsSkipped(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "LIMIT = 3\n\ndef main(item):\n    x = command([\"a\"])\n    command([x.haed])\n")
+	got := checkText(t, "LIMIT = 3\n\ndef main(item):\n    x = command(run = [\"a\"])\n    command(run = [x.haed])\n")
 
 	require.Len(t, got, 1)
 	assert.Contains(t, got[0], "haed is not a field of the result of command")
@@ -168,7 +168,7 @@ func TestCheck_ATopLevelStatementThatIsNotAFunctionIsSkipped(t *testing.T) {
 func TestCheck_AFieldThatFactsDoesNotReturnIsRefused(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "def main(item):\n    f = facts()\n    command([f.vars[\"limits\"][0], f.limit])\n")
+	got := checkText(t, "def main(item):\n    f = facts()\n    command(run = [f.vars[\"limits\"][0], f.limit])\n")
 
 	require.Len(t, got, 1)
 	assert.Contains(t, got[0], "limit is not a field of the result of facts")
@@ -177,7 +177,7 @@ func TestCheck_AFieldThatFactsDoesNotReturnIsRefused(t *testing.T) {
 func TestCheck_AMethodSettingIsNoFieldOfFactsAndTheVarsHoldIt(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "def main(item):\n    f = facts()\n    command([f.traps[0], f.board_number, f.vars[\"traps\"][0]])\n")
+	got := checkText(t, "def main(item):\n    f = facts()\n    command(run = [f.traps[0], f.board_number, f.vars[\"traps\"][0]])\n")
 
 	require.Len(t, got, 2)
 	assert.Contains(t, got[0], "traps is not a field of the result of facts")
@@ -187,7 +187,7 @@ func TestCheck_AMethodSettingIsNoFieldOfFactsAndTheVarsHoldIt(t *testing.T) {
 func TestCheck_AFieldOfTheCallOfABuiltinIsRefusedWithoutAName(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "def main(item):\n    command([facts().traps, facts().repo])\n")
+	got := checkText(t, "def main(item):\n    command(run = [facts().traps, facts().repo])\n")
 
 	require.Len(t, got, 1)
 	assert.Contains(t, got[0], "traps is not a field of the result of facts")
@@ -197,10 +197,10 @@ func TestCheck_AFieldOfACallThatIsNotTheBuiltinIsLeftToTheRun(t *testing.T) {
 	t.Parallel()
 
 	for name, text := range map[string]string{
-		"a function of the file":  "def facts():\n    return struct(a = 1)\n\ndef main(item):\n    command([facts().traps])\n",
-		"a name of the function":  "def main(item):\n    facts = lambda: struct(a = 1)\n    command([facts().traps])\n",
-		"a call of a function":    "def main(item):\n    command([len(\"a\").traps])\n",
-		"a call of an expression": "def main(item):\n    command([(facts)().traps])\n",
+		"a function of the file":  "def facts():\n    return struct(a = 1)\n\ndef main(item):\n    command(run = [facts().traps])\n",
+		"a name of the function":  "def main(item):\n    facts = lambda: struct(a = 1)\n    command(run = [facts().traps])\n",
+		"a call of a function":    "def main(item):\n    command(run = [len(\"a\").traps])\n",
+		"a call of an expression": "def main(item):\n    command(run = [(facts)().traps])\n",
 	} {
 		assert.Empty(t, checkText(t, text), name)
 	}

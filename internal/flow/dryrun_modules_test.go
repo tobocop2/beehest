@@ -58,7 +58,7 @@ func fakeClassModule() step.Module {
 }
 
 func fakeClassFlow(class string) string {
-	return bodyFlow(`command(run = ["work"], host = "box", slots = "` + class + `", name = "work")`)
+	return bodyFlow(`command(run = ["work"], host = "build", slots = "` + class + `", name = "work")`)
 }
 
 func TestDryRun_AnswersADeclaredClassFromItsModule(t *testing.T) {

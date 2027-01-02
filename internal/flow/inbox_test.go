@@ -170,7 +170,7 @@ func TestRecv_RefusesATopicOrATimeoutThatBreaksTheRule(t *testing.T) {
 		"bad topic":      {`recv("Bad " + "Topic", timeout = "1s")`, `topic "Bad Topic" is not allowed`},
 		"reserved topic": {`recv("beehest." + "answer", timeout = "1s")`, "reserved"},
 		"zero timeout":   {`recv("go", timeout = "0" + "s")`, "timeout"},
-		"extra argument": {`recv("go", "1s", "x", "y")`, "recv"},
+		"extra argument": {`recv("go", timeout = "1s", name = "x", extra = "y")`, "recv"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -197,7 +197,7 @@ def main(item):
     k = spawn(items = ["21"], entry = "child", name = "fan")
     sent = send(to = k.runs[0], topic = "job", value = "x", name = "give")
     m = recv("found", timeout = "1m", name = "got")
-    gather(k, name = "all")
+    gather(k, name = "all", failure = "return")
     command(name = "got", run = ["got", m.value["from"], m.value["job"], m.sender, m.id, sent.id])
 `
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, flow), modeOff())
@@ -236,7 +236,7 @@ func TestSend_RefusesABadTopicAValueThatIsNotJSONAndABadCall(t *testing.T) {
 	for name, test := range map[string]struct{ call, want string }{
 		"bad topic":      {`send(to = "parent", topic = "A" + "b", value = 1)`, `topic "Ab" is not allowed`},
 		"not json":       {`send(to = "parent", topic = "t", value = len)`, "a message cannot hold this value"},
-		"extra argument": {`send("parent", "t", 1, "x", "y")`, "send"},
+		"extra argument": {`send(to = "parent", topic = "t", value = 1, name = "x", extra = "y")`, "send"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -280,7 +280,7 @@ func TestSend_TheValuePassesTheRedactor(t *testing.T) {
 def main(item):
     k = spawn(items = ["21"], entry = "child", name = "fan")
     m = recv("t", timeout = "1m", name = "got")
-    gather(k, name = "all")
+    gather(k, name = "all", failure = "return")
     command(name = "got", run = ["got", m.value])
 `
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, flow), modeOff())

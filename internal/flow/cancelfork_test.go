@@ -111,7 +111,7 @@ func TestCancelFork_ACancelOfAForkStopsTheChildThatItsResumeOpened(t *testing.T)
 			return err
 		}
 
-		body := "runs = spawn(items = [\"21\"], entry = \"w\")\ncommand(name = \"mid\", run = [\"mid\"])\ndone = gather(runs)\n" + fmt.Sprintf(staleFail, "done")
+		body := "runs = spawn(items = [\"21\"], entry = \"w\")\ncommand(name = \"mid\", run = [\"mid\"])\ndone = gather(runs, failure = \"return\")\n" + fmt.Sprintf(staleFail, "done")
 		rig := &staleRig{againRig: again, flow: bodyFlow(body) + staleWorker}
 		rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
 		t.Cleanup(func() { close(free) })
@@ -333,7 +333,7 @@ func forkBeforeTheStart(t *testing.T, joins bool) {
 			return again.command(ctx, q)
 		}
 
-		body := "command(name = \"pre\", run = [\"pre\"])\nruns = spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"wait\"])\n" + staleOwn + "done = gather(runs)\n"
+		body := "command(name = \"pre\", run = [\"pre\"])\nruns = spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"wait\"])\n" + staleOwn + "done = gather(runs, failure = \"return\")\n"
 		rig := &staleRig{againRig: again, flow: bodyFlow(body) + strings.Replace(staleWorker, "child", "hold", 1)}
 		rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
 
@@ -404,7 +404,7 @@ func moveAForkBeforeTheStart(t *testing.T, byHand bool) {
 			return again.command(ctx, q)
 		}
 
-		body := "runs = spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"wait\"])\n" + staleOwn + "done = gather(runs)\n" + fmt.Sprintf(staleFail, "done")
+		body := "runs = spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"wait\"])\n" + staleOwn + "done = gather(runs, failure = \"return\")\n" + fmt.Sprintf(staleFail, "done")
 		rig := &staleRig{againRig: again, flow: bodyFlow(body) + strings.Replace(staleWorker, "child", "hold", 1)}
 		rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
 		require.NoError(t, rig.engine.Shutdown(t.Context()))

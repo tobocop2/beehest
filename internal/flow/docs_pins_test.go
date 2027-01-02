@@ -69,8 +69,9 @@ func hostPins() []docPin {
 		fallback = "TestHostUp_ARunThatNamedNoHostGatesAndRunsOnTheDefault"
 		gateHost = "TestExclusiveHost_TheHostOfAGateIsNamedOnlyWhenTheGateRunsThere"
 		started  = "TestHostUp_TheEngineStartsTheHostOfTheProjectAndTellsWhetherThisCallStartedIt"
-		selects  = "Any text that is not empty selects it: the host that host_up chose, or the default host of the project."
-		runs     = "Any text that is not empty runs the program on the build host: the host that host_up chose, or the default host of the project."
+		selects  = "\"build\" runs the program on the build host of the project: the host that host_up chose, or the default host."
+		runs     = "\"build\" runs the program that run names on the build host of the project: the host that host_up chose, or the default host."
+		refused  = "TestBuiltins_TheRunAndTheCheckRefuseACallWithOneText"
 		here     = "No value runs the program on this machine."
 	)
 
@@ -79,13 +80,13 @@ func hostPins() []docPin {
 		{"builtin host_up", "started is true only when this call launched the host.", []string{started}},
 		{"builtin host_up", "A project with a table of host sizes leaves the launch to the first gate, and the result then has started false and deferred true.", []string{"TestHostUp_ALeftHostIsRecordedAsDeferredAndStartsNothing"}},
 		{"keyword command.host", selects, []string{named, fallback}},
-		{"keyword command.host", here, []string{"TestCommand_ACallWithNoHostRunsOnThisMachineAndACallWithAnyHostTextRunsOnABuildHost"}},
-		{"keyword gate.host", "used with run only.", []string{gateHost}},
+		{"keyword command.host", here, []string{"TestCommand_ACallWithNoHostRunsOnThisMachineAndACallWithHostBuildRunsOnTheBuildHost"}},
+		{"keyword command.host", "Any other text is refused.", []string{refused}},
 		{"keyword gate.host", runs, []string{named, fallback, gateHost}},
 		{"keyword gate.host", here, []string{gateHost}},
-		{"keyword gate.host", "A gate with no run takes its host from the project.", []string{gateHost}},
+		{"keyword gate.host", "Any other text is refused, and so is host with no run: a gate with no run takes its host from the project.", []string{refused, gateHost}},
 		{"keyword gate.timeout", "a duration text that limits the program that run names.", []string{"TestGate_AProgramGateRunsItsProgramWithTheTimeoutOfTheCall"}},
-		{"keyword gate.timeout", "A gate with no run ignores it.", []string{"TestGate_AGateWithNoProgramIgnoresTheTimeoutOfTheCall"}},
+		{"keyword gate.timeout", "A gate with no run refuses it.", []string{"TestGate_AGateWithNoProgramRefusesATimeout"}},
 	}
 }
 

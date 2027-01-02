@@ -77,7 +77,7 @@ func TestReply_ANoteThatNoAgentCanTakeKeepsTheAnswerUnsent(t *testing.T) {
 
 	harness := newHarness(t)
 	harness.flowIs(t, "def worker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n"+
-		"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    wait(name = \"ask\", question = \"Go?\")\n    gather(runs, name = \"fan\")\n")
+		"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    wait(name = \"ask\", question = \"Go?\")\n    gather(runs, name = \"fan\", failure = \"return\")\n")
 	engine := harness.engine(t)
 	client := harness.client(t, testVersion)
 

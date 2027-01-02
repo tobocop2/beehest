@@ -51,6 +51,15 @@ type Param struct {
 	// Doc says what the keyword is for. Default is the Starlark text of the value that a call takes when it leaves the keyword out, or "" when the keyword has none.
 	Doc     string
 	Default string
+	// Positional is true when a call can pass the keyword by position. Every other keyword takes a name only. The marked keywords stand first in a signature.
+	Positional bool
+}
+
+// byPosition marks a keyword that a call can also pass by position.
+func byPosition(p Param) Param {
+	p.Positional = true
+
+	return p
 }
 
 // StatusValues lists the values of the status argument of an item_status call.
@@ -381,7 +390,7 @@ const dataKeyword = "data"
 func commandParams() []Param {
 	return []Param{
 		runParam(),
-		opt("host", KindText), opt("stdin", KindText), ruled(envName, KindDict, envRule),
+		ruled(hostKeyword, KindText, hostRule), opt("stdin", KindText), ruled(envName, KindDict, envRule),
 		ruled("timeout", KindText, durationRule("timeout")), ruled("stop_on_rc", KindList, stopRule), processCap(), slotClass(), opt(sandboxKeyword, KindAny), opt(atKeyword, KindText), opt(nameKeyword, KindText),
 		ruled(retriesKeyword, KindInt, retriesRule), ruled(backoffKeyword, KindText, backoffRule), one(failureKeyword, FailureModes()),
 	}
@@ -419,11 +428,11 @@ func slotClass() Param { return Param{Name: slotsKeyword, Kind: KindText, AsValu
 // valueSignatures holds the builtins that return text or a struct of facts and start nothing.
 func valueSignatures() map[string][]Param {
 	return map[string][]Param{
-		envName:   {{Name: nameKeyword, Kind: KindText, Required: true, Rule: envReadRule}, {Name: "default", Kind: KindText, AsValue: true}},
+		envName:   {byPosition(Param{Name: nameKeyword, Kind: KindText, Required: true, Rule: envReadRule}), byPosition(Param{Name: "default", Kind: KindText, AsValue: true})},
 		"now":     {},
 		factsName: {},
 		// patched records a marker of DBOS and no step of its own. Its name is the name of the patch.
-		patchedName: {{Name: nameKeyword, Kind: KindText, Required: true, Rule: patchNameRule, Why: "The name is the name of the patch, such as \"plan-first\"."}},
+		patchedName: {byPosition(Param{Name: nameKeyword, Kind: KindText, Required: true, Rule: patchNameRule, Why: "The name is the name of the patch, such as \"plan-first\"."})},
 		// The four matchers judge text and run no step. They read the dialect of the agent scope, the grammar of the merge guard, the owner line that keeps issues and the patterns of forbid_text.
 		pathsOutsideName:      {{Name: "allow", Kind: KindList, Required: true, Rule: pathsOutsideRule}, {Name: "paths", Kind: KindList, Required: true, Rule: wordsRule("paths")}},
 		closingReferencesName: {req("text", KindText)},
@@ -442,10 +451,10 @@ func stepSignatures() map[string][]Param {
 		commandName: commandParams(),
 		writeName:   writeParams(),
 		gateName: {
-			words(runWord), opt("host", KindText), ruled("timeout", KindText, durationRule("timeout")), opt("head", KindText), opt("base", KindText), opt("pin_base", KindText), opt(atKeyword, KindText), label,
+			words(runWord), ruled(hostKeyword, KindText, hostRule), ruled("timeout", KindText, durationRule("timeout")), opt("head", KindText), opt("base", KindText), opt("pin_base", KindText), opt(atKeyword, KindText), label,
 		},
 		waitName:         waitParams(),
-		sleepName:        {{Name: "duration", Kind: KindText, Required: true, Rule: deadlineRule("duration"), Why: "The duration is how long the run sleeps, such as \"90s\" or \"10m\"."}, label},
+		sleepName:        {byPosition(Param{Name: "duration", Kind: KindText, Required: true, Rule: deadlineRule("duration"), Why: "The duration is how long the run sleeps, such as \"90s\" or \"10m\"."}), label},
 		earlierCallsName: {req("call", KindText), label},
 		earlierReadsName: earlierReadsParams(),
 		hostTeardownName: {opt("host", KindText), ruled(nameKeyword, KindText, teardownNameRule)},
@@ -477,12 +486,13 @@ func swarmSignatures() map[string][]Param {
 		mergeName:   mergeParams(),
 		handOffName: handOffParams(),
 		gatherName: {
-			req("runs", KindAny), one(failKeyword, FailModes()),
+			byPosition(req("runs", KindAny)),
+			{Name: failureKeyword, Kind: KindText, Required: true, Values: FailureModes(), Why: gatherFailureAdvice},
 			ruled(timeoutKeyword, KindText, deadlineRule(timeoutKeyword)), one(OnTimeoutKeyword, OnTimeoutModes()), label,
 		},
 		firstOfName: {opt("runs", KindAny), ruled(topicsKeyword, KindList, topicsRule), ruled(timeoutKeyword, KindText, deadlineRule(timeoutKeyword)), label},
-		cancelName:  {req("run", KindAny), label},
-		spawnName:   {{Name: ItemsKeyword, Kind: KindList, Required: true, Rule: wordsRule(ItemsKeyword)}, opt(entryKeyword, KindText), opt("base", KindText), label, ruled(retriesKeyword, KindInt, retriesRule), one(OnOpenKeyword, OnOpenModes()), opt(AgainKeyword, KindBool)},
+		cancelName:  {byPosition(req("run", KindAny)), label},
+		spawnName:   {byPosition(Param{Name: ItemsKeyword, Kind: KindList, Required: true, Rule: wordsRule(ItemsKeyword)}), opt(entryKeyword, KindText), opt("base", KindText), label, ruled(retriesKeyword, KindInt, retriesRule), one(OnOpenKeyword, OnOpenModes()), opt(AgainKeyword, KindBool)},
 	}
 }
 
@@ -620,7 +630,71 @@ func Unpack(params []Param, builtin string, args starlark.Tuple, kwargs []starla
 		return errors.New(builtin + " is read with destinations that differ from the keywords of its signature")
 	}
 
+	if err := refusal(params, builtin, len(args), kwargs); err != nil {
+		return err
+	}
+
 	return starlark.UnpackArgs(builtin, args, kwargs, pairs...)
+}
+
+// refusal is the error of the run for a call that the check refuses with the same text: a value by a position that takes a name only, an argument that
+// moved out of the builtin, and a missing keyword with a reason. Starlark reports every other fault of the arguments.
+func refusal(params []Param, builtin string, positions int, kwargs []starlark.Tuple) error {
+	if err := positionRefusal(builtin, params, positions); err != nil {
+		return err
+	}
+
+	given := map[string]bool{}
+
+	for _, pair := range kwargs {
+		name, _ := starlark.AsString(pair[0])
+		if moved := movedArgument(builtin, name); moved != "" {
+			return errors.New(moved)
+		}
+
+		given[name] = true
+	}
+
+	return missingRefusal(params, builtin, positions, given)
+}
+
+// missingRefusal is the error of a call whose first missing required keyword has a reason. Starlark names a first one that has none.
+func missingRefusal(params []Param, builtin string, positions int, given map[string]bool) error {
+	for i, param := range params {
+		if !param.Required || i < positions || given[param.Name] {
+			continue
+		}
+
+		if param.Why == "" {
+			return nil
+		}
+
+		return errors.New(missingText(builtin, param))
+	}
+
+	return nil
+}
+
+// positionRefusal is the error of a call that passes a value by the position of a keyword that takes a name only. The run and the check both give it.
+// A call with more values than a builtin has keywords, all of them marked, is left to Starlark, which says how many the builtin takes.
+func positionRefusal(builtin string, params []Param, positions int) error {
+	marked := 0
+	for marked < len(params) && params[marked].Positional {
+		marked++
+	}
+
+	if positions <= marked || marked == len(params) {
+		return nil
+	}
+
+	name := params[marked].Name
+
+	return fmt.Errorf("%s takes the argument %s by name only. Write %s = ... in the call", builtin, name, name)
+}
+
+// missingText is the sentence for a keyword that the call needs and leaves out.
+func missingText(builtin string, param Param) string {
+	return strings.TrimSpace(fmt.Sprintf("%s needs the `%s` keyword. Add %s = ... to the call. %s", builtin, param.Name, param.Name, param.Why))
 }
 
 // unpackName is the name of the keyword as starlark.UnpackArgs takes it, with a "?" on an optional one.
@@ -698,11 +772,27 @@ func kindOf(expr syntax.Expr) Kind {
 
 // splat reports whether a call passes *args or **kwargs, so the check cannot know which keywords it sets.
 func splat(call *syntax.CallExpr) bool {
-	return slices.ContainsFunc(call.Args, func(arg syntax.Expr) bool {
-		unary, ok := arg.(*syntax.UnaryExpr)
+	return slices.ContainsFunc(call.Args, isSplat)
+}
 
-		return ok && (unary.Op == syntax.STAR || unary.Op == syntax.STARSTAR)
-	})
+// isSplat reports whether an argument of a call is *args or **kwargs.
+func isSplat(arg syntax.Expr) bool {
+	unary, ok := arg.(*syntax.UnaryExpr)
+
+	return ok && (unary.Op == syntax.STAR || unary.Op == syntax.STARSTAR)
+}
+
+// positions counts the values that a call writes by position. The values of a *args are not known before the run, and do not count.
+func positions(call *syntax.CallExpr) int {
+	count := 0
+
+	for _, arg := range call.Args {
+		if pair, isPair := arg.(*syntax.BinaryExpr); (!isPair || pair.Op != syntax.EQ) && !isSplat(arg) {
+			count++
+		}
+	}
+
+	return count
 }
 
 func paramNames(params []Param) []string {
@@ -719,10 +809,22 @@ func paramNames(params []Param) []string {
 func (g *graph) signature(call *syntax.CallExpr, builtin string, params []Param) {
 	g.keywords(call, builtin, paramNames(params))
 
+	if err := positionRefusal(builtin, params, positions(call)); err != nil {
+		g.reportRule(call, err)
+
+		return
+	}
+
 	if splat(call) {
 		return
 	}
 
+	g.arguments(call, builtin, params)
+	g.pairs(call, builtin, params)
+}
+
+// arguments checks each keyword of a call that has no splat: a required one is there, and a literal fits its keyword.
+func (g *graph) arguments(call *syntax.CallExpr, builtin string, params []Param) {
 	for i, param := range params {
 		value := argument(call, param.Name, i)
 		if value == nil {
@@ -733,8 +835,6 @@ func (g *graph) signature(call *syntax.CallExpr, builtin string, params []Param)
 
 		g.value(builtin, value, param)
 	}
-
-	g.pairs(call, builtin, params)
 }
 
 // pairs checks the rules of a call that tie two keywords together.
@@ -750,18 +850,22 @@ func (g *graph) pairs(call *syntax.CallExpr, builtin string, params []Param) {
 		g.asking(call, params)
 	case gatherName:
 		g.deadlineMode(call, params)
-	case prEditName, issueEditName, firstOfName:
+	case prEditName, issueEditName, firstOfName, gateName, preflightName:
 		g.presence(call, builtin, params)
 	}
 }
 
-// presence checks the rules of a call that read only which keywords are there.
+// presence checks the rules of a call that read which keywords the call gives.
 func (g *graph) presence(call *syntax.CallExpr, builtin string, params []Param) {
 	switch builtin {
 	case prEditName:
 		g.reportRule(call, EditText(paramArg(call, params, "title") != nil, paramArg(call, params, "body") != nil, paramArg(call, params, "expect_title") != nil, paramArg(call, params, "expect_body") != nil))
 	case issueEditName:
 		g.reportRule(call, TagKeywords(paramArg(call, params, "add") != nil, paramArg(call, params, "remove") != nil, paramArg(call, params, "milestone") != nil, paramArg(call, params, "copy_from") != nil))
+	case gateName:
+		g.gatePairs(call, params)
+	case preflightName:
+		g.stackedOn(call, params)
 	case firstOfName:
 		g.reportRule(call, FirstOfSources(paramArg(call, params, "runs") != nil, paramArg(call, params, topicsKeyword) != nil, paramArg(call, params, timeoutKeyword) != nil))
 	}
@@ -835,6 +939,42 @@ func isNone(expr syntax.Expr) bool {
 	name, ok := expr.(*syntax.Ident)
 
 	return ok && name.Name == noneName
+}
+
+// gatePairs refuses a gate call that names timeout or host and no program in run, as the run does.
+func (g *graph) gatePairs(call *syntax.CallExpr, params []Param) {
+	hasRun := !leftOut(paramArg(call, params, runWord))
+
+	g.reportRule(call, GateProgramOnly(hasRun, filledLiteral(paramArg(call, params, timeoutKeyword)), filledLiteral(paramArg(call, params, hostKeyword))))
+}
+
+// stackedOn refuses a preflight call that names stacked_on and no base, as the run does. A base that is not a literal is left to the run.
+func (g *graph) stackedOn(call *syntax.CallExpr, params []Param) {
+	hasBase := !leftOut(paramArg(call, params, baseKeyword))
+
+	g.reportRule(call, StackedOnNeedsBase(filledLiteral(paramArg(call, params, stackedOnKeyword)), hasBase))
+}
+
+// filledLiteral reports whether an argument is a text literal that is not empty.
+func filledLiteral(arg syntax.Expr) bool {
+	if arg == nil {
+		return false
+	}
+
+	text, isText := literal(arg)
+
+	return isText && text != ""
+}
+
+// leftOut reports whether a call leaves an argument out: it does not write it, or writes a literal that holds nothing.
+func leftOut(arg syntax.Expr) bool {
+	if arg == nil || emptyLiteral(arg) {
+		return true
+	}
+
+	text, isText := literal(arg)
+
+	return isText && text == ""
 }
 
 // deadlineMode refuses a gather call that names on_timeout and no timeout, as the run does.
@@ -917,7 +1057,7 @@ func hostText(arg syntax.Expr) (host string, known bool) {
 // missing reports a keyword that the call needs and leaves out.
 func (g *graph) missing(call *syntax.CallExpr, builtin string, param Param) {
 	if param.Required {
-		g.report(placeOf(call.Lparen), strings.TrimSpace(fmt.Sprintf("%s needs the `%s` keyword. Add %s = ... to the call. %s", builtin, param.Name, param.Name, param.Why)))
+		g.report(placeOf(call.Lparen), missingText(builtin, param))
 	}
 }
 

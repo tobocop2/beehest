@@ -77,7 +77,7 @@ func inboxSignatures() map[string][]Param {
 	topic := Param{Name: topicKeyword, Kind: KindText, Required: true, Rule: topicRule}
 
 	return map[string][]Param{
-		recvName: {topic, {Name: "timeout", Kind: KindText, Required: true, Rule: deadlineRule("timeout"), Why: "A receive waits at most this long, such as \"10m\"."}, label},
+		recvName: {byPosition(topic), {Name: "timeout", Kind: KindText, Required: true, Rule: deadlineRule("timeout"), Why: "A receive waits at most this long, such as \"10m\"."}, label},
 		sendName: {
 			{Name: "to", Kind: KindAny, Required: true, Rule: sendTargetRule, Why: SendTargetHint + "."},
 			topic,

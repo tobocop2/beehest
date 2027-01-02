@@ -232,7 +232,7 @@ func TestQueue_AHoldSetAfterTheQueueCallStopsTheRunAtItsStart(t *testing.T) {
 def main(item):
     q = queue(name = "q")
     command(name = "seen", run = ["seen", q.rows[0].state])
-    done = gather(spawn(items = [q.rows[0].item], entry = "work", name = "s"), name = "g")
+    done = gather(spawn(items = [q.rows[0].item], entry = "work", name = "s"), name = "g", failure = "return")
     command(name = "after", run = ["after", "stopped" if done.results[0].stopped != None else "ran"])
 `
 
@@ -251,7 +251,7 @@ def main(item):
     runs = spawn(items = ["21"], entry = "work", name = "s")
     q = queue(name = "q")
     command(name = "seen", run = ["seen"] + [r.item + ":" + r.state + ":" + r.severity + ":" + str(r.pr) for r in q.rows] + ["free=" + str(q.free)])
-    gather(runs, name = "g")
+    gather(runs, name = "g", failure = "return")
 `
 
 // holdChildUntilSeen blocks the commands of item 21 until the parent starts its seen command.
@@ -305,7 +305,7 @@ def main(item):
     runs = spawn(items = ["21"], entry = "work", name = "s")
     after = queue(name = "after")
     command(name = "seen", run = ["seen", str(before.free), str(after.free)])
-    gather(runs, name = "g")
+    gather(runs, name = "g", failure = "return")
 `
 
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, file), modeOff())
@@ -319,7 +319,7 @@ const endedChild = queueLoad + `def work(item):
     command(name = "w", run = ["w"])
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g")
+    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g", failure = "return")
     q = queue(name = "q")
 ` + seenLine
 
@@ -364,7 +364,7 @@ func foreignChildKeyed(keys [3]string, reason string, pr int, findings string) s
     return {"` + keys[0] + `": "` + reason + `", "` + keys[1] + `": ` + strconv.Itoa(pr) + `, "` + keys[2] + `": ` + findings + `}
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g")
+    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g", failure = "return")
     q = queue(name = "q")
 ` + seenLine
 }
@@ -723,7 +723,7 @@ func TestQueue_AFailedReadOfTheHoldAtStartStopsTheRunWithTheError(t *testing.T) 
 
 def main(item):
     q = queue(name = "q")
-    done = gather(spawn(items = [q.rows[0].item], entry = "work", name = "s"), name = "g")
+    done = gather(spawn(items = [q.rows[0].item], entry = "work", name = "s"), name = "g", failure = "return")
     command(name = "after", run = ["after", str(done.results[0].error)])
 `
 

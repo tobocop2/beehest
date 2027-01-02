@@ -85,7 +85,7 @@ def main(item):
     command(name = "until", run = ["until"])
     q = queue(name = "q")
     command(name = "seen", run = ["seen"] + ["%s %s %s %s" % (r.item, r.state, r.waiting, r.gave_place) for r in q.rows])
-    gather(runs, name = "g")
+    gather(runs, failure = "return", name = "g")
 `
 
 func TestRunRead_AResumeReadsTheRecordedWaitAndAReadOfAnOlderBuildReadsAsFalse(t *testing.T) {

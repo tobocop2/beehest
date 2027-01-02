@@ -48,7 +48,7 @@ def run_one_by_one(cases):
     results = []
     for case_id in cases:
         runs = spawn([case_id], entry = "case", name = "spawn-" + case_id)
-        results += gather(runs.runs, fail = "return", name = "wait-" + case_id).results
+        results += gather(runs.runs, failure = "return", name = "wait-" + case_id).results
     return results
 
 def make_case_items(shift, intake_lines):

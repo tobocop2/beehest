@@ -195,21 +195,24 @@ func argumentRow(param workflow.Param) string {
 	return "| `" + param.Name + "` | " + string(param.Kind) + " | " + required + " | " + value + " | " + cell(param.Doc) + " |\n"
 }
 
-// call is the shortest call of a builtin: its name with the keywords that it requires.
+// call is the shape of a call of a builtin: the keywords that take a position as bare names, then each other required keyword with its name.
 func call(builtin step.Builtin) string {
-	var required []string
+	var arguments []string
 
 	for _, param := range builtin.Params {
-		if param.Required {
-			required = append(required, param.Name)
+		switch {
+		case param.Positional:
+			arguments = append(arguments, param.Name)
+		case param.Required:
+			arguments = append(arguments, param.Name+" = "+param.Name)
 		}
 	}
 
 	if builtin.Params == nil {
-		required = []string{"..."}
+		arguments = []string{"..."}
 	}
 
-	return builtin.Name + "(" + strings.Join(required, ", ") + ")"
+	return builtin.Name + "(" + strings.Join(arguments, ", ") + ")"
 }
 
 // needs says what a project must have for a builtin, or "" for nothing. A forge holds a repository, so a builtin that needs a forge names only the forge.

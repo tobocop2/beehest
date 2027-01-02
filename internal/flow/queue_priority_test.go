@@ -106,7 +106,7 @@ func itemsStartOrder(t *testing.T, severities map[string]string) []string {
 
 	engine := h.engine(t)
 	items := []string{"21", "22", "23", "24"}
-	flow := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\", \"22\", \"23\", \"24\"], entry = \"worker\"))\n"
+	flow := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\", \"22\", \"23\", \"24\"], entry = \"worker\"), failure = \"return\")\n"
 	file := writeFlow(t, flow)
 	done := make(chan error, 1)
 

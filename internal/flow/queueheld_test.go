@@ -91,7 +91,7 @@ func TestQueue_AnItemThatAnotherPersonHoldsKeepsTheRowOfItsRun(t *testing.T) {
 			file := queueLoad + "def work(item):\n" + c.work + `
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g")
+    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g", failure = "return")
     q = queue(name = "q"` + c.reader + `)
     command(name = "seen", run = ["seen", q.rows[0].state])
 `
@@ -117,7 +117,7 @@ func TestQueue_AStoppedRowThatClearsIsHeldForTheOtherPerson(t *testing.T) {
     command(name = "w", run = ["w"])
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g")
+    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g", failure = "return")
     row = queue(name = "q").rows[0]
     command(name = "seen", run = ["seen", "%s %d %s" % (row.state, row.stop_code, row.stop_reason)])
 `
@@ -225,7 +225,7 @@ func TestQueue_AnItemAssignedAfterTheQueueReadStarts(t *testing.T) {
 
 def main(item):
     q = queue(name = "q")
-    gather(spawn(items = [q.rows[0].item], entry = "work", name = "s"), name = "g")
+    gather(spawn(items = [q.rows[0].item], entry = "work", name = "s"), name = "g", failure = "return")
 `
 
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, file), modeOff())

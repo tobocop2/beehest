@@ -60,7 +60,7 @@ func TestCheckForNoRepository_AcceptsAWorkflowWithoutGitBuiltins(t *testing.T) {
 func TestCheckForNoRepository_IgnoresAFunctionNamedLikeABuiltin(t *testing.T) {
 	t.Parallel()
 
-	file := folder(t, map[string]string{"workflow.star": "def gate(name):\n    return name\ndef main(item):\n    gate(\"x\")\n"}, "workflow.star")
+	file := folder(t, map[string]string{"workflow.star": "def gate(name):\n    return name\ndef main(item):\n    gate(run = \"x\")\n"}, "workflow.star")
 
 	assert.Empty(t, workflow.FixtureChecker().CheckNoRepository(file, "desk"))
 }

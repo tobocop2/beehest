@@ -108,7 +108,7 @@ func readPins() []docPin {
 		}},
 		{"keyword preflight.base", "A pull request that targets another branch stops with base changed.", []string{"TestCheck_EachStopHasItsCodeAndRecovery"}},
 		{"keyword preflight.stacked_on", "A pull request that targets it passes the check of base too, because the forge moves the pull request to base when the parent merges.", []string{"TestCheck_AStackedPullRequestPassesOnTheBranchOfItsParentAndOnTheBase", "TestExampleLoop_AStackedChildGoesOnToItsApprovalWhileItsParentIsOpenAndAfterItMerged"}},
-		{"keyword preflight.stacked_on", "The call reads it only with base.", []string{"TestCheck_AStackedPullRequestPassesOnTheBranchOfItsParentAndOnTheBase"}},
+		{"keyword preflight.stacked_on", "A call that names it and no base is refused.", []string{"TestBuiltins_TheRunAndTheCheckRefuseACallWithOneText"}},
 		{"keyword push.expect", "the commit that the branch must hold now.", []string{
 			"TestPusher_PushToABranchThatMovedIsRefusedAndNamesTheBranch", "TestPush_TheEnginePushesTheHeadToTheBranchWithALease",
 		}},

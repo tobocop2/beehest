@@ -155,7 +155,7 @@ func TestResumeOutput_TwoItemsThatFailedAtTheSameTimeBothRunTheirAgentAgain(t *t
 	t.Parallel()
 
 	const flow = "def worker(item):\n    a = " + `agent(model = "m", prompt = "prompts/a.md", outputs = ["verdict"], name = "a")` + "\n\n" +
-		"def main(item):\n    done = gather(spawn(items = [\"21\", \"22\"], entry = \"worker\"))\n" +
+		"def main(item):\n    done = gather(spawn(items = [\"21\", \"22\"], entry = \"worker\"), failure = \"return\")\n" +
 		"    bad = [r.item for r in done.results if not r.ok]\n    if bad:\n        fail(\"failed: \" + \" \".join(bad))\n"
 
 	eachStore(t, func(t *testing.T, rig *agentRig) {

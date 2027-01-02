@@ -36,7 +36,7 @@ func streamQueueFlow(value, reader string) string {
     return ` + value + `
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g")
+    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g", failure = "return")
     q = queue(` + call + `)
 ` + seenLine
 }
@@ -100,7 +100,7 @@ func TestQueue_AnItemHeldWhenItsRunBeganIsHoldForAStreamReaderAndStoppedForAnoth
 			held.Hold = true
 
 			text := queueLoad + `def main(item):
-    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g")
+    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g", failure = "return")
     q = queue(name = "q", hold = "hold"` + c.reader + `)
     command(name = "seen", run = ["seen"] + [r.item + "|" + r.state + "|" + r.stop_step + "|" + str(r.stop_code) for r in q.rows])
 
@@ -247,7 +247,7 @@ func TestQueue_AHeldStartWithNoHoldLeftIsReadyForAStreamReader(t *testing.T) {
 	held.Hold = true
 
 	start := queueLoad + `def main(item):
-    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g")
+    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g", failure = "return")
 
 def work(item):
     command(name = "w", run = ["w"])

@@ -23,7 +23,7 @@ const (
 	// staleWorker is the function of a child: the command "child" fails as often as the test says.
 	staleWorker = "\ndef w(item):\n    command(run = [\"child\"])\n" + staleNew
 	// staleFan starts the children of the list in the format and reads their results.
-	staleFan = "%s = gather(spawn(items = [%s], entry = \"%s\"%s))\n"
+	staleFan = "%s = gather(spawn(items = [%s], entry = \"%s\"%s), failure = \"return\")\n"
 	// staleFail ends the run when one of the results in the format is not ok.
 	staleFail = "if not all([one.ok for one in %s.results]):\n    fail(\"" + againFails + "\")\n"
 	// staleOwn fails once in the run of the test item, after it went on past its children.
@@ -514,7 +514,7 @@ func TestResumeStale_AChildThatARaiseCanceledRunsAgain(t *testing.T) {
 				again := newAgainRig(t, base, nil)
 				again.h.commands.before = raiseCommand(again)
 
-				rig := &staleRig{againRig: again, flow: bodyFlow("gather(spawn(items = [\"21\", \"22\"], entry = \"w\"), fail = \"raise\")\n") + staleWorker}
+				rig := &staleRig{againRig: again, flow: bodyFlow("gather(spawn(items = [\"21\", \"22\"], entry = \"w\"), failure = \"raise\")\n") + staleWorker}
 				rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
 				require.Equal(t, dbos.WorkflowStatusCancelled, runStatus(t, rig.engine, "item-22-r1"), "the raise canceled the open child")
 
@@ -620,7 +620,7 @@ func (r *heldRig) refusal() string { return fmt.Sprintf(staleRunning, r.run()) }
 func newHeldRig(t *testing.T, base *agentRig, item string) *heldRig {
 	t.Helper()
 
-	body := "runs = spawn(items = [\"" + item + "\"], entry = \"w\")\ncommand(run = [\"wait\"])\n" + staleOwn + "done = gather(runs)\n" + fmt.Sprintf(staleFail, "done")
+	body := "runs = spawn(items = [\"" + item + "\"], entry = \"w\")\ncommand(run = [\"wait\"])\n" + staleOwn + "done = gather(runs, failure = \"return\")\n" + fmt.Sprintf(staleFail, "done")
 	workers := strings.Replace(staleWorker, "child", "hold", 1)
 	parent := testItem
 

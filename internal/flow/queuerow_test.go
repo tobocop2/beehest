@@ -221,7 +221,7 @@ const stoppedChild = queueLoad + `def work(item):
     command(name = "lint", run = ["lint"], stop_on_rc = [2])
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g")
+    gather(spawn(items = ["21"], entry = "work", name = "s"), name = "g", failure = "return")
     q = queue(name = "q")
     command(name = "seen", run = ["seen"] + [ROW for r in q.rows])
 `

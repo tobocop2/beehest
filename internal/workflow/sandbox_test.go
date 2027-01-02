@@ -68,7 +68,7 @@ func TestCheck_AcceptsTheSandboxKeywordOfACommandCall(t *testing.T) {
 		`command(run = ["a"], sandbox = sandbox())`,
 		`command(run = ["a"], sandbox = sandbox(network = ["proxy.golang.org"]))`,
 		`command(run = ["a"], sandbox = None, stdin = "x", max_new_processes = 5)`,
-		`command(run = ["a"], sandbox = None, host = "box")`,
+		`command(run = ["a"], sandbox = None, host = "build")`,
 		`command(run = ["a"], sandbox = sandbox(), stdin = str(item))`,
 		`command(run = ["a"], sandbox = sandbox(), host = str(item))`,
 		`command(run = ["a"], sandbox = sandbox(), stdin = "")`,
@@ -92,10 +92,10 @@ func TestCheck_ReportsACommandSandboxWithAHostAStdinOrAProcessCap(t *testing.T) 
 	t.Parallel()
 
 	for setting, want := range map[string]string{
-		`host = "box"`:             "sandbox cannot be used together with host",
-		`stdin = "x"`:              "sandbox cannot be used together with stdin",
-		`max_new_processes = 5`:    "sandbox cannot be used together with max_new_processes",
-		`host = "box", stdin = ""`: "sandbox cannot be used together with host",
+		`host = "build"`:             "sandbox cannot be used together with host",
+		`stdin = "x"`:                "sandbox cannot be used together with stdin",
+		`max_new_processes = 5`:      "sandbox cannot be used together with max_new_processes",
+		`host = "build", stdin = ""`: "sandbox cannot be used together with host",
 	} {
 		got := problemsOf(t, `command(run = ["a"], sandbox = sandbox(), `+setting+`)`)
 
@@ -129,8 +129,8 @@ func TestCheck_LeavesANonLiteralSandboxListAndASplatCallToTheRun(t *testing.T) {
 	assert.Empty(t, problemsOf(t, `sandbox(network = list(str(item)))`))
 	assert.Empty(t, problemsOf(t, `sandbox(**dict(network = []))`))
 	assert.Empty(t, problemsOf(t, `sandbox(network = [str(item), "ok.example.org"])`))
-	assert.Empty(t, problemsOf(t, `sandbox(["api.example.org"])`), "a positional list is checked like a keyword list")
-	assert.NotEmpty(t, problemsOf(t, `sandbox(["https://x.org"])`))
+	assert.Empty(t, problemsOf(t, `sandbox(network = ["api.example.org"])`), "a positional list is checked like a keyword list")
+	assert.NotEmpty(t, problemsOf(t, `sandbox(network = ["https://x.org"])`))
 }
 
 func TestCheck_ReportsASandboxCallWithAnUnknownKeywordOrTheWrongKind(t *testing.T) {
@@ -154,7 +154,7 @@ func TestCheck_ALocalFunctionNamedSandboxIsNotTheBuiltin(t *testing.T) {
 	t.Parallel()
 
 	found, _ := workflow.FixtureChecker().Check(folder(t, map[string]string{
-		"workflow.star": "def sandbox(a):\n    return a\n\ndef main(item):\n    sandbox(network = \"x\")\n    agent(prompt = \"p\", model = \"m\", sandbox = sandbox(1))\n",
+		"workflow.star": "def sandbox(a):\n    return a\n\ndef main(item):\n    sandbox(network = \"x\")\n    agent(prompt = \"p\", model = \"m\", sandbox = sandbox(network = 1))\n",
 	}, "workflow.star"))
 
 	assert.Empty(t, found)

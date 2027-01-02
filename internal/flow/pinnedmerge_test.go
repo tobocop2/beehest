@@ -394,7 +394,7 @@ func TestMerge_ACallThatTheCheckDoesNotSeeIsRefusedByTheRunWithTheSameForm(t *te
 		"prs with members": {args: `"base": "main", "prs": [], "members": [` + member + `]`, want: workflow.MergeBatchRefusal("prs")},
 		"gate_run":         {args: `"base": "main", "gate_run": [], "members": [` + member + `]`, want: workflow.MergeBatchRefusal("gate_run")},
 		"empty base":       {args: `"members": [` + member + `], "base": "" + ""`, want: "base must not be empty"},
-		"no members":       {args: `"base": "main"`, want: "merge: missing argument for members"},
+		"no members":       {args: `"base": "main"`, want: "merge needs the `members` keyword. Add members = ... to the call."},
 		"unknown keyword":  {args: `"base": "main", "wrong": 1, "members": [` + member + `]`, want: `merge: unexpected keyword argument "wrong"`},
 	}
 

@@ -505,10 +505,10 @@ func TestOtherBuild_ARoundOfAnOldBuildWithAPendingJobGoesOnWithItsOwnRunsAfterTh
 		left    dbos.WorkflowStatusType
 		moves   []string
 	}{
-		"the raise canceled the job": {`    gather(a.runs + b.runs, fail = "raise", name = "fan")
+		"the raise canceled the job": {`    gather(a.runs + b.runs, failure = "raise", name = "fan")
 `, dbos.WorkflowStatusCancelled, []string{testItem}},
-		"the job is still open": {`    gather(a.runs, fail = "raise", name = "first")
-    gather(b.runs, fail = "raise", name = "second")
+		"the job is still open": {`    gather(a.runs, failure = "raise", name = "first")
+    gather(b.runs, failure = "raise", name = "second")
 `, dbos.WorkflowStatusPending, []string{"22", testItem}},
 	} {
 		t.Run(name, func(t *testing.T) {

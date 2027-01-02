@@ -53,4 +53,4 @@ def main(item):
         made = item_create(name = "create-" + title, key = title, title = title, body = title, parent = item.id)
         ids.append(made.id)
     runs = spawn(items = ids, entry = "ask", name = "fan")
-    gather(runs, name = "fan")
+    gather(runs, name = "fan", failure = "return")

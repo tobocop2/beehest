@@ -18,7 +18,7 @@ const treeFlow = `def worker(item):
 
 def main(item):
     agent(model = "m", prompt = "prompts/a.md", name = "a")
-    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan")
+    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan", failure = "return")
     command(name = "after", run = ["after"])
 `
 

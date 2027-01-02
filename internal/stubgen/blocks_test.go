@@ -16,8 +16,9 @@ func TestBlocks_ListsTheGroupsAndTheBuiltinsInTheDeclaredOrder(t *testing.T) {
 
 	readme, page, err := stubgen.Blocks(moduleOf(
 		step.Builtin{Name: "zeta", Group: "Second", Summary: "Do a thing.", ExemptKeyword: "need", Doc: "Do a thing. It has a|b and <c>.", NeedsRepository: true, Results: []string{"ok"}, Params: []workflow.Param{
-			{Name: "need", Kind: workflow.KindText, Required: true, Doc: "the need."},
+			{Name: "need", Kind: workflow.KindText, Required: true, Doc: "the need.", Positional: true},
 			{Name: "tries", Kind: workflow.KindInt, Default: "3"},
+			{Name: "must", Kind: workflow.KindText, Required: true},
 		}},
 		step.Builtin{Name: "beta", Group: "First", Summary: "Take anything.", Doc: "Take anything", NeedsForge: true, NeedsRepository: true},
 		step.Builtin{Name: "gamma", Group: "First", Summary: "Do nothing.", Params: []workflow.Param{}},
@@ -33,7 +34,7 @@ func TestBlocks_ListsTheGroupsAndTheBuiltinsInTheDeclaredOrder(t *testing.T) {
 		"</details>\n", readme)
 
 	assert.Contains(t, page, "- Second: [`zeta`](#zeta), [`alpha`](#alpha)\n- First: [`beta`](#beta), [`gamma`](#gamma)\n")
-	assert.Contains(t, page, "### zeta\n\nDo a thing. It has a\\|b and &lt;c>.\n\n```starlark\nzeta(need)\n```\n")
+	assert.Contains(t, page, "### zeta\n\nDo a thing. It has a\\|b and &lt;c>.\n\n```starlark\nzeta(need, must = must)\n```\n")
 	assert.Contains(t, page, "| `need` | text | Yes |  | the need. |\n| `tries` | int |  | `3` |  |\n")
 	assert.Contains(t, page, "Returns: `ok`.\n\nNeeds a repository, unless `need` is given.\n")
 	assert.Contains(t, page, "```starlark\nbeta(...)\n```\n")

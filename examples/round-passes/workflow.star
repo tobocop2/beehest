@@ -6,7 +6,7 @@ PASSES = 3
 def main(item):
     p = round_pass(name = "read")
     if p.runs:
-        gather(p.runs, fail = "return", name = "open")
+        gather(p.runs, failure = "return", name = "open")
     if p.number < PASSES:
         next_pass(
             held = p.held,

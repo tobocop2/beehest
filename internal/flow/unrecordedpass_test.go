@@ -31,10 +31,10 @@ def second(item):
 def main(item):
     p = round_pass()
     if p.number == 0:
-        gather(spawn(items = ["21"], entry = "first", name = "one"), name = "one")
+        gather(spawn(items = ["21"], entry = "first", name = "one"), name = "one", failure = "return")
         next_pass()
         return None
-    gather(spawn(items = ["22"], entry = "second", name = "two"), name = "two")
+    gather(spawn(items = ["22"], entry = "second", name = "two"), name = "two", failure = "return")
 `
 
 // moveAdvice reads the files that a refusal says to move away, and whether it says to move their side files too.

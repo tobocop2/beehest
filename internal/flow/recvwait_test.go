@@ -173,7 +173,7 @@ func TestStatus_AGatherWithATimeoutNamesItsCallAsTheStepThatRuns(t *testing.T) {
     command(name = "w", run = ["w"])
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker", name = "fan"), timeout = "1h", name = "fan")
+    gather(spawn(items = ["21"], entry = "worker", name = "fan"), timeout = "1h", name = "fan", failure = "return")
 `)
 	engine := h.engine(t)
 	client := h.client(t, testVersion)

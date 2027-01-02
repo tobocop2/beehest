@@ -36,12 +36,12 @@ func handCancel(client *Client, item string) error {
 	return client.Cancel(item)
 }
 
-// afterFails is a parent that gathers three children and then runs a command that the test makes fail. fail="return" never cancels a child.
+// afterFails is a parent that gathers three children and then runs a command that the test makes fail. failure="return" never cancels a child.
 const afterFails = `def worker(item):
     command(name = "w", run = ["w"])
 
 def main(item):
-    done = gather(spawn(items = ["21", "22", "23"], entry = "worker", name = "fan"), name = "fan")
+    done = gather(spawn(items = ["21", "22", "23"], entry = "worker", name = "fan"), name = "fan", failure = "return")
     command(name = "after", run = ["after"] + [r.item + ":" + ("ok" if r.ok else r.error) for r in done.results])
 `
 
@@ -129,7 +129,7 @@ func TestSpawnGather_TheGatherRecordsTheRunsThatTheRaiseCanceled(t *testing.T) {
 	}
 
 	engine := h.engine(t)
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`fail = "raise", `)), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`failure = "raise", `)), modeOff())
 
 	require.ErrorContains(t, err, "item 22 did not finish")
 
@@ -151,7 +151,7 @@ def sleeper(item):
 def main(item):
     a = spawn(items = ["21"], entry = "failer", name = "a")
     b = spawn(items = ["22"], entry = "sleeper", name = "b")
-    gather(a.runs + b.runs, fail = "raise", name = "fan")
+    gather(a.runs + b.runs, failure = "raise", name = "fan")
 `
 
 func TestSpawnGather_AFailRaiseLeavesNoPhaseWaitingOrRunningAndAResumeRunsThemAgain(t *testing.T) {
@@ -256,7 +256,7 @@ func TestSpawnGather_AResumeThatFailsOnTheSecondChildLeavesTheParentAndLetsTheFi
 	engine := h.engineWith(t, func(e *Engine) { e.deps.Lifecycle = claimSometimes{h.life, "22", &off} })
 	client := h.client(t, testVersion)
 
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`fail = "raise", `)), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`failure = "raise", `)), modeOff())
 	require.ErrorContains(t, err, "item 21 did not finish")
 	require.Equal(t, dbos.WorkflowStatusError, childStatus(t, engine, "21"))
 	require.Equal(t, dbos.WorkflowStatusCancelled, childStatus(t, engine, "22"))
@@ -316,7 +316,7 @@ func TestSpawnGather_ARaiseOnAChildCanceledByHandSaysThatResumeKeepsItCanceled(t
 		canceled <- handCancel(resumer, "23")
 	}()
 
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`fail = "raise", `)), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`failure = "raise", `)), modeOff())
 	require.NoError(t, receive(t, canceled))
 	require.ErrorContains(t, err, "item 23 did not finish")
 	require.ErrorContains(t, err, "It was canceled by hand, and beehest resume 12 does not reopen a child canceled by hand")

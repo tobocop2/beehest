@@ -114,11 +114,11 @@ const replaceAncestorFlow = `def leaf(item):
 
 def worker(item):
     runs = spawn(items = ["12"], entry = "leaf", on_open = "replace", name = "up")
-    gather(runs, name = "up")
+    gather(runs, name = "up", failure = "return")
 
 def main(item):
     runs = spawn(items = ["21"], entry = "worker", name = "down")
-    gather(runs, name = "down")
+    gather(runs, name = "down", failure = "return")
 `
 
 func TestReplace_ASpawnThatReplacesAnAncestorItemIsRefusedAndCancelsNothing(t *testing.T) {

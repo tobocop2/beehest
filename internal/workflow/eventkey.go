@@ -44,7 +44,7 @@ func eventSignatures() map[string][]Param {
 	key := Param{Name: keyKeyword, Kind: KindText, Required: true, Rule: eventKeyRule}
 
 	return map[string][]Param{
-		publishName:  {key, req("value", KindAny), label},
-		progressName: {req("runs", KindAny), key, label},
+		publishName:  {byPosition(key), byPosition(req("value", KindAny)), label},
+		progressName: {byPosition(req("runs", KindAny)), byPosition(key), label},
 	}
 }

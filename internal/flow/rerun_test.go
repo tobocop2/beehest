@@ -58,7 +58,7 @@ const spawnFlow = `def worker(item):
     command(name = "w", run = ["w"])
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan")
+    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan", failure = "return")
 `
 
 // The parent stops while it waits in gather, after spawn returned: the first command of the child cancels the parent. The resume replays spawn, and the

@@ -23,7 +23,7 @@ def main(item):
     send(to = k.runs[0], topic = "job", value = "x", name = "give")
     m = recv("found", timeout = "1m", name = "answer")
     again = recv("found", timeout = "2s", name = "again")
-    gather(k, name = "all")
+    gather(k, name = "all", failure = "return")
     command(name = "got", run = ["got", str(m.value), str(again.timed_out)])
 `
 

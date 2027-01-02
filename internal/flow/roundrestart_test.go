@@ -14,7 +14,7 @@ const roundWaitFlow = `def worker(item):
     wait(name = "ask", question = "What now?")
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan")
+    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan", failure = "return")
 `
 
 const (

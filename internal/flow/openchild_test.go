@@ -396,8 +396,8 @@ func TestOpenChild_TheWaitForAClaimEndsAtTheDeadlineOfTheCall(t *testing.T) {
 	t.Parallel()
 
 	for name, test := range map[string]struct{ call, want string }{
-		"gather":   {call: "fail(\"ended \" + gather(runs, timeout = \"10m\", on_timeout = \"return\").results[0].error)", want: "ended " + deadlineError},
-		"first_of": {call: "fail(\"ended \" + first_of(runs, timeout = \"10m\").kind)", want: "ended timer"},
+		"gather":   {call: "fail(\"ended \" + gather(runs, timeout = \"10m\", on_timeout = \"return\", failure = \"return\").results[0].error)", want: "ended " + deadlineError},
+		"first_of": {call: "fail(\"ended \" + first_of(runs = runs, timeout = \"10m\").kind)", want: "ended timer"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -606,7 +606,7 @@ func TestResumeChild_AFailureOfAChildFromBeforeTheResumeIsTakenBack(t *testing.T
 	t.Parallel()
 
 	for name, wait := range map[string]string{
-		"gather":   "done = gather(runs)\n" + fmt.Sprintf(staleFail, "done"),
+		"gather":   "done = gather(runs, failure = \"return\")\n" + fmt.Sprintf(staleFail, "done"),
 		"first_of": "seen = first_of(runs = runs, name = \"first\")\nif not seen.outcome.ok:\n    fail(\"" + againFails + "\")\n",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -652,7 +652,7 @@ func TestResumeChild_AChildThatTheFlowCanceledStaysCanceled(t *testing.T) {
 			return again.command(ctx, q)
 		}
 
-		body := "runs = spawn(items = [\"21\"], entry = \"w\")\ncancel(runs.runs[0], name = \"drop\")\ndone = gather(runs)\n" + staleOwn +
+		body := "runs = spawn(items = [\"21\"], entry = \"w\")\ncancel(runs.runs[0], name = \"drop\")\ndone = gather(runs, failure = \"return\")\n" + staleOwn +
 			"command(run = [\"saw\", str(done.results[0].ok)])\n"
 		rig := &staleRig{againRig: again, flow: bodyFlow(body) + strings.Replace(staleWorker, "child", "hold", 1)}
 		rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
@@ -704,7 +704,7 @@ func TestResumeChild_ACanceledRunTakesTheEarlierFailureOfItsChild(t *testing.T) 
 			return errors.Join(ctx.Err(), again.command(ctx, q))
 		}
 
-		body := "runs = spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"hold\"])\ndone = gather(runs)\n" + fmt.Sprintf(staleFail, "done")
+		body := "runs = spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"hold\"])\ndone = gather(runs, failure = \"return\")\n" + fmt.Sprintf(staleFail, "done")
 		rig := &staleRig{againRig: again, flow: bodyFlow(body) + staleWorker}
 		rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
 		require.NoError(t, receive(t, canceled))
@@ -743,7 +743,7 @@ func TestResumeChild_ARunThatRoundPassAdoptedStaysAsItEnded(t *testing.T) {
 	}
 
 	// The pass fails before its gather, so the gather reads the adopted run for the first time in the resumed pass.
-	flow := strings.Replace(adoptFlow, `gather(p.runs, name = "fan")`, "command(name = \"stop\", run = [\"stop\"])\n    gather(p.runs, name = \"fan\", fail = \"raise\")", 1)
+	flow := strings.Replace(adoptFlow, `gather(p.runs, name = "fan", failure = "return")`, "command(name = \"stop\", run = [\"stop\"])\n    gather(p.runs, name = \"fan\", failure = \"raise\")", 1)
 
 	_, err := engine.RunFile(testRound, testProject, writeFlow(t, flow), modeOff())
 	require.NoError(t, err)
@@ -804,7 +804,7 @@ func TestOpenChild_AnAttemptThatAnyRunOfTheForkLineReplacedStaysAsItEnded(t *tes
 			eachStore(t, func(t *testing.T, base *agentRig) {
 				t.Helper()
 
-				flow := bodyFlow("runs = spawn(items = [\"21\"], entry = \"w\", retries = 1)\ncommand(name = \"mid\", run = [\"child\", \"mid\"])\ndone = gather(runs)\n"+
+				flow := bodyFlow("runs = spawn(items = [\"21\"], entry = \"w\", retries = 1)\ncommand(name = \"mid\", run = [\"child\", \"mid\"])\ndone = gather(runs, failure = \"return\")\n"+
 					"command(name = \"late\", run = [\"late\"])\ncommand(name = \"end\", run = [\"child\", \"end\"])\n") + staleWorker
 				rig := newStaleRig(t, base, flow, map[string]int{"21": 1, "mid": 1, "end": forks})
 				require.Error(t, rig.ends(t, childOne), "the first attempt fails")

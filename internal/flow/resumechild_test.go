@@ -145,7 +145,7 @@ func TestResumeChild_AForkPlansALaterSpawnAgainWithTheChildOfItsOrigin(t *testin
 	eachStore(t, func(t *testing.T, base *agentRig) {
 		t.Helper()
 
-		body := "one = spawn(items = [\"21\"], entry = \"w\")\ntwo = spawn(items = [\"22\"], entry = \"w\")\ndone = gather(one.runs + two.runs)\n"
+		body := "one = spawn(items = [\"21\"], entry = \"w\")\ntwo = spawn(items = [\"22\"], entry = \"w\")\ndone = gather(one.runs + two.runs, failure = \"return\")\n"
 		rig, id := forkedStale(t, base, body, fmt.Sprintf(staleFail, "done"))
 
 		require.NoError(t, rig.client.Resume(testItem))

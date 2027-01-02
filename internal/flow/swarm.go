@@ -115,7 +115,7 @@ type childOutcome struct {
 	Open bool `json:"open,omitempty"`
 }
 
-// gathered is the output of the gather step: the outcome of each run in the order of the call. Failed holds the error that fail="raise" raises after the step.
+// gathered is the output of the gather step: the outcome of each run in the order of the call. Failed holds the error that failure="raise" raises after the step.
 type gathered struct {
 	Outcomes []childOutcome `json:"outcomes"`
 	Failed   string         `json:"failed,omitempty"`
@@ -572,7 +572,7 @@ func runValue(one spawnedRun) *starlarkstruct.Struct {
 }
 
 // gather waits for the runs that spawn returned and returns how each ended. It reads the rows of all the runs in one recorded step and makes no GetResult call in
-// the workflow, so the step ids of this run do not depend on how a child ended. With fail="raise" the step cancels the runs that are still open when it sees a run that failed,
+// the workflow, so the step ids of this run do not depend on how a child ended. With failure="raise" the step cancels the runs that are still open when it sees a run that failed,
 // returns all the outcomes, and the call raises after the step.
 func (s *script) gather(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	call, refs, err := s.childRuns(b, args, kwargs)
@@ -594,18 +594,18 @@ func (s *script) gather(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 
 // gatherCall is the arguments of a gather call. wait and mode are the deadline of the group that timeout and on_timeout give.
 type gatherCall struct {
-	runs                            starlark.Value
-	fail, timeout, onTimeout, label string
-	wait                            time.Duration
-	mode                            workflow.OnTimeout
+	runs                               starlark.Value
+	failure, timeout, onTimeout, label string
+	wait                               time.Duration
+	mode                               workflow.OnTimeout
 }
 
 // unpackGather reads and checks the arguments of a gather call, and returns the runs it names.
 func unpackGather(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (gatherCall, []spawnedRun, error) {
-	call := gatherCall{fail: failReturn}
+	var call gatherCall
 
 	if err := unpack(b, args, kwargs, map[string]any{
-		runsField: &call.runs, "fail": &call.fail, timeoutKeyword: &call.timeout, workflow.OnTimeoutKeyword: &call.onTimeout, nameKeyword: &call.label,
+		runsField: &call.runs, failureKeyword: &call.failure, timeoutKeyword: &call.timeout, workflow.OnTimeoutKeyword: &call.onTimeout, nameKeyword: &call.label,
 	}); err != nil {
 		return call, nil, err
 	}
@@ -621,8 +621,8 @@ func unpackGather(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tu
 
 // check refuses a mode of a gather call that is not in its closed set, and reads the deadline of the group.
 func (c *gatherCall) check() error {
-	if !slices.Contains(workflow.FailModes(), c.fail) {
-		return fmt.Errorf("`fail` is %q. Use \"return\" or \"raise\"", c.fail)
+	if !slices.Contains(workflow.FailureModes(), c.failure) {
+		return fmt.Errorf("failure is %q. Use \"raise\" or \"return\"", c.failure)
 	}
 
 	var err error
@@ -877,7 +877,7 @@ func (e *Engine) cancelRefs(project string, refs []spawnedRun) ([]string, error)
 // gatherRule makes the rule of the wait of a gather call. A call that sets a timeout records its deadline first, as the step gather:<label>#<n>.deadline before
 // the gather step, so a replay keeps the first deadline. A call with no timeout has no deadline and records nothing.
 func (s *script) gatherRule(call gatherCall) (gatherRule, error) {
-	rule := gatherRule{parent: s.self(), raise: call.fail == failRaise, onTimeout: call.mode, children: s.children}
+	rule := gatherRule{parent: s.self(), raise: call.failure == failRaise, onTimeout: call.mode, children: s.children}
 	if call.wait <= 0 {
 		return rule, nil
 	}
@@ -961,7 +961,7 @@ func (e *Engine) cancelOnFailure(project string, looks []look) (raiseResult, err
 	return raiseResult{trigger: trigger, canceled: canceled}, err
 }
 
-// settled builds the output of the gather step from the reads of runs that all ended. fired.trigger is the index of the run that made fail="raise" cancel the others, or -1.
+// settled builds the output of the gather step from the reads of runs that all ended. fired.trigger is the index of the run that made failure="raise" cancel the others, or -1.
 func settled(parent parentRun, looks []look, fired raiseResult) gathered {
 	done := gathered{Outcomes: make([]childOutcome, len(looks)), Canceled: fired.canceled}
 

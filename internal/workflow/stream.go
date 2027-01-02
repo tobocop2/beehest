@@ -58,7 +58,7 @@ func cursorRule(v starlark.Value) error {
 func streamSignatures() map[string][]Param {
 	return map[string][]Param{
 		streamName: {
-			{Name: "run", Kind: KindAny, Required: true, Why: "Give a run that spawn returned."},
+			byPosition(Param{Name: "run", Kind: KindAny, Required: true, Why: "Give a run that spawn returned."}),
 			ruled(afterKeyword, KindText, cursorRule),
 			{Name: timeoutKeyword, Kind: KindText, Required: true, Rule: deadlineRule(timeoutKeyword), Why: "The call waits at most this long for a new entry, such as \"5s\"."},
 			opt(nameKeyword, KindText),

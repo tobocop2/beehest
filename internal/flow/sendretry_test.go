@@ -21,7 +21,7 @@ const tellFlow = `def child(item):
 
 def main(item):
     k = spawn(items = ["21"], entry = "child", name = "fan")
-    gather(k, name = "all")
+    gather(k, name = "all", failure = "return")
     m = recv("found", timeout = "5s", name = "answer")
     command(name = "got", run = ["got", str(m.value), str(m.timed_out)])
 `
