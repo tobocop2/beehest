@@ -115,8 +115,13 @@ func (w worktrees) Identity(ctx context.Context, dir string) agent.GitIdentity {
 	return worktree.GitIdentity(ctx, gitexec.NewRepositories(w.repos, w.guard).Runner(dir, proc.DefaultTimeout))
 }
 
-// Written returns the authors and the author times of the commits that git first wrote in the folder dir.
-func (w worktrees) Written(ctx context.Context, dir string) ([]string, error) {
+// Written returns the work of the commits that git wrote in the worktree of the item, or nothing when the item has none. The caller holds the lock of the clone.
+func (w worktrees) Written(ctx context.Context, project, item string) ([]worktree.Work, error) {
+	dir, err := finderOf(w).Lookup(ctx, project, item)
+	if err != nil || dir == "" {
+		return nil, err
+	}
+
 	return worktree.WrittenIn(ctx, gitexec.NewRepositories(w.repos, w.guard).Runner(dir, proc.DefaultTimeout))
 }
 
