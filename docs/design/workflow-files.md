@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `ci_sweep`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `lease_release`, `lease_take`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_fetch`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `push_tag`, `recv`, `remote_branch`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `ci_sweep`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `lease_release`, `lease_take`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_fetch`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `push_tag`, `recv`, `remote_branch`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine. Some of them [serve rounds](workflow-api.md#the-functions-that-serve-rounds) and can change in any release.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -528,6 +528,8 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - In a dry run the push writes nothing and returns `tag` and `head`.
 
 #### Forge writes of a round
+
+These steps [serve rounds](workflow-api.md#the-functions-that-serve-rounds) and can change in any release.
 
 `round_sync(base, trunk, name)`, `round_land(pr, head, base_tip, name)`, `round_cut(old, new, pr, trunk, name)`, `integration_pull(base, into, pr, title, failure, forbid_text, name)` and `pr_take(pr, me, idle, grace, step, name)` are the writes of a round to the forge. The engine runs each one as the writer role of the project. A command step runs as the owner, so none of these is a command.
 

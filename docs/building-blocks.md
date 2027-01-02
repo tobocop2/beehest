@@ -4,6 +4,8 @@ A workflow file is a [Starlark](https://github.com/google/starlark-go/blob/maste
 
 Each block takes its arguments by name, and some take the first ones by position. The [workflow API](design/workflow-api.md) gives the rules of the language, and [workflow files](design/workflow-files.md) says which steps are not safe to repeat after a crash.
 
+The blocks of the group [Rounds](design/workflow-api.md#the-functions-that-serve-rounds) serve the rounds of the [remediation example](../examples/remediation) and can change in any release. The rest of the workflow API is the promise of v0.1.
+
 <!-- blocks:begin, written by make docs-blocks -->
 ## The groups
 

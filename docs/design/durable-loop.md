@@ -1425,6 +1425,8 @@ A fork starts a new run of the item from a step of a run that ended: finished, f
 
 ### The passes of a round
 
+The steps `round_pass` and `next_pass` [serve rounds](workflow-api.md#the-functions-that-serve-rounds) and can change in any release.
+
 A round can run as a chain of short pass runs. Pass n of round k of a base is an item run of the round item `round/<base>` under the fixed id `round-<base>-r<k>-p<n>`. It claims, plays and releases the round item as any run of the item does. `beehest status`, `beehest steps`, the caps and the retention read it as an item run. `beehest fork` refuses it: fork the run of the round item.
 
 A project with `vars.round.streams` starts each stream as the round item `stream/<name>/<base>`, and the project with none starts `round/<base>`. The base of both is the branch: its worktree, its children and its integration pull request use it. The round of a stream is keyed by `<name>:<base>` where a round is keyed by `<base>`, in the ledger rows and in the id of a pass, `round-<name>:<base>-r<k>-p<n>`, so two streams on one base keep two rounds, two chains of passes and two open runs. The example reads the stream from the field `stream` of the round item, empty for `round/<base>`, and refuses the form that the project does not use. `beehest round continue`, `restart` and `close` take `--stream <name>`.
