@@ -23,8 +23,6 @@ type joinRig struct {
 const (
 	agentBase = "refs/agent/main"
 	heldBase  = "refs/remotes/origin/main"
-
-	absentCommit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 )
 
 // write commits the files to the branch that dir has checked out and returns the commit. An empty text removes the file.
@@ -283,7 +281,7 @@ func TestPusher_FromBaseIsAnErrorWhenItCannotCompare(t *testing.T) {
 		"no config of the project": {item: "bb-1", want: errNoProject.Error(), spoil: func(r *joinRig) {
 			r.pusher.Clones.Project = func(string) (config.Project, error) { return config.Project{}, errNoProject }
 		}},
-		"no lane": {item: "bb-2", want: worktree.ErrNoCloneToPush.Error(), spoil: func(*joinRig) {}},
+		"no lane":                     {item: "bb-2", want: worktree.ErrNoCloneToPush.Error(), spoil: func(*joinRig) {}},
 		"a start that the lane lacks": {item: "bb-1", want: "copy " + absentCommit + " and ", spoil: func(r *joinRig) { r.start = absentCommit }},
 		"no address of the remote": {item: "bb-1", want: errNoForge.Error(), spoil: func(r *joinRig) {
 			project := r.project

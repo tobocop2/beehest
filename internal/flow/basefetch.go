@@ -36,7 +36,7 @@ func (s *script) baseFetch(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 		return nil, err
 	}
 
-	s.fetched = append(s.fetched, base)
+	s.fetchedBases = append(s.fetchedBases, base)
 
 	return value, nil
 }
@@ -86,7 +86,7 @@ func (s *script) ownBase() string {
 
 // fromBases returns the baseNames of the base of the item and of each base that the run fetched.
 func (s *script) fromBases() baseNames {
-	bases := append([]string{s.ownBase()}, s.fetched...)
+	bases := append([]string{s.ownBase()}, s.fetchedBases...)
 
 	return func(ctx context.Context, start, head string, names []string) (came []string, err error) {
 		left := names

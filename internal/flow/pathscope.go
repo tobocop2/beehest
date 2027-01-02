@@ -190,28 +190,28 @@ func listOthers(ctx context.Context, tree proc.Runner, ignored bool) ([]string, 
 	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), nil
 }
 
-// changes are the paths that differ since a start mark. Every path is relative to the root of the repository.
+// pathChanges are the paths that differ since a start mark. Every path is relative to the root of the repository.
 // committed differ between the commit of the mark and the head. loose differ between the head and the folder, or are untracked or ignored files that are new, gone or have another size or time.
-type changes struct {
+type pathChanges struct {
 	committed []string
 	loose     []string
 }
 
 // changed lists the changes of the folder, whose commit is head, since the mark.
-func changed(ctx context.Context, tree proc.Runner, mark startMark, head string) (changes, error) {
+func changed(ctx context.Context, tree proc.Runner, mark startMark, head string) (pathChanges, error) {
 	now, err := others(ctx, tree)
 	if err != nil {
-		return changes{}, err
+		return pathChanges{}, err
 	}
 
 	committed, err := diffNames(ctx, tree, mark.Head, head)
 	if err != nil {
-		return changes{}, err
+		return pathChanges{}, err
 	}
 
 	loose, err := diffNames(ctx, tree, head)
 
-	return changes{committed: committed, loose: append(loose, differ(mark.Seen, now)...)}, err
+	return pathChanges{committed: committed, loose: append(loose, differ(mark.Seen, now)...)}, err
 }
 
 // diffNames lists the paths that differ between two commits, or between one commit and the folder. It runs with no rename detection, so a rename lists the old path as well as the new one.

@@ -169,7 +169,7 @@ func TestAgentStep_AllowPathsAcceptsAFileOfABaseThatTheRunFetched(t *testing.T) 
 		return []string{"src/lib.go"}, nil
 	}
 
-	flow := "def main(item):\n    base_fetch(base = \"release\")\n    base_fetch(base = \"later\")\n" + mainBody(t, agentFlow(`allow_paths = ["papers/**"], `))
+	flow := bodyFlow("base_fetch(base = \"release\")\nbase_fetch(base = \"later\")\n" + agentCallText(`allow_paths = ["papers/**"], `))
 
 	_, err := rig.run(t, flow, "x")
 

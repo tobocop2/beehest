@@ -103,7 +103,7 @@ func TestAgentStep_AllowPathsKeepsTheRefusalAndSaysWhyWhenTheBaseCannotBeCompare
 
 	rig := newAgentRig(t)
 	rig.commits(t, "src/lib.go")
-	rig.fromBaseNames(nil, errNoCompare)
+	rig.h.trees.fromBase = func(string, string, string, []string) ([]string, error) { return nil, errNoCompare }
 
 	_, err := rig.run(t, agentFlow(`allow_paths = ["papers/**"], `), "x")
 
