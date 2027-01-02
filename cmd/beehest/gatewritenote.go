@@ -68,14 +68,7 @@ func gateWritesOf(project config.Project, home string) []string {
 func passesBelow(path, folder string) bool {
 	place := shell.RealPath(folder)
 
-	return slices.ContainsFunc(namesPassed(path), func(name string) bool { return liesBelow(name, place) })
-}
-
-// liesBelow reports whether a folder above path is the place folder.
-func liesBelow(path, folder string) bool {
-	up := filepath.Dir(path)
-
-	return up != path && (samePlace(up, folder) || liesBelow(up, folder))
+	return slices.ContainsFunc(namesPassed(path), func(name string) bool { return samePlace(filepath.Dir(name), place) })
 }
 
 // samePlace reports whether two paths name one file or folder: by their names without case, which also holds for a path that is missing, or by the identity
