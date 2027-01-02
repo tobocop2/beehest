@@ -60,7 +60,7 @@ func resolveModule(module string) (string, error) {
 func newPlace(name string) string {
 	switch name {
 	case "review_fix.star":
-		return `Load is_void, void_names and is_host_void from "@beehest//gate.star", and restart_steps, capped, kept_history and stopped_before from "@beehest//guards.star". ` +
+		return `Load is_void, void_names and is_host_void from "@beehest//gate.star", and restart_steps, capped, kept_history, stopped_before and CLAIM_KEYS from "@beehest//guards.star". ` +
 			`For each other name, copy examples/remediation/review_fix.star of the beehest repository into the folder of the workflow and load "//review_fix.star"`
 	case "scope.star":
 		return `Copy examples/remediation/scope.star of the beehest repository into the folder of the workflow and load "//scope.star"`
