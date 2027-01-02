@@ -184,7 +184,7 @@ func branchWarnings(item, heads string, pushes []recordedPush) []string {
 	var seen, lines []string
 
 	for _, push := range pushes {
-		if slices.ContainsFunc(seen, func(branch string) bool { return strings.EqualFold(branch, push.branch) }) {
+		if slices.Contains(seen, push.branch) {
 			continue
 		}
 

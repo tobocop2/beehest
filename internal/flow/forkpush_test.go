@@ -201,7 +201,8 @@ func TestForkPush_ABranchThatNoRunPushedRefusesAForkAsItRefusesARun(t *testing.T
 func TestForkPush_ABranchThatTwoRunsPushedIsWarnedOfOnce(t *testing.T) {
 	t.Parallel()
 
-	pushes := []recordedPush{{"r2", "Fix-7", headB}, {"r1", "fix-7", headA}}
+	// A run pushed Fix-7 and two runs pushed fix-7. The remote lists the name that it holds, and only that name is found there.
+	pushes := []recordedPush{{"r3", "Fix-7", headB}, {"r2", "fix-7", headB}, {"r1", "fix-7", headA}}
 
 	lines := branchWarnings("12", headC+"\trefs/heads/fix-7\n", pushes)
 
