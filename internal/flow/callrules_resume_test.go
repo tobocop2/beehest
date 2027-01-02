@@ -31,7 +31,9 @@ func stoppedAtTheQuestion(t *testing.T, h *harness, file string) {
 	require.NoError(t, engine.Launch())
 
 	client := h.client(t, testVersion)
-	ended := inBackground(func() { _, _ = engine.RunFile(testItem, testProject, file, modeOff()) })
+	var stopped error
+
+	ended := inBackground(func() { _, stopped = engine.RunFile(testItem, testProject, file, modeOff()) })
 
 	soon(t, func() bool {
 		rows, err := client.Status()
@@ -42,6 +44,7 @@ func stoppedAtTheQuestion(t *testing.T, h *harness, file string) {
 	stop()
 	require.NoError(t, engine.Shutdown(t.Context()))
 	<-ended
+	require.Error(t, stopped, "the run stopped with the engine")
 }
 
 // The record of a step holds no written form of its call, so a run that stopped before an upgrade replays on the file in the new form.
@@ -56,15 +59,12 @@ func TestResume_ARunGoesOnAfterItsAuthorWritesTheNewForm(t *testing.T) {
 
 	client := h.client(t, testVersion)
 	acc933Write(t, file, callRulesOld)
-	require.NoError(t, acc933Adopt(client, testItem))
-
-	engine := h.engine(t)
-	refused := acc933Last(t, engine, func(r run) bool { return r.terminal() })
-	assert.Contains(t, acc933Err(refused), "command takes the argument run by name only. Write run = ... in the call")
+	assert.ErrorContains(t, acc933Adopt(client, testItem), "command takes the argument run by name only. Write run = ... in the call", "the file in the old form moves no run")
 
 	acc933Write(t, file, callRulesNew)
 	require.NoError(t, acc933Adopt(client, testItem))
 
+	engine := h.engine(t)
 	done := acc933Last(t, engine, func(r run) bool {
 		acc933Answer(client)
 
