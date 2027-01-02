@@ -5,7 +5,7 @@ import "strings"
 
 // IsTest reports whether the file of the name holds tests.
 func IsTest(name string) bool {
-	return strings.Contains(name, "_test")
+	return strings.HasSuffix(name, "_test.go")
 }
 
 // Count returns how many of the names hold tests.
