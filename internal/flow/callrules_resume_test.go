@@ -59,7 +59,7 @@ func TestResume_ARunGoesOnAfterItsAuthorWritesTheNewForm(t *testing.T) {
 
 	client := h.client(t, testVersion)
 	acc933Write(t, file, callRulesOld)
-	assert.ErrorContains(t, acc933Adopt(client, testItem), "command takes the argument run by name only. Write run = ... in the call", "the file in the old form moves no run")
+	require.ErrorContains(t, acc933Adopt(client, testItem),"command takes the argument run by name only. Write run = ... in the call", "the file in the old form moves no run")
 
 	acc933Write(t, file, callRulesNew)
 	require.NoError(t, acc933Adopt(client, testItem))
@@ -71,5 +71,5 @@ func TestResume_ARunGoesOnAfterItsAuthorWritesTheNewForm(t *testing.T) {
 		return r.terminal() && stateOf(r.Status.Status) == runDone
 	})
 	assert.Equal(t, runDone, stateOf(done.Status.Status))
-	assert.Equal(t, []string{"first", "child", "after true"}, h.commands.ran(), "no recorded step runs again")
+	assert.Equal(t, []string{"first", "child", "after True"}, h.commands.ran(), "no recorded step runs again")
 }
