@@ -1,7 +1,7 @@
 # A workflow whose agent steps run OpenCode on a local model that lilbee serves. No hosted model account is needed.
 # The items are GitHub issues, and the result is a draft pull request. Run an item with `beehest run <item> <project> --workflow workflow.star`.
 
-load("@beehest//review_fix.star", "is_void", "void_names")
+load("@beehest//gate.star", "is_void", "void_names")
 
 # The model of every agent step: lilbee/ and the key under provider.lilbee.models in the OpenCode config. The line `Model:` of the README names the same key.
 MODEL = "lilbee/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"

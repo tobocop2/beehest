@@ -1,12 +1,11 @@
 # The review loop of the remediation method: scoped fixes and scoped reviews until a candidate, then the full checks of that candidate once.
 # A candidate goes through the gate on the base, the checks before review, the checks of the caller and a full review. A finding returns it to the scoped loop.
-# A project that wants another policy copies this file into its workflow folder and loads it with load("//review_fix.star", "review_fix").
+# A project that wants this loop copies this file into its workflow folder and loads it with load("//review_fix.star", "review_fix").
 
-load("@beehest//claims.star", "HELD", "claim_stop")
+load("@beehest//claims.star", "HELD")
+load("@beehest//gate.star", "is_host_void", "is_void", "void_names")
+load("@beehest//guards.star", "capped", "kept_history", "restart_steps", "stopped_before")
 load("@beehest//hold.star", "HOLD_ASKS", "hold_unmoved")
-
-# The keys of a guard that claim_stop takes. The preflight call takes the others.
-CLAIM_KEYS = ["hold", "own", "own_draft"]
 
 # The most scoped reviews of one candidate. After the last one the candidate goes to the full checks with its findings still open.
 MAX_INNER = 3
@@ -23,20 +22,6 @@ def candidates_spent():
         spent += earlier_calls(call = call, name = "spent-" + call).count
     return spent
 
-def restart_steps(item):
-    """The sentence that ends a stop text: a plain resume replays the recorded stop, so the item starts again with a resume, a cancel and a run."""
-    return "A plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (item.id, item.id, item.id)
-
-def capped(step, name, item):
-    """Stops the item when a cap ended the agent step. The output `stop` is "turns", "budget" or "context", and the work of a capped run may be half done."""
-    if step.stop != "":
-        fail("REFUSE: the %s step stopped at the %s cap before it finished. Raise the cap or split the item. %s" % (name, step.stop, restart_steps(item)))
-
-def kept_history(step, name, item):
-    """Stops the item when an agent step rewrote history (amend, squash, reset). The reviewed commits must stay, and a rewrite can reach the remote only through a force-push."""
-    if step.rewrote:
-        fail("REFUSE: the %s step rewrote the history of the item folder. A step adds commits and never amends, squashes or resets. Check the folder. %s" % (name, restart_steps(item)))
-
 DECISIONS = ["keep", "replace", "delete"]
 
 # The fixes on one mechanism after which the next fix of it is a design step that decides whether the mechanism should exist.
@@ -50,7 +35,7 @@ STEPS_NEEDED = ["implement", "review", "fix"]
 STEPS_OPTIONAL = ["fix_late", "design"]
 
 def _checked_steps(steps, design_prompt):
-    """Returns the steps with a runner in each entry. The library holds no model: a missing or blank model of a needed step is a refusal that names the step."""
+    """Returns the steps with a runner in each entry. The loop holds no model: a missing or blank model of a needed step is a refusal that names the step."""
     if type(steps) != "dict":
         fail("REFUSE: review_fix got steps %r, of type %s. Pass a dict from a step name to {\"model\": <model>, \"runner\": <runner>}." % (steps, type(steps)))
 
@@ -82,23 +67,6 @@ def _checked_steps(steps, design_prompt):
 
     return result
 
-def stopped_before(item, name, head, guard):
-    """Asks the forge about the pull request of the item right before an agent of the loop starts.
-    The head is the head of the worktree that the agent works on. A pull request that is merged, closed, held, a draft,
-    on another base, without its branch or at another head is a stop, and so is a claim of another login, a hold or a draft: it returns the result of the call, and the loop starts no agent.
-    The call of preflight comes first, then claim_stop with the keys hold, own and own_draft of the guard.
-    With the key stacked_on, the branch of the open parent of a stacked pull request, the pull request may target that branch or base."""
-    if not guard:
-        return None
-
-    engine = {key: value for key, value in guard.items() if key not in CLAIM_KEYS + ["stacked_on"]}
-    claims = {key: value for key, value in guard.items() if key in CLAIM_KEYS}
-    check = preflight(name = name, id = item.id, head = head, stacked_on = guard.get("stacked_on", ""), **engine)
-    if not check.ok:
-        return check
-    claim = claim_stop(name = name, id = item.id, **claims)
-    return None if claim.ok else claim
-
 # A gate with no failed step and an unknown step gave no verdict about the code: it is void, not red. The loop reruns a void gate
 # void_reruns times at once (default VOID_RERUNS). Each rerun is a new gate step, so the engine records each, and a replay never reads an old void as the answer.
 # Then it asks the owner up to void_asks times (default VOID_ASKS); an answer reruns the gate. The wait is the way back: a resume would replay the recorded void.
@@ -108,13 +76,6 @@ VOID_ASKS = 3
 # A void gate with a host cause is a lost host job that the engine proved. The loop reruns it with no cost to the item, and stops the item
 # when the engine counts HOST_LOSS_LIMIT host losses in the tree of the run. The count is the host_losses field of the gate result; the loop keeps none of its own.
 HOST_LOSS_LIMIT = 5
-
-def is_void(check):
-    return not check.passed and not [s for s in check.steps if s["status"] == "fail"] and [s for s in check.steps if s["status"] == "unknown"] != []
-
-def void_names(check):
-    names = [s["name"] for s in check.steps if s["status"] == "unknown"]
-    return ", ".join(names) if names else "unknown"
 
 # The severity that a review gives to a fault that the base has too, and the state of its entry in the ledger with gate_when_ready.
 OLDER_SEVERITY = "pre-existing"
@@ -178,9 +139,6 @@ def _sent_back_by(loop, review, findings, gate):
     if older:
         findings = "Do not fix these findings: the base has them too, and they are not part of this item: %s.\n\n%s" % (", ".join(older), findings)
     return _sent_back(findings, blamed or _mechanism_of(loop, review), gate, review, blamed = blamed)
-
-def is_host_void(check):
-    return is_void(check) and len(check.host_loss) > 0
 
 def _note_losses(loop, check):
     """Keeps the highest host_losses that a gate of the loop read."""
@@ -856,7 +814,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
     refused is the text of the checks before review when they refused the last candidate of an exhausted loop.
 
     steps is a dict from a step name to {"model": text, "runner": text}. The entries implement, review and fix are required, design is required with a design_prompt, and fix_late is optional.
-    The library holds no model. An empty runner means the pool pick. design_after, void_reruns, void_asks and escalate_after are the limits of the loop, and the constants of the same names are their defaults.
+    The loop holds no model. An empty runner means the pool pick. design_after, void_reruns, void_asks and escalate_after are the limits of the loop, and the constants of the same names are their defaults.
     base is the base branch of the item. The gate of each candidate runs on it, and the checks before review compare the head with origin/<base>.
     rounds caps the candidates. With 0 the loop runs no agent and ends exhausted at the head of the implementer. checks lists functions of one argument, the passed gate, that run after the checks before review and before the full review.
     Each returns an empty text for a clean head, or the findings as text, which send the candidate back to a fix.

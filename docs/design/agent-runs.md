@@ -252,7 +252,7 @@ The engine reads no text of a shell command. The sandbox confines each command, 
 
 ### The setting allow_paths
 
-The setting `allow_paths` of an `agent` step is a list of globs, for a lane that may change only some files, such as papers or design files. An empty list, an empty entry, an absolute path, a path with a `..` part and a pattern that does not parse are refused, and the message names the pattern. The `..` check reads each brace choice, so `{docs,..}/x` is refused like `../x`. The function `before_review` of the library reads its `allow` list with the same code.
+The setting `allow_paths` of an `agent` step is a list of globs, for a lane that may change only some files, such as papers or design files. An empty list, an empty entry, an absolute path, a path with a `..` part and a pattern that does not parse are refused, and the message names the pattern. The `..` check reads each brace choice, so `{docs,..}/x` is refused like `../x`. The function `before_review` of the remediation example reads its `allow` list with the same code.
 
 At the start, the step records in the recorded `/start` step:
 

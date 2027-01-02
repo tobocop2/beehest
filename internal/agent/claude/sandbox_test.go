@@ -69,7 +69,7 @@ func TestSandbox_AsksTheCLIToScrubCredentialsFromTheEnvironmentOfItsSubprocesses
 
 	assert.Equal(t, map[string]string{
 		"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1", "CLAUDE_ENV_FILE": "/run/sandbox-env.sh", "CLAUDE_CODE_TMPDIR": "/tmp/bh-1",
-		"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
+		"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1", "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "0",
 	}, launch.Env, "the CLI keeps its temporary files, and the TMPDIR of the shell, in the temporary folder of the run")
 }
 

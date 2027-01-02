@@ -34,6 +34,13 @@ const envFileVar = "CLAUDE_ENV_FILE"
 // tempVar names the folder under which the CLI keeps its temporary files and gives the shell its TMPDIR, so the home folder of the shell is in it too.
 const tempVar = "CLAUDE_CODE_TMPDIR"
 
+// memoryVar makes the CLI load the memory files of each added working directory. A sandboxed run sets it to memoryOff, so a folder that the run
+// only reads gives it no instruction.
+const (
+	memoryVar = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"
+	memoryOff = "0"
+)
+
 // mktempNote goes into the system prompt of a sandboxed run: on macOS the sandbox of the CLI refuses the folder of a mktemp with no path.
 const mktempNote = "On macOS, the sandbox of your shell refuses mktemp with no path. Give mktemp a path under TMPDIR: " +
 	"mktemp \"$TMPDIR/name.XXXXXX\" for a file, and mktemp -d \"$TMPDIR/name.XXXXXX\" for a folder."
@@ -116,14 +123,16 @@ type permissions struct {
 // run folder is under the home folder.
 // The skills of the run reach the CLI as one plugin folder in the run folder (--plugin-dir), since the empty setting sources load no skill of the runner.
 // The plugin folder is also a working directory (--add-dir), so the agent reads the files of a skill; the settings deny its write.
+// Each sandbox_read folder is a working directory in the same way. The empty setting sources load no skill, command, agent or hook of such a folder, and
+// memoryVar loads no memory file of it.
 func (Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
 	skills := skillsPlugin(in.Skills, in.RunDir)
-	plan = skills.confine(readOnlyCache(readOutput(plan, in.Write)))
+	plan = skills.confine(readOnlyCache(readOnlyDirs(readOutput(plan, in.Write), plan.ReadFolders)))
 	envPath := filepath.Join(in.RunDir, envFile)
 	settings := settingsOf(plan, envPath, in)
 	raw, _ := json.Marshal(settings) //nolint:errcheck,errchkjson // a struct of strings and booleans always encodes
 
-	env := map[string]string{subprocessScrub: "1", envFileVar: envPath, tempVar: plan.Temp}
+	env := map[string]string{subprocessScrub: "1", envFileVar: envPath, tempVar: plan.Temp, memoryVar: memoryOff}
 	maps.Copy(env, subagentEnv(in))
 
 	return agent.Launch{
@@ -146,15 +155,23 @@ func readOutput(plan agent.SandboxPlan, write []string) agent.SandboxPlan {
 	return plan
 }
 
-// readOnlyCache returns the plan with its module cache readable by the shell and by the file tools, as a working directory, and denied for write in both.
-func readOnlyCache(plan agent.SandboxPlan) agent.SandboxPlan {
-	if plan.ModuleCache != "" {
-		plan.Read = append(slices.Clone(plan.Read), plan.ModuleCache)
-		plan.ReadDirs = append(slices.Clone(plan.ReadDirs), plan.ModuleCache)
-		plan.DenyWrite = append(slices.Clone(plan.DenyWrite), plan.ModuleCache)
-	}
+// readOnlyDirs returns the plan with each folder of dirs readable by the shell and by the file tools, as a working directory, and denied for write in both.
+// The CLI blocks the reads outside the working directories, for the Read tool and the shell, and an allow rule does not lift that block.
+func readOnlyDirs(plan agent.SandboxPlan, dirs []string) agent.SandboxPlan {
+	plan.Read = slices.Concat(plan.Read, dirs)
+	plan.ReadDirs = slices.Concat(plan.ReadDirs, dirs)
+	plan.DenyWrite = slices.Concat(plan.DenyWrite, dirs)
 
 	return plan
+}
+
+// readOnlyCache returns the plan with its module cache as a folder that the run only reads.
+func readOnlyCache(plan agent.SandboxPlan) agent.SandboxPlan {
+	if plan.ModuleCache == "" {
+		return plan
+	}
+
+	return readOnlyDirs(plan, []string{plan.ModuleCache})
 }
 
 // addDirs returns the --add-dir flag with each folder, which the CLI takes as a working directory, or no argument for no folder.

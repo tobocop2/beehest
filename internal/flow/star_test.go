@@ -166,6 +166,7 @@ func writeFlow(t *testing.T, text string) string {
 	t.Cleanup(func() { require.NoError(t, root.Close()) })
 
 	require.NoError(t, root.WriteFile("workflow.star", []byte(text), 0o600))
+	copyLoopFiles(t, dir, text)
 
 	return filepath.Join(dir, "workflow.star")
 }

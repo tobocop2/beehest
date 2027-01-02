@@ -3,7 +3,7 @@
 
 load("@beehest//claims.star", "branch_stop")
 load("@beehest//hold.star", "HOLD_ASKS", "hold_unmoved")
-load("@beehest//review_fix.star", "is_void", "void_names")
+load("@beehest//gate.star", "is_void", "void_names")
 
 # The model of every agent step, by the name that your agent uses.
 MODEL = "sonnet"
