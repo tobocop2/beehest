@@ -350,7 +350,7 @@ func TestFork_OnlyAFinishedPushStepGivesItsHead(t *testing.T) {
 	t.Parallel()
 
 	finished := `{"outputs":{"branch":"b1","head":"` + headA + `"}}`
-	pushed := []recordedPush{{"r1", "b1", headA}}
+	pushed := []recordedPush{{run: "r1", branch: "b1", head: headA}}
 
 	for name, tc := range map[string]struct {
 		step dbos.StepInfo

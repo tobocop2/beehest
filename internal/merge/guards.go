@@ -51,7 +51,10 @@ func (a *attempt) readRefusal(state, base, head, mergeable string) *refusal {
 	case base != a.req.Base:
 		return refuse("REFUSE: base is not " + a.req.Base).detailed("base of the pull request: " + base)
 	case head != a.req.Gated:
-		return refuse(fmt.Sprintf("REFUSE: head %s is not the gated %s. Re-gate.", head, a.req.Gated))
+		stop := refuse(fmt.Sprintf("REFUSE: head %s is not the gated %s. Re-gate.", head, a.req.Gated))
+		stop.other = head
+
+		return stop
 	case mergeable == "UNKNOWN" && !a.replayed():
 		return &refusal{stop: Refused, reason: Unsettled, lines: []string{"REFUSE: mergeable is UNKNOWN"}}
 	case mergeable != "MERGEABLE" && !a.replayed():

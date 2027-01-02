@@ -12,9 +12,9 @@ import (
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
-// recordedPush is one finished push step of a run of an item: the branch that it pushed to and the head that it left there.
+// recordedPush is one finished push step of a run of an item: the branch that it pushed to, the head that it left there and the head that its lease named.
 type recordedPush struct {
-	run, branch, head string
+	run, branch, head, replaced string
 }
 
 // pushesOf lists the pushes that the runs of the item of project recorded, the newest attempt and its newest push first. Two projects can each have an item
@@ -76,11 +76,11 @@ func recordedPushes(run string, records []dbos.StepInfo) []recordedPush {
 	var pushes []recordedPush
 
 	for _, record := range slices.Backward(records) {
-		outputs := recordedOutputs(record)
-		branch, head := textOf(outputs[branchKeyword]), textOf(outputs[headKeyword])
+		done := recordedResult(record)
+		branch, head := textOf(done.Outputs[branchKeyword]), textOf(done.Outputs[headKeyword])
 
 		if isPushStep(record.StepName) && branch != "" && workflow.FullCommitID(headKeyword, head) == nil {
-			pushes = append(pushes, recordedPush{run: run, branch: branch, head: head})
+			pushes = append(pushes, recordedPush{run: run, branch: branch, head: head, replaced: done.Replaced})
 		}
 	}
 

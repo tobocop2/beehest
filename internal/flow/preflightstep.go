@@ -102,7 +102,7 @@ func (s *script) ask(id string, req preflight.Request) func(context.Context, str
 			return stepResult{}, err
 		}
 
-		result, err := s.e.deps.Preflight.Preflight(ctx, s.in.Project, id, req, own)
+		result, err := s.judged(ctx, id, req, own)
 		if err != nil {
 			return stepResult{Outputs: preflightOutputs(result)}, err
 		}
@@ -114,6 +114,22 @@ func (s *script) ask(id string, req preflight.Request) func(context.Context, str
 
 		return stepResult{Outputs: preflightOutputs(result), ForeignHost: pin}, nil
 	}
+}
+
+// judged is the verdict on the pull request of the item with the id. It waits for a forge that still gives the head from before the push of the expected head.
+func (s *script) judged(ctx context.Context, id string, req preflight.Request, own bool) (preflight.Result, error) {
+	want := pushedHead{project: s.in.Project, item: id, head: req.ExpectHead}
+
+	got, late, err := settledRead(ctx, s.e, want, func(c context.Context) (headRead[preflight.Result], error) {
+		result, err := s.e.deps.Preflight.Preflight(c, s.in.Project, id, req, own)
+
+		return headRead[preflight.Result]{Value: result, Other: result.Head}, err
+	})
+	if late {
+		return got.Value.Late(req.ExpectHead), nil
+	}
+
+	return got.Value, err
 }
 
 // stopOf is the stop that a preflight call reports in the result of the item, as a command that stopped the item does: the step, the exit code and the reason.

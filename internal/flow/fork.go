@@ -334,19 +334,22 @@ func textOf(value any) string {
 	return text
 }
 
-// recordedOutputs returns the outputs of a star step that finished. The store keeps the output of a step as JSON text. Any other step has none.
-func recordedOutputs(step dbos.StepInfo) map[string]any {
+// recordedOutputs returns the outputs of a star step that finished. Any other step has none.
+func recordedOutputs(step dbos.StepInfo) map[string]any { return recordedResult(step).Outputs }
+
+// recordedResult returns the record of a star step that finished. The store keeps the output of a step as JSON text. Any other step gives an empty record.
+func recordedResult(step dbos.StepInfo) stepResult {
 	text, ok := step.Output.(string)
 	if !ok || step.Error != nil {
-		return nil
+		return stepResult{}
 	}
 
 	var done stepResult
 	if json.Unmarshal([]byte(text), &done) != nil {
-		return nil
+		return stepResult{}
 	}
 
-	return done.Outputs
+	return done
 }
 
 // forkTree puts the worktree of the item at the head that the steps before the start recorded, as the issue asks, before the fork makes a run. A tracker item

@@ -1030,7 +1030,7 @@ def preflight(head: str = None, base: str = None, id: str = None, name: str = No
     """Read the pull request of the item and return ok, stop, code and reason. A stop is a result and no error. A stop that it finds also ends the item with that code.
 
     Args:
-        head: the full 40-character commit id that the caller expects. A pull request with another head stops with head moved. An empty value checks nothing, and a value of another length is refused.
+        head: the full 40-character commit id that the caller expects. A pull request with another head stops with head moved. While the forge still gives the head from before the push of this head, the call reads again for about 30 seconds, and then stops with head late. An empty value checks nothing, and a value of another length is refused.
         base: the base branch that the caller gated against. A pull request that targets another branch stops with base changed. An empty value checks nothing.
         id: the id of the item whose pull request the call reads. It is the item of the run when left out.
         name: the suffix of the name of the step in the record.

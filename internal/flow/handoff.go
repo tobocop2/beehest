@@ -240,26 +240,51 @@ func (r *handResult) add(m workflow.PullRequest, read handRead) bool {
 
 // handRead reads the pull request of a member once, through the standing review. A merged pull request ends the member. A pull request that is closed ends it with a reason.
 // A head that is not the head of the member, and has another tree, puts the pull request back to draft. A head with the same tree is a rewrite and no move.
+// The head from before the push of the head of the member is no move: the forge can be late, so the read waits for it.
 // With ready set, a pull request at the head of the member goes through the guards of the merge, which mark a draft ready.
 func (e *Engine) handRead(ctx context.Context, m handMember, ready bool) (handRead, error) {
-	standing, err := e.deps.Batch.Pull(ctx, m.project, m.Item, m.settings.Repo, m.Head)
+	want := pushedHead{project: m.project, item: m.Item, head: m.Head}
+
+	got, late, err := settledRead(ctx, e, want, func(c context.Context) (headRead[review.Standing], error) { return e.handPull(c, m) })
 	if err != nil {
-		return handRead{}, fmt.Errorf("read the pull request of item %s: %w", m.Item, err)
+		return handRead{}, err
 	}
 
-	if ended, over := handEnded(standing); over {
+	if ended, over := handEnded(got.Value); over {
 		return ended, nil
 	}
 
+	switch {
+	case late:
+		return e.handLate(ctx, m, got.Value)
+	case got.Other != "":
+		return e.handMoved(ctx, m, got.Value)
+	}
+
+	return e.handStanding(ctx, m, got.Value, ready)
+}
+
+// handPull reads the pull request of a member. An open pull request that is not read whole is an error.
+func (e *Engine) handPull(ctx context.Context, m handMember) (got headRead[review.Standing], err error) {
+	got.Value, err = e.deps.Batch.Pull(ctx, m.project, m.Item, m.settings.Repo, m.Head)
+	if err != nil {
+		return got, fmt.Errorf("read the pull request of item %s: %w", m.Item, err)
+	}
+
+	standing := got.Value
+	if _, over := handEnded(standing); over {
+		return got, nil
+	}
+
 	if len(standing.Unread) > 0 || standing.Head == "" {
-		return handRead{}, fmt.Errorf("read the pull request of item %s: %s", m.Item, unreadText(standing, m.Head))
+		return got, fmt.Errorf("read the pull request of item %s: %s", m.Item, unreadText(standing, m.Head))
 	}
 
 	if standing.Head != m.Head && standing.Rewritten != m.Head {
-		return e.handMoved(ctx, m, standing)
+		got.Other = standing.Head
 	}
 
-	return e.handStanding(ctx, m, standing, ready)
+	return got, nil
 }
 
 // unreadText says why the standing of a pull request is not whole: the reads that failed, or the head that the forge did not give.
@@ -310,7 +335,7 @@ func (e *Engine) handStanding(ctx context.Context, m handMember, standing review
 // handOver marks the pull request ready at head through the guards of the merge. A pull request that a guard stops ends the member and is a draft after the call,
 // because nothing watches it any more. The read after the stop finds a pull request that was merged or closed in the meantime.
 func (e *Engine) handOver(ctx context.Context, m handMember, head string) (handRead, error) {
-	got, err := m.writes.HandOver(ctx, m.project, m.Item, head, m.settings)
+	got, err := e.markReady(ctx, m, head)
 	if err != nil {
 		return handRead{}, fmt.Errorf("mark the pull request of item %s ready: %w", m.Item, err)
 	}
@@ -329,6 +354,13 @@ func (e *Engine) handOver(ctx context.Context, m handMember, head string) (handR
 	}
 
 	return handStopped(got), nil
+}
+
+// markReady runs the guards of the merge, which mark the pull request ready at head. It waits for a forge that gives the guards the head from before the push of head.
+func (e *Engine) markReady(ctx context.Context, m handMember, head string) (merge.Result, error) {
+	return settledMerge(ctx, e, pushedHead{project: m.project, item: m.Item, head: head}, func(c context.Context) (merge.Result, error) {
+		return m.writes.HandOver(c, m.project, m.Item, head, m.settings)
+	})
 }
 
 // handStopped is the end of a member that a guard stopped, with every line of the refusal as the reason. A cause that can pass defers the member, and any other rejects it.
@@ -361,6 +393,13 @@ func (e *Engine) handMoved(ctx context.Context, m handMember, standing review.St
 	read := handRead{State: handMoved, Head: standing.Head, Reason: fmt.Sprintf("the head moved to %s after the head %s was marked ready", standing.Head, m.Head)}
 
 	return e.draftAgain(ctx, m, standing, why, read)
+}
+
+// handLate puts a pull request whose head is still the one from before the push back to draft, unless it is a draft already, and defers the member.
+func (e *Engine) handLate(ctx context.Context, m handMember, standing review.Standing) (handRead, error) {
+	why := lateText(m.Head, standing.Head)
+
+	return e.draftAgain(ctx, m, standing, fmt.Sprintf("item %s: %s", m.Item, why), handRead{State: handDeferred, Reason: why})
 }
 
 // draftAgain puts a pull request back to draft, unless it is a draft already, and returns read. A draft call that fails tells the owner to convert it by hand.

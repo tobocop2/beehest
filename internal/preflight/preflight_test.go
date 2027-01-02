@@ -294,7 +294,7 @@ func TestStop_IsAClosedSetWithTheCodesACallerBranchesOn(t *testing.T) {
 
 	codes := map[preflight.Stop]int{
 		preflight.Unchanged: 0, preflight.Refused: 2, preflight.Merged: 3, preflight.Closed: 4, preflight.HeadMoved: 5,
-		preflight.BaseChanged: 6, preflight.BranchGone: 7,
+		preflight.BaseChanged: 6, preflight.BranchGone: 7, preflight.HeadLate: 12,
 	}
 	for stop, code := range codes {
 		assert.Equal(t, code, stop.Code(), stop.String())
@@ -302,6 +302,7 @@ func TestStop_IsAClosedSetWithTheCodesACallerBranchesOn(t *testing.T) {
 
 	assert.Len(t, preflight.Stops(), len(codes))
 	assert.Equal(t, "HEAD MOVED", preflight.HeadMoved.String())
+	assert.Equal(t, "HEAD LATE", preflight.HeadLate.String())
 	assert.Equal(t, "UNKNOWN", preflight.Stop(200).String())
 	assert.Equal(t, 2, preflight.Stop(200).Code())
 }

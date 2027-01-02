@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 
 	"go.starlark.net/starlark"
 
+	forgepkg "github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
@@ -68,13 +70,42 @@ func (s *script) prReview(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 	}
 
 	return s.durableWith("pr_review", call.label, map[string]any{errorField: ""}, func(ctx context.Context, _ string) (stepResult, error) {
-		number, err := s.writes().PRReview(ctx, s.in.Project, s.in.Item, call.pr, ReviewRequest{Head: call.head, Event: model.ReviewEvent(call.event), Key: s.scoped(call.key), Text: call.text})
-		if err != nil && call.failure == string(workflow.FailureReturn) {
+		number, err := s.postReview(ctx, call)
+		if err != nil && ctx.Err() == nil && call.failure == string(workflow.FailureReturn) {
 			return stepResult{Outputs: prReviewOutputs(0, s.e.redact(err.Error()))}, nil
 		}
 
 		return stepResult{Outputs: prReviewOutputs(number, "")}, err
 	})
+}
+
+// posted is the answer of one try to post a review: the number of the pull request, or why nothing was posted.
+type posted struct {
+	number int
+	err    error
+}
+
+// postReview posts the review of the call. It waits for a forge that still gives the head from before the push of the head of the call, and posts nothing in that time.
+func (s *script) postReview(ctx context.Context, call reviewCall) (int, error) {
+	req := ReviewRequest{Head: call.head, Event: model.ReviewEvent(call.event), Key: s.scoped(call.key), Text: call.text}
+	want := pushedHead{project: s.in.Project, item: s.in.Item, head: call.head}
+
+	got, late, err := settledRead(ctx, s.e, want, func(c context.Context) (headRead[posted], error) {
+		number, err := s.writes().PRReview(c, s.in.Project, s.in.Item, call.pr, req)
+		try := headRead[posted]{Value: posted{number: number, err: err}}
+
+		var moved *forgepkg.HeadMovedError
+		if errors.As(err, &moved) {
+			try.Other = moved.Head
+		}
+
+		return try, nil
+	})
+	if late {
+		return 0, errors.New(lateText(call.head, got.Other) + ". No review was posted")
+	}
+
+	return got.Value.number, cmp.Or(err, got.Value.err)
 }
 
 // reviewCall is a pr_review call after its arguments passed the checks. failure is a mode of workflow.FailureModes and event a word of workflow.ReviewEventWords.

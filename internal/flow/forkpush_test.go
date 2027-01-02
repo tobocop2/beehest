@@ -256,7 +256,7 @@ func TestForkPush_ABranchThatTwoRunsPushedIsWarnedOfOnce(t *testing.T) {
 	t.Parallel()
 
 	// A run pushed Fix-7 and two runs pushed fix-7. The remote lists the name that it holds, and only that name is found there.
-	pushes := []recordedPush{{"r3", "Fix-7", headB}, {"r2", "fix-7", headB}, {"r1", "fix-7", headA}}
+	pushes := []recordedPush{{run: "r3", branch: "Fix-7", head: headB}, {run: "r2", branch: "fix-7", head: headB}, {run: "r1", branch: "fix-7", head: headA}}
 
 	lines := branchWarnings(ItemInput{Item: "12", Project: testProject}, headC+"\trefs/heads/fix-7\n", pushes)
 
@@ -412,9 +412,9 @@ func TestForkPush_TheRunsAreListedWithTheNewestPushFirst(t *testing.T) {
 
 	pushes := recordedPushes("r1", records)
 
-	assert.Equal(t, []recordedPush{{"r1", "b1", headB}, {"r1", "b1", headA}}, pushes)
+	assert.Equal(t, []recordedPush{{run: "r1", branch: "b1", head: headB}, {run: "r1", branch: "b1", head: headA}}, pushes)
 
-	older, all := headsOn(append(pushes, recordedPush{"r2", "B1", headC}), "b1", "r2")
+	older, all := headsOn(append(pushes, recordedPush{run: "r2", branch: "B1", head: headC}), "b1", "r2")
 
 	assert.Equal(t, []string{headB, headA}, older, "the heads of the other runs")
 	assert.Equal(t, []string{headB, headA, headC}, all)
@@ -518,7 +518,7 @@ func TestForkPush_AForkReplacesNoCommitThatAnotherProjectPushed(t *testing.T) {
 
 	pushes, err := pushesOf(w.client.store(), "other", testItem)
 	require.NoError(t, err)
-	require.Equal(t, []recordedPush{{"item-12-r2", "theirs", headC}}, pushes, "the other project sees its own push only")
+	require.Equal(t, []recordedPush{{run: "item-12-r2", branch: "theirs", head: headC}}, pushes, "the other project sees its own push only")
 
 	remote.set("fix-7", headA)
 

@@ -103,6 +103,9 @@ func readPins() []docPin {
 		{"keyword pr_thread_resolve.failure", `"raise" ends the run when the resolve fails.`, []string{"TestPRThreadResolve_AFailedResolveStopsTheStep"}},
 		{"builtin preflight", "A stop that it finds also ends the item with that code.", []string{"TestPreflight_AStopOfAStepWithNoNameIsReportedAsPreflight"}},
 		{"keyword preflight.head", "A pull request with another head stops with head moved.", []string{"TestCheck_EachStopHasItsCodeAndRecovery"}},
+		{"keyword preflight.head", "While the forge still gives the head from before the push of this head, the call reads again for about 30 seconds, and then stops with head late.", []string{
+			"TestLateHead_APreflightAfterAPushWaitsForTheForgeToGiveThePushedHead", "TestLateHead_TheWaitEndsWithAStopThatDoesNotSayThatTheHeadMoved",
+		}},
 		{"keyword preflight.head", "An empty value checks nothing, and a value of another length is refused.", []string{
 			"TestCheck_AShortOrLongSHAIsRefusedRatherThanCompared", "TestCheck_AnUnchangedPullRequestReportsOK", "TestPreflight_ALeftOutKeywordChecksNothingOfThatKind",
 		}},

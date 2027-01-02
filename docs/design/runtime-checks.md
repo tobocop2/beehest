@@ -248,7 +248,7 @@ A run does both checks before the CLI of an agent step starts. It looks at the f
 
 ## Preflight
 
-`preflight` asks whether the pull request that a caller is about to act on is still the one it expects. It reads the pull request once and its head branch once, through a two-method `Reader` that the forge fills, and returns a `Result`.
+`preflight` asks whether the pull request that a caller is about to act on is still the one it expects. A check reads the pull request once and its head branch once, through a two-method `Reader` that the forge fills, and returns a `Result`.
 
 ### Stops
 
@@ -263,12 +263,24 @@ A run does both checks before the CLI of an agent step starts. It looks at the f
 | 5 | head moved |
 | 6 | base changed |
 | 7 | branch gone |
+| 12 | head late |
 
 `Check` tests them in this order: merged, closed, branch gone, head, base. A merged pull request still shows a head that looks fine, so the state comes first.
 
 The claim stops are not in the package. They are the codes 8 (draft), 9 (held), 10 (claimed), 11 (assigned) and 13 (branch) of the library function `claim_stop`, which reads the pull request with `pr_read`.
 
 Each stop carries lines that name the problem and the recovery.
+
+### A head that the forge gives late
+
+After a push, a forge can give the old head of a pull request for some seconds. So the engine, which knows its own pushes, reads the pull request again when the head is the one that its push of the expected head replaced.
+
+- It reads at most 10 times, with 3 seconds between two reads. The wait is inside the recorded step, so a resume or a fork reads the record, and a cancel ends the wait.
+- The `push` step records the head that its `expect` named. A push with no `expect` replaced the head that the push before it left on the same branch. When neither is known, the engine does not wait.
+- Any other head is a moved head and stops at once.
+- When the wait ends with the old head, the stop is head late. Somebody who puts the branch back to the old head gives the same answers, so the call never passes on that head. Only a read that gives the expected head passes.
+
+`pr_review`, `merge` and `hand_off` wait in the same way. `pr_review` then fails and posts nothing. `merge` and `hand_off` defer the member, and `hand_off` puts its pull request back to draft.
 
 ### Refusals and read errors
 
