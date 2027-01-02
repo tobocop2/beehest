@@ -287,7 +287,7 @@ var programRunners = []string{"agent", "command"}
 
 // nonWriters are the builtins that write nothing to the tracker or the forge. spawn and cancel post no text there: the child run takes and frees the claim of its item.
 var nonWriters = []string{
-	"base_tip", "cancel", "closing_references", "earlier_calls", "earlier_reads", "env", "facts", "first_of", "forbidden_patterns", "gather", "host_teardown", "host_up",
+	"base_fetch", "base_tip", "cancel", "closing_references", "earlier_calls", "earlier_reads", "env", "facts", "first_of", "forbidden_patterns", "gather", "host_teardown", "host_up",
 	"issue_assignees", "issue_state", "item_list", "item_read", "item_stop", "keep_issues", "landing_proof", "lease_release", "lease_take", "next_pass", "now",
 	"paths_outside", "patched", "pr_checks", "pr_closing", "pr_feedback", "pr_fetch", "pr_history", "pr_list", "pr_merged", "pr_read", "pr_state", "preflight",
 	"progress", "publish", "recv", "remote_branch", "round_pass", "run_read", "sandbox", "send", "sleep", "spawn", "stream", "struct",

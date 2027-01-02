@@ -455,6 +455,13 @@ func treesOf(w worktrees) engineTrees {
 	return engineTrees{worktrees: w, Lanes: lanesOf(w), Clones: clonesOf(w)}
 }
 
+// Committed returns the paths that the item changed between two commits. It copies the commits from the lane as a push does.
+func (t engineTrees) Committed(ctx context.Context, project, item string, bases []string, start, head string) ([]string, error) {
+	copier := pushing(pulls{projects: t.projects, forge: t.forge, trees: t.worktrees, writers: t.roles})
+
+	return copier.Committed(ctx, project, item, bases, start, head)
+}
+
 // reposFolder returns the folder of the clones of the projects in the state folder.
 func reposFolder(stateDir string) string {
 	return filepath.Join(stateDir, "repos")

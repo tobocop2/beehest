@@ -211,15 +211,25 @@ func FetchHead(ctx context.Context, root, dir, folder, program, branch, head str
 
 // fetchRef opens the push repository dir in root and fetches head from the clone folder onto ref with program as git upload-pack. Git refuses a ref name that is not valid, so a name with a colon, two dots or a space writes no ref.
 func fetchRef(ctx context.Context, root, dir, folder, program, ref, head string) error {
+	return copyFrom(ctx, root, dir, folder, program, head, "+"+head+":"+ref)
+}
+
+// copyCommits opens the push repository dir in root and copies the commits from the clone folder into it, with program as git upload-pack. It writes no ref.
+func copyCommits(ctx context.Context, root, dir, folder, program string, commits ...string) error {
+	return copyFrom(ctx, root, dir, folder, program, strings.Join(commits, " and "), commits...)
+}
+
+// copyFrom opens the push repository dir in root and fetches the refspecs from the clone folder with program as git upload-pack. what names the commits in an error.
+func copyFrom(ctx context.Context, root, dir, folder, program, what string, refspecs ...string) error {
 	git := PushLocal(dir)
 	if err := OpenPushRepository(ctx, git, root, dir); err != nil {
 		return err
 	}
 
-	out := git.Run(ctx, []string{"fetch", "-q", "--no-tags", "--no-write-fetch-head", "--upload-pack=" + program, folder, "+" + head + ":" + ref})
+	out := git.Run(ctx, append([]string{"fetch", "-q", "--no-tags", "--no-write-fetch-head", "--upload-pack=" + program, folder}, refspecs...))
 	if out.ExitCode != 0 {
 		return fmt.Errorf("copy %s from the clone: git exited with code %d: %s. The copy reads only the clone folder, so a head that needs an object from outside the clone, "+
-			"through a list of other object stores or a link, is refused", head, out.ExitCode, strings.TrimSpace(out.Stderr))
+			"through a list of other object stores or a link, is refused", what, out.ExitCode, strings.TrimSpace(out.Stderr))
 	}
 
 	return nil

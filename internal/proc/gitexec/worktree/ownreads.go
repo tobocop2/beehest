@@ -69,17 +69,20 @@ func (o OwnReads) Contains(ctx context.Context, git proc.Runner, tip, head strin
 	return true, GitExit("merge-base", o.Project.Name, out)
 }
 
+// noRenames makes git diff show a rename as a delete of the old path and an add of the new one.
+const noRenames = "--no-renames"
+
 // RawChange is the output of git diff --raw -z of head against tip, the tip of the base branch, with the error of a git call that failed.
 // A rename shows as a delete of the old path and an add of the new path, so no path hides in it.
 func (o OwnReads) RawChange(ctx context.Context, git proc.Runner, tip, head string) (string, error) {
-	raw := git.Run(proc.WithReadOnly(ctx), []string{"diff", "--no-renames", "--raw", "-z", tip + "..." + head})
+	raw := git.Run(proc.WithReadOnly(ctx), []string{"diff", noRenames, "--raw", "-z", tip + "..." + head})
 
 	return raw.Stdout, GitExit("diff", o.Project.Name, raw)
 }
 
 // TextChange is the text of the change of head against tip, the tip of the base branch.
 func (o OwnReads) TextChange(ctx context.Context, git proc.Runner, tip, head string) (string, error) {
-	text := git.Run(proc.WithReadOnly(ctx), []string{"diff", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", tip + "..." + head})
+	text := git.Run(proc.WithReadOnly(ctx), []string{"diff", noRenames, "--no-color", "--no-ext-diff", "--no-textconv", tip + "..." + head})
 
 	return text.Stdout, GitExit("diff", o.Project.Name, text)
 }

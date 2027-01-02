@@ -88,7 +88,8 @@ var goldenRecorded = map[string]string{
 	// The gate result gained the field `failure`.
 	"core23.agent22.tracker6.forge23.land18.gate12.host1.round10.inbox1": "b812a53d0b3171324b3d703718a9a16d6a2cf1def7e2ac502104bb82fce53ef9",
 	// run_read records the fields waiting and gave_place, and no golden list holds them.
-	"core23.agent22.tracker6.forge23.land18.gate12.host1.round11.inbox1": "b812a53d0b3171324b3d703718a9a16d6a2cf1def7e2ac502104bb82fce53ef9",
+	// The base_fetch step is a new kind and no old run records it, so the entry is rewritten and the forge version stays.
+	"core23.agent22.tracker6.forge23.land18.gate12.host1.round11.inbox1": "b6ede152a89be4a38019e0ee727eca95d67115abf39675d9f9150fa01b2273db",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.

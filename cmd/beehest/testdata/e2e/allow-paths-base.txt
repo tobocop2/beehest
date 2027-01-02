@@ -1,0 +1,105 @@
+# A file that an agent brings in from the new base is no change of the agent, after a rebase and after a merge. A file that it changes inside the merge commit is refused, and so is a merge that drops a change of the base. An agent can solve a conflict in a file of its scope.
+isolate
+env HOME=$WORK/home
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin commit -q -m start
+
+fixture project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+# The script tests the path check, not the sandbox, so its project keeps the sandbox off.
+replace config/projects/local.star 'sandbox = "on"' 'sandbox = "off"'
+subst flow/wf.star
+subst flow/drop.star
+subst flow/conflict.star
+subst fake/claude
+subst move.sh
+chmod 755 fake/claude
+
+exec beehestreal item add local 12 --title 'The item' --body-file body.txt
+
+! exec beehestreal run 12 local --workflow flow/wf.star
+stderr 'step agent:rebase done'
+stderr 'step agent:merge done'
+stderr 'outside allow_paths \[src/\*\*\]: docs/own.txt'
+! stderr 'docs/three.txt'
+
+exec beehestreal item add local 13 --title 'The second item' --body-file body.txt
+
+! exec beehestreal run 13 local --workflow flow/drop.star
+stderr 'outside allow_paths \[src/\*\*\]: docs/one.txt'
+# The folder of the item is older than the move of the base, so the merge dropped the new text.
+! grep again state/trees/local/13/docs/one.txt
+grep again origin/docs/one.txt
+
+exec beehestreal item add local 14 --title 'The third item' --body-file body.txt
+
+exec beehestreal run 14 local --workflow flow/conflict.star
+stdout 'item 14 finished'
+
+-- body.txt --
+Add a file.
+-- home/.gitconfig --
+[user]
+	name = e2e
+	email = e2e@example.com
+-- origin/readme.txt --
+The source repository.
+-- move.sh --
+# The base gets a new text of one file.
+set -e
+mkdir -p @WORK@/origin/docs @WORK@/origin/src
+echo "$1 $2" > @WORK@/origin/$1
+git -C @WORK@/origin add $1
+git -C @WORK@/origin commit -q -m "$1"
+-- flow/wf.star --
+def main(item):
+    agent(name = "implement", prompt = "prompts/a.md", model = "m")
+    command(name = "move-1", run = ["sh", "@WORK@/move.sh", "docs/one.txt"])
+    agent(name = "rebase", prompt = "prompts/a.md", model = "m", allow_paths = ["src/**"])
+    command(name = "move-2", run = ["sh", "@WORK@/move.sh", "docs/two.txt"])
+    agent(name = "merge", prompt = "prompts/a.md", model = "m", allow_paths = ["src/**"])
+    command(name = "move-3", run = ["sh", "@WORK@/move.sh", "docs/three.txt"])
+    agent(name = "hide", prompt = "prompts/a.md", model = "m", allow_paths = ["src/**"])
+-- flow/drop.star --
+def main(item):
+    base_fetch(base = "main", name = "folder")
+    command(name = "move", run = ["sh", "@WORK@/move.sh", "docs/one.txt", "again"])
+    agent(name = "drop", prompt = "prompts/a.md", model = "m", allow_paths = ["src/**"])
+-- flow/conflict.star --
+def main(item):
+    agent(name = "implement", prompt = "prompts/a.md", model = "m")
+    command(name = "move-1", run = ["sh", "@WORK@/move.sh", "docs/four.txt"])
+    command(name = "move-2", run = ["sh", "@WORK@/move.sh", "src/6.txt"])
+    agent(name = "solve", prompt = "prompts/a.md", model = "m", allow_paths = ["src/**"])
+-- flow/prompts/a.md --
+Add a file below src.
+-- fake/claude --
+#!/bin/sh
+if [ "${1:-}" = "--version" ]; then echo 1.0.0; exit 0; fi
+set -e
+echo x >> @WORK@/turns
+turn=$(grep -c x @WORK@/turns)
+case $turn in
+2) git pull -q --rebase @WORK@/origin main >&2 ;;
+3) git pull -q --no-rebase --no-edit @WORK@/origin main >&2 ;;
+4)
+	git pull -q --no-rebase --no-commit --no-ff @WORK@/origin main >&2
+	echo own > docs/own.txt
+	git add docs/own.txt
+	git commit -q -m 'Merge the base' >&2
+	;;
+5) git pull -q --no-rebase --no-edit -s ours @WORK@/origin main >&2 ;;
+7)
+	! git pull -q --no-rebase --no-edit @WORK@/origin main >&2
+	echo solved > src/6.txt
+	git add src/6.txt
+	git commit -q -m 'Merge the base' >&2
+	;;
+esac
+mkdir -p src
+echo "$turn" > src/$turn.txt
+git add src/$turn.txt
+git commit -q -m "Add $turn" >&2
+echo '{"type":"result","session_id":"s1","result":"done"}'

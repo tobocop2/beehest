@@ -190,15 +190,33 @@ func listOthers(ctx context.Context, tree proc.Runner, ignored bool) ([]string, 
 	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), nil
 }
 
-// changed lists the paths that the folder changed since the mark: every tracked change, committed or not, and every untracked or ignored
-// file that is new, gone or has another size or time. The diff runs with no rename detection, so a rename lists the old path as well as the new one. Every path is relative to the root of the repository.
-func changed(ctx context.Context, tree proc.Runner, mark startMark) ([]string, error) {
+// committedPaths returns the paths that the item changed between the commits start and head. A path that came unchanged with a base of the run is none of them.
+type committedPaths func(ctx context.Context, start, head string) ([]string, error)
+
+// changed lists the paths that the item changed since the mark, in its commits and in its folder, whose commit is head. Every path is relative to the root of the repository.
+func changed(ctx context.Context, tree proc.Runner, mark startMark, head string, committed committedPaths) ([]string, error) {
+	names, err := loose(ctx, tree, mark, head)
+	if err != nil || head == mark.Head {
+		return names, err
+	}
+
+	moved, err := committed(ctx, mark.Head, head)
+	if err != nil {
+		return nil, fmt.Errorf("list the paths that the commits of the agent changed: %w", err)
+	}
+
+	return append(names, moved...), nil
+}
+
+// loose lists every tracked change of the folder against its commit head, and every untracked or ignored file that is new, gone or has another size or time since the mark.
+// The diff runs with no rename detection, so a rename lists the old path as well as the new one.
+func loose(ctx context.Context, tree proc.Runner, mark startMark, head string) ([]string, error) {
 	now, err := others(ctx, tree)
 	if err != nil {
 		return nil, err
 	}
 
-	out, err := gitRead(ctx, tree, "diff", "--name-only", "--no-renames", "-z", mark.Head)
+	out, err := gitRead(ctx, tree, "diff", "--name-only", "--no-renames", "--ignore-submodules=untracked", "-z", head)
 	if err != nil {
 		return nil, fmt.Errorf("list the changed paths of the item folder with git diff: %w", err)
 	}
@@ -226,8 +244,8 @@ func differ(before, now map[string]string) []string {
 }
 
 // outside lists the changed paths that no glob allows.
-func (s scope) outside(ctx context.Context, tree proc.Runner, mark startMark) ([]string, error) {
-	names, err := changed(ctx, tree, mark)
+func (s scope) outside(ctx context.Context, tree proc.Runner, mark startMark, head string, committed committedPaths) ([]string, error) {
+	names, err := changed(ctx, tree, mark, head, committed)
 	if err != nil {
 		return nil, err
 	}
@@ -250,20 +268,24 @@ func (s scope) blocked(names []string) []string {
 	return bad
 }
 
-// check fails when the folder changed a path that no glob allows. The message names each path.
-func (s scope) check(ctx context.Context, tree proc.Runner, mark startMark) error {
+// mergeRepair says what to do about a refused path that the agent did not change by itself.
+const mergeRepair = ". If the item and its base both changed one of them, merge the base into the branch of the item by hand, then run the item again"
+
+// check fails when the item, whose folder has the commit head, changed a path that no glob allows since the mark. The message names each path.
+func (s scope) check(ctx context.Context, tree proc.Runner, mark startMark, head string, committed committedPaths) error {
 	if !s.active() {
 		return nil
 	}
 
-	bad, err := s.outside(ctx, tree, mark)
-	if err != nil {
+	bad, err := s.outside(ctx, tree, mark, head, committed)
+	if err != nil || len(bad) == 0 {
 		return err
 	}
 
-	if len(bad) > 0 {
-		return fmt.Errorf("the agent changed %d path(s) outside allow_paths [%s]: %s", len(bad), strings.Join(s.patterns, ", "), strings.Join(bad, ", "))
+	repair := ""
+	if head != mark.Head {
+		repair = mergeRepair
 	}
 
-	return nil
+	return fmt.Errorf("the agent changed %d path(s) outside allow_paths [%s]: %s%s", len(bad), strings.Join(s.patterns, ", "), strings.Join(bad, ", "), repair)
 }

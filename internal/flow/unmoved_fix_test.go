@@ -457,7 +457,7 @@ func TestUnmovedFix_AFixWithACommitGoesOnWithNoQuestion(t *testing.T) {
 	assert.EqualValues(t, 2, run.gates)
 	assert.Len(t, run.reviews, 3)
 	assert.Len(t, namesWith(run.names, "push:push-fix"), 1)
-	assert.Empty(t, namesWith(run.names, "DBOS.patch-"), "a run whose fixes all commit records no new step")
+	assert.Equal(t, []string{"DBOS.patch-" + baseFetchPatch}, namesWith(run.names, "DBOS.patch-"), "the loop marks only its fetch of the base: a run whose fixes all commit records no step of the question")
 }
 
 func TestUnmovedFix_AFindingThatTheFixLeavesWithNoWordAsksTheOwner(t *testing.T) {

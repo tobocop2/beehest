@@ -11,7 +11,7 @@ import (
 
 // PullRef returns the ref of the clone and of each lane that holds the head of the pull request pr.
 func PullRef(pr int) string {
-	return "refs/remotes/origin/pr-" + strconv.Itoa(pr)
+	return remoteRefPrefix + "pr-" + strconv.Itoa(pr)
 }
 
 // FetchPull fetches the head of the pull request pr of the project from the remote that the engine read, into the push repository, which reads no setting of the clone config.

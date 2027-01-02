@@ -238,6 +238,9 @@ func prStateOutputs(state string) map[string]any { return map[string]any{stateFi
 // prFetchOutputs are the fields of pr_fetch: the head commit of the pull request.
 func prFetchOutputs(head string) map[string]any { return map[string]any{headField: head} }
 
+// baseFetchOutputs are the fields of base_fetch.
+func baseFetchOutputs(fetched bool) map[string]any { return map[string]any{fetchedField: fetched} }
+
 // baseTipOutputs are the fields of base_tip: the tip commit of the base, its tree, and the members of the batch that the run refuses.
 func baseTipOutputs(commit, tree string, refused []landing.Outcome) map[string]any {
 	return map[string]any{commitField: commit, treeName: tree, refusedField: refused}

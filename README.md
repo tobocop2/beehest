@@ -135,7 +135,7 @@ A workflow is made of steps such as `agent`, `gate`, `wait` and `merge`. beehest
 
 <!-- blocks:begin, written by make docs-blocks -->
 <details>
-<summary>All 71 building blocks</summary>
+<summary>All 72 building blocks</summary>
 
 For the arguments and the results, see [building blocks](docs/building-blocks.md). For workflows that use them, see the [examples](examples). The Needs column says what a project must have for the block. An empty cell means neither a repository nor a forge.
 
@@ -202,6 +202,7 @@ For the arguments and the results, see [building blocks](docs/building-blocks.md
 | `push_tag` | Push a tag. The push never moves a tag. | a repository |
 | `hand_off` | Mark pull requests ready and wait until each is merged or set aside. | a forge |
 | `landing_proof` | Check that each merged pull request is on the base. | a forge |
+| `base_fetch` | Fetch a base branch, so that the next steps read it as the remote holds it. | a repository |
 | `base_tip` | Fetch the base branch and return its newest commit. | a forge |
 
 **Items and issues**

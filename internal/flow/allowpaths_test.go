@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
@@ -21,6 +22,9 @@ func (r *agentRig) writesIn(names ...string) {
 		return exited
 	}
 }
+
+// noCommit is the committedPaths of an agent that made no commit.
+func noCommit(context.Context, string, string) ([]string, error) { return nil, nil }
 
 func TestAgentStep_AllowPathsRefusesEachPathOutsideTheGlobsAndNamesIt(t *testing.T) {
 	t.Parallel()
@@ -106,9 +110,9 @@ func TestScope_ChecksReportAFolderGitCannotListAgainstTheStartCommit(t *testing.
 	only, err := readScope(starlark.NewList([]starlark.Value{starlark.String("papers/**")}))
 	require.NoError(t, err)
 
-	_, err = only.outside(t.Context(), engineGit(dir), startMark{Head: "not-a-commit"})
+	_, err = only.outside(t.Context(), engineGit(dir), startMark{}, "not-a-commit", noCommit)
 	require.ErrorContains(t, err, "list the changed paths of the item folder with git diff")
 
-	err = only.check(t.Context(), engineGit(dir), startMark{Head: "not-a-commit"})
+	err = only.check(t.Context(), engineGit(dir), startMark{}, "not-a-commit", noCommit)
 	require.ErrorContains(t, err, "with git diff")
 }

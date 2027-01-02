@@ -53,6 +53,7 @@ func blockProbes() map[string]blockProbe {
 		"preflight": {call: `preflight()`}, "ci_sweep": {call: `ci_sweep(branch = "x", kind = "lane")`},
 		"hand_off":      {call: `hand_off(prs = [` + probeMember + `], base = "main", repo = "o/r", own = {"logins": ["me"], "emails": ["me@example.com"]}, name = "h")`},
 		"landing_proof": {call: `landing_proof(base = "main", start = ` + probeTip + `, end = ` + probeTip + `, landed = [` + probeMember + `])`},
+		"base_fetch":    {call: `base_fetch(base = "main")`},
 		"base_tip":      {call: `base_tip(base = "main", members = [])`},
 		"item_read":     {call: `item_read()`}, "item_list": {call: `item_list()`},
 		"item_create":  {call: `item_create(title = "t", key = "k")`},

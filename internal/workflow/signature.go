@@ -328,6 +328,7 @@ func signatures() map[string][]Param {
 	maps.Copy(all, itemSignatures())
 	maps.Copy(all, pushSignatures())
 	maps.Copy(all, readSignatures())
+	maps.Copy(all, baseSignatures())
 	maps.Copy(all, inboxSignatures())
 	maps.Copy(all, streamSignatures())
 	maps.Copy(all, roundSignatures())
@@ -515,8 +516,6 @@ func readSignatures() map[string][]Param {
 		prStateName:        {req("pr", KindInt), opt(nameKeyword, KindText)},
 		prFetchName:        {req("pr", KindInt), opt(nameKeyword, KindText)},
 		prClosingName:      {opt(itemKeyword, KindText), opt("pr", KindInt), opt(nameKeyword, KindText)},
-		baseTipName:        {filled("base"), tipMembers(), opt(nameKeyword, KindText)},
-		landingProofName:   {filled("base"), req("start", KindAny), req("end", KindAny), req("landed", KindList), opt(nameKeyword, KindText)},
 		issueStateName:     {req("number", KindInt), opt(nameKeyword, KindText)},
 		prHistoryName:      {opt(itemKeyword, KindText), opt(nameKeyword, KindText)},
 		prReadName:         {opt("id", KindText), opt(nameKeyword, KindText)},
@@ -529,6 +528,15 @@ func readSignatures() map[string][]Param {
 		runReadName:        {{Name: ItemsKeyword, Kind: KindList, Required: true, Rule: wordsRule(ItemsKeyword)}, opt(nameKeyword, KindText)},
 		prChecksName:       {opt("pr", KindInt), words("require"), opt(nameKeyword, KindText)},
 		prFeedbackName:     {opt("pr", KindInt), words("authors"), opt("bots", KindBool), one("state", ThreadStates()), opt(nameKeyword, KindText)},
+	}
+}
+
+// baseSignatures holds the builtins that read a base branch.
+func baseSignatures() map[string][]Param {
+	return map[string][]Param{
+		baseFetchName:    {filled("base"), opt(nameKeyword, KindText)},
+		baseTipName:      {filled("base"), tipMembers(), opt(nameKeyword, KindText)},
+		landingProofName: {filled("base"), req("start", KindAny), req("end", KindAny), req("landed", KindList), opt(nameKeyword, KindText)},
 	}
 }
 

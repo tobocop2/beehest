@@ -271,7 +271,21 @@ After the run, the step names each path that the item folder changed since then:
 
 A file that was already there and is unchanged does not fail the step. The diff runs with no rename detection, so a rename lists the old path as well as the new path. Every path is relative to the root of the repository, also when the item folder is a subdirectory.
 
-A path that no glob matches fails the step, and the message names each such path.
+A path that no glob matches fails the step, and the message names each such path. A file that came from the base is the one exception.
+
+#### Files that came from the base
+
+An agent can merge the base into its branch, or rebase on it. The files of the base then differ from the start of the step, but the agent did not change them. When the step made commits, the engine compares the start, the head and the base that each one holds:
+
+- A path passes when the file at the head is the file of the newer base, and the file at the start was the file of the older base.
+- A path that the agent changed fails. This holds also for a change inside a merge commit, and for a commit that copies the message and the author of a commit of the base.
+- A path whose change in the base the agent dropped fails, such as a merge that keeps the old file. The item would take that change out of the base when it lands.
+- An uncommitted change never passes.
+- A file that the item and the base both changed fails, also when git merged it cleanly. So does a file of a base whose history was rewritten. The engine cannot tell these from a change of the agent. For a file that both changed, merge the base into the branch of the item by hand, then run the item again.
+
+The bases are the base of the item and each base that the run fetched with `base_fetch`.
+
+The comparison runs in the push repository `<state>/push/<project>.git`, which no agent can write. The engine copies the commits of the item there, fetches each base from the remote, and lists the changed paths there. Nothing in the clone of the item decides the list. The step fails, and the message says why, when the engine cannot copy or fetch, and when the commits hold lines of the base that have no single common commit. When the engine commits the changes of a step, it checks that commit in the same way before the step records it. A step with no commit copies and fetches nothing.
 
 The globs use the `github.com/bmatcuk/doublestar/v4` dialect: `*` and `?` stop at a slash, `**` crosses it and also matches zero folders, and a leading `./` is dropped. A glob that does not parse is refused. An empty list is refused: leave the keyword out to turn the check off.
 

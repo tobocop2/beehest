@@ -874,6 +874,11 @@ func (t dryTrees) Ensure(context.Context, string, string, string, string) (strin
 // Refresh fetches nothing: the clone of a dry run is new.
 func (dryTrees) Refresh(context.Context, string, string, string) error { return nil }
 
+// Committed returns no path: no agent of a dry run makes a commit.
+func (dryTrees) Committed(context.Context, string, string, []string, string, string) ([]string, error) {
+	return nil, nil
+}
+
 // Identity gives the dry run no identity: its clone is a temporary one.
 func (dryTrees) Identity(context.Context, string) agent.GitIdentity { return agent.GitIdentity{} }
 

@@ -1,4 +1,5 @@
 agent
+base_fetch repository
 base_tip repository
 cancel
 ci_sweep repository
