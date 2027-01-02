@@ -19,7 +19,7 @@ func TestNewEngine_AStartIsNotRefusedByACheckThatHoldsTheEngineLockUnderTheProbe
 	client := harness.client(t, testVersion)
 
 	// A check takes probe.lock, then tries the engine lock, as engineRuns does.
-	probe, err := holdProbe(client.dir)
+	probe, err := holdProbe(client.dir, nil)
 	require.NoError(t, err)
 
 	check, err := holdEngine(client.dir)
@@ -65,7 +65,7 @@ func TestEngineRuns_AHeldEngineLockIsAnEngine(t *testing.T) {
 	held, err := holdEngine(client.dir)
 	require.NoError(t, err)
 
-	running, err := engineRuns(client.dir)
+	running, err := engineRuns(client.dir, nil)
 	require.NoError(t, err)
 	assert.True(t, running)
 	require.NoError(t, held.Unlock())
@@ -77,7 +77,7 @@ func TestEngineRuns_AVersionThatACrashedEngineLeftIsNotAnEngine(t *testing.T) {
 	client := newHarness(t).client(t, testVersion)
 	require.NoError(t, announceEngine(client.dir, "v-old"))
 
-	running, err := engineRuns(client.dir)
+	running, err := engineRuns(client.dir, nil)
 	require.NoError(t, err)
 	assert.False(t, running)
 
@@ -107,7 +107,7 @@ func TestEngineVersion_AFileThatCannotBeWrittenReadOrRemovedIsReported(t *testin
 	_, err := engineVersion(client.dir)
 	require.ErrorContains(t, err, engineVersionName)
 
-	_, err = engineRuns(client.dir)
+	_, err = engineRuns(client.dir, nil)
 	require.ErrorContains(t, err, "remove "+engineVersionName, "the check that took the lock cannot remove the file")
 
 	_, err = NewEngine(t.Context(), harness.opts, harness.deps())
@@ -116,7 +116,7 @@ func TestEngineVersion_AFileThatCannotBeWrittenReadOrRemovedIsReported(t *testin
 	held, err := holdEngine(client.dir)
 	require.NoError(t, err, "a failed start leaves the lock free")
 
-	_, err = engineRuns(client.dir)
+	_, err = engineRuns(client.dir, nil)
 	require.ErrorContains(t, err, engineVersionName, "an engine holds the lock and its version cannot be read")
 
 	require.ErrorContains(t, client.sameBuildAsEngine(), engineVersionName)
@@ -213,7 +213,7 @@ func TestLocks_AnEngineLockFileThatCannotOpenIsReported(t *testing.T) {
 	_, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.ErrorContains(t, err, engineLockName)
 
-	_, err = engineRuns(harness.client(t, testVersion).dir)
+	_, err = engineRuns(harness.client(t, testVersion).dir, nil)
 	require.ErrorContains(t, err, engineLockName)
 }
 
@@ -257,7 +257,7 @@ func TestEngineRuns_AHolderThatGivesBackIsNotAnEngine(t *testing.T) {
 		assert.NoError(t, probe.Unlock())
 	})
 
-	running, err := engineRuns(client.dir)
+	running, err := engineRuns(client.dir, nil)
 	require.NoError(t, err)
 	assert.False(t, running, "a holder that is not an engine is not an engine, however long it holds")
 }
@@ -293,7 +293,7 @@ func TestLocks_AProbeLockFileThatCannotOpenIsReported(t *testing.T) {
 	client := harness.client(t, testVersion)
 	require.NoError(t, os.MkdirAll(filepath.Join(harness.opts.StateDir, probeLockName), 0o700))
 
-	_, err := engineRuns(client.dir)
+	_, err := engineRuns(client.dir, nil)
 	require.ErrorContains(t, err, probeLockName)
 
 	_, err = NewEngine(t.Context(), harness.opts, harness.deps())

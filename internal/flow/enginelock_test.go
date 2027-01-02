@@ -926,7 +926,7 @@ func TestShutdown_TheDatabaseIsFreedWhileTheStateFolderIsStillLocked(t *testing.
 	released, locked := false, false
 	engine := &Engine{lock: folder, holder: goneSession(t, func() {
 		released = true
-		locked, err = engineRuns(dir)
+		locked, err = engineRuns(dir, nil)
 		require.NoError(t, err)
 	})}
 	quiet := make(chan struct{})
@@ -936,7 +936,7 @@ func TestShutdown_TheDatabaseIsFreedWhileTheStateFolderIsStillLocked(t *testing.
 	assert.True(t, released)
 	assert.True(t, locked, "the state folder was free before the database")
 
-	running, err := engineRuns(dir)
+	running, err := engineRuns(dir, nil)
 	require.NoError(t, err)
 	assert.False(t, running)
 }

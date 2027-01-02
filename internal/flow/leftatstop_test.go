@@ -162,7 +162,7 @@ func (r endlessRun) requireStopLeavesTheRun(t *testing.T) {
 
 // locked reports whether an engine still holds the state folder.
 func (r endlessRun) locked() bool {
-	running, err := engineRuns(r.engine.dir)
+	running, err := engineRuns(r.engine.dir, nil)
 
 	return err != nil || running
 }
@@ -358,7 +358,7 @@ func TestShutdown_ThePostgresDatabaseStaysLockedUntilTheWorkThatTheStopLeftHasEn
 
 			left.free()
 			soon(t, func() bool {
-				running, err := engineRuns(left.engine.dir)
+				running, err := engineRuns(left.engine.dir, nil)
 
 				return err == nil && !running
 			}, "the state folder is free when the work has ended")

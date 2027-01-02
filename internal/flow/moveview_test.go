@@ -232,7 +232,7 @@ func TestStoreView_AReallyCanceledRunReadsAsEndedAtOnceWhileProbeLockIsHeld(t *t
 
 	require.NoError(t, h.client(t, testVersion).Cancel(testItem))
 
-	probe, err := holdProbe(client.dir)
+	probe, err := holdProbe(client.dir, nil)
 	require.NoError(t, err)
 
 	t.Cleanup(func() { require.NoError(t, probe.Unlock()) })

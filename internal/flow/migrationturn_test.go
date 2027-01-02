@@ -169,7 +169,7 @@ func TestOpenClient_ACommandThatWaitsLongSaysWhatItWaitsFor(t *testing.T) {
 	opened := openInBackground(t, h, openLimit)
 
 	soon(t, func() bool { return said.String() != "" }, "the command says that it waits")
-	assert.GreaterOrEqual(t, time.Since(start), migrationNotice, "a short wait is not said")
+	assert.GreaterOrEqual(t, time.Since(start), waitNotice, "a short wait is not said")
 	// Some more tries follow the line.
 	time.Sleep(5 * migrationPause)
 	endMigrationTurn(t.Context(), first)

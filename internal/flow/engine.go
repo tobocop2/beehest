@@ -397,7 +397,7 @@ func openFolder(opts Options) (store, *flock.Flock, error) {
 		return store{}, nil, err
 	}
 
-	held, err := claimFolder(state.dir, applicationVersion(opts.Version), EngineInfo{Mode: cmp.Or(opts.Mode, ModeRun), PID: os.Getpid(), Since: time.Now(), Config: opts.ConfigDigest})
+	held, err := claimFolder(state.dir, applicationVersion(opts.Version), EngineInfo{Mode: cmp.Or(opts.Mode, ModeRun), PID: os.Getpid(), Since: time.Now(), Config: opts.ConfigDigest}, opts.Progress)
 	if err != nil {
 		return store{}, nil, errors.Join(err, state.log.Close())
 	}
@@ -406,8 +406,8 @@ func openFolder(opts Options) (store, *flock.Flock, error) {
 }
 
 // claimFolder takes the engine lock of the state folder and writes the version and the description of this engine, all under probe.lock, so no check reads the files of an engine that stopped. It leaves the engine lock free when it fails.
-func claimFolder(dir, version string, info EngineInfo) (*flock.Flock, error) {
-	probe, err := holdProbe(dir)
+func claimFolder(dir, version string, info EngineInfo, out io.Writer) (*flock.Flock, error) {
+	probe, err := holdProbe(dir, out)
 	if err != nil {
 		return nil, err
 	}

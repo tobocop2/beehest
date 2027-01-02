@@ -233,7 +233,7 @@ func TestReplace_WaitsForTheHolderOfProbeLockThenCancelsTheRunItLeft(t *testing.
 
 	_, engine, client := openRunRig(t)
 
-	probe, err := holdProbe(engine.dir)
+	probe, err := holdProbe(engine.dir, nil)
 	require.NoError(t, err)
 
 	startWith(engine, testItem, testProject, workflow.OnOpenReplace)

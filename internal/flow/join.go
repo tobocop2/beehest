@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"time"
 
@@ -211,13 +212,13 @@ func namedVersions(err error, stored run, version string) error {
 
 // EngineRuns reports whether an engine holds the state folder, as beehest serve or another beehest run does.
 func (c *Client) EngineRuns() (bool, error) {
-	return engineRuns(c.dir)
+	return engineRuns(c.dir, c.progress)
 }
 
 // Engine reports whether an engine holds the state folder, and what that engine says about itself: its mode, its pid and its start time.
 // The lock decides whether an engine runs. The description of an engine that stopped is never returned.
 func (c *Client) Engine() (EngineInfo, bool, error) {
-	running, live, err := engineState(c.dir)
+	running, live, err := engineState(c.dir, c.progress)
 	info := live.EngineInfo
 	info.OtherConfig = configDiffers(c.configDigest, info.Config)
 
@@ -366,7 +367,7 @@ func (c *Client) sameBuildAsEngine() error {
 
 // liveVersion returns the version of the engine that holds the state folder. With no live engine, or one that is shutting down, it returns the newest version that an engine registered.
 func (c *Client) liveVersion() (string, error) {
-	running, live, err := engineState(c.dir)
+	running, live, err := engineState(c.dir, c.progress)
 	if err != nil {
 		return "", err
 	}
@@ -383,6 +384,19 @@ func (c *Client) liveVersion() (string, error) {
 	return latest.Name, nil
 }
 
+// engineForStart reads the engine that holds the state folder. A start that replaces holds probe.lock already.
+func (c *Client) engineForStart(in ItemInput) (liveEngine, error) {
+	if in.replaces() {
+		_, live, err := engineStateHeld(c.dir)
+
+		return live, err
+	}
+
+	_, live, err := engineState(c.dir, c.progress)
+
+	return live, err
+}
+
 // sameConfigAsEngine refuses a start when the engine that runs loaded another config than this client. The engine reads the config once, so a run that it starts would use the old values.
 // A start that replaces holds probe.lock already, so it reads the engine under that lock.
 func (c *Client) sameConfigAsEngine(in ItemInput) error {
@@ -390,12 +404,7 @@ func (c *Client) sameConfigAsEngine(in ItemInput) error {
 		return nil
 	}
 
-	state := engineState
-	if in.replaces() {
-		state = engineStateHeld
-	}
-
-	_, live, err := state(c.dir)
+	live, err := c.engineForStart(in)
 	if err != nil {
 		return err
 	}
@@ -441,7 +450,7 @@ func (c *Client) startAttempt(plan attemptPlan, in ItemInput) (dbos.WorkflowHand
 // The loop runs in the caller, so it ends with ctx and leaves no poller behind.
 func (c *Client) await(ctx context.Context, handle dbos.WorkflowHandle[ItemResult], item string) (ItemResult, error) {
 	poll := cmp.Or(c.give.Clock.Poll, joinPoll)
-	watch := engineWatch{dir: c.dir, view: c.store(), grace: cmp.Or(c.give.Clock.Gone, engineGone), item: item, run: handle.GetWorkflowID(), build: c.sameBuildAsEngine}
+	watch := engineWatch{dir: c.dir, out: c.progress, view: c.store(), grace: cmp.Or(c.give.Clock.Gone, engineGone), item: item, run: handle.GetWorkflowID(), build: c.sameBuildAsEngine}
 	ticker := time.NewTicker(poll)
 
 	defer ticker.Stop()
@@ -494,6 +503,7 @@ func (o outcome) unwrap(item string) (ItemResult, error) {
 
 // engineWatch counts how long no engine holds the state folder. While an engine holds it, the watch asks build whether that engine runs this build.
 type engineWatch struct {
+	out   io.Writer
 	dir   string
 	view  storeView
 	item  string
@@ -505,7 +515,7 @@ type engineWatch struct {
 
 // check returns an EngineGoneError when no engine has held the state folder for the whole grace time, and the error of build when the engine that holds it runs another build.
 func (w *engineWatch) check() error {
-	running, err := engineRuns(w.dir)
+	running, err := engineRuns(w.dir, w.out)
 	if err != nil {
 		return err
 	}
