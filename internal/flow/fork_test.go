@@ -346,11 +346,11 @@ func TestFork_ACanceledRunForksLikeAnyEndedRun(t *testing.T) {
 	assert.Equal(t, "item-12-r3", id)
 }
 
-func TestFork_OnlyAFinishedPushStepGivesItsHead(t *testing.T) {
+func TestFork_OnlyAFinishedPushStepGivesItsHeadAndItsCommits(t *testing.T) {
 	t.Parallel()
 
-	finished := `{"outputs":{"branch":"b1","head":"` + headA + `"}}`
-	pushed := []recordedPush{{"r1", "b1", headA}}
+	finished := `{"outputs":{"branch":"b1","head":"` + headA + `"},"made":["` + headA + `","` + headB + `"]}`
+	pushed := []recordedPush{{run: "r1", branch: "b1", head: headA, made: []string{headA, headB}}}
 
 	for name, tc := range map[string]struct {
 		step dbos.StepInfo

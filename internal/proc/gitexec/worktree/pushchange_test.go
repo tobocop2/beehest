@@ -30,8 +30,8 @@ func (r *pushRig) signedBy(by ...agent.GitIdentity) {
 	r.pusher.Signers = func(context.Context, string) []agent.GitIdentity { return by }
 }
 
-// commit makes an empty commit in dir, as the lane signs it or as another person, and returns its id.
-func commit(t *testing.T, dir, message string, as ...string) string {
+// commitAs makes an empty commit in dir with the git arguments as, which name another identity than that of the lane, and returns its id.
+func commitAs(t *testing.T, dir, message string, as ...string) string {
 	t.Helper()
 	git(t, dir, append(as, "commit", "-q", "--allow-empty", "-m", message)...)
 
@@ -60,8 +60,8 @@ func TestPusher_PushChangeOfANewBranchListsTheCommitsOfTheLaneAndLosesNone(t *te
 	t.Parallel()
 
 	r := newChangeRig(t)
-	one := commit(t, r.lane, "one")
-	two := commit(t, r.lane, "two")
+	one := commitAs(t, r.lane, "one")
+	two := commitAs(t, r.lane, "two")
 
 	assert.Equal(t, model.PushChange{Made: []string{two, one}}, r.change(t, two, ""), "the commit of the base is on the remote, so the run did not make it")
 	assert.Equal(t, model.PushChange{Made: []string{two, one}}, r.change(t, two, strings.Repeat("0", 40)), "a lease of zeros names no commit")
@@ -75,10 +75,10 @@ func TestPusher_PushChangeListsNoCommitOfAnotherPerson(t *testing.T) {
 	r := newChangeRig(t)
 	r.signedBy(agent.GitIdentity{Name: "t", Email: "t@example.test"}, agent.GitIdentity{Name: "engine", Email: "engine@example.test"})
 
-	commit(t, r.lane, "another person", theirs()...)
-	commit(t, r.lane, "written again by the lane", "-c", "author.name=o", "-c", "author.email=o@example.test")
-	union := commit(t, r.lane, "union", "-c", "user.name=engine", "-c", "user.email=engine@example.test")
-	own := commit(t, r.lane, "own")
+	commitAs(t, r.lane, "another person", theirs()...)
+	commitAs(t, r.lane, "written again by the lane", "-c", "author.name=o", "-c", "author.email=o@example.test")
+	union := commitAs(t, r.lane, "union", "-c", "user.name=engine", "-c", "user.email=engine@example.test")
+	own := commitAs(t, r.lane, "own")
 
 	assert.Equal(t, []string{own, union}, r.change(t, own, "").Made)
 }
@@ -88,7 +88,7 @@ func TestPusher_PushChangeListsTheCommitsOfAnIdentityThatGitTrims(t *testing.T) 
 
 	r := newChangeRig(t)
 	r.signedBy(agent.GitIdentity{Name: "T Inc.", Email: "t@example.test"})
-	own := commit(t, r.lane, "own", "-c", "user.name=T Inc.")
+	own := commitAs(t, r.lane, "own", "-c", "user.name=T Inc.")
 
 	assert.Equal(t, []string{own}, r.change(t, own, "").Made)
 }
@@ -99,7 +99,7 @@ func TestPusher_PushChangeListsNoCommitForAnIdentityWithNoNameOrEmail(t *testing
 	r := newChangeRig(t)
 	r.signedBy(agent.GitIdentity{Name: "t"}, agent.GitIdentity{Email: "t@example.test"})
 
-	assert.Empty(t, r.change(t, commit(t, r.lane, "own"), "").Made)
+	assert.Empty(t, r.change(t, commitAs(t, r.lane, "own"), "").Made)
 }
 
 func TestPusher_PushChangeNamesTheTipAndEachCommitThatTheBranchLoses(t *testing.T) {
@@ -107,12 +107,12 @@ func TestPusher_PushChangeNamesTheTipAndEachCommitThatTheBranchLoses(t *testing.
 
 	r := newChangeRig(t)
 	start := out(t, r.lane, "rev-parse", "HEAD")
-	first := commit(t, r.lane, "run 1")
-	taken := commit(t, r.lane, "another person", theirs()...)
-	second := commit(t, r.lane, "run 2")
+	first := commitAs(t, r.lane, "run 1")
+	taken := commitAs(t, r.lane, "another person", theirs()...)
+	second := commitAs(t, r.lane, "run 2")
 	r.lands(t, "fix-7")
 	git(t, r.lane, "reset", "-q", "--hard", start)
-	fork := commit(t, r.lane, "fork")
+	fork := commitAs(t, r.lane, "fork")
 
 	want := model.PushChange{Old: second, Made: []string{fork}, Lost: []string{second, taken, first}}
 	assert.Equal(t, want, r.change(t, fork, ""))
@@ -125,12 +125,12 @@ func TestPusher_PushChangeCountsNoCommitOfTheBaseAsLost(t *testing.T) {
 
 	r := newChangeRig(t)
 	start := out(t, r.lane, "rev-parse", "HEAD")
-	commit(t, r.lane, "a later commit of the base", theirs()...)
+	commitAs(t, r.lane, "a later commit of the base", theirs()...)
 	r.lands(t, "main")
-	rebased := commit(t, r.lane, "rebased")
+	rebased := commitAs(t, r.lane, "rebased")
 	r.lands(t, "fix-7")
 	git(t, r.lane, "reset", "-q", "--hard", start)
-	fork := commit(t, r.lane, "fork")
+	fork := commitAs(t, r.lane, "fork")
 
 	assert.Equal(t, []string{rebased}, r.change(t, fork, "").Lost, "the commit stays on the base")
 
@@ -143,7 +143,7 @@ func TestPusher_PushChangeReadsTheRemoteAsItIsNow(t *testing.T) {
 	t.Parallel()
 
 	r := newChangeRig(t)
-	own := commit(t, r.lane, "own")
+	own := commitAs(t, r.lane, "own")
 	r.lands(t, "fix-7")
 	assert.Empty(t, r.change(t, own, "").Made, "the remote holds it")
 
@@ -157,10 +157,10 @@ func TestPusher_PushChangeFindsABranchWhoseNameDiffersByCase(t *testing.T) {
 	t.Parallel()
 
 	r := newChangeRig(t)
-	other := commit(t, r.lane, "other")
+	other := commitAs(t, r.lane, "other")
 	r.lands(t, "Fix-7")
 
-	assert.Equal(t, other, r.change(t, commit(t, r.lane, "own"), "").Old)
+	assert.Equal(t, other, r.change(t, commitAs(t, r.lane, "own"), "").Old)
 }
 
 func TestPusher_PushChangeThatCannotBeReadIsAnError(t *testing.T) {

@@ -66,7 +66,7 @@ exec git -C origin -c user.name=other -c user.email=other@example.com commit -q 
 exec git -C origin checkout -q main
 cp body.txt taken
 cp local/workflow.star local/takes.star
-replace local/takes.star 'if not branch_stop(name = "start").ok:' 'if command(name = "take", run = ["git", "pull", "-q", "--ff-only", "'$WORK'/origin", "other-greeting"]).rc != 0:'
+replace local/takes.star 'if not branch_stop(name = "start").ok:' 'if [fail(take.stdout + take.stderr) for take in [command(name = "take", run = ["git", "pull", "-q", "--ff-only", "'$WORK'/origin", "other-greeting"])] if take.rc != 0]:'
 exec beehestreal run other-greeting local --workflow local/takes.star
 stdout 'item other-greeting finished'
 exec git -C origin log -1 --format=%s other-greeting
