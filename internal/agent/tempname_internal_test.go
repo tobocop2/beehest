@@ -31,6 +31,7 @@ func TestUserTempName_WritesTheUidInBase36(t *testing.T) {
 
 	assert.Equal(t, "b0", userTempName(0))
 	assert.Equal(t, "bdx", userTempName(501))
+	assert.Equal(t, filepath.Join(shortTemp, userTempName(os.Getuid())), StepTemps())
 }
 
 func TestUsageTempRoot_IsNotTheFolderOfTheRunsAndTheLongestPathKeepsTheCLIHomeUnderItsLimit(t *testing.T) {

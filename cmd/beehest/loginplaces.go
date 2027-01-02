@@ -119,6 +119,28 @@ func linkTargets(runner, folder string) []loginLink {
 	return targets
 }
 
+// folders returns each folder that holds a login file of a runner. A config folder whose login lies in a folder below it is left out, because it holds other
+// files too. So is a folder that is or holds the home folder, which has its own rule.
+func (l loginPlaces) folders(home string) []string {
+	var folders []string
+
+	for _, holder := range l.holders {
+		folder := filepath.Clean(model.ExpandHome(holder.folder, home))
+		if !l.hasDeeper(holder) && !within(folder, home) {
+			folders = append(folders, folder)
+		}
+	}
+
+	return folders
+}
+
+// hasDeeper reports whether the login of the same runner lies in a folder below the one of holder.
+func (l loginPlaces) hasDeeper(holder loginHolder) bool {
+	return slices.ContainsFunc(l.holders, func(other loginHolder) bool {
+		return other.runner == holder.runner && other.folder != holder.folder && nameInside(holder.folder, other.folder)
+	})
+}
+
 // cause names the runner and the link of its login that makes secret a credential path, as the end of a sentence, or returns "" when no link leads there.
 func (l loginPlaces) cause(home, secret string) string {
 	for _, link := range l.linked(home) {

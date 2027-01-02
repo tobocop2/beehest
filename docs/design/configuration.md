@@ -256,6 +256,8 @@ The project file holds `source` (the absolute path of the repository), `base_bra
 
 `beehest check config` loads the folder and prints one line for each problem, with the file path. It also runs the workflow check on each workflow file, and reports it together with any adapter problem. It exits 2 when it finds any problem. It also reports a state folder or a temporary folder (`TMPDIR`, else `/tmp`) that lies inside the `source` folder of a project. `beehest check workflow --project <name>` reports the temporary folder in the same way.
 
+For a project with the sandbox on, `beehest check config` also judges the `sandbox_read` paths on this machine with the rules of a step. It exits 2 for a path that stops the step. It prints a line that starts with `warning:` for a path that the agent cannot read, and that line does not change the exit code (see [The paths of `sandbox_read`](sandbox.md#the-paths-of-sandbox_read)).
+
 For a project with credentials, `beehest check config` reads each token file with the rules of the engine start, and drops the token. It refuses a writer project whose `source` is not an https address. It also refuses a writer project with no forge whose writer credential has no `ci_locked = True`. It runs no credential command, because a command can use the network. It makes no call to a forge or a tracker, so it does not check what a token can do: the engine checks that at its start.
 
 ### Environment
