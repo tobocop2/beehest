@@ -27,7 +27,7 @@ stdout 'add the first greeting'
 
 # The fork starts at the implement step, so it makes another commit on the head that the plan step saw.
 cp body.txt forked
-exec beehestreal fork item-add-greeting-r1 --from STEPNAME
+exec beehestreal fork item-add-greeting-r1 --from 'agent:implement#2'
 exec beehestreal run add-greeting local --workflow local/workflow.star
 stdout 'item add-greeting finished'
 
@@ -41,7 +41,7 @@ exec git -C origin checkout -q add-greeting
 exec git -C origin -c user.name=other -c user.email=other@example.com commit -q --allow-empty -m theirs
 exec git -C origin checkout -q main
 cp body.txt again
-exec beehestreal fork item-add-greeting-r1 --from STEPNAME
+exec beehestreal fork item-add-greeting-r1 --from 'agent:implement#2'
 stderr 'warning: branch add-greeting holds commit'
 stderr 'git push <remote> --delete add-greeting'
 ! exec beehestreal run add-greeting local --workflow local/workflow.star
