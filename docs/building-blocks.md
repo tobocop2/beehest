@@ -311,7 +311,7 @@ Returns: `runs`.
 
 ### gather
 
-Wait for the runs that spawn or round_pass returned and return results, one outcome for each run in call order. With fail "raise", the call fails after the first failed run.
+Wait for the runs that spawn or round_pass returned and return results, one outcome for each run in call order. With failure "raise", the call fails after the first failed run.
 
 ```starlark
 gather(runs, failure = failure)

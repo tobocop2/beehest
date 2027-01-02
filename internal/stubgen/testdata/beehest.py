@@ -286,7 +286,7 @@ class GatherResult:
 
 
 def gather(runs, *, failure: str, timeout: str = None, on_timeout: str = None, name: str = None) -> GatherResult:
-    """Wait for the runs that spawn or round_pass returned and return results, one outcome for each run in call order. With fail "raise", the call fails after the first failed run.
+    """Wait for the runs that spawn or round_pass returned and return results, one outcome for each run in call order. With failure "raise", the call fails after the first failed run.
 
     Args:
         runs: the result of spawn or round_pass, or a list of its runs. A run that neither call returned in this run fails the call.

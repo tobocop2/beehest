@@ -318,7 +318,7 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 
 #### `issue_edit`
 
-`issue_edit(number, add, remove, milestone, copy_from, failure, forbid_text, name)` adds and removes labels and sets the milestone of an issue or a pull request of the repository of the project. It returns `number`, `changed`, `labels`, `milestone`, `added`, `removed`, `old_milestone` and `error`. The step writes through the forge of the project with the credential of the engine. It needs no `write(["gh", ...])` step. A project with no repository fails with `issue_edit needs a repository, and project <name> has no repository`.
+`issue_edit(number, add, remove, milestone, copy_from, failure, forbid_text, name)` adds and removes labels and sets the milestone of an issue or a pull request of the repository of the project. It returns `number`, `changed`, `labels`, `milestone`, `added`, `removed`, `old_milestone` and `error`. The step writes through the forge of the project with the credential of the engine. It needs no `write(run = ["gh", ...])` step. A project with no repository fails with `issue_edit needs a repository, and project <name> has no repository`.
 
 - The call gives `add`, `remove`, `milestone` or `copy_from`. `number` alone changes nothing, so the check refuses it. `number` is the forge number of the target, and the target is the open pull request of the item when `number` is left out. The step takes a number of this repository only. A number of another repository is refused.
 - `add` and `remove` are lists of label names. A name is compared without case. A label that is on the target already is not added. A label that is not on the target is not removed. A label in `add` and in `remove` is refused, and so is an empty name.
