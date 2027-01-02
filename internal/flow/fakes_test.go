@@ -2458,16 +2458,18 @@ type fakeTrees struct {
 	// refreshed records "<item> <base>" of each Refresh call when a test sets it, and refreshErr fails Refresh.
 	refreshed  *ensureLog
 	refreshErr error
-	// fromBase, when set, answers FromBase. With none, no name came with a base.
-	fromBase func(base, start, head string, names []string) ([]string, error)
+	// committed, when set, answers Committed. With none, the answer is the diff of the two commits in dir.
+	committed func(bases []string, start, head string) ([]string, error)
 }
 
-func (f fakeTrees) FromBase(_ context.Context, _, _, base, start, head string, names []string) ([]string, error) {
-	if f.fromBase == nil {
-		return nil, nil
+func (f fakeTrees) Committed(ctx context.Context, _, _ string, bases []string, start, head string) ([]string, error) {
+	if f.committed != nil {
+		return f.committed(bases, start, head)
 	}
 
-	return f.fromBase(base, start, head, names)
+	out, err := gitRead(ctx, engineGit(f.dir), "diff", "--name-only", "--no-renames", "-z", start, head)
+
+	return strings.Split(out, "\x00"), err
 }
 
 func (f fakeTrees) Refresh(_ context.Context, _, item, base string) error {

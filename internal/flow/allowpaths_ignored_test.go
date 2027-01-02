@@ -45,7 +45,7 @@ func TestScope_ARewriteOfAnIgnoredFileWithTheSameSizeAndANewTimeIsNamed(t *testi
 	later := time.Now().Add(time.Hour)
 	require.NoError(t, os.Chtimes(filepath.Join(dir, "build/cache.o"), later, later))
 
-	bad, _, err := scopeOf(t, "papers/**").outside(t.Context(), engineGit(dir), start, "HEAD", noBase)
+	bad, err := scopeOf(t, "papers/**").outside(t.Context(), engineGit(dir), start, "HEAD", noCommit)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"build/cache.o"}, bad)

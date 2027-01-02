@@ -49,9 +49,9 @@ type treeMaker interface {
 	Ensure(ctx context.Context, project, item, start, base string) (string, error)
 	// Refresh brings the base that a kept worktree of the item reads up to the remote. It changes nothing else, and an item with no worktree needs none.
 	Refresh(ctx context.Context, project, item, base string) error
-	// FromBase returns those of names whose change between the commits start and head of the item came with the branch base and with nothing else.
-	// An empty base is the base branch of the project. Nothing that an agent can write decides what the base holds. With an error it can still return names.
-	FromBase(ctx context.Context, project, item, base, start, head string, names []string) ([]string, error)
+	// Committed returns the paths that the item changed between the commits start and head. A path that came unchanged with one of the bases is none of them, and a path whose change in a base
+	// the item dropped is one. Nothing that an agent can write decides the answer, and a move that cannot be compared is an error.
+	Committed(ctx context.Context, project, item string, bases []string, start, head string) ([]string, error)
 	// Holds reports whether the next run of the item starts with the commit tip.
 	Holds(ctx context.Context, project, item, base, tip string) (bool, error)
 	// Identity returns the user.name and the user.email that the git of the engine reads in the folder.

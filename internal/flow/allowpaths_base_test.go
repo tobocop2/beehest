@@ -27,42 +27,36 @@ func (r *agentRig) commits(t *testing.T, names ...string) {
 	})
 }
 
-// fromBaseNames makes the trees answer that the names came with the base, and records each question.
-func (r *agentRig) fromBaseNames(names []string, err error) *[]string {
-	asked := &[]string{}
-	r.h.trees.fromBase = func(base, start, head string, _ []string) ([]string, error) {
-		*asked = append(*asked, base+" "+start+" "+head)
-
-		return names, err
-	}
-
-	return asked
-}
-
-func TestAgentStep_AllowPathsAcceptsAFileThatCameWithTheBase(t *testing.T) {
+func TestAgentStep_AllowPathsReadsTheCommittedPathsFromTheEngine(t *testing.T) {
 	t.Parallel()
 
 	rig := newAgentRig(t)
 	rig.commits(t, "papers/a.md", "src/lib.go")
-	asked := rig.fromBaseNames([]string{"src/lib.go"}, nil)
+
+	var asked []string
+
+	rig.h.trees.committed = func(_ []string, start, head string) ([]string, error) {
+		asked = []string{start, head}
+
+		return []string{"papers/a.md"}, nil
+	}
 
 	_, err := rig.run(t, agentFlow(`allow_paths = ["papers/**"], `), "x")
 
-	require.NoError(t, err)
-	assert.Equal(t, []string{" " + rig.head + " " + rig.tip(t)}, *asked, "the base of the project, the commit at the start and the head")
+	require.NoError(t, err, "src/lib.go came with the base")
+	assert.Equal(t, []string{rig.head, rig.tip(t)}, asked, "the commit at the start and the head")
 }
 
-func TestAgentStep_AllowPathsStillRefusesAFileOfTheAgentBesideAFileOfTheBase(t *testing.T) {
+func TestAgentStep_AllowPathsRefusesACommittedPathThatTheFolderDoesNotShow(t *testing.T) {
 	t.Parallel()
 
 	rig := newAgentRig(t)
-	rig.commits(t, "src/lib.go", "src/agent.go")
-	rig.fromBaseNames([]string{"src/lib.go"}, nil)
+	rig.commits(t, "papers/a.md")
+	rig.h.trees.committed = func([]string, string, string) ([]string, error) { return []string{"lib.go"}, nil }
 
 	_, err := rig.run(t, agentFlow(`allow_paths = ["papers/**"], `), "x")
 
-	require.ErrorContains(t, err, "the agent changed 1 path(s) outside allow_paths [papers/**]: src/agent.go")
-	assert.NotContains(t, err.Error(), "src/lib.go")
+	require.ErrorContains(t, err, "the agent changed 1 path(s) outside allow_paths [papers/**]: lib.go. If the item and its base both changed one of them, merge the base into the branch of the item by hand, then run the item again")
 }
 
 func TestAgentStep_AllowPathsRefusesAFileOfTheBaseThatTheAgentChangedInTheFolder(t *testing.T) {
@@ -75,52 +69,36 @@ func TestAgentStep_AllowPathsRefusesAFileOfTheBaseThatTheAgentChangedInTheFolder
 		gitIn(t, rig.dir, "commit", "-q", "-m", "the base")
 		rig.put(filepath.Join(rig.dir, "lib.go"), "agent")
 	})
-	rig.fromBaseNames([]string{"lib.go"}, nil)
+	rig.h.trees.committed = func([]string, string, string) ([]string, error) { return nil, nil }
 
 	_, err := rig.run(t, agentFlow(`allow_paths = ["papers/**"], `), "x")
 
 	require.ErrorContains(t, err, "outside allow_paths [papers/**]: lib.go")
 }
 
-func TestAgentStep_AllowPathsRefusesACommitWhoseFileIsBackInTheFolder(t *testing.T) {
+func TestAgentStep_AllowPathsFailsWhenTheCommitsCannotBeCompared(t *testing.T) {
 	t.Parallel()
 
 	rig := newAgentRig(t)
-	rig.agentRuns(func() {
-		rig.put(filepath.Join(rig.dir, "lib.go"), "agent")
-		gitIn(t, rig.dir, "add", "lib.go")
-		gitIn(t, rig.dir, "commit", "-q", "-m", "work")
-		gitIn(t, rig.dir, "rm", "-q", "lib.go")
-	})
+	rig.commits(t, "papers/a.md")
+	rig.h.trees.committed = func([]string, string, string) ([]string, error) { return nil, errNoCompare }
 
 	_, err := rig.run(t, agentFlow(`allow_paths = ["papers/**"], `), "x")
 
-	require.ErrorContains(t, err, "outside allow_paths [papers/**]: lib.go")
+	require.ErrorIs(t, err, errNoCompare)
+	require.ErrorContains(t, err, "list the paths that the commits of the agent changed")
 }
 
-func TestAgentStep_AllowPathsKeepsTheRefusalAndSaysWhyWhenTheBaseCannotBeCompared(t *testing.T) {
+func TestAgentStep_AllowPathsComparesNoCommitWhenTheAgentMadeNone(t *testing.T) {
 	t.Parallel()
 
 	rig := newAgentRig(t)
-	rig.commits(t, "src/lib.go")
-	rig.h.trees.fromBase = func(string, string, string, []string) ([]string, error) { return nil, errNoCompare }
+	rig.writesIn("papers/a.md")
+	rig.h.trees.committed = func([]string, string, string) ([]string, error) { return nil, errNoCompare }
 
 	_, err := rig.run(t, agentFlow(`allow_paths = ["papers/**"], `), "x")
 
-	require.ErrorContains(t, err, "outside allow_paths [papers/**]: src/lib.go. beehest could not compare them with the base, so the list can hold files that came with the base: "+errNoCompare.Error())
-}
-
-func TestAgentStep_AllowPathsAsksNothingAboutTheBaseWhenTheAgentMadeNoCommitOutsideTheGlobs(t *testing.T) {
-	t.Parallel()
-
-	rig := newAgentRig(t)
-	rig.writesIn("src/lib.go")
-	asked := rig.fromBaseNames([]string{"src/lib.go"}, nil)
-
-	_, err := rig.run(t, agentFlow(`allow_paths = ["papers/**"], `), "x")
-
-	require.ErrorContains(t, err, "src/lib.go")
-	assert.Empty(t, *asked)
+	require.NoError(t, err)
 }
 
 func TestScript_TheOwnBaseIsTheOneOfTheRoundThenOfTheRunThenOfTheProject(t *testing.T) {

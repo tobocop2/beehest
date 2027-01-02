@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -11,6 +10,7 @@ import (
 	"go.starlark.net/starlarkstruct"
 
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 const (
@@ -29,6 +29,10 @@ func (s *script) baseFetch(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 
 	if err := unpack(b, args, kwargs, map[string]any{baseKeyword: &base, nameKeyword: &label}); err != nil {
 		return nil, err
+	}
+
+	if err := workflow.NotEmpty(baseKeyword, base); err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Name(), err)
 	}
 
 	value, err := s.baseFetchStep(base, label)
@@ -84,23 +88,11 @@ func (s *script) ownBase() string {
 	return s.Project().BaseBranch
 }
 
-// fromBases returns the baseNames of the base of the item and of each base that the run fetched.
-func (s *script) fromBases() baseNames {
-	bases := append([]string{s.ownBase()}, s.fetchedBases...)
+// committed returns the committedPaths of the run: a path that came with the base of the item, or with a base that the run fetched, is no change of the item.
+func (s *script) committed() committedPaths {
+	bases := slices.Compact(slices.Sorted(slices.Values(append([]string{s.ownBase()}, s.fetchedBases...))))
 
-	return func(ctx context.Context, start, head string, names []string) (came []string, err error) {
-		left := names
-
-		for _, base := range bases {
-			if len(left) == 0 {
-				break
-			}
-
-			found, failed := s.e.deps.Trees.FromBase(ctx, s.in.Project, s.in.Item, base, start, head, left)
-			came, err = append(came, found...), errors.Join(err, failed)
-			left = slices.DeleteFunc(slices.Clone(left), func(name string) bool { return slices.Contains(found, name) })
-		}
-
-		return came, err
+	return func(ctx context.Context, start, head string) ([]string, error) {
+		return s.e.deps.Trees.Committed(ctx, s.in.Project, s.in.Item, bases, start, head)
 	}
 }

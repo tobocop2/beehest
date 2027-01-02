@@ -105,7 +105,7 @@ func resultFields() map[string][]string {
 		waitName:         {"answer", "answers", "timed_out", "verified"},
 		writeName:        {"stdout", "stderr", "rc", "key", "skipped", attemptsField},
 	}
-	for _, group := range []map[string][]string{leaseResultFields(), swarmResultFields(), earlierResultFields(), fetchResultFields(), gateResultFields(), trackerResultFields(), stopResultFields(), threadResultFields(), factsResultFields(), inboxResultFields(), streamResultFields(), roundResultFields()} {
+	for _, group := range []map[string][]string{leaseResultFields(), swarmResultFields(), earlierResultFields(), fetchResultFields(), gateResultFields(), trackerResultFields(), baseResultFields(), stopResultFields(), threadResultFields(), factsResultFields(), inboxResultFields(), streamResultFields(), roundResultFields()} {
 		maps.Copy(fields, group)
 	}
 
@@ -162,8 +162,6 @@ func factsResultFields() map[string][]string {
 // trackerResultFields holds the fields of the builtins that write the tracker, the pull request or its branch, and of pr_state and pr_history, which read pull requests.
 func trackerResultFields() map[string][]string {
 	return map[string][]string{
-		baseFetchName:      {"fetched"},
-		baseTipName:        {"commit", "refused", treeKeyword},
 		landingProofName:   {"unproven"},
 		issueStateName:     {stateField, foundField, errorField},
 		itemCommentName:    {"id"},
@@ -182,6 +180,11 @@ func trackerResultFields() map[string][]string {
 		remoteBranchName:   {branchField, foundField, "sha", "held", "unread"},
 		issueAssigneesName: {"assignees"},
 	}
+}
+
+// baseResultFields holds the fields of the builtins that read a base branch.
+func baseResultFields() map[string][]string {
+	return map[string][]string{baseFetchName: {"fetched"}, baseTipName: {"commit", "refused", treeKeyword}}
 }
 
 // stopResultFields holds the fields of item_stop.

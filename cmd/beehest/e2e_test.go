@@ -381,7 +381,8 @@ func (f e2eFiles) Holds(context.Context, string, string, string, string) (bool, 
 // Refresh fetches nothing: the folder of the scripts has no remote.
 func (e2eFiles) Refresh(context.Context, string, string, string) error { return nil }
 
-func (e2eFiles) FromBase(context.Context, string, string, string, string, string, []string) ([]string, error) {
+// Committed names no path: the folder of the scripts has no lane to copy from.
+func (e2eFiles) Committed(context.Context, string, string, []string, string, string) ([]string, error) {
 	return nil, nil
 }
 

@@ -60,8 +60,8 @@ type agentArgs struct {
 	atGiven bool
 	scope   scope
 	start   startMark
-	// fromBases tells the scope which changes came with a base of the run.
-	fromBases baseNames
+	// committed lists for the scope the paths that the commits of the item changed.
+	committed committedPaths
 	// plain is true when the project has no repository: the item folder is a plain folder, and no step reads git there.
 	plain bool
 	// startHead is the commit of the item folder when the render step ran, which is before the agent starts. It is the baseline of the whole call, not of one try. It is empty for a record made before the render step kept it.
@@ -519,7 +519,7 @@ func (s *script) prepare(a *agentArgs, name string) (err error) {
 	}
 
 	a.git, a.identityFile, a.plain = s.e.deps.Trees.Git(a.dir), s.e.deps.Trees.IdentityFile(a.dir), !s.hasRepository()
-	a.base, a.step, a.own, a.fromBases = s.in.Base, name, engineFolder(s.e.dir, s.in.Item, name), s.fromBases()
+	a.base, a.step, a.own, a.committed = s.in.Base, name, engineFolder(s.e.dir, s.in.Item, name), s.committed()
 	dir := a.dir
 	a.readIdentity = func(ctx context.Context) agent.GitIdentity { return s.e.deps.Trees.Identity(ctx, dir) }
 
@@ -1327,7 +1327,7 @@ func (a agentArgs) checkEnd(ctx context.Context) (head string, rewrote bool, err
 		return "", false, err
 	}
 
-	if err = a.scope.check(ctx, a.git, a.start, head, a.fromBases); err != nil {
+	if err = a.scope.check(ctx, a.git, a.start, head, a.committed); err != nil {
 		return "", false, err
 	}
 

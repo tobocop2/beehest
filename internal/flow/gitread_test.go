@@ -73,7 +73,7 @@ func TestGitRead_AnAgentStepMarksEachReadOfTheItemFolderAndNoCallThatWrites(t *t
 	_, err = rewroteHistory(t.Context(), a.git, a.startHead, "HEAD")
 	require.NoError(t, err)
 
-	_, err = changed(t.Context(), a.git, a.start, "HEAD")
+	_, err = changed(t.Context(), a.git, a.start, "HEAD", noCommit)
 	require.NoError(t, err)
 
 	_, err = a.trailerProblem(t.Context(), "fix(a): add a file", "One line.")

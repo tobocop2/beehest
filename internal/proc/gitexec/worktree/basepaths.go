@@ -1,132 +1,168 @@
 package worktree
 
 import (
-	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
-// FromBase returns the names whose change between the commits start and head of the item came with base and with nothing else. An empty base means the base branch of the project.
-// It reads the base from the push repository, which only the engine writes, and it copies both commits there, so no ref, graft or setting of the lane decides what the base holds.
-// When a name is left that the known base does not explain, it fetches the base once and reads again, because the agent can have a newer base than the engine.
-// When that fetch fails, it returns the error and the names that the first read explained. With any other error it returns no name.
-func (p Pusher) FromBase(ctx context.Context, project, item, base, start, head string, names []string) (came []string, err error) {
-	found, err := p.Clones.Project(project)
-	if err != nil {
-		return nil, err
-	}
+// ErrNoOneBase is the error of a move whose commits hold lines of a base that have no single common commit.
+var ErrNoOneBase = errors.New("the commits hold lines of the base with no single common commit, so beehest cannot tell which files came with the base")
 
+// Committed returns the paths that the item changed between the commits start and head, sorted. A path that came unchanged with one of the bases is none of them.
+// A path whose change in a base the head holds the commit of, and not the text, is one of them.
+// It reads the push repository, which only the engine writes. It copies both commits there and fetches each base from the remote, so no file of the lane decides the answer.
+func (p Pusher) Committed(ctx context.Context, project, item string, bases []string, start, head string) (paths []string, err error) {
+	err = p.Clones.Hold(ctx, project, func(string) (held error) {
+		paths, held = p.committedHeld(ctx, project, item, bases, start, head)
+
+		return held
+	})
+
+	return paths, err
+}
+
+// committedHeld is Committed while it holds the lock of the clone.
+func (p Pusher) committedHeld(ctx context.Context, project, item string, bases []string, start, head string) ([]string, error) {
 	folder, program, err := p.CopySource(project, item)
 	if err != nil {
 		return nil, err
 	}
 
 	root, dir := PushRepository(p.Clones.Repos, project)
-	branch := cmp.Or(base, found.BaseBranch)
-	join := baseJoin{git: PushLocal(dir), dir: dir, base: remoteRefPrefix + branch, start: start, head: head}
 
-	err = p.Clones.Hold(ctx, project, func(string) (held error) {
-		if held = copyCommits(ctx, root, dir, folder, program, start, head); held == nil {
-			came, held = join.fetched(ctx, names, func() error { return p.Clones.fetchKnown(ctx, found, branch) })
-		}
+	if err := copyCommits(ctx, root, dir, folder, program, start, head); err != nil {
+		return nil, err
+	}
 
-		return held
-	})
+	if err := p.Clones.fetchEach(ctx, project, bases); err != nil {
+		return nil, err
+	}
 
-	return came, err
+	return baseJoin{git: PushLocal(dir), dir: dir, start: start, head: head}.committed(ctx, bases)
 }
 
-// baseJoin reads what a move of an item from start to head took from the ref base, in the push repository dir.
+// fetchEach fetches each base of the project from its remote into the push repository.
+func (c Clones) fetchEach(ctx context.Context, name string, bases []string) error {
+	project, err := c.Project(name)
+	if err != nil {
+		return err
+	}
+
+	for _, base := range bases {
+		if err := c.fetchKnown(ctx, project, base); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// baseJoin reads the move of an item from the commit start to the commit head in the push repository dir.
 type baseJoin struct {
 	git         proc.Runner
 	dir         string
-	base        string
 	start, head string
 }
 
-// fetched is names, and names once more after a fetch of the base when the first read leaves a name.
-func (j baseJoin) fetched(ctx context.Context, names []string, fetch func() error) ([]string, error) {
-	came, err := j.names(ctx, names)
-	if err != nil || len(came) == len(names) {
-		return came, err
+// committed returns the paths that the item changed in the move.
+func (j baseJoin) committed(ctx context.Context, bases []string) ([]string, error) {
+	names, err := j.differ(ctx, j.start, j.head)
+	if err != nil {
+		return nil, err
 	}
 
-	if err := fetch(); err != nil {
-		return came, err
+	came := map[string]bool{}
+
+	for _, base := range bases {
+		if err := j.sort(ctx, remoteRefPrefix+base, names, came); err != nil {
+			return nil, fmt.Errorf("compare the commits with the base %s: %w", base, err)
+		}
 	}
 
-	return j.names(ctx, names)
+	maps.DeleteFunc(names, func(name string, _ bool) bool { return came[name] })
+
+	return slices.Sorted(maps.Keys(names)), nil
 }
 
-// names returns those of names that the base changed between the base commit of start and the base commit of head, and that start and head each hold as their own base commit has them.
-func (j baseJoin) names(ctx context.Context, names []string) ([]string, error) {
-	older, newer, err := j.bases(ctx)
+// sort reads the paths that the base ref changed between the base commit of start and that of head. It adds to names each one that the head does not hold as the base has it,
+// and to came each other one that start held as its own base had it.
+func (j baseJoin) sort(ctx context.Context, ref string, names, came map[string]bool) error {
+	older, newer, err := j.bases(ctx, ref)
 	if err != nil || newer == "" {
-		return nil, err
+		return err
 	}
 
-	moved, movedErr := j.changed(ctx, older, newer)
-	own, ownErr := j.changed(ctx, older, j.start)
-	late, lateErr := j.changed(ctx, newer, j.head)
+	moved, movedErr := j.differ(ctx, older, newer)
+	own, ownErr := j.differ(ctx, older, j.start)
+	late, lateErr := j.differ(ctx, newer, j.head)
 
-	if err := errors.Join(movedErr, ownErr, lateErr); err != nil {
-		return nil, err
+	for name := range moved {
+		switch {
+		case late[name]:
+			names[name] = true
+		case !own[name]:
+			came[name] = true
+		}
 	}
 
-	return slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !moved[name] || own[name] || late[name] }), nil
+	return errors.Join(movedErr, ownErr, lateErr)
 }
 
-// bases returns the base commit of start and that of head. Both are empty when start or head has no single base commit, and when that of head does not come after that of start.
-func (j baseJoin) bases(ctx context.Context) (older, newer string, err error) {
-	if older, err = j.baseOf(ctx, j.start); err != nil || older == "" {
+// bases returns the commit of the base ref that start holds and the later one that head holds. Both are empty when head holds nothing of the base that start does not hold.
+func (j baseJoin) bases(ctx context.Context, ref string) (older, newer string, err error) {
+	was, wasErr := j.common(ctx, j.start, ref)
+	now, nowErr := j.common(ctx, j.head, ref)
+
+	if err := errors.Join(wasErr, nowErr); err != nil || len(now) == 0 || slices.Equal(was, now) {
 		return "", "", err
 	}
 
-	if newer, err = j.baseOf(ctx, j.head); err != nil || newer == "" {
+	if len(was) != 1 || len(now) != 1 {
+		return "", "", ErrNoOneBase
+	}
+
+	if forward, err := j.holds(ctx, now[0], was[0]); err != nil || forward {
+		return was[0], now[0], err
+	}
+
+	if back, err := j.holds(ctx, was[0], now[0]); err != nil || back {
 		return "", "", err
 	}
 
-	if forward, err := saysIn(ctx, j.git, j.dir, gitMergeBase, "--is-ancestor", older, newer); !forward {
-		return "", "", err
-	}
-
-	return older, newer, nil
+	return "", "", ErrNoOneBase
 }
 
-// baseOf returns the commit of the base that the commit holds. It is empty when the push repository has no such base, and when the commit has none or more than one.
-func (j baseJoin) baseOf(ctx context.Context, commit string) (string, error) {
-	if known, err := saysIn(ctx, j.git, j.dir, gitRevParse, "--verify", "--quiet", j.base+"^{commit}"); !known {
-		return "", err
-	}
+// holds reports whether the history of commit has the commit older.
+func (j baseJoin) holds(ctx context.Context, commit, older string) (bool, error) {
+	return saysIn(ctx, j.git, j.dir, gitMergeBase, "--is-ancestor", older, commit)
+}
 
-	out := j.git.Run(proc.WithReadOnly(ctx), []string{gitMergeBase, "--all", commit, j.base})
+// common returns the best common commits of commit and the base ref, sorted. Git exits with the code 1 when there is none.
+func (j baseJoin) common(ctx context.Context, commit, ref string) ([]string, error) {
+	out := j.git.Run(proc.WithReadOnly(ctx), []string{gitMergeBase, "--all", commit, ref})
 	if out.ExitCode == 1 {
-		return "", nil
+		return nil, nil
 	}
 
-	if err := GitExit(gitMergeBase, j.dir, out); err != nil {
-		return "", err
-	}
-
-	found := strings.Fields(out.Stdout)
-	if len(found) != 1 {
-		return "", nil
-	}
-
-	return found[0], nil
+	return slices.Sorted(strings.FieldsSeq(out.Stdout)), GitExit(gitMergeBase, j.dir, out)
 }
 
-// changed returns the set of the paths that differ between two commits. A rename is the old path and the new one.
-func (j baseJoin) changed(ctx context.Context, from, to string) (map[string]bool, error) {
-	out := j.git.Run(proc.WithReadOnly(ctx), []string{"diff", "--name-only", "--no-renames", "-z", from, to})
+// differ returns the set of the paths that differ between two commits. A rename is the old path and the new one, and a submodule counts whatever its settings say.
+func (j baseJoin) differ(ctx context.Context, from, to string) (map[string]bool, error) {
+	out := j.git.Run(proc.WithReadOnly(ctx), []string{"diff", "--name-only", noRenames, "--ignore-submodules=none", "-z", from, to})
 
 	paths := map[string]bool{}
+
 	for name := range strings.SplitSeq(out.Stdout, "\x00") {
-		paths[name] = true
+		if name != "" {
+			paths[name] = true
+		}
 	}
 
 	return paths, GitExit("diff", j.dir, out)

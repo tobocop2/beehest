@@ -45,7 +45,7 @@ func TestScope_TheStartMarkNamesTheErrorWhenGitCannotListTheFolder(t *testing.T)
 	_, err = takeMark(t.Context(), engineGit(dir))
 	require.ErrorContains(t, err, "with git ls-files")
 
-	_, _, err = scopeOf(t, "papers/**").outside(t.Context(), engineGit(dir), startMark{Head: "HEAD"}, "HEAD", noBase)
+	_, err = scopeOf(t, "papers/**").outside(t.Context(), engineGit(dir), startMark{Head: "HEAD"}, "HEAD", noCommit)
 	require.ErrorContains(t, err, "with git ls-files")
 }
 

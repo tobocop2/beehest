@@ -118,6 +118,19 @@ func TestBaseFetch_ACallWithAnArgumentOfTheWrongTypeIsRefusedByTheBuiltin(t *tes
 	require.ErrorContains(t, err, "base_fetch")
 }
 
+func TestBaseFetch_AnEmptyBaseIsRefusedBeforeAnyFetch(t *testing.T) {
+	t.Parallel()
+
+	h, refreshed := baseFetchHarness(t)
+	// The name comes from a result, so only the run can know that it is empty.
+	flow := bodyFlow("none = command(name = \"none\", run = [\"none\"]).stdout\nbase_fetch(base = none)\n")
+
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, flow), modeOff())
+
+	require.ErrorContains(t, err, "base_fetch: base must not be empty")
+	assert.Equal(t, []string{testItem + " "}, refreshed.all(), "only the first step of the run fetches")
+}
+
 func TestBaseFetch_AnOpenRunThatPassedTheCallGoesOnWithNoFetch(t *testing.T) {
 	t.Parallel()
 
@@ -133,11 +146,11 @@ func TestBaseFetch_AnOpenRunThatPassedTheCallGoesOnWithNoFetch(t *testing.T) {
 	assert.Equal(t, []string{testItem + " "}, refreshed.all())
 }
 
-func TestBaseFetch_AReplayedCallFetchesNothingAgainAndItsBaseStillCounts(t *testing.T) {
+func TestBaseFetch_ReplayedCallsFetchNothingAgain(t *testing.T) {
 	t.Parallel()
 
 	h, refreshed := baseFetchHarness(t)
-	file := writeFlow(t, bodyFlow("base_fetch(base = \"release\", name = \"b\")\nwait(name = \"ask\", question = \"go?\")\n"))
+	file := writeFlow(t, bodyFlow("base_fetch(base = \"release\", name = \"b\")\nbase_fetch(base = \"next\", name = \"b\")\nwait(name = \"ask\", question = \"go?\")\n"))
 	interrupted(t, h, file)
 
 	next := h.engine(t)
@@ -147,33 +160,29 @@ func TestBaseFetch_AReplayedCallFetchesNothingAgainAndItsBaseStillCounts(t *test
 	require.NoError(t, h.client(t, testVersion).Reply(testItem, Reply{Text: "yes"}))
 	require.NoError(t, receive(t, done).err)
 
-	assert.Equal(t, []string{testItem + " ", testItem + " release"}, refreshed.all(), "the replay reads the recorded fetch")
+	assert.Equal(t, []string{testItem + " ", testItem + " release", testItem + " next"}, refreshed.all(), "the replay reads the recorded fetches")
+	assert.Subset(t, stepNames(t, next), []string{"base_fetch:b#1", "base_fetch:b#2"})
 }
 
 func TestAgentStep_AllowPathsAcceptsAFileOfABaseThatTheRunFetched(t *testing.T) {
 	t.Parallel()
 
 	rig := newAgentRig(t)
-	rig.commits(t, "src/lib.go", "src/release.go")
+	rig.commits(t, "src/release.go")
+	rig.h.facts = func(string) model.Project { return model.Project{Source: rig.dir, BaseBranch: "main"} }
 
-	asked := []string{}
-	rig.h.trees.fromBase = func(base, _, _ string, names []string) ([]string, error) {
-		asked = append(asked, base)
+	var asked []string
 
-		if base == "release" {
-			assert.Equal(t, []string{"src/release.go"}, names, "a name that the first base explains is not asked again")
+	rig.h.trees.committed = func(bases []string, _, _ string) ([]string, error) {
+		asked = bases
 
-			return []string{"src/release.go"}, nil
-		}
-
-		return []string{"src/lib.go"}, nil
+		return nil, nil
 	}
 
-	flow := bodyFlow("base_fetch(base = \"release\")\nbase_fetch(base = \"later\")\n" + agentCallText(`allow_paths = ["papers/**"], `))
+	flow := bodyFlow("base_fetch(base = \"release\")\nbase_fetch(base = \"main\")\n" + agentCallText(`allow_paths = ["papers/**"], `))
 
 	_, err := rig.run(t, flow, "x")
 
 	require.NoError(t, err)
-	require.Len(t, asked, 2, "the third base has nothing left to explain")
-	assert.Equal(t, "release", asked[1])
+	assert.Equal(t, []string{"main", "release"}, asked)
 }

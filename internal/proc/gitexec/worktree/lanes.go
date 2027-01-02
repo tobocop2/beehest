@@ -113,21 +113,33 @@ func (l Lanes) baseRepair(ctx context.Context, project config.Project, item, bas
 
 	branch := cmp.Or(base, project.BaseBranch)
 
-	heads, err := l.Clones.Heads(ctx, project.Name)
-	if err == nil {
-		_, err = gitexec.TipOf(heads, project.Name, branch)
-	}
-
-	if !errors.Is(err, gitexec.ErrNoTip) {
+	if err := l.listsBase(ctx, project.Name, branch); !errors.Is(err, gitexec.ErrNoTip) {
 		return "Repair the access to the remote, then run beehest resume " + item
 	}
 
 	repair := fmt.Sprintf("The remote has no branch %q. Push that branch to the remote, then run beehest resume %s", branch, item)
-	if base == "" {
-		repair += fmt.Sprintf(". If the project has a new base branch, set base_branch in the project file, then run beehest cancel %s and beehest run %s %s", item, item, project.Name)
+	if base != "" {
+		return repair
 	}
 
-	return repair
+	return repair + newBaseRepair(project.Name, item)
+}
+
+// listsBase asks the remote for its branches. The error is gitexec.ErrNoTip when the remote answers and has no such branch.
+func (l Lanes) listsBase(ctx context.Context, project, branch string) error {
+	heads, err := l.Clones.Heads(ctx, project)
+	if err != nil {
+		return err
+	}
+
+	_, err = gitexec.TipOf(heads, project, branch)
+
+	return err
+}
+
+// newBaseRepair says what to do when the project has another base branch now.
+func newBaseRepair(project, item string) string {
+	return fmt.Sprintf(". If the project has a new base branch, set base_branch in the project file, then run beehest cancel %s and beehest run %s %s", item, item, project)
 }
 
 // ensureImported finds or adds the worktree of the item, then gives its lane the branches and tags that a push of the engine sent.
