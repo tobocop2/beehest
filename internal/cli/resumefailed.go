@@ -223,10 +223,19 @@ func (m *manyResume) resumeAll(out io.Writer, client Steering, runs []flow.Faile
 	_, _ = fmt.Fprintf(out, "%d resumed, %d skipped, %d refused\n", len(tally.resumed), tally.skipped, refused)
 
 	if len(tally.resumed) > 0 {
-		_, _ = fmt.Fprintln(out, "Each resumed run is queued. Run beehest run <item> <project> for each one to continue it.")
+		_, _ = fmt.Fprintln(out, eachQueuedLine(client))
 	}
 
 	return refused, tally.resumed
+}
+
+// eachQueuedLine is queuedLine for the runs that resume --failed reopened.
+func eachQueuedLine(client Steering) string {
+	if client.ServeContinues() {
+		return "Each resumed run is queued and beehest serve continues it. Run beehest status to see the results."
+	}
+
+	return "Each resumed run is queued. Run beehest run <item> <project> for each one to continue it."
 }
 
 // tallyResumes counts the runs that resumed and the runs that another process had already resumed.

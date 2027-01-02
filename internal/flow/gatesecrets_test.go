@@ -1,8 +1,10 @@
 package flow
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	gatepkg "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -131,4 +134,65 @@ func TestGateSecrets_TheRecordOfALostGateJobHoldsNoSecret(t *testing.T) {
 	assert.Contains(t, raw, "the link said [redacted]")
 	assert.Contains(t, raw, "the host said [redacted]")
 	assertNoPlanted(t, raw, "the records of the lost gate job")
+}
+
+// loggedHost is a build host whose job succeeded and left log.
+type loggedHost struct {
+	gatepkg.Remote
+
+	log string
+}
+
+func (loggedHost) Wait(context.Context, model.JobID) (model.JobState, error) {
+	return model.JobSucceeded, nil
+}
+
+func (h loggedHost) Log(context.Context, model.JobID) (string, error) { return h.log, nil }
+
+func (loggedHost) LogPath(context.Context, model.JobID) (string, error) { return "/work/7.log", nil }
+
+// greenHostResult is the result that the gate reads from the log of a succeeded job on a build host.
+func greenHostResult(t *testing.T, log string) GateResult {
+	t.Helper()
+
+	clean := func(context.Context, string) (gatepkg.State, error) {
+		return gatepkg.State{Head: "abc1234", Clean: true}, nil
+	}
+	hosts := func(model.Project) (gatepkg.Remote, error) { return loggedHost{log: log}, nil }
+	project := model.Project{Name: "demo", Gate: "check", BuildHost: "box"}
+
+	read, err := gatepkg.New(nil, clean, hosts).Run(t.Context(), gatepkg.Request{Project: project, Dir: "/repo", Resume: "7", ResumeHead: "abc1234"})
+	require.NoError(t, err)
+	require.True(t, read.Passed)
+
+	result := GateResult{Passed: read.Passed, Head: read.Head, Report: read.Report}
+	for _, step := range read.Steps {
+		result.Steps = append(result.Steps, GateStep{Name: step.Name, Status: string(step.Status), Output: step.Output})
+	}
+
+	return result
+}
+
+func TestGateSecrets_ASecretInTheLogOfAGreenHostGateDoesNotReachTheRecord(t *testing.T) {
+	t.Parallel()
+
+	end := plantedAWS[len(plantedAWS)-18:]
+
+	for name, test := range map[string]struct{ output, kept string }{
+		"on one long line":      {output: "key " + plantedAWS + strings.Repeat(" pad", 500), kept: "key [redacted] pad"},
+		"across the cut of log": {output: end + " after", kept: "[redacted] after"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			withRunSecrets(h)
+			h.gate.results = []GateResult{greenHostResult(t, test.output+"\nbeehest-gate-step command rc=0\n")}
+
+			raw := gateRecords(t, h, "def main(item):\n    gate(name = \"g\")\n")
+
+			assert.Contains(t, raw, test.kept)
+			assert.NotContains(t, raw, end)
+		})
+	}
 }

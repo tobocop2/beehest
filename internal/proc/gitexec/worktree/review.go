@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/fstree"
@@ -107,6 +108,7 @@ func (r Review) held(ctx context.Context, dir string, clone Source) error {
 }
 
 // copyForReview adds the detached worktree of the review at the revision at in tmp and returns its folder and the function that discards it. A copy that fails leaves nothing in tmp.
+// Only the first call of that function discards: after it, the folder and the name of the git record can belong to another copy.
 // A step with no sandbox gets a checkout with no write bit (readOnly), because only the sandbox can deny the write.
 func copyForReview(ctx context.Context, dir, tmp, at string, clone Source, readOnly bool) (string, func(), error) {
 	copied, release, err := disposableTreeAt(ctx, dir, tmp, at, clone)
@@ -128,7 +130,7 @@ func copyForReview(ctx context.Context, dir, tmp, at string, clone Source, readO
 		return "", nil, fmt.Errorf("make the checkout of the step: %w", err)
 	}
 
-	return copied.WorkTree, leave, nil
+	return copied.WorkTree, sync.OnceFunc(leave), nil
 }
 
 // emptyFolder makes the folder of the checkout of the step and leaves it empty: a checkout that an earlier run of the step left there is discarded first.

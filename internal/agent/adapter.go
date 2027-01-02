@@ -216,7 +216,7 @@ func ForeignText(text string, hide ...func(string) string) string {
 		}
 	}
 
-	return model.OneLine(addressLogin.ReplaceAllString(shown, "$1"+redacted+"@"))
+	return model.OneLine(HideLogins(shown))
 }
 
 // ProviderText is the ForeignText of a provider, cut at providerTextLimit characters. Remove the secrets of the run first: a cut secret no longer matches.
