@@ -68,7 +68,7 @@ func headStill(ctx context.Context, built forge.Forge, number int, head string) 
 	case facts.State != stateOpen:
 		return fmt.Errorf("pull request %d is %s, not open. No review was posted", number, facts.State)
 	case facts.Head != head:
-		return fmt.Errorf("pull request %d: %w from %s to %s. No review was posted", number, forge.ErrHeadMoved, head, facts.Head)
+		return &forge.HeadMovedError{PR: number, Want: head, Head: facts.Head}
 	}
 
 	return nil

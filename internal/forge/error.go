@@ -22,6 +22,19 @@ var ErrMergeConflict = errors.New("the branches conflict")
 // ErrHeadMoved is the cause of a review that the engine refuses because the head of the pull request is no longer the commit that the review names. A caller tests for it with errors.Is.
 var ErrHeadMoved = errors.New("the head of the pull request moved")
 
+// HeadMovedError is the refusal of a review of the pull request PR: the caller named the head Want, and the forge gave Head. It matches ErrHeadMoved.
+type HeadMovedError struct {
+	PR         int
+	Want, Head string
+}
+
+func (e *HeadMovedError) Error() string {
+	return fmt.Sprintf("pull request %d: %s from %s to %s. No review was posted", e.PR, ErrHeadMoved, e.Want, e.Head)
+}
+
+// Unwrap returns ErrHeadMoved.
+func (e *HeadMovedError) Unwrap() error { return ErrHeadMoved }
+
 // ErrNoPermission is the cause of a write that the forge refuses because the account may not make it. A caller tests for it with errors.Is.
 // It is the value that the merge tests for, which lives in the model.
 var ErrNoPermission = model.ErrNoPermission

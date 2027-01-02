@@ -294,10 +294,13 @@ func (e *Engine) queuedClaim(in ExclusiveInput) func(context.Context) (context.C
 	}
 }
 
-// claimedMerge merges under the claim of the run that queued the merge.
+// claimedMerge merges under the claim of the run that queued the merge. It waits for a forge that still gives the head from before the push of the gated head.
 func (e *Engine) claimedMerge(ctx context.Context, in ExclusiveInput) (result merge.Result, err error) {
 	err = claimedCall(ctx, e.queuedClaim(in), func(c context.Context) error {
-		result, err = e.deps.Merge.Merge(c, in.Project, in.Item, in.Head, in.Settings)
+		want := pushedHead{project: in.Project, item: in.Item, head: in.Head}
+		result, err = settledMerge(c, e, want, func(c context.Context) (merge.Result, error) {
+			return e.deps.Merge.Merge(c, in.Project, in.Item, in.Head, in.Settings)
+		})
 
 		return err
 	})

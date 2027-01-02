@@ -31,6 +31,6 @@ func (s *script) push(b *starlark.Builtin, args starlark.Tuple, kwargs []starlar
 	}
 
 	return s.durable(pushKind, label, func(ctx context.Context, _ string) (stepResult, error) {
-		return stepResult{Outputs: pushOutputs(branch, head)}, s.pushHead(ctx, branch, head, expect)
+		return stepResult{Outputs: pushOutputs(branch, head), Replaced: expect}, s.pushHead(ctx, branch, head, expect)
 	})
 }

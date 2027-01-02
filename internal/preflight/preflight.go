@@ -37,11 +37,13 @@ const (
 	HeadMoved   Stop = 5
 	BaseChanged Stop = 6
 	BranchGone  Stop = 7
+	// HeadLate has the code 12, because claim_stop has the codes 8 to 11 and 13.
+	HeadLate Stop = 12
 )
 
 // Stops returns every value of Stop.
 func Stops() []Stop {
-	return []Stop{Unchanged, Refused, Merged, Closed, HeadMoved, BaseChanged, BranchGone}
+	return []Stop{Unchanged, Refused, Merged, Closed, HeadMoved, BaseChanged, BranchGone, HeadLate}
 }
 
 // Code returns the exit code of the stop. A value outside the set is Refused.
@@ -56,7 +58,7 @@ func (s Stop) Code() int {
 func (s Stop) String() string {
 	names := map[Stop]string{
 		Unchanged: "UNCHANGED", Refused: "REFUSED", Merged: "MERGED", Closed: "CLOSED", HeadMoved: "HEAD MOVED",
-		BaseChanged: "BASE CHANGED", BranchGone: "BRANCH GONE",
+		BaseChanged: "BASE CHANGED", BranchGone: "BRANCH GONE", HeadLate: "HEAD LATE",
 	}
 	if name, ok := names[s]; ok {
 		return name
@@ -89,8 +91,10 @@ func (r Request) Bases() []string {
 
 // Result is the verdict: the stop, a one-line summary of the pull request, and the lines to show.
 // Pull is the pull request that the verdict judged, with the association of its author when the caller read it. It is zero when there is none.
+// Head is the head that a HeadMoved stop found, and empty for any other verdict of Check.
 type Result struct {
 	Stop    Stop
+	Head    string
 	Summary string
 	Lines   []string
 	Pull    model.Authored
@@ -98,6 +102,18 @@ type Result struct {
 
 // OK reports whether nothing changed.
 func (r Result) OK() bool { return r.Stop == Unchanged }
+
+// Late returns the verdict for a caller that knows that the head of r is the one from before the push of want, and that waited for the forge to give want.
+// A branch that somebody put back to that head looks the same, so it is a stop too.
+func (r Result) Late(want string) Result {
+	r.Stop, r.Lines = HeadLate, []string{
+		fmt.Sprintf("STOP: the forge still gives %s, the head from before the push of %s.", r.Head, want),
+		"  Recovery: look at the head of the pull request on the forge. If it is the pushed commit now, run the item again.",
+		"  If it is not, find out who else writes to the branch before you push to it again.",
+	}
+
+	return r
+}
 
 // ReadError is a read that failed or an answer that cannot be used. A caller must not go on.
 type ReadError struct {
@@ -150,7 +166,12 @@ func verdict(v view, summary string, stop Stop, lines []string) Result {
 		lines = []string{fmt.Sprintf("OK: #%d is unchanged in every respect this checks.", v.pr)}
 	}
 
-	return Result{Stop: stop, Summary: summary, Lines: lines}
+	result := Result{Stop: stop, Summary: summary, Lines: lines}
+	if stop == HeadMoved {
+		result.Head = v.head
+	}
+
+	return result
 }
 
 // judge returns the first stop in the order, or Unchanged. Only the branch check reads the forge again.

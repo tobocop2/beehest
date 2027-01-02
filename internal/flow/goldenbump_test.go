@@ -89,6 +89,8 @@ var goldenRecorded = map[string]string{
 	"core23.agent22.tracker6.forge23.land18.gate12.host1.round10.inbox1": "b812a53d0b3171324b3d703718a9a16d6a2cf1def7e2ac502104bb82fce53ef9",
 	// run_read records the fields waiting and gave_place, and no golden list holds them.
 	"core23.agent22.tracker6.forge23.land18.gate12.host1.round11.inbox1": "b812a53d0b3171324b3d703718a9a16d6a2cf1def7e2ac502104bb82fce53ef9",
+	// A push records the head that its lease named, and no golden list holds it.
+	"core23.agent22.tracker6.forge24.land18.gate12.host1.round11.inbox1": "b812a53d0b3171324b3d703718a9a16d6a2cf1def7e2ac502104bb82fce53ef9",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.

@@ -98,6 +98,7 @@ func TestRun_AnIntentMergedAtAnotherHeadIsRefused(t *testing.T) {
 
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Equal(t, "REFUSE: head "+moved+" is not the gated "+sha+". Re-gate.", last(result))
+	assert.Equal(t, moved, result.Other)
 }
 
 func TestRun_AnIntentMergedIntoAnotherBaseIsRefused(t *testing.T) {
