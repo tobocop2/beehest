@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/step"
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // goldenStubs is the checked-in copy of the stubs. Update it with `beehest workflow stubs --out internal/stubgen/testdata`.
@@ -77,8 +79,15 @@ func TestWorkflowStubs_TheGoldenCopyHoldsAResultClassWithTheRegistryFieldsOfEach
 
 			fields.WriteString("class " + returned[1] + ":\n    \"\"\"The fields of the result of " + builtin.Name + ".\"\"\"\n\n")
 
+			lists := workflow.ListFields(builtin.Name)
+
 			for _, field := range builtin.Results {
-				fields.WriteString("    " + field + " = None\n")
+				typed := field
+				if slices.Contains(lists, field) {
+					typed += ": list"
+				}
+
+				fields.WriteString("    " + typed + " = None\n")
 			}
 
 			assert.Contains(t, string(golden), fields.String()+"\n\ndef "+builtin.Name+"(", "%s: the golden class differs from the registry", builtin.Name)

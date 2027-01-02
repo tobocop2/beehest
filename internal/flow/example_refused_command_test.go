@@ -30,8 +30,8 @@ func exampleEntry(t *testing.T, example, name, entry string) string {
 	return path
 }
 
-// refusedRig is a rig whose agent writes outputs and reports refusedCommand.
-func refusedRig(t *testing.T, outputs string) *agentRig {
+// refusingRig is a rig whose agent writes outputs and reports refusedCommand.
+func refusingRig(t *testing.T, outputs string) *agentRig {
 	t.Helper()
 
 	rig := newAgentRig(t)
@@ -46,7 +46,7 @@ func refusedRig(t *testing.T, outputs string) *agentRig {
 func TestExample_TheResearchDeskNamesTheWholeRefusedCommand(t *testing.T) {
 	t.Parallel()
 
-	rig := refusedRig(t, `{"sections": "s"}`)
+	rig := refusingRig(t, `{"sections": "s"}`)
 	file := exampleEntry(t, "research-desk", "workflow.star", `
 def main(item):
     call_agent(item.id, "plan", "prompts/plan.md", {"question": item.body}, ["sections"])
@@ -60,7 +60,7 @@ def main(item):
 func TestExample_TheTicketPipelineNamesTheWholeRefusedCommand(t *testing.T) {
 	t.Parallel()
 
-	rig := refusedRig(t, `{"labels": "l"}`)
+	rig := refusingRig(t, `{"labels": "l"}`)
 	file := exampleEntry(t, "ticket-pipeline", "partition.star", `
 def main(item):
     command(run = ["show", load_day("2026-01-01", "b", 100).note])
@@ -75,7 +75,7 @@ def main(item):
 func TestExample_TheDeskNamesTheWholeRefusedCommand(t *testing.T) {
 	t.Parallel()
 
-	rig := refusedRig(t, `{"decision": "propose", "intent": "{}", "reply": "r", "note": "", "procedure_note": ""}`)
+	rig := refusingRig(t, `{"decision": "propose", "intent": "{}", "reply": "r", "note": "", "procedure_note": ""}`)
 	file := exampleEntry(t, "desk", "workflow.star", `
 def main(item):
     command(run = ["show", propose(item).refusal.detail])
@@ -90,7 +90,7 @@ def main(item):
 func TestExample_TheIncidentAnalystNamesTheWholeRefusedCommand(t *testing.T) {
 	t.Parallel()
 
-	rig := refusedRig(t, `{"decision": "d", "mitigation": "m", "summary": "s", "confidence": "c", "procedure_note": ""}`)
+	rig := refusingRig(t, `{"decision": "d", "mitigation": "m", "summary": "s", "confidence": "c", "procedure_note": ""}`)
 	file := exampleEntry(t, "incident", "workflow.star", `
 def main(item):
     command(run = ["show", analyst_problem(ask_analyst("brief"))])
@@ -105,7 +105,7 @@ def main(item):
 func TestExample_TheSwarmStepNamesTheWholeRefusedCommand(t *testing.T) {
 	t.Parallel()
 
-	rig := refusedRig(t, "")
+	rig := refusingRig(t, "")
 	file := exampleEntry(t, "swarm", "workflow.star", `
 def main(item):
     run_step("implement", "prompts/task.md", {"item": item, "base": "main"})
