@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"testing"
 	"time"
@@ -58,6 +59,46 @@ func TestGroupStop_AProgramInTheGroupOfTheCommandDiesAndOneOutsideAnswers(t *tes
 			assert.Equal(t, test.want, out.String())
 		})
 	}
+}
+
+// signalReport is a command for GroupStop, a shell script whose $0 is the folder. It says that it started, waits for its release and prints whether
+// it got it and which signals it got. The wait ends after half a minute.
+const signalReport = `hup=0 int=0 released=0; trap 'hup=1' HUP; trap 'int=1' INT; : > "$0/started"
+n=0; while [ ! -e "$0/release" ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n+1)); done
+[ -e "$0/release" ] && released=1; echo "released=$released hup=$hup int=$int"; exit 3`
+
+// trapShell returns the shell that runs signalReport. The sh of macOS is bash 3.2, which can lose one of two signals that come together.
+func trapShell() string {
+	if runtime.GOOS == "darwin" {
+		return "/bin/dash"
+	}
+
+	return "/bin/sh"
+}
+
+// GroupStop runs here in the test process. The command is a test copy that takes both signals and then becomes a shell, which gets their default
+// handling and so can trap them, however the test run was started.
+func TestGroupStop_SignalsTheCommandReleasesItAndReturnsItsResult(t *testing.T) {
+	t.Parallel()
+
+	if folder, copied := exectest.InTestCopy(); copied {
+		require.NoError(t, syscall.Exec(trapShell(), []string{"sh", "-c", signalReport, folder}, []string{"PATH=/bin:/usr/bin"})) //nolint:gosec // the script is the constant above
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+
+	folder := t.TempDir()
+	cmd := exectest.TestCopy(ctx, t.Name(), folder)
+
+	var out bytes.Buffer
+
+	cmd.Stdout = &out
+
+	err := exectest.GroupStop(ctx, cmd, folder)
+
+	require.EqualError(t, err, "exit status 3", out.String())
+	assert.Contains(t, out.String(), "released=1 hup=1 int=1\n")
 }
 
 func TestGroupStop_ReturnsTheErrorOfACommandThatCannotStart(t *testing.T) {
