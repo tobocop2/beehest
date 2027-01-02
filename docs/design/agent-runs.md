@@ -285,7 +285,7 @@ An agent can merge the base into its branch, or rebase on it. The files of the b
 
 The bases are the base of the item and each base that the run fetched with `base_fetch`.
 
-The comparison runs in the push repository `<state>/push/<project>.git`, which no agent can write. The engine copies the commits of the item there, fetches each base from the remote, and lists the changed paths there. Nothing in the clone of the item decides the list. The step fails, and the message says why, when the engine cannot copy or fetch, and when the commits hold lines of the base that have no single common commit. A step that made no commit copies and fetches nothing.
+The comparison runs in the push repository `<state>/push/<project>.git`, which no agent can write. The engine copies the commits of the item there, fetches each base from the remote, and lists the changed paths there. Nothing in the clone of the item decides the list. The step fails, and the message says why, when the engine cannot copy or fetch, and when the commits hold lines of the base that have no single common commit. When the engine commits the changes of a step, it checks that commit in the same way before the step records it. A step with no commit copies and fetches nothing.
 
 The globs use the `github.com/bmatcuk/doublestar/v4` dialect: `*` and `?` stop at a slash, `**` crosses it and also matches zero folders, and a leading `./` is dropped. A glob that does not parse is refused. An empty list is refused: leave the keyword out to turn the check off.
 

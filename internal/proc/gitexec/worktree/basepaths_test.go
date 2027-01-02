@@ -256,6 +256,37 @@ func (r *joinRig) forgeTree(t *testing.T, commit, tree string) {
 	require.NoError(t, os.WriteFile(path, graph, 0o600))
 }
 
+func TestPusher_CommittedNamesAFileThatTheLaneHidesInTheTreeOfItsFolder(t *testing.T) {
+	t.Parallel()
+
+	r := newJoinRig(t)
+	require.NoError(t, os.Mkdir(filepath.Join(r.dir, "docs"), 0o700))
+	r.start = write(t, r.dir, "the start", map[string]string{"docs/guard.txt": "guard\n", "docs/other.txt": "other\n"})
+	_, err := r.committed(t)
+	require.NoError(t, err, "the push repository holds the start")
+
+	object := func(id string) string {
+		return filepath.Join(worktree.LaneOf(r.clone, "bb-1"), ".git", "objects", id[:2], id[2:])
+	}
+	docs := object(out(t, r.dir, "rev-parse", "HEAD:docs"))
+
+	git(t, r.dir, "rm", "-q", "docs/guard.txt")
+	without, err := os.ReadFile(object(out(t, r.dir, "rev-parse", out(t, r.dir, "write-tree")+":docs")))
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(docs))
+	require.NoError(t, os.WriteFile(docs, without, 0o600))
+
+	require.NoError(t, os.WriteFile(filepath.Join(r.dir, "fix.txt"), []byte("fix\n"), 0o600))
+	git(t, r.dir, "add", "fix.txt")
+	require.Equal(t, "fix.txt", out(t, r.dir, "diff", "--name-only", "HEAD"), "control: git in the lane does not list the removed file")
+	git(t, r.dir, "commit", "-q", "-m", "a commit of one path", "--only", "fix.txt")
+
+	changed, err := r.committed(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"docs/guard.txt", "fix.txt"}, changed)
+}
+
 func TestPusher_CommittedNamesEachFileThatWentBackToAnOlderBase(t *testing.T) {
 	t.Parallel()
 

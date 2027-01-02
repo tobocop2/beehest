@@ -1,7 +1,9 @@
 package flow
 
 import (
+	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -87,6 +89,49 @@ func TestAgentStep_AllowPathsFailsWhenTheCommitsCannotBeCompared(t *testing.T) {
 
 	require.ErrorIs(t, err, errNoCompare)
 	require.ErrorContains(t, err, "list the paths that the commits of the agent changed")
+}
+
+func TestAgentStep_AllowPathsRefusesAnEngineCommitThatHoldsAnotherPath(t *testing.T) {
+	t.Parallel()
+
+	rig := commitRig(t)
+	rig.writes(map[string]string{"papers/a.md": "one"}, goodOutput)
+
+	var asked []string
+
+	rig.h.trees.committed = func(_ []string, start, head string) ([]string, error) {
+		asked = []string{start, head}
+
+		return []string{"lib.go", "papers/a.md"}, nil
+	}
+
+	_, err := rig.run(t, commitFlow(`allow_paths = ["papers/**"], `), "Write to {{ .output_file }}\n")
+
+	require.ErrorContains(t, err, "check the commit that the engine made for the step: the agent changed 1 path(s) outside allow_paths [papers/**]: lib.go")
+	assert.Equal(t, []string{rig.head, rig.tip(t)}, asked, "the commit at the start and the commit of the engine")
+	assert.Empty(t, rig.h.commands.ran(), "no step reads the refused head")
+}
+
+func TestEngineCommit_ARefusedCommitThatNoRecordFollowedIsRefusedAgain(t *testing.T) {
+	t.Parallel()
+
+	a, dir := rewriteArgs(t)
+	anchor := gitIn(t, dir, "rev-parse", "HEAD")
+	a.start, a.scope = startMark{Head: anchor}, scopeOf(t, "a.txt")
+	a.committed = func(context.Context, string, string) ([]string, error) { return []string{"lib.go"}, nil }
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one"), 0o600))
+
+	outputs := map[string]any{commitSubjectField: "add", "head_sha": anchor}
+
+	_, err := a.commitStep(t.Context(), outputs)
+	require.ErrorContains(t, err, "outside allow_paths [a.txt]: lib.go")
+
+	made := gitIn(t, dir, "rev-parse", "HEAD")
+	require.NotEqual(t, anchor, made)
+
+	_, err = a.commitStep(t.Context(), outputs)
+	require.ErrorContains(t, err, "outside allow_paths [a.txt]: lib.go")
+	assert.Equal(t, made, gitIn(t, dir, "rev-parse", "HEAD"), "the second try finds the commit and makes no other")
 }
 
 func TestAgentStep_AllowPathsComparesNoCommitWhenTheAgentMadeNone(t *testing.T) {

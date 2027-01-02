@@ -302,6 +302,11 @@ func (a agentArgs) commitOutputs(ctx context.Context, outputs map[string]any) (m
 		return map[string]any{}, err
 	}
 
+	// Git makes the commit from the files of the clone, which the agent can write, so the commit can hold more than the paths that the engine named.
+	if err = a.scope.check(ctx, a.git, a.start, head, a.committed); err != nil {
+		return nil, fmt.Errorf("check the commit that the engine made for the step: %w", err)
+	}
+
 	return map[string]any{"head_sha": head, "committed": true}, nil
 }
 
