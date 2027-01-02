@@ -54,6 +54,18 @@ func TestStatus_TheLineOfAGreenGateCarriesTheCountsTheHostAndTheLog(t *testing.T
 	}
 }
 
+func TestResume_UnderAServeSaysThatTheServeContinuesTheRun(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.serving = true
+
+	code, stdout, stderr := rig.execute(t.Context(), "resume", "12")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "The run of item 12 is queued and beehest serve continues it. Run beehest status to see its result.\n", stdout)
+}
+
 func TestResume_SaysThatTheRunIsQueuedAndNamesTheNextCommand(t *testing.T) {
 	t.Parallel()
 

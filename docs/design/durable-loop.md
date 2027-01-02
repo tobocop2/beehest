@@ -1335,7 +1335,7 @@ These commands change the place of a gate and stop a running gate for a person. 
 
 #### `beehest resume <item>`
 
-`resume` reopens the cancelled or the failed run. Then `beehest run <item>` continues it from the last finished step. The command says that the run is queued and names `beehest run <item> <project>`. To reopen every failed run after an outage, see [Resume many runs](#resume-many-runs-beehest-resume---failed).
+`resume` reopens the cancelled or the failed run. Then `beehest run <item>` continues it from the last finished step. The command says that the run is queued and names `beehest run <item> <project>`. A `beehest serve` of the same build that runs takes the queued run up by itself. The command then says so, and `beehest status` shows the result of the run. To reopen every failed run after an outage, see [Resume many runs](#resume-many-runs-beehest-resume---failed).
 
 When the store refuses the record of a step, the step records its failure at once, under the same name at the next step id. The resume goes back to the first failed record, so the refused step runs again and no record after it stays. `beehest status <run id>` shows such a step as failed. A canceled run records no failure, and a step whose error DBOS has already recorded, also after its retries, records nothing more. If the store refuses the failure record too, the engine logs a warning. The records that DBOS writes itself (the start of a child run) are outside this rule.
 
@@ -1394,7 +1394,7 @@ A resume replays the recorded steps of the run. If the run failed in the workflo
 
 #### `beehest fork <run id> --from <step> [--vars <file>]`
 
-A fork starts a new run of the item from a step of a run that ended: finished, failed or canceled. The old run does not change. The new run is the next attempt of the item (`item-<item>-r<k+1>`), so `beehest status`, `beehest cancel` and the next `beehest run` work on it. It waits in the `roots` queue. Run `beehest run <item>` to continue it.
+A fork starts a new run of the item from a step of a run that ended: finished, failed or canceled. The old run does not change. The new run is the next attempt of the item (`item-<item>-r<k+1>`), so `beehest status`, `beehest cancel` and the next `beehest run` work on it. It waits in the `roots` queue. Run `beehest run <item>` to continue it. A `beehest serve` of the same build that runs takes it up by itself. The command then says so, and `beehest status` shows the result.
 
 - The step is a call as `beehest status` shows it, such as `command:review#2`. The new run keeps the recorded outputs of every call before it and runs the call and every later call again. An unknown step is refused, and the error lists the steps of the run.
 - DBOS `ForkWorkflow` copies the records before the step in one transaction. beehest writes no replay of its own. The new run reads the same input as the source run, so it runs the workflow file that the source run pinned.
