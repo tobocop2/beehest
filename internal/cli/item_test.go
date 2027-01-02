@@ -25,8 +25,10 @@ var errNoItem = store.Refuse("no item fix-login in project p. Add it: beehest it
 // fakeItems is the item list of one local project. It records what the commands do.
 type fakeItems struct {
 	added    []string
+	edited   []string
 	items    []model.Item
 	addErr   error
+	editErr  error
 	itemErr  error
 	listErr  error
 	closed   int
@@ -37,6 +39,21 @@ func (f *fakeItems) Add(_ context.Context, id, title, body string) error {
 	f.added = append(f.added, id+"|"+title+"|"+body)
 
 	return f.addErr
+}
+
+func (f *fakeItems) Edit(_ context.Context, id string, title, body *string) error {
+	f.edited = append(f.edited, id+"|"+orKept(title)+"|"+orKept(body))
+
+	return f.editErr
+}
+
+// orKept is the value that an edit gives, or "(kept)" when it gives none.
+func orKept(value *string) string {
+	if value == nil {
+		return "(kept)"
+	}
+
+	return *value
 }
 
 func (f *fakeItems) Item(context.Context, string) (map[string]string, error) {
@@ -195,6 +212,84 @@ func TestItemAdd_NeedsATitleAndABodyFile(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr, "body-file")
 	assert.Zero(t, rig.opened)
+}
+
+func TestItemEdit_ChangesOnlyWhatTheFlagsName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		flags []string
+		want  string
+	}{
+		{"title", []string{"--title", "New title"}, "fix-login|New title|(kept)"},
+		{"body", []string{"--body-file", "BODY"}, "fix-login|(kept)|Fix the login form.\n"},
+		{"both", []string{"--title", "New title", "--body-file", "BODY"}, "fix-login|New title|Fix the login form.\n"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newItemRig(t)
+			flags := slices.Clone(test.flags)
+
+			if at := slices.Index(flags, "BODY"); at >= 0 {
+				flags[at] = rig.bodyFile
+			}
+
+			code, stdout, stderr := rig.run(t.Context(), append([]string{"item", "edit", "p", "fix-login"}, flags...)...)
+
+			require.Equal(t, 0, code, stderr)
+			assert.Equal(t, "changed item fix-login of project p\n"+
+				"The next run of the item reads the new text. A run that is open or failed keeps the text that it read, also after beehest resume. "+
+				"To give such a run the new text, run beehest cancel fix-login, then beehest run fix-login p.\n", stdout)
+			assert.Equal(t, []string{test.want}, rig.items.edited)
+			assert.Equal(t, 1, rig.items.closed)
+		})
+	}
+}
+
+func TestItemEdit_RefusesWhatItCannotChange(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		args    []string
+		prepare func(*testing.T, *itemRig)
+		want    string
+		opened  int
+	}{
+		{"no flag", []string{"p", "fix-login"}, nil, "give what to change with --title, --body-file or both", 0},
+		{"empty title", []string{"p", "fix-login", "--title", ""}, nil, "give the title of the item with --title", 0},
+		{"empty body file name", []string{"p", "fix-login", "--body-file", ""}, nil, "give the file that holds the body of the item with --body-file", 0},
+		{"bad item id", []string{"p", "fix login", "--title", "t"}, nil, "use an item id", 0},
+		{"missing body file", []string{"p", "fix-login", "--body-file", "/nowhere/body.md"}, nil, "read the body file", 0},
+		{"unknown project", []string{"zzz", "fix-login", "--title", "t"}, nil, "no project \"zzz\" in the config", 0},
+		{"another tracker", []string{"q", "fix-login", "--title", "t"}, func(t *testing.T, r *itemRig) {
+			t.Helper()
+			writeConfig(t, r.dir, "projects/q.star", validProject)
+		}, "Add and change the items of this project in the github tracker", 0},
+		{"store refuses", []string{"p", "fix-login", "--title", "t"}, func(_ *testing.T, r *itemRig) { r.items.editErr = errFake }, "fake failure", 1},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newItemRig(t)
+			if test.prepare != nil {
+				test.prepare(t, rig)
+			}
+
+			code, stdout, stderr := rig.run(t.Context(), append([]string{"item", "edit"}, test.args...)...)
+
+			assert.Equal(t, 1, code)
+			assert.Empty(t, stdout)
+			assert.Contains(t, stderr, test.want)
+			assert.Equal(t, test.opened, rig.opened)
+		})
+	}
 }
 
 func TestItemList_ShowsTheOpenItemsOneToALine(t *testing.T) {

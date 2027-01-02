@@ -72,9 +72,15 @@ func declaresNone(token func(context.Context, string) bool) cli.Doctor {
 		ConfigDirFixes: map[model.Agent]func(string) string{},
 		TokenFixes:     map[model.Agent]func(string) string{},
 		Readiness:      noFindings,
+		Writers:        noWriterFault,
 		UserScope:      scopeStarts,
 	}
 }
+
+func noWriterFault(context.Context, config.Config, map[string]string) error { return nil }
+
+// runOnly is the last line of every report.
+const runOnly = "doctor does not check the item or the workflow file, does not take the lock of an engine, does not read what the database holds, and does not check the rights of the database role. A run checks these."
 
 func scopeStarts() error { return nil }
 
@@ -112,6 +118,10 @@ func runDoctor(t *testing.T, m machine, doctor cli.Doctor, env map[string]string
 
 	if doctor.Readiness == nil {
 		doctor.Readiness = noFindings
+	}
+
+	if doctor.Writers == nil {
+		doctor.Writers = noWriterFault
 	}
 
 	if doctor.UserScope == nil {
@@ -169,7 +179,7 @@ func TestDoctor_EveryCheckPassesOnAGoodMachine(t *testing.T) {
 	code, out := runDoctor(t, m, cli.Doctor{TokenReadable: readableTokens, ToolVersions: bdVersion(currentBd)}, m.env())
 
 	require.Equal(t, 0, code)
-	require.Equal(t, "ok   config readable\nok   state folder\nok   temporary folder outside the sources\nok   git on the path\nok   bd on the path\nok   gh on the path\nok   bd version\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\n", out)
+	require.Equal(t, "ok   config readable\nok   state folder outside the sources\nok   temporary folder outside the sources\nok   database address\nok   state folder\nok   log file\nwait database\nok   database\nok   git on the path\nok   bd on the path\nok   gh on the path\nok   bd version\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\nwait tokens and forge abilities\nok   tokens and forge abilities\nskip checks that only a run makes\n     "+runOnly+"\n", out)
 }
 
 func TestDoctor_NoUserScopeIsAWarningWithItsEffectAndNotAFailure(t *testing.T) {
@@ -206,7 +216,7 @@ func TestDoctor_AProjectWithNoBeadsAndNoGithubNeedsOnlyGit(t *testing.T) {
 	code, out := runDoctor(t, m, cli.Doctor{ToolVersions: bdVersion(func(context.Context) error { return errors.New("never asked") })}, m.env())
 
 	require.Equal(t, 0, code)
-	require.Equal(t, "ok   config readable\nok   state folder\nok   temporary folder outside the sources\nok   git on the path\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\n", out)
+	require.Equal(t, "ok   config readable\nok   state folder outside the sources\nok   temporary folder outside the sources\nok   database address\nok   state folder\nok   log file\nwait database\nok   database\nok   git on the path\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\nwait tokens and forge abilities\nok   tokens and forge abilities\nskip checks that only a run makes\n     "+runOnly+"\n", out)
 }
 
 func TestDoctor_GitIsRequiredEvenWhenTheConfigHasNoProject(t *testing.T) {
@@ -432,6 +442,7 @@ func TestDoctor_ADoctorWithoutAReaderIsRefusedByNameAndNoCheckRuns(t *testing.T)
 			ConfigDirFixes: map[model.Agent]func(string) string{},
 			TokenFixes:     map[model.Agent]func(string) string{},
 			Readiness:      noFindings,
+			Writers:        noWriterFault,
 			UserScope:      scopeStarts,
 		}
 	}
@@ -447,6 +458,7 @@ func TestDoctor_ADoctorWithoutAReaderIsRefusedByNameAndNoCheckRuns(t *testing.T)
 		"config fixes":  {func(d *cli.Doctor) { d.ConfigDirFixes = nil }, "ConfigDirFixes"},
 		"token fixes":   {func(d *cli.Doctor) { d.TokenFixes = nil }, "TokenFixes"},
 		"readiness":     {func(d *cli.Doctor) { d.Readiness = nil }, "Readiness"},
+		"writers":       {func(d *cli.Doctor) { d.Writers = nil }, "Writers"},
 		"user scope":    {func(d *cli.Doctor) { d.UserScope = nil }, "UserScope"},
 	}
 
@@ -471,7 +483,7 @@ func TestDoctor_ADoctorWithoutAReaderIsRefusedByNameAndNoCheckRuns(t *testing.T)
 
 	require.Equal(t, 1, code)
 	require.Empty(t, out)
-	require.Contains(t, errText, "TokenReadable, Starts, ToolVersions, Logins, ConfigDirFixes, TokenFixes, Readiness, UserScope")
+	require.Contains(t, errText, "TokenReadable, Starts, ToolVersions, Logins, ConfigDirFixes, TokenFixes, Readiness, Writers, UserScope")
 }
 
 func TestDoctor_AToolWithNoVersionCheckAndAnAgentWithNoLoginReaderNeedOnlyTheirPresence(t *testing.T) {
@@ -550,7 +562,7 @@ func TestDoctor_RefusesATempFolderInsideTheSourceFolder(t *testing.T) {
 	code, out := runDoctor(t, m, cli.Doctor{}, env)
 
 	require.Equal(t, 1, code)
-	require.Contains(t, out, "ok   config readable\nok   state folder\nFAIL temporary folder outside the sources\n     fix: the temporary folder "+temp+" is inside the source folder "+source+" of project p. Set TMPDIR to a folder outside the source folder.\n")
+	require.Contains(t, out, "ok   config readable\nok   state folder outside the sources\nFAIL temporary folder outside the sources\n     fix: the temporary folder "+temp+" is inside the source folder "+source+" of project p. Set TMPDIR to a folder outside the source folder.\n")
 	require.Contains(t, out, "ok   git on the path\n", "the other checks still run")
 }
 
@@ -585,10 +597,10 @@ func TestDoctor_RefusesAStateFolderThatNoRunTakes(t *testing.T) {
 	dangling := filepath.Join(t.TempDir(), "state")
 	require.NoError(t, os.Symlink(dangling+"-gone", dangling))
 
-	for name, tc := range map[string]struct{ state, want string }{
-		"a link to nothing":    {state: dangling, want: dangling + " is a link to nothing. Remove the link or create its target"},
-		"not an absolute path": {state: "state", want: "BEEHEST_STATE_DIR=state is not an absolute path"},
-		"inside a source":      {state: filepath.Join(source, "state"), want: "inside the source folder"},
+	for name, tc := range map[string]struct{ state, line, want string }{
+		"a link to nothing":    {state: dangling, line: "state folder", want: dangling + " is a link to nothing. Remove the link or create its target"},
+		"not an absolute path": {state: "state", line: "state folder", want: "BEEHEST_STATE_DIR=state is not an absolute path"},
+		"inside a source":      {state: filepath.Join(source, "state"), line: "state folder outside the sources", want: "inside the source folder"},
 	} {
 		m := newMachine(t)
 		writeConfig(t, m.config, "projects/p.star", localSourceProject(source))
@@ -598,7 +610,7 @@ func TestDoctor_RefusesAStateFolderThatNoRunTakes(t *testing.T) {
 		code, out := runDoctor(t, m, cli.Doctor{}, env)
 
 		require.Equal(t, 1, code, name)
-		require.Contains(t, out, "FAIL state folder\n     fix: ", name)
+		require.Contains(t, out, "FAIL "+tc.line+"\n     fix: ", name)
 		require.Contains(t, out, tc.want, name)
 	}
 }
