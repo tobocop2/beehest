@@ -114,3 +114,29 @@ func TestHoldProbe_AShortWaitInAProcessThatLivesOnPrintsNothing(t *testing.T) {
 
 	assert.Empty(t, out.String(), "a wait that ended before the delay says nothing, even when the process lives on")
 }
+
+func TestEngineWatch_ALongWaitForProbeLockSaysSoOnProgress(t *testing.T) {
+	t.Parallel()
+
+	out := &syncText{}
+	opts := probeWaitOptions(t.TempDir())
+	opts.Progress = out
+
+	client, err := OpenClient(t.Context(), opts, ReleaseDeps{})
+	require.NoError(t, err)
+
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+
+	held := lockFile(client.dir, probeLockName)
+	require.NoError(t, held.Lock())
+
+	go func() {
+		time.Sleep(waitNotice + 500*time.Millisecond)
+		_ = held.Unlock()
+	}()
+
+	watch := client.watchEngine(testItem, "run-1")
+	require.NoError(t, watch.check())
+
+	assert.Equal(t, 1, strings.Count(out.String(), probeLockName), "the watch of a run says once what it waits for: %q", out.String())
+}

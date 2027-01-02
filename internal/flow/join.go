@@ -450,7 +450,7 @@ func (c *Client) startAttempt(plan attemptPlan, in ItemInput) (dbos.WorkflowHand
 // The loop runs in the caller, so it ends with ctx and leaves no poller behind.
 func (c *Client) await(ctx context.Context, handle dbos.WorkflowHandle[ItemResult], item string) (ItemResult, error) {
 	poll := cmp.Or(c.give.Clock.Poll, joinPoll)
-	watch := engineWatch{dir: c.dir, out: c.progress, view: c.store(), grace: cmp.Or(c.give.Clock.Gone, engineGone), item: item, run: handle.GetWorkflowID(), build: c.sameBuildAsEngine}
+	watch := c.watchEngine(item, handle.GetWorkflowID())
 	ticker := time.NewTicker(poll)
 
 	defer ticker.Stop()
@@ -467,6 +467,11 @@ func (c *Client) await(ctx context.Context, handle dbos.WorkflowHandle[ItemResul
 		case <-ticker.C:
 		}
 	}
+}
+
+// watchEngine returns the watch of a run for its engine. Its checks say on Progress what they wait for.
+func (c *Client) watchEngine(item, run string) engineWatch {
+	return engineWatch{dir: c.dir, out: c.progress, view: c.store(), grace: cmp.Or(c.give.Clock.Gone, engineGone), item: item, run: run, build: c.sameBuildAsEngine}
 }
 
 // poll reads the run once. It returns done with the result when the run ended, and an error when the status cannot be read or no engine holds the state folder for the grace time.
