@@ -35,6 +35,8 @@ const remoteName = "origin"
 type trees interface {
 	WithTree(ctx context.Context, project, item string, fn func(dir string)) error
 	Heads(ctx context.Context, project string) (string, error)
+	// RemoteHeads is Heads for a caller that does not hold the lock of the clone.
+	RemoteHeads(ctx context.Context, project string) (string, error)
 	// Git returns the runner of the engine for git in a folder that the trees hold: a clone or a worktree.
 	Git(dir string) proc.Runner
 }
@@ -47,8 +49,6 @@ type treeMaker interface {
 	Ensure(ctx context.Context, project, item, start, base string) (string, error)
 	// Refresh brings the base that a kept worktree of the item reads up to the remote. It changes nothing else, and an item with no worktree needs none.
 	Refresh(ctx context.Context, project, item, base string) error
-	// RemoteHeads is Heads for a caller that does not hold the lock of the clone.
-	RemoteHeads(ctx context.Context, project string) (string, error)
 	// Holds reports whether the next run of the item starts with the commit tip.
 	Holds(ctx context.Context, project, item, base, tip string) (bool, error)
 	// Identity returns the user.name and the user.email that the git of the engine reads in the folder.
