@@ -196,7 +196,7 @@ func TestPusher_PushChangeThatCannotBeReadIsAnError(t *testing.T) {
 		"no lane":                        {item: "nolane", want: "for item nolane: the project has no clone to push from"},
 		"no remote":                      {broken: func(r *changeRig) { r.project.Source += "-gone" }, want: "git fetch in"},
 		"no identity":                    {broken: func(r *changeRig) { r.signedBy(agent.GitIdentity{Err: unread}) }, want: unread.Error()},
-		"a name that git does not write": {broken: func(r *changeRig) { r.signedBy(agent.GitIdentity{Name: ".", Email: "t@example.test"}) }, want: "exited with code"},
+		"a name that git does not write": {broken: func(r *changeRig) { r.signedBy(agent.GitIdentity{Name: "<>", Email: "t@example.test"}) }, want: "exited with code"},
 		"no reflog that can be read": {broken: func(r *changeRig) {
 			r.pusher.Written = func(context.Context, string, string) ([]worktree.Work, error) { return nil, unread }
 		}, want: unread.Error()},
@@ -303,16 +303,7 @@ func TestPusher_PushChangeListsNoCommitThatTheFolderTookInFromAPersonWithItsIden
 	t.Parallel()
 
 	for name, take := range map[string]func(t *testing.T, r *changeRig) string{
-		"the head of a pull request": func(t *testing.T, r *changeRig) string {
-			t.Helper()
-
-			taken := r.takes(t, "refs/pull/9/head")
-			head, err := r.pusher.FetchPull(t.Context(), "p", "fix-7", 9)
-			require.NoError(t, err)
-			git(t, r.tree, "checkout", "-q", "--detach", head)
-
-			return taken
-		},
+		"a checkout": fetched("checkout", "-q", "--detach", "FETCH_HEAD"),
 		"a branch that left the remote": func(t *testing.T, r *changeRig) string {
 			t.Helper()
 
@@ -426,7 +417,7 @@ func TestPusher_PushChangeListsNoCommitThatAPersonMadeFromACommitOfTheRun(t *tes
 			git(t, r.tree, "fetch", "-q", r.remote, "refs/pull/9/head")
 			git(t, r.tree, r.named(take)...)
 
-			own := commitAs(t, r.tree, "run 2")
+			own := work(t, r.tree, "run 2")
 			require.Equal(t, out(t, dir, "rev-parse", "HEAD"), out(t, r.tree, "rev-parse", "HEAD~1"), "the folder took the commit in as it is")
 
 			assert.Equal(t, []string{own}, r.change(t, own, "").Made)

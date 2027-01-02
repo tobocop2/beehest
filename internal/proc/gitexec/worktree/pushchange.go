@@ -16,25 +16,21 @@ const seenRefs = "refs/beehest/seen/"
 
 // PushChange reads what the push of ask changes on the remote of the project, and writes nothing there. Under the lock of the clone it fetches each branch of the remote into refs of their own in the push repository, and compares them there with the head, which it copies from the lane of the item.
 // The caller pushes with a lease on Old, so git refuses the push when another commit reaches the branch after this read.
-func (p Pusher) PushChange(ctx context.Context, project, item string, ask model.PushAsk) (model.PushChange, error) {
+func (p Pusher) PushChange(ctx context.Context, project, item string, ask model.PushAsk) (change model.PushChange, err error) {
 	remote, err := p.pushRemote(project)
 	if err != nil {
-		return model.PushChange{}, err
+		return change, err
 	}
 
 	if _, err := p.CopyHead(ctx, project, item, ask.Branch, ask.Head); err != nil {
-		return model.PushChange{}, fmt.Errorf("compare %s with the branch %s for item %s: %w", ask.Head, ask.Branch, item, err)
+		return change, fmt.Errorf("compare %s with the branch %s for item %s: %w", ask.Head, ask.Branch, item, err)
 	}
-
-	var change model.PushChange
 
 	err = p.Clones.InPush(ctx, project, remote, func(clone string, repo Push) error {
 		own, err := p.ownCommits(ctx, repo, project, item, p.Lane(clone, item))
-		if err != nil {
-			return err
+		if err == nil {
+			change, err = compared(ctx, repo, remote, own, ask)
 		}
-
-		change, err = compared(ctx, repo, remote, own, ask)
 
 		return err
 	})

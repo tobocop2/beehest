@@ -3,6 +3,7 @@ package worktree
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/proc"
@@ -18,10 +19,13 @@ type Work struct {
 // workFormat prints a Work for workOf.
 const workFormat = "%T%x00%cn%x00%ce%x00%ct%x00%an%x00%ae%x00%at"
 
+// workFields is the number of fields that workOf reads: the first one and those of workFormat.
+const workFields = 8
+
 // workOf reads a line of workFormat with one more field before it, which it returns as first.
 func workOf(line string) (first string, work Work) {
 	// The empty fields at the end keep a line that is cut short inside the list.
-	f := append(strings.Split(strings.TrimSuffix(line, "\n"), "\x00"), make([]string, 8)...)
+	f := append(strings.Split(strings.TrimSuffix(line, "\n"), "\x00"), make([]string, workFields)...)
 
 	return f[0], Work{Tree: f[1], Committer: f[2] + "\x00" + f[3], Committed: f[4], Author: f[5] + "\x00" + f[6], Authored: f[7]}
 }
@@ -45,7 +49,7 @@ func WrittenIn(ctx context.Context, git gitexec.Runner) ([]Work, error) {
 
 	started := map[string]bool{}
 
-	var wrote, written []Work
+	var wrote []Work
 
 	for line := range strings.Lines(out.Stdout) {
 		message, work := workOf(line)
@@ -60,11 +64,5 @@ func WrittenIn(ctx context.Context, git gitexec.Runner) ([]Work, error) {
 		}
 	}
 
-	for _, work := range wrote {
-		if started[work.Author+work.Authored] {
-			written = append(written, work)
-		}
-	}
-
-	return written, nil
+	return slices.DeleteFunc(wrote, func(work Work) bool { return !started[work.Author+work.Authored] }), nil
 }
