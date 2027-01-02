@@ -59,7 +59,7 @@ func TestResume_ARunGoesOnAfterItsAuthorWritesTheNewForm(t *testing.T) {
 
 	client := h.client(t, testVersion)
 	acc933Write(t, file, callRulesOld)
-	require.ErrorContains(t, acc933Adopt(client, testItem),"command takes the argument run by name only. Write run = ... in the call", "the file in the old form moves no run")
+	require.ErrorContains(t, acc933Adopt(client, testItem), "command takes the argument run by name only. Write run = ... in the call", "the file in the old form moves no run")
 
 	acc933Write(t, file, callRulesNew)
 	require.NoError(t, acc933Adopt(client, testItem))
