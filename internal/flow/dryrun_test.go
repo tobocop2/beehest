@@ -298,6 +298,7 @@ func dryFileWithPrompt(t *testing.T, text string) string {
 
 	flow := filepath.Join(dir, "workflow.star")
 	require.NoError(t, os.WriteFile(flow, []byte(text), 0o600))
+	copyLoopFiles(t, dir, text)
 
 	return flow
 }

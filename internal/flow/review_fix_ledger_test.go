@@ -168,7 +168,7 @@ func ledgerLoopFile(t *testing.T, rig *agentRig, script ledgerScript, extra stri
 
 	newCommittingRig(t, rig, "FIX")
 
-	flow := "load(\"@beehest//review_fix.star\", \"review_fix\")\n\n" +
+	flow := "load(\"//review_fix.star\", \"review_fix\")\n\n" +
 		"def main(item):\n    return pipeline(item)\n\n" +
 		"def pipeline(item):\n" +
 		"    impl = agent(name = \"implement\", prompt = \"prompts/impl.md\", model = \"sonnet\")\n" +

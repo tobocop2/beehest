@@ -106,6 +106,7 @@ func shownOfQueue(t *testing.T, vars map[string]any, call, item string, queue *f
 	require.NotEqual(t, string(text), renamed)
 
 	file := filepath.Join(t.TempDir(), "workflow.star")
+	copyLoopFiles(t, filepath.Dir(file), renamed)
 	require.NoError(t, os.WriteFile(file, []byte(renamed+"\ndef main(item):\n    fail(\"S=%r\" % "+call+")\n"), 0o600)) //nolint:gosec // the copy of the example file goes to a temporary folder of the test
 
 	_, err = h.engine(t).RunFile(item, testProject, file, modeOff())
@@ -176,6 +177,7 @@ def main(item):
     fail("W=%s|%s" % (p.set, p.value))
 `
 	file := filepath.Join(t.TempDir(), "workflow.star")
+	copyLoopFiles(t, filepath.Dir(file), flow)
 	require.NoError(t, os.WriteFile(file, []byte(flow), 0o600)) //nolint:gosec // the copy of the example file goes to a temporary folder of the test
 
 	_, err = h.engine(t).RunFile(testItem, testProject, file, modeOff())

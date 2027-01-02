@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"os/signal"
@@ -969,16 +970,39 @@ func e2eSetupSince(start time.Time) func(*testscript.Env) error {
 	}
 }
 
+// addWorkflowFiles adds the one-item copy of the remediation workflow and the files that it loads from its own folder.
+func addWorkflowFiles(files map[string]e2eFile) error {
+	example := os.DirFS(filepath.Join("..", "..", "examples", "remediation"))
+	texts := map[string]string{}
+
+	for _, name := range []string{"workflow.star", "review_fix.star", "scope.star"} {
+		data, err := fs.ReadFile(example, name)
+		if err != nil {
+			return err
+		}
+
+		texts[name] = string(data)
+	}
+
+	copied, err := oneItemCopy(texts["workflow.star"])
+	if err != nil {
+		return err
+	}
+
+	texts["workflow.star"] = copied
+
+	for name, data := range texts {
+		files["flow/"+name] = e2eFile{data, false}
+	}
+
+	return nil
+}
+
 // e2eWriteWork writes the config folder and the fake claude into the work folder of a script.
 func e2eWriteWork(env *testscript.Env) error {
 	env.Values[e2eInboxKey{}] = &e2eInbox{}
 
 	work := env.WorkDir
-
-	example, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
-	if err != nil {
-		return err
-	}
 
 	// The fake claude keeps a transcript where the adapter looks for it: the agent of the scripts runs in the work folder with the work folder as its login folder.
 	transcripts := filepath.Dir(newAdapters(nil, nil, nil).agent(claude.Name).TranscriptPath(work, work, "session"))
@@ -990,12 +1014,9 @@ func e2eWriteWork(env *testscript.Env) error {
 		"config/projects/shop.star": {e2eProject, false},
 	}
 
-	copied, err := oneItemCopy(string(example))
-	if err != nil {
+	if err := addWorkflowFiles(files); err != nil {
 		return err
 	}
-
-	files["flow/workflow.star"] = e2eFile{copied, false}
 
 	prompts, err := examplePrompts()
 	if err != nil {
