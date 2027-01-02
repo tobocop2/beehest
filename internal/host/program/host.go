@@ -71,7 +71,7 @@ func (p Programs) Await(ctx context.Context, request Request, id model.JobID) (O
 		return Output{}, err
 	}
 
-	return awaitOn(ctx, h, request, id)
+	return keptOutput(ctx, request, func(ctx context.Context) (Output, error) { return awaitOn(ctx, h, request, id) })
 }
 
 // submitOn starts the command as a job on h. A request with At runs in a clone at that commit, which the job makes itself. Any other request gets no code and pays for no clone.
@@ -151,6 +151,7 @@ func withLog(ctx context.Context, h host.Host, id model.JobID, state model.JobSt
 	}
 
 	out.Stdout = log
+	model.SetPrinted(ctx, log)
 
 	return out, nil
 }

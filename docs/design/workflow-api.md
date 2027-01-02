@@ -138,9 +138,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `first_of` | `runs` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
 | `first_of` | `timeout` | #591: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
 | `first_of` | `topics` | #591: new | 1: `examples/planner/workflow.star` |
-| `forbidden_patterns` | `-` | #1855: new, gives the positions of the `forbid_text` patterns that a line of a text matches, before a step posts it | 1: `examples/remediation/workflow.star` |
-| `forbidden_patterns` | `forbid_text` | #1855: new | 1: `examples/remediation/workflow.star` |
-| `forbidden_patterns` | `text` | #1855: new | 1: `examples/remediation/workflow.star` |
+| `forbidden_patterns` | `-` | #1855: new, gives the positions of the `forbid_text` patterns that a line of a text matches, before a step posts it | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
+| `forbidden_patterns` | `forbid_text` | #1855: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
+| `forbidden_patterns` | `text` | #1855: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `gate` | `-` | unchanged | 9: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 7 more |
 | `gate` | `at` | #1814: new, the head that `pr_fetch` returned. The gate tests that commit and reports it | 2: `internal/workflow/lib/batch.star`, `internal/workflow/lib/review_fix.star` |
 | `gate` | `base` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
@@ -475,7 +475,7 @@ The second table lists the public functions. Parameters is the signature as the 
 | Library | Function | Parameters | Returns | Builtins |
 |---|---|---|---|---|
 | `batch.star` | `issue_audit` | `landed, integration = 0, name = ""` | A struct with `findings`, a list of texts, and `note`, a text. | `facts`, `issue_state`, `pr_closing`, `struct` |
-| `batch.star` | `batch_merge` | `name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0, land = True` | A struct with the fields merged, rejected, deferred, tip, tree, gates, findings, flaky, note, unproven, moved, host_loss and host_losses. | `base_tip`, `command`, `facts`, `gate`, `issue_state`, `landing_proof`, `merge`, `pr_closing`, `struct` |
+| `batch.star` | `batch_merge` | `name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0, land = True` | A struct with the fields merged, rejected, deferred, tip, tree, gates, findings, flaky, note, unproven, moved, host_loss and host_losses. | `base_tip`, `command`, `facts`, `forbidden_patterns`, `gate`, `issue_state`, `landing_proof`, `merge`, `pr_closing`, `struct` |
 | `claims.star` | `branch_stop` | `name, pulls = False` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `item_stop`, `pr_read`, `remote_branch`, `struct` |
 | `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `pr_read`, `remote_branch`, `struct` |
 | `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, the call waits for an answer, and `left["held"]` holds the result of `hold_item`. The key `people` of `left` is optional: it is the `people` of that hold. | `agent`, `json`, `patched` |

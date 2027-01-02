@@ -385,11 +385,37 @@ The command of the project gate writes its report files (`test_report`, or the `
 
 ### The variables of the gate
 
-A gate in the sandbox gets the variables that a `command` step gets: the path, home, locale, proxy and certificate variables of beehest. It also gets each variable that `gate_env` names. This holds for the project gate, the gate program and the program gate, for the folder of the item and for a gate with `at`. The gate gets no other variable of beehest.
+A gate in the sandbox gets the variables that a `command` step gets: the path, home, locale, proxy and certificate variables of beehest. It also gets each variable that `gate_env` names. This holds for the project gate, the gate program and the program gate, for the folder of the item and for a gate with `at`. The gate gets no other variable of beehest. The two variables of [Git in the sandbox](#git-in-the-sandbox) are also set.
 
 A tool that reads `JAVA_HOME`, `GOFLAGS`, `DOCKER_HOST` or `DATABASE_URL` needs the name in `gate_env`. The code that the gate runs can read each value that the project names, and so can the code of a fetched pull request. Name no variable that this code must not know. The config refuses a short list of names (see [`project(...)`](configuration.md#project)) and accepts every other name, also the name of a secret that the gate needs, such as `SONAR_TOKEN`.
 
 The first line of the output of the gate names each variable that the command gets, and each `gate_env` variable that beehest does not have. When the command fails or reaches its time limit, beehest names them again after the output of the command, because the report of a gate keeps only the end of a long output. It does not do so when that output starts with `beehest sandbox: `, the start of the message for a command that did not start. No line holds a value.
+
+### Git in the sandbox
+
+The plan closes the home folder, and git stops on a config file that it may not read. So no run in this sandbox reads a git config file of the owner or of the machine: the project gate, the gate program, the program gate, the gate of joined items and a command step. A run with no sandbox reads them as before. Before this rule, a sandboxed run read the config file of the machine.
+
+For each run, `beehest` writes the file `beehest-gitconfig` in the temporary folder of the run, and sets:
+
+- `GIT_CONFIG_GLOBAL` to that file;
+- `GIT_CONFIG_NOSYSTEM=1`.
+
+The file holds `user.name` and `user.email`, as the git of the engine reads them for the work folder. It sets `core.excludesFile` and `core.attributesFile` to `/dev/null`, so git does not look for `~/.config/git/ignore` or `~/.config/git/attributes`, and prints no warning about them. It is the global config of the run. The config of a repository and `git -c` win over it, and `git config --global` writes to it until the run ends.
+
+A run does not have these settings of the owner and of the machine:
+
+- `user.name` and `user.email`: the file holds them. A test that commits works. When the git of the engine has no name or mail address, git refuses the commit.
+- `init.defaultBranch`: `git init` uses the default of git.
+- `url.<base>.insteadOf`: git fetches the address as written.
+- `safe.directory`: the folders of the run belong to the user of `beehest`, so git does not ask for it there.
+- A global ignore file: `git status` also shows the files that only this file ignores.
+- `filter.lfs`: git LFS sets its filters in the config of the owner or of the machine, so a checkout in a run keeps the pointer files.
+- `protocol.file.allow`: git uses its default, which refuses a submodule that is a local path.
+- Every other setting, such as a credential helper, `core.autocrlf` or `core.hooksPath`.
+
+A command that needs one of these sets it itself, for example with `git config --global init.defaultBranch main`. The two variables of `beehest` replace a `GIT_CONFIG_GLOBAL` or `GIT_CONFIG_NOSYSTEM` that `gate_env` or the call names, also when `sandbox_read` lists the file of the owner. A gate that must read that file sets the variable in its own command.
+
+A test that makes its own home folder and writes `.gitconfig` there does not get that file, because `GIT_CONFIG_GLOBAL` wins over the home folder. Such a test sets `GIT_CONFIG_GLOBAL` itself.
 
 ### The gate lists
 
@@ -466,7 +492,7 @@ So it cannot plant a hook or an agent setting that runs later as the owner. A `g
 
 The copy removes these things from the gate:
 
-- The gate cannot write the git index or the git objects. `git add`, `git commit`, `git stash` and a tool that installs hooks (`pre-commit install`, a `go generate` that runs `git add`) fail with a permission error. Read-only git works: `git status`, `git diff`, `git ls-files`, `git rev-parse` and the version stamp of `go build`.
+- The gate cannot write the git index or the git objects. `git add`, `git commit`, `git stash` and a tool that installs hooks (`pre-commit install`, a `go generate` that runs `git add`) fail with a permission error. Read-only git works: `git status`, `git diff`, `git ls-files`, `git rev-parse` and the version stamp of `go build`. See [Git in the sandbox](#git-in-the-sandbox).
 - The copy holds the files of the head commit only. The gate tests the commit, not the working tree: a change that is not committed is not tested. Untracked and ignored files (`node_modules`, build output, `.env.local`, fixtures that are not tracked) are not in the copy, and submodules are not checked out.
 
 The `.env` files of the head are in the copy.
@@ -492,7 +518,7 @@ The sandbox does not limit stdin or `max_new_processes` of a program gate.
 ### The sandbox of a command step
 
 A `command` step with `sandbox = sandbox(network = [...])` runs under the same enforcer, the same copy and the same plan as the program gate. The step does not need `sandbox = "on"` in the project. The `network` list of the call replaces `gate_network`. `gate_env` does not apply: the call names its variables in `env`. The `sandbox_read` and `gate_allow_write` paths of the project apply, so a project grants the Go folders that its programs need there, and never the home folder. The gate gets them the same way, and the step has no other grant.
-The plan closes `~/.gitconfig`, so git would fail on it. The engine gives the program the git variables that it reads from its own git: `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, and `user.name` and `user.email` through `GIT_CONFIG_COUNT`. The step has no credential helper, no `gh` login and no SSH key. A write to the copy is lost when the step ends. See [`sandbox` of `command`](workflow-files.md#sandbox).
+Git in the step works as in a gate (see [Git in the sandbox](#git-in-the-sandbox)). The step has no credential helper, no `gh` login and no SSH key. A write to the copy is lost when the step ends. See [`sandbox` of `command`](workflow-files.md#sandbox).
 
 ### The folder of the gate copies
 

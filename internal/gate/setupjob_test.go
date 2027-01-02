@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -14,18 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 )
-
-// RequireFlock is the one check of a test that runs a host job, which needs flock. A Linux machine has it, so the test fails there when flock is missing, and skips on another system.
-func RequireFlock(t *testing.T) {
-	t.Helper()
-
-	if _, err := exec.LookPath("flock"); err != nil {
-		require.NotEqual(t, "linux", runtime.GOOS, "a host job needs flock, and this machine has none")
-		t.Skip("a host job needs flock, which this system does not have")
-	}
-}
 
 // jobPath is the PATH of a job that a test runs: the folders in dirs, then the folder of flock, which macOS keeps outside the system folders.
 func jobPath(dirs ...string) string {
@@ -58,7 +48,7 @@ func runJob(t *testing.T, command string) (string, int) {
 func TestSetup_AJobThatCannotCheckOutTheHeadRunsNoStepAndFails(t *testing.T) {
 	t.Parallel()
 
-	RequireFlock(t)
+	exectest.RequireFlock(t)
 
 	repo, head, tip := stepsRepo(t)
 	missing := strings.Repeat("0123456789", 4)
@@ -124,7 +114,7 @@ func TestSetup_NoFailedWordBeforeTheStepsLetsAStepRun(t *testing.T) {
 			t.Parallel()
 
 			if !c.local {
-				RequireFlock(t)
+				exectest.RequireFlock(t)
 			}
 
 			ran := filepath.Join(t.TempDir(), "ran")

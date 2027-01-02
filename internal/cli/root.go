@@ -56,7 +56,7 @@ type BuildInfo struct {
 	Agents InitAgents
 	// InterruptIgnored says that SIGINT was ignored when the process started, so it does not stop run or serve.
 	InterruptIgnored bool
-	// HangupStops says that SIGHUP was not ignored when the process started, so it stops serve.
+	// HangupStops says that SIGHUP was not ignored when the process started, so it stops run and serve.
 	HangupStops bool
 }
 

@@ -27,6 +27,8 @@ type GateSeen struct {
 	// BuildHost and Log are the host of the gate and the path of the log of its job there, or empty for a gate that keeps no log file.
 	BuildHost string `json:"build_host,omitempty"`
 	Log       string `json:"log,omitempty"`
+	// Failure says what failed in a gate that did not pass, as the reason of a rejected member of a batch says it.
+	Failure string `json:"failure,omitempty"`
 }
 
 // StepSeen is what status shows about one step of a gate: its result and, when its reports give them, its test counts.
@@ -290,7 +292,16 @@ func (g GateSeen) text() string {
 		line += ": " + strings.Join(parts, ", ")
 	}
 
-	return line
+	return g.withFailure(line)
+}
+
+// withFailure adds to the line of a gate what failed, on the same line.
+func (g GateSeen) withFailure(line string) string {
+	if g.Failure == "" {
+		return line
+	}
+
+	return line + "; " + model.OneLine(g.Failure)
 }
 
 // record is what the gate says about its steps, its host and its log.
@@ -327,7 +338,7 @@ func progressOf(lines []StepLine, limit float64, open bool) RunProgress {
 func (p *RunProgress) takeGate(line StepLine, inGate bool) {
 	switch {
 	case line.Passed != nil:
-		p.Gate = &GateSeen{Passed: line.Passed, Head: line.Head, Steps: stepsSeen(line.Gate), BuildHost: line.BuildHost, Log: line.Log}
+		p.Gate = &GateSeen{Passed: line.Passed, Head: line.Head, Steps: stepsSeen(line.Gate), BuildHost: line.BuildHost, Log: line.Log, Failure: line.Failure}
 	case inGate:
 		p.Gate = &GateSeen{State: line.State}
 	}

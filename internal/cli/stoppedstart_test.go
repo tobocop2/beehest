@@ -243,3 +243,51 @@ func TestStart_TheSignalThatStoppedTheLaunchDoesNotEndTheStop(t *testing.T) { //
 		}
 	}
 }
+
+// A launch that fails for another reason than a stop shuts the engine down too, and the command reads the signals then. A signal from before the failure does not end that stop.
+func TestStart_ASignalDuringTheStopOfAFailedLaunchEndsIt(t *testing.T) { //nolint:paralleltest // a signal reaches every running command
+	for name, before := range map[string]bool{"no signal before": false, "a signal during the launch": true} { //nolint:paralleltest // a signal reaches every running command
+		for _, command := range [][]string{{"serve"}, {"run", "12"}} {
+			t.Run(command[0]+" "+name, func(t *testing.T) {
+				takeHangup(t)
+
+				rig := newRig(t)
+				rig.runner.launchErr = errFake
+				rig.runner.started = make(chan struct{})
+				rig.runner.slow = make(chan struct{})
+				t.Cleanup(func() { close(rig.runner.slow) })
+
+				ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
+				t.Cleanup(stop)
+
+				if before {
+					rig.runner.onLaunch = func() {
+						signalSelf(t, syscall.SIGINT)
+						<-ctx.Done()
+					}
+				}
+
+				done := make(chan serveResult, 1)
+
+				go func() {
+					code, stdout, stderr := rig.execute(ctx, command...)
+					done <- serveResult{code, stdout, stderr}
+				}()
+
+				waitFor(t, rig.runner.started, "Shutdown")
+				requireRunning(t, done)
+				signalSelf(t, syscall.SIGINT)
+
+				select {
+				case got := <-done:
+					require.Equal(t, 130, got.code, got.stderr)
+					assert.Contains(t, got.stderr, "stopped at once; the launch failed: fake failure")
+				case <-time.After(serveWait):
+					t.Fatal("the signal did not end the command")
+				}
+
+				assert.Equal(t, 1, rig.runner.count(), "the signal does not call Shutdown again")
+			})
+		}
+	}
+}

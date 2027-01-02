@@ -94,3 +94,14 @@ func TestShell_ASetupFailureIsInTheOutputAndKeepsTheExitCode(t *testing.T) {
 		assert.Equal(t, tc.code, code, name)
 	}
 }
+
+func TestShell_GivesTheContextWhatTheCommandPrinted(t *testing.T) {
+	t.Parallel()
+
+	ctx, kept := model.KeepPrinted(t.Context())
+
+	_, code := Programs{Local: localSh}.Shell(ctx, "p", t.TempDir(), "echo out; echo err >&2; exit 3", time.Minute)
+
+	assert.Equal(t, 3, code)
+	assert.Equal(t, "out\nerr\n", kept.Text())
+}

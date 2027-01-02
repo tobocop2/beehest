@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/gate"
 )
 
@@ -42,7 +43,7 @@ func cloneSource(t *testing.T, script string) (repo, head string) {
 func runJob(t *testing.T, command string) (string, int) {
 	t.Helper()
 
-	gate.RequireFlock(t)
+	exectest.RequireFlock(t)
 
 	job := exec.CommandContext(t.Context(), "env", "GIT_CONFIG_GLOBAL="+os.DevNull, "sh", "-c", command) //nolint:gosec // the command under test
 

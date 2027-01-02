@@ -218,6 +218,22 @@ def _post_red(st, m, g):
     red = "the gate failed on the union commit %s." % g.head
     return note[len(red):].strip() if note.startswith(red) else note
 
+def _explain(st, g):
+    """What the reason of a red member says after its first line: where it failed and what the owner can do. The output of the gate is in a code block,
+    so the tracker reads no name and no issue number in it. A line that forbid_text matches is left out, because the step that posts the reason refuses it."""
+    lines = g.failure.split("\n")
+    kept = [line for line in lines if not forbidden_patterns(text = line, forbid_text = st["forbid_text"])]
+    body = "\n".join(kept)
+    fence = "```"
+    for _ in range(len(body)):
+        if fence not in body:
+            break
+        fence += "`"
+    text = "The gate of the joined items failed, on this item together with the base and the members before it.\n\n%s\n%s\n%s\n" % (fence, body, fence)
+    if len(kept) < len(lines):
+        text += "Lines left out because they match a rule for public text: %d.\n" % (len(lines) - len(kept))
+    return text + "\nFix the cause and run the item again. The run record holds the whole output."
+
 def _confirm(st, u, first):
     """Gates the tree of the one member that the call would reject a second time, with no regard to the memo. A green confirm run lands the member and records the step that failed once.
     A red confirm run rejects it, and its gate is the one that posts the failure status. Returns the sets to land next and whether the member was rejected."""
@@ -231,7 +247,7 @@ def _confirm(st, u, first):
     if st["stopped"]:
         return struct(next = [], rejected = False)
     reason = REASON_RED_ON_TOP if len(st["merged"]) > 0 else REASON_RED
-    _reject(st, m.item, reason + " " + skipped if skipped else reason)
+    _reject(st, m.item, (reason + " " + skipped if skipped else reason) + "\n\n" + _explain(st, again.gate))
     return struct(next = [], rejected = True)
 
 def _step(st, members):
