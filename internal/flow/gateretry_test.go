@@ -43,6 +43,14 @@ func (g *faultyGate) Run(ctx context.Context, project, item, cluster string, job
 	return g.machineGate.Run(ctx, project, item, cluster, job)
 }
 
+// breakReads makes each read of the state fail with err, or succeed when err is nil.
+func (a *absentHosts) breakReads(err error) {
+	a.smu.Lock()
+	defer a.smu.Unlock()
+
+	a.unreadable = err
+}
+
 // plan changes the fake machine under its lock.
 func (g *machineGate) plan(change func(*sshtest.Machine)) {
 	g.machine.Mu.Lock()
@@ -68,8 +76,8 @@ func newRetryRig(t *testing.T, on func(*harness)) *retryRig {
 	t.Helper()
 
 	r := &retryRig{h: newHarness(t), gate: &faultyGate{machineGate: newMachineGate(t)}, file: writeFlow(t, bodyFlow(stopGateBody))}
-	on(r.h)
 	r.h.hosts, r.h.facts = &upHosts{started: true}, lostFacts(time.Hour)
+	on(r.h)
 	r.engine, r.client = nextEngine(t, r.h, r.gate), r.h.client(t, testVersion)
 
 	return r
@@ -109,6 +117,26 @@ func TestGateRetry_AGateThatCouldNotStartStartsOnTheResumeAfterTheRepair(t *test
 			assert.EqualValues(t, 3, r.gate.submits.Load())
 		})
 	}
+}
+
+func TestGateRetry_AGateWhoseHostCouldNotBeReadReadsItAgainOnTheResume(t *testing.T) {
+	t.Parallel()
+
+	hosts := newAbsentHosts(false)
+	hosts.breakReads(errFake)
+	r := newRetryRig(t, func(h *harness) { h.hosts = hosts })
+
+	require.ErrorContains(t, r.run(), errFake.Error())
+	require.Equal(t, 1, hosts.read())
+
+	_, err := resumeAndJoin(t, r.engine, r.client)
+	require.ErrorContains(t, err, errFake.Error())
+	require.Equal(t, 2, hosts.read(), "a resume reads the host once more, and the run has no loop")
+	require.Zero(t, r.gate.submits.Load())
+
+	hosts.breakReads(nil)
+	r.gate.goesOn(t, r.engine, r.client, 0)
+	assert.EqualValues(t, 1, r.gate.submits.Load())
 }
 
 func TestGateRetry_AResumeWithNoEngineStartsTheGateInTheNextRun(t *testing.T) {
