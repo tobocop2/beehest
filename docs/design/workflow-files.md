@@ -932,7 +932,7 @@ With no `gate`, each member merges in order with no status and no tree proof, an
 
 `load("@beehest//batch.star", "batch_merge", "issue_audit")` loads the batch of a round from the library `lib/batch.star`. A project that wants another policy copies the file into its workflow folder and loads it with `load("//batch.star", "batch_merge")`.
 
-`batch_merge(name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0)` lands the pull requests of `prs` with one gate run for the whole set:
+`batch_merge(name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0, land = True, parts = [])` lands the pull requests of `prs` with one gate run for the whole set:
 
 - It reads the base tip with `base_tip`, which makes the worktree of the item. Every git command of the batch runs in that worktree. A member whose head is not in the repository is rejected.
 - A member that `base_tip` refuses, because the pull request is not one of the owner, is rejected with the reason before any git command folds it. The other members go on. The `item` of a member must be an item id, such as `12` or `fix-login`, and a member whose item has no pull request is rejected. To gate branches before their pull requests exist, open them as drafts first.
@@ -944,8 +944,9 @@ With no `gate`, each member merges in order with no status and no tree proof, an
 
 It returns `merged`, `rejected`, `deferred`, `tip`, `tree`, `gates`, `findings`, `note`, `unproven`, `moved`, `host_loss` and `host_losses`. `gates` counts the gate runs. Each entry of `unproven` has `item` and `reason`; an item of `merged` that `unproven` names has not landed. `host_loss` lists one `gate` record for each lost gate job, and `host_losses` is the count of the host losses that the last record read. `moved` is an empty list.
 
-`issue_audit(landed, integration = 0, name = "")` reads the issue of each landed item with `issue_state`, and returns `findings` and `note`:
+`issue_audit(landed, integration = 0, name = "", parts = [])` reads the issue of each landed item with `issue_state`, and returns `findings` and `note`:
 
+- `parts` lists the landed items that fixed only a part of their issue. The audit does not read such an issue, because it stays open. If the integration pull request closes it, that is a finding. `batch_merge` takes the same list as `parts`.
 - An issue that is not closed is a finding. A read that fails is the finding "cannot read issue #N: <error>", never a pass, and the audit reads the next issue.
 - The id of an item of the GitHub tracker is the number of its issue. An id that is not a plain number is a finding, and its issue is not read.
 - If `integration` is not 0, it also reads the closing references of that pull request with `pr_closing`. An issue that it closes and no landed item names is a finding. A read that fails is the finding "cannot read the closing references of pull request #N: <error>", and the audit goes on.

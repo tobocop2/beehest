@@ -1614,6 +1614,7 @@ def land(approved, project, round_settings, n, run):
             gate_run = round_settings["union_gate"],
             forbid_text = rules + id_patterns([pr.item for pr in prs]),
             integration = round_settings["integration_pr"],
+            parts = [pr.item for pr in prs if parts[pr.item]],
         )
         waiting = out.deferred
 
