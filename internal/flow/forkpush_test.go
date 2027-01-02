@@ -39,7 +39,7 @@ type leaseForge struct {
 	down  error
 	// refused, when set, runs at each push that the remote refuses.
 	refused func()
-	// protected, when set, is the error of each push with a lease, as a remote that takes no forced push gives it.
+	// protected, when set, is the error of a push whose lease names the head that is there, as a remote that takes no forced push gives it.
 	protected error
 }
 
@@ -61,10 +61,10 @@ func (f *leaseForge) Push(_ context.Context, _, _, branch, head, expect string) 
 	case f.down != nil:
 		return f.down
 	case at == head:
-	case expect != "" && f.protected != nil:
-		return f.protected
 	case expect != "" && at != expect:
 		return reject()
+	case expect != "" && f.protected != nil:
+		return f.protected
 	case expect == "" && found && !slices.Contains(f.under[head], at):
 		return reject()
 	}
@@ -215,13 +215,20 @@ func TestForkPush_AForkNamesWhyThePushWithALeaseFailed(t *testing.T) {
 	t.Parallel()
 
 	w, remote := leaseWorld(t)
-	remote.protected = errors.New("protected branch hook declined")
 
 	_, err := forkHeadVars(t, w, testRun, headB, "")
+	require.NoError(t, err)
+
+	// The item pushed two commits. Only the lease on the newest one matches, so its error is the one that tells why.
+	remote.set("fix-7", headB)
+	remote.protected = errors.New("protected branch hook declined")
+
+	_, err = forkHeadVars(t, w, testRun, headC, "")
 
 	assert.Contains(t, errorText(err), "rejected: non-fast-forward")
 	assert.Contains(t, errorText(err), "The push with a lease failed: protected branch hook declined")
-	assert.Equal(t, headA, remote.at("fix-7"))
+	assert.Equal(t, []string{"", headB, headA}, remote.leases())
+	assert.Equal(t, headB, remote.at("fix-7"))
 }
 
 func TestForkPush_ABranchThatNoRunPushedRefusesAForkAsItRefusesARun(t *testing.T) {
