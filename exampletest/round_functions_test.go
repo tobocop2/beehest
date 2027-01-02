@@ -16,7 +16,8 @@ var roundFiles = []string{"examples/remediation/", "examples/round-passes/", "in
 
 // generalWithRoundCallers are the builtins that only roundFiles call and that every workflow can use, so the promise of the API holds for them.
 var generalWithRoundCallers = []string{
-	"base_tip", "forbidden_patterns", "host_teardown", "host_up", "issue_state", "item_read", "merge", "pr_comment", "pr_fetch", "pr_history", "pr_review",
+	"base_tip", "closing_references", "earlier_calls", "earlier_reads", "forbidden_patterns", "host_teardown", "host_up", "issue_state", "item_read",
+	"keep_issues", "merge", "paths_outside", "pr_closing", "pr_comment", "pr_fetch", "pr_history", "pr_review",
 }
 
 func TestExamples_TheFunctionsThatServeRoundsAreInTheirGroup(t *testing.T) {
