@@ -66,7 +66,8 @@ The engine calls `Submit`, records the `Job`, and then calls `Run` with that `Jo
 A gate can end with an error and no result: the build host does not answer, refuses the login, has no free disk or misses a program, or the wait for the job fails. The error is the record of the gate, and the run ends with it. The run does not try the gate again by itself. After you repair the cause, `beehest resume` runs the gate again, from the step that failed:
 
 - If `gate:job` failed, the resume submits with the same key. The host returns the job that it already holds, for example when the answer of the submit was lost. It starts a job only when it holds none.
-- If `gate` failed, the resume waits for the recorded job and submits none.
+- If `gate` failed, the resume of a project gate waits for the recorded job and submits none.
+- A gate with `run` on a build host has no `gate:job` step. The resume submits its job with the same key, so it gets the job that the host still holds.
 - If the recorded job was canceled on the host, the resume starts one new job.
 - If the same fault is still there, the run ends with the same error, and the next resume tries again.
 
@@ -84,6 +85,7 @@ The engine reads the item folder in the recorded step `gate:tip`, before the gat
 - If the folder changed while the gate ran and the gate passed, the pass can come from the change. The gate is refused in the same way, and a resume runs it again.
 - If the folder changed while the gate ran and the gate did not pass, the gate records that result. Its report also says that the folder changed and names the paths. A refusal here would drop the red result, and a later run could hide it.
 - If the folder cannot be read after the gate, a pass is refused and a resume runs the gate again. Any other result stays, and its report holds the error of the read.
+- If the program of a gate with `run` ended red and a later call failed, the gate records the red result, and the error ends its report. Such a call is the bank of the work, the release of the host job, the stop of the processes that the program left, or the check of the checkout of `at`.
 - A recorded result, green or red, stays. A resume does not run that gate again.
 
 An older build recorded the same refusal, "changed while the gate ran", for a green gate and for a red one. That record does not say which, so a resume keeps the refusal. To test the folder again, make it clean, then fork the run from that gate with `beehest fork <run id> --from <step>`. `beehest status <item>` shows the run id and the step. A fork refuses a run of another build, so first move the run with `beehest resume <item> --on-this-build`. It fails with the same refusal, and then the fork works.
