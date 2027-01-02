@@ -126,17 +126,14 @@ func (s *script) forkReplace(id, branch string, write func(string) error) error 
 	}
 
 	older, _ := headsOn(pushes, branch, id)
-	for _, lease := range older {
-		if write(lease) == nil {
-			return nil
-		}
-	}
-
-	if len(older) == 0 {
+	switch {
+	case len(older) == 0:
 		return refused
+	case slices.ContainsFunc(older, func(lease string) bool { return write(lease) == nil }):
+		return nil
+	default:
+		return fmt.Errorf("%w. Run %s is a fork: it replaces a commit on branch %s only when a run of item %s pushed that commit", refused, id, branch, s.in.Item)
 	}
-
-	return fmt.Errorf("%w. Run %s is a fork: it replaces a commit on branch %s only when a run of item %s pushed that commit", refused, id, branch, s.in.Item)
 }
 
 // warnOfBranches tells req.Warn, before the fork makes a run, which branches that a run of the item pushed now hold a commit that no run of it pushed:
@@ -147,13 +144,8 @@ func (c *Client) warnOfBranches(req ForkRequest) {
 		return
 	}
 
-	source, err := c.runWithID(req.Run)
-	if err != nil {
-		return
-	}
-
-	in, err := source.input()
-	if err != nil || (c.give.Repository != nil && !c.give.Repository(in.Project)) {
+	in, ok := c.pushingInput(req.Run)
+	if !ok {
 		return
 	}
 
@@ -177,6 +169,18 @@ func (c *Client) warnOfBranches(req ForkRequest) {
 	for _, line := range branchWarnings(in.Item, heads, pushes) {
 		req.Warn(line)
 	}
+}
+
+// pushingInput is the input of the run id. ok is false for a run that cannot be read and for a run of a project with no repository.
+func (c *Client) pushingInput(id string) (in ItemInput, ok bool) {
+	source, err := c.runWithID(id)
+	if err != nil {
+		return in, false
+	}
+
+	in, err = source.input()
+
+	return in, err == nil && (c.give.Repository == nil || c.give.Repository(in.Project))
 }
 
 // branchWarnings gives one line for each branch of pushes whose tip in heads is a commit that no push of pushes left there.

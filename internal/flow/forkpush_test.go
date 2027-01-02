@@ -369,7 +369,7 @@ func TestForkPush_AStoreThatCannotBeReadStopsThePush(t *testing.T) {
 		want  string
 	}{
 		"whether the run is a fork":              {"", 0, "read the run item-12-r2"},
-		"the pushes after a refusal":             {"", 1, "rejected: non-fast-forward. Read the pushes of the item: list the runs of item 12"},
+		"the pushes after a refusal":             {"", 2, "rejected: non-fast-forward. Read the pushes of the item: list the runs of item 12"},
 		"the pushes for the lease of a step":     {headA, 1, "list the runs of item 12"},
 		"the pushes of a fork with another name": {headC, 1, "list the runs of item 12"},
 	} {
@@ -393,7 +393,7 @@ func TestForkPush_AStoreThatCannotBeReadStopsThePush(t *testing.T) {
 }
 
 // listFailsAfter is a store whose list of runs fails once armed is set and the next after lists have passed. The push step lists the runs in this order:
-// whether the run is a fork, then the runs of the item.
+// whether the run is a fork, then the open runs at each push, then the runs of the item.
 type listFailsAfter struct {
 	dbos.Context
 
