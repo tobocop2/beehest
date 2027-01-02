@@ -13,6 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/check/shell"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // ownAdapter is an adapter whose CLI makes its own sandbox.
@@ -136,10 +137,11 @@ func TestSandboxPlan_ASandboxReadFolderThatTheStepWritesInStopsTheStep(t *testin
 	}
 }
 
-func TestSandboxPlan_ASandboxReadFolderThatHoldsTheOutputFileOrTheGitFolderOfTheWorktreeStopsTheStep(t *testing.T) {
+func TestSandboxPlan_ASandboxReadFolderThatIsTheWorktreeOrHoldsItsOutputFileOrItsGitFolderStopsTheStep(t *testing.T) {
 	t.Parallel()
 
 	r := newFolderRig(t)
+	r.f.agents.clones = worktree.CloneLock{Repos: filepath.Join(t.TempDir(), "clones")} // the work folder lies outside the clones, as in a run
 	main, outputs := filepath.Join(filepath.Dir(r.work), "main"), r.folder(t, "outputs")
 	require.NoError(t, os.Mkdir(main, 0o700))
 	runGit(t, main, "init", "-q", "-b", "main")
@@ -149,7 +151,7 @@ func TestSandboxPlan_ASandboxReadFolderThatHoldsTheOutputFileOrTheGitFolderOfThe
 	req := request()
 	req.Sandbox, req.Outputs, req.OutputFile = &model.Sandbox{}, []string{"subject"}, filepath.Join(outputs, "out.json")
 
-	for _, bad := range []string{outputs, main} {
+	for _, bad := range []string{outputs, main, r.work} {
 		r.lists(bad)
 
 		got, err := r.f.agents.Run(t.Context(), req)

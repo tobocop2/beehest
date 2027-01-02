@@ -136,3 +136,11 @@ func TestSandboxRead_APathThatIsNotBelowAGateAllowWritePathStartsEachStep(t *tes
 		})
 	}
 }
+
+func TestSandboxRead_APathIsNotComparedWithARelativeGateAllowWritePath(t *testing.T) {
+	t.Parallel()
+
+	project := config.Project{Project: model.Project{GateAllowWrite: []string{"out", "~/cache", "/srv/store"}}}
+
+	assert.Equal(t, []string{"/home/u/cache", "/srv/store"}, gateWritesOf(project, "/home/u"), "a relative path lies in the work folder, not in the folder where beehest runs")
+}

@@ -164,6 +164,29 @@ func TestSandboxRead_TheCheckRefusesThePathsThatStopAStep(t *testing.T) {
 	judge("after the first step")
 }
 
+func TestSandboxRead_TheCheckRefusesTheFolderOfTheClonesWhenEachCloneIsALink(t *testing.T) {
+	t.Parallel()
+
+	steps, cfg, _ := readCase(t, ownAdapter{})
+	home, err := steps.home()
+	require.NoError(t, err)
+
+	folder, link := t.TempDir(), filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(folder, link))
+
+	for name := range cfg.Projects {
+		require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(folder, name)))
+	}
+
+	steps.clones.Repos = link
+	steps, cfg = listing(steps, cfg, folder)
+
+	refused, _ := steps.readReport(cfg, home)
+
+	require.Len(t, refused, 1)
+	require.ErrorContains(t, refused[0], "lists the sandbox_read path "+folder+", which is or holds "+link+", where a step writes")
+}
+
 func TestSandboxRead_TheCheckOfTheBuildReadsTheConfigAndNeedsAHomeFolder(t *testing.T) {
 	table := adapters{
 		agents: map[model.Agent]agentAdapter{"own": {build: func() agent.Adapter { return ownAdapter{} }}},
