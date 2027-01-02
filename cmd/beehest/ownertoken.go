@@ -27,6 +27,8 @@ type ownerTokens struct {
 	timeout time.Duration
 	// fetch replaces the gh run in tests. Nil means ghToken.
 	fetch func(ctx context.Context, host string) (string, error)
+	// quiet holds the variables that keep a gh run of doctor from writing its ID file. A run sets none.
+	quiet []string
 }
 
 // ownerTokenTimeout is the longest one gh auth token run may take.
@@ -131,13 +133,14 @@ func (o *ownerTokens) fetchToken(ctx context.Context, host string) (string, erro
 		return o.fetch(ctx, host)
 	}
 
-	return ghToken(ctx, host, cmp.Or(o.timeout, ownerTokenTimeout))
+	return ghToken(ctx, host, cmp.Or(o.timeout, ownerTokenTimeout), o.quiet...)
 }
 
 // ghToken runs gh auth token for host in the environment of the engine, and stops it after timeout. gh reads its config as data and starts no program of it.
-func ghToken(ctx context.Context, host string, timeout time.Duration) (string, error) {
+func ghToken(ctx context.Context, host string, timeout time.Duration, env ...string) (string, error) {
 	runner := proc.NewExecRunner(forgegithub.Tool, "")
 	runner.Timeout = timeout
+	runner.Env = env
 	out := runner.Run(ctx, []string{"auth", "token", "--hostname", host})
 
 	if out.TimedOut {

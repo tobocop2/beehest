@@ -70,7 +70,13 @@ func TestPhase_AResumeOfAnItemWhoseAgentStillRunsStartsNoSecondAgent(t *testing.
 				assert.True(t, strings.HasPrefix(recordText(t, rig.engine), strconv.Itoa(pid)+rowSeparator), "the record stays while the agent runs")
 
 				require.NoError(t, rig.client.Resume("21"))
-				require.Equal(t, runFailed, rig.resumedState(t, "21", runFailed), "a second agent starts beside the first one")
+				waitOn(t, condition(func() bool {
+					return strings.Contains(rig.shown.String(), "the work of run item-21-r1 has ended, and the agent of item 21 in run item-21-r1 still runs") || rig.h.agents.running() > 1
+				}))
+				assert.Len(t, rig.h.agents.seen(), 1, "no second agent starts beside the first one")
+
+				rig.free["21"]()
+
 				failure := rig.ended(t, "21", runFailed)
 				require.Contains(t, failure, "the agent of item 21 in run item-21-r1 was told to stop, did not stop within 2s and still runs, so this agent step does not start beside it. Stop the process of that agent")
 				assert.Len(t, rig.h.agents.seen(), 1)
@@ -78,7 +84,6 @@ func TestPhase_AResumeOfAnItemWhoseAgentStillRunsStartsNoSecondAgent(t *testing.
 				commands := namedCommands(errors.New(failure))
 				require.Equal(t, []string{"resume 21"}, commands)
 
-				rig.free["21"]()
 				waitOn(t, condition(func() bool { return heldAgents(rig.engine) == 0 }))
 				assert.Empty(t, recordText(t, rig.engine), "the record goes with the end of the agent")
 

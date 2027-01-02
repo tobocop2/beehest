@@ -119,6 +119,11 @@ func TestHostJobs_IsNilWithNoHostsAndRunsTheTwoCallsOfAHostJobOtherwise(t *testi
 	got, err := jobs.Await(t.Context(), request, id)
 	require.NoError(t, err)
 	assert.Equal(t, Output{Stdout: "a.go:3: a mutant lived\n", RC: 1}, got)
+
+	request.Gate = true
+	got, err = jobs.Await(t.Context(), request, id)
+	require.NoError(t, err)
+	assert.Equal(t, "a.go:3: a mutant lived\n", got.Printed, "the log of the job of a gate is what its program printed")
 }
 
 func TestHostJobs_TheTwoCallsReturnTheErrorOfTheirHost(t *testing.T) {

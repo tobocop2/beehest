@@ -61,7 +61,7 @@ func localTools(t *testing.T) Tools {
 		return ""
 	}
 
-	return Tools{Git: find("git"), Env: find("env"), Find: find("find"), Sort: find("sort"), Readlink: find("readlink"), Cat: find("cat"), Digest: find("sha256sum", "shasum"), Tail: find("tail")}
+	return Tools{Git: find("git"), Env: find("env"), Find: find("find"), Sort: find("sort"), Readlink: find("readlink"), Cat: find("cat"), Digest: find("sha256sum", "shasum"), Tail: find("tail"), Od: find("od"), Awk: find("awk")}
 }
 
 // localProgramGateOn is localProgramGate for a job that runs with the PATH jobPath and the given tools.
@@ -304,4 +304,21 @@ func TestProgramFirst_AToolThatIsNotAnAbsolutePathStopsTheJobBeforeAnyHeadComman
 	assert.Zero(t, run(clean), "control: every tool is an absolute path")
 	assert.NotZero(t, run(relativeCat), "control: a relative cat stops the job")
 	assert.NotZero(t, run(relativeTail), "a relative tail stops the job, as every other tool does")
+}
+
+func TestRun_ARedLocalGateWithAGateProgramKeepsWhatItsJobPrinted(t *testing.T) {
+	t.Parallel()
+
+	item, request := localItem(t, programCase{files: map[string]string{"tests_new.txt": "x\n"}})
+	g := localProgramGate(t, item).WithProgramShell(func(ctx context.Context, _, _, _ string) (string, int) {
+		model.SetPrinted(ctx, "Cloning into '/home/owner/hidden'...\nbeehest-gate-outputs\n\nboom\nbeehest-gate-step command rc=1\n")
+
+		return "sandbox plan: {read: /home/owner/hidden}\nboom\n", 1
+	})
+
+	result, err := g.Run(context.Background(), request)
+	require.NoError(t, err)
+	require.False(t, result.Passed)
+	assert.Contains(t, result.Report, "/home/owner/hidden", "control: the report holds the line of beehest")
+	assert.Equal(t, "boom", result.Printed)
 }

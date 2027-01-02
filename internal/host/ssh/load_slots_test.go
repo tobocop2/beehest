@@ -1,6 +1,7 @@
 package ssh_test
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -35,6 +36,8 @@ type plannedHolder struct {
 	ticks string
 	// hidden makes the entry one of another user: its descriptors cannot be read.
 	hidden bool
+	// boot is the btime line of /proc/stat, the second of the boot on the wall clock. It moves when the clock steps. Empty is 1000000000.
+	boot string
 }
 
 // rowKind is how a row of the read contract gets its answer.
@@ -60,6 +63,8 @@ type slotRow struct {
 	cgroups map[int]string
 	// findmnt and stat are the bodies of fake tools. An empty body keeps the real tool.
 	findmnt, stat string
+	// took is the text of the lock file of slot 1, which holds the uptime at the take. Empty leaves the file empty.
+	took string
 	// missingLocks makes /proc/locks unreadable.
 	missingLocks bool
 	// realKernel reads the lock table of the machine, with no planned table, entry or tool. The named holder is then any pid above 0.
@@ -129,7 +134,7 @@ func planProc(t *testing.T, folder string, pidNumber int, holder *plannedHolder,
 		// The name of a program can hold a space and a ")", so the fields are counted from the last ")".
 		stat := fmt.Sprintf("%d (a ) b) S%s %s 0\n", pidNumber, strings.Repeat(" 0", 18), holder.ticks)
 		require.NoError(t, os.WriteFile(filepath.Join(pid, "stat"), []byte(stat), 0o600))
-		require.NoError(t, os.WriteFile(filepath.Join(folder, "stat"), []byte("cpu 1\nbtime 1000000000\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(folder, "stat"), []byte("cpu 1\nbtime "+cmp.Or(holder.boot, "1000000000")+"\n"), 0o600))
 	}
 
 	if holder.hidden {

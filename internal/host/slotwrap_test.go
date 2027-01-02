@@ -145,7 +145,7 @@ flock -n "$1"; bh_rc=$?
 case $bh_rc in 0 | 1) return "$bh_rc" ;; 126 | 127) echo "cannot run flock, which the limit of slot class bench needs. Install util-linux (flock) on the host" >&2 ;; *) echo "cannot take a slot of class bench: flock ended with exit $bh_rc" >&2 ;; esac
 rm -f "$bh_m"; exit "$bh_rc"
 }
-until bh_i=1; while [ "$bh_i" -le 2 ]; do exec 9>>/x/slots/bench/"$bh_i".lock; bh_lock 9 && { true >/x/slots/bench/"$bh_i".lock; break; }; exec 9>&-; bh_i=$((bh_i+1)); done; [ "$bh_i" -le 2 ]; do
+until bh_i=1; while [ "$bh_i" -le 2 ]; do exec 9>>/x/slots/bench/"$bh_i".lock; bh_lock 9 && { bh_up=; read -r bh_up _ 2>/dev/null </proc/uptime; echo "$bh_up" >/x/slots/bench/"$bh_i".lock; break; }; exec 9>&-; bh_i=$((bh_i+1)); done; [ "$bh_i" -le 2 ]; do
 [ "$bh_w" = 1 ] || { echo "waiting for a slot of class bench on this host"; bh_w=1; }; : > /x/u.waiting; sleep 2; done
 trap - HUP INT TERM; rm -f "$bh_m"
 echo hi`

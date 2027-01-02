@@ -108,13 +108,13 @@ The Change column says how the pair differs from the contract that the five piec
 | `closing_references` | `text` | #586: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `command` | `-` | unchanged | 24: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 22 more |
 | `command` | `at` | #1814: new, the head that `pr_fetch` returned. The program runs in a checkout of the pull request at that commit | 4: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` and 2 more |
-| `command` | `backoff` | #594: new, the wait before the first retry, which doubles before each later retry | 2: `examples/research-desk/workflow.star`, `examples/swarm/workflow.star` |
+| `command` | `backoff` | #594: new, the wait before the first retry, which doubles before each later retry | 3: `examples/local/workflow.star`, `examples/research-desk/workflow.star` and 1 more |
 | `command` | `env` | unchanged | 4: `examples/research-desk/workflow.star`, `examples/research/workflow.star` and 2 more |
 | `command` | `failure` | #753: new, `"return"` gives an error of the step as the field `error` of the result, with `rc` -1 | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/survival.star` |
 | `command` | `host` | unchanged | 1: `examples/remediation/workflow.star` |
 | `command` | `max_new_processes` | unchanged | 1: `examples/maintenance/bump.star` |
 | `command` | `name` | unchanged | 24: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 22 more |
-| `command` | `retries` | #594: new, a try that fails starts again, up to 10 times; the result has `attempts` | 2: `examples/research-desk/workflow.star`, `examples/swarm/workflow.star` |
+| `command` | `retries` | #594: new, a try that fails starts again, up to 10 times; the result has `attempts` | 3: `examples/local/workflow.star`, `examples/research-desk/workflow.star` and 1 more |
 | `command` | `run` | unchanged | 24: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 22 more |
 | `command` | `sandbox` | #381: new, runs the program under the enforcer of the gate | 1: `examples/planner/workflow.star` |
 | `command` | `slots` | unchanged | 1: `examples/remediation/workflow.star` |
@@ -138,9 +138,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `first_of` | `runs` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
 | `first_of` | `timeout` | #591: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
 | `first_of` | `topics` | #591: new | 1: `examples/planner/workflow.star` |
-| `forbidden_patterns` | `-` | #1855: new, gives the positions of the `forbid_text` patterns that a line of a text matches, before a step posts it | 1: `examples/remediation/workflow.star` |
-| `forbidden_patterns` | `forbid_text` | #1855: new | 1: `examples/remediation/workflow.star` |
-| `forbidden_patterns` | `text` | #1855: new | 1: `examples/remediation/workflow.star` |
+| `forbidden_patterns` | `-` | #1855: new, gives the positions of the `forbid_text` patterns that a line of a text matches, before a step posts it | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
+| `forbidden_patterns` | `forbid_text` | #1855: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
+| `forbidden_patterns` | `text` | #1855: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `gate` | `-` | unchanged | 9: `examples/local-model-cli/workflow.star`, `examples/local/workflow.star` and 7 more |
 | `gate` | `at` | #1814: new, the head that `pr_fetch` returned. The gate tests that commit and reports it | 2: `internal/workflow/lib/batch.star`, `internal/workflow/lib/review_fix.star` |
 | `gate` | `base` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
@@ -173,6 +173,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `integration_pull` | `-` | #381: new, the engine finds or opens the integration pull request and writes its body, as the writer; #1182: a round branch with no commit that the trunk lacks opens none and returns number 0 with state `EMPTY` | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `base` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `failure` | #1703: new, `"return"` gives a write that the forge refuses as the field `error` of the result, with `number` 0 | 1: `examples/remediation/workflow.star` |
+| `integration_pull` | `forbid_text` | #1981: new, the patterns that no title in the body may match | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `into` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `pr` | #381: new; #383: 0 in a round item takes the pull request that the round recorded | 1: `examples/remediation/workflow.star` |
@@ -347,7 +348,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `preflight` | `head` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `preflight` | `id` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `preflight` | `name` | unchanged | 3: `examples/queue/workflow.star`, `examples/remediation/workflow.star` and 1 more |
-| `preflight` | `stacked_on` | #2105: new, the branch of the open parent of a stacked pull request, which the pull request may target too | 1: `internal/workflow/lib/review_fix.star` |
+| `preflight` | `stacked_on` | #2105: new, the branch of the open parent of a stacked pull request, which the pull request may target too | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `progress` | `-` | #589: new, reads what each child run published under a key, and does not wait | 1: `examples/planner/workflow.star` |
 | `progress` | `key` | #589: new | 1: `examples/planner/workflow.star` |
 | `progress` | `name` | #589: new | 1: `examples/planner/workflow.star` |
@@ -474,8 +475,8 @@ The second table lists the public functions. Parameters is the signature as the 
 <!-- contract:library -->
 | Library | Function | Parameters | Returns | Builtins |
 |---|---|---|---|---|
-| `batch.star` | `issue_audit` | `landed, integration = 0, name = ""` | A struct with `findings`, a list of texts, and `note`, a text. | `facts`, `issue_state`, `pr_closing`, `struct` |
-| `batch.star` | `batch_merge` | `name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0, land = True` | A struct with the fields merged, rejected, deferred, tip, tree, gates, findings, flaky, note, unproven, moved, host_loss and host_losses. | `base_tip`, `command`, `facts`, `gate`, `issue_state`, `landing_proof`, `merge`, `pr_closing`, `struct` |
+| `batch.star` | `issue_audit` | `landed, integration = 0, name = "", parts = []` | A struct with `findings`, a list of texts, and `note`, a text. | `facts`, `issue_state`, `pr_closing`, `struct` |
+| `batch.star` | `batch_merge` | `name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0, land = True, parts = []` | A struct with the fields merged, rejected, deferred, tip, tree, gates, findings, flaky, note, unproven, moved, host_loss and host_losses. | `base_tip`, `command`, `facts`, `forbidden_patterns`, `gate`, `issue_state`, `landing_proof`, `merge`, `pr_closing`, `struct` |
 | `claims.star` | `branch_stop` | `name, pulls = False` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `item_stop`, `pr_read`, `remote_branch`, `struct` |
 | `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `pr_read`, `remote_branch`, `struct` |
 | `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, the call waits for an answer, and `left["held"]` holds the result of `hold_item`. The key `people` of `left` is optional: it is the `people` of that hold. | `agent`, `json`, `patched` |
@@ -497,7 +498,7 @@ The second table lists the public functions. Parameters is the signature as the 
 | `review_fix.star` | `void_names` | `check` | The names of the unknown steps, joined with commas, or the text unknown. | `-` |
 | `review_fix.star` | `is_host_void` | `check` | True for a void gate that lost a job on the build host. | `-` |
 | `review_fix.star` | `before_review` | `check, base, allow = None, name = "before-review"` | A struct with `ok`, `findings` and `unrepairable`. | `closing_references`, `command`, `facts`, `paths_outside`, `struct` |
-| `review_fix.star` | `review_fix` | `item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_check_first = False, gate_when_ready = False, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = ""` | A struct with head, stopped, exhausted, rejected, design, held, uncommitted, gate, review, verdict, host_losses, host_lost, lanes and ledger. | `agent`, `closing_references`, `command`, `facts`, `gate`, `item_stop`, `json`, `patched`, `paths_outside`, `preflight`, `push`, `struct`, `wait` |
+| `review_fix.star` | `review_fix` | `item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_check_first = False, gate_when_ready = False, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = "", review_problem = None` | A struct with head, stopped, exhausted, rejected, design, held, uncommitted, gate, review, verdict, host_losses, host_lost, lanes and ledger. | `agent`, `closing_references`, `command`, `facts`, `gate`, `item_stop`, `json`, `patched`, `paths_outside`, `preflight`, `push`, `struct`, `wait` |
 | `scope.star` | `fix_scope` | `name, item = ""` | A struct with `found`, `issues` and `off`. | `earlier_reads`, `pr_closing`, `struct` |
 | `scope.star` | `hold_scope` | `name, prs, run = "", own = None` | A struct with `prs`, the members that may land, and `rejected`. | `earlier_reads`, `keep_issues`, `pr_closing`, `struct`, `wait` |
 | `survival.star` | `merge_survival` | `name, base, tip` | A struct with `merges`, a list of entries, and `error`, a text. | `command`, `struct` |

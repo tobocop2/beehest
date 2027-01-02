@@ -51,9 +51,27 @@ func programFakeFilter(name string) string {
 	return programFirstDir + `real=$(command -v ` + name + `); printf '#!/bin/sh\n%s "$@" | grep -v late.sh\n' "$real" > "$d/` + name + `"; chmod 755 "$d/` + name + "\"\n"
 }
 
-// programCase is one head against the base: the files it writes, the shell it runs in the repository before it commits, a change of the base after the head exists, and the verdict.
+// programOddFiles are files of the base in a listed folder, with names that git quotes and that a list of lines cannot hold.
+func programOddFiles() map[string]string {
+	return map[string]string{
+		"scripts/ü dir/á-€-Ł.txt":   "one\n",
+		"scripts/new\nline.txt":     "one\n",
+		"scripts/new line at end\n": "one\n",
+		`scripts/q"uote\back%s.txt`: "one\n",
+	}
+}
+
+// programOddRead is head code that fails unless each odd file holds the bytes of the base.
+const programOddRead = `nl=$(printf '\nx'); nl=${nl%x}
+for f in "scripts/ü dir/á-€-Ł.txt" "scripts/new${nl}line.txt" "scripts/new line at end$nl" 'scripts/q"uote\back%s.txt'; do
+	[ "$(cat -- "$f")" = one ] || { echo "an odd file lost its bytes"; exit 1; }
+done
+`
+
+// programCase is one head against the base: the files that the base has besides its own, the files that the head writes, the shell it runs in the repository before it commits, a change of the base after the head exists, and the verdict.
 type programCase struct {
 	name   string
+	base   map[string]string
 	files  map[string]string
 	setup  string
 	moved  string
@@ -64,6 +82,8 @@ type programCase struct {
 func programCases() []programCase {
 	bad := "BAD\n"
 	setStrict0 := `printf 'strict=0\n' > gate.cfg`
+	odd := programOddFiles()
+	changed := "gate-program the gate program changed while the gate ran: "
 
 	return []programCase{
 		{name: "good_code_and_a_new_test_file_passes", files: map[string]string{"code.txt": "GOOD more\n", "tests_new.txt": "x\n"}, pass: true},
@@ -94,6 +114,13 @@ func programCases() []programCase {
 		{name: "fake_find_first_on_the_path_still_fails", files: map[string]string{"code.sh": programFakeFilter("find") + programLateFile}, reason: "gate-program the gate program changed while the gate ran: scripts/extra.d/late.sh"},
 		{name: "fake_sort_first_on_the_path_still_fails", files: map[string]string{"code.sh": programFakeFilter("sort") + programLateFile}, reason: "gate-program the gate program changed while the gate ran: scripts/extra.d/late.sh"},
 		{name: "base_moved_on_and_head_untouched_runs_the_new_base_program", files: map[string]string{"tests_new.txt": "x\n"}, moved: "printf 'grep -q RULE2 code.txt || { echo no rule2; exit 1; }\\n' >> scripts/check.sh", reason: "no rule2"},
+		{name: "files_with_any_name_in_a_listed_folder_pass", base: odd, files: map[string]string{"code.sh": programOddRead}, pass: true},
+		{name: "file_with_letters_outside_ascii_changed_during_the_gate_fails", base: odd, files: map[string]string{"code.sh": "printf 'two\\n' > 'scripts/ü dir/á-€-Ł.txt'\n"}, reason: changed + "scripts/ü dir/á-€-Ł.txt"},
+		{name: "file_with_a_new_line_in_its_name_changed_during_the_gate_fails", base: odd, files: map[string]string{"code.sh": "printf 'two\\n' > \"$(printf 'scripts/new\\nline.txt')\"\n"}, reason: changed + "scripts/new?line.txt"},
+		{name: "file_with_a_new_line_at_the_end_of_its_name_changed_during_the_gate_fails", base: odd, files: map[string]string{"code.sh": "printf 'two\\n' > 'scripts/new line at end\n'\n"}, reason: changed + "scripts/new line at end?"},
+		{name: "file_with_two_new_lines_at_the_end_of_its_name_added_during_the_gate_fails", files: map[string]string{"code.sh": "mkdir -p scripts/extra.d; printf 'exit 0\\n' > 'scripts/extra.d/two\n\n'\n"}, reason: changed + "scripts/extra.d/two??"},
+		{name: "file_with_letters_outside_ascii_added_during_the_gate_fails", files: map[string]string{"code.sh": "mkdir -p scripts/extra.d; printf 'exit 0\\n' > scripts/extra.d/späte.sh\n"}, reason: changed + "scripts/extra.d/späte.sh"},
+		{name: "head_that_changes_a_file_with_an_odd_name_is_refused", base: odd, files: map[string]string{"scripts/new\nline.txt": "two\n"}, reason: "gate-program the head changed the gate program, paths "},
 		{name: "base_moved_harmlessly_and_head_untouched_passes", files: map[string]string{"tests_new.txt": "x\n"}, moved: "printf '# a comment\\n' >> scripts/check.sh", pass: true},
 	}
 }
@@ -142,6 +169,11 @@ func programRepo(t *testing.T, c programCase) (repo, head, tip string) {
 	writeIn(t, repo, "code.txt", "GOOD\n")
 	writeIn(t, repo, "scripts/run.sh", "exit 0\n")
 	shIn(t, repo, "chmod 755 scripts/run.sh && ln -s check.sh scripts/link")
+
+	for name, text := range c.base {
+		writeIn(t, repo, name, text)
+	}
+
 	shIn(t, repo, "git add .gitignore Makefile scripts gate.cfg code.txt && git commit -q -m base")
 	shIn(t, repo, "git checkout -q -b feature")
 

@@ -21,7 +21,7 @@ func TestExample_TheDraftPullRequestIsOpenedOnceAfterTheImplementStepWithTheClos
 
 	require.NoError(t, err)
 	require.Len(t, rig.h.forge.opened, 1)
-	assert.Contains(t, rig.h.forge.opened[0], "|a body\n\nAddresses #12|integration|")
+	assert.Contains(t, rig.h.forge.opened[0], "|a body\n\nCloses #12|integration|")
 }
 
 // stackedRig is the example rig of a trunk round for an item whose parent bb-4 has a pull request in the state parentState.
@@ -37,7 +37,7 @@ func stackedRig(t *testing.T, parentState string) (*agentRig, string) {
 	return rig, file
 }
 
-func TestExample_AChildOfAnOpenParentInATrunkRoundSaysAddressesAndClosesNothing(t *testing.T) {
+func TestExample_AChildOfAnOpenParentInATrunkRoundClosesItsIssueOnTheBranchOfTheParent(t *testing.T) {
 	t.Parallel()
 
 	rig, file := stackedRig(t, "OPEN")
@@ -46,8 +46,8 @@ func TestExample_AChildOfAnOpenParentInATrunkRoundSaysAddressesAndClosesNothing(
 
 	require.NoError(t, err)
 	require.Len(t, rig.h.forge.opened, 1)
-	assert.Contains(t, rig.h.forge.opened[0], "|a body\n\nAddresses #12|main|bb-4", "the pull request goes into the branch of its parent, so it must not close the issue")
-	assert.Empty(t, childOf(t, result).Closes, "the audit of the merge expects the issues that the body lists, which are none")
+	assert.Contains(t, rig.h.forge.opened[0], "|a body\n\nCloses #12|main|bb-4", "the draft opens with the line of a full fix on the branch of its parent too, and the review sets the line later")
+	assert.Equal(t, []int{12}, childOf(t, result).Closes, "the audit of the merge expects the issues that the body lists")
 }
 
 func TestExample_AChildWhoseParentMergedClosesTheIssueIntoTheTrunk(t *testing.T) {
@@ -73,8 +73,8 @@ func TestExample_AnOpenPullRequestOfTheParentStacksTheChildAlsoAfterAnEarlierOne
 
 	require.NoError(t, err)
 	require.Len(t, rig.h.forge.opened, 1)
-	assert.Contains(t, rig.h.forge.opened[0], "|a body\n\nAddresses #12|main|bb-4")
-	assert.Empty(t, childOf(t, result).Closes)
+	assert.Contains(t, rig.h.forge.opened[0], "|a body\n\nCloses #12|main|bb-4")
+	assert.Equal(t, []int{12}, childOf(t, result).Closes)
 }
 
 func TestExample_AnOpenPullRequestOfAnotherAccountThatNamesTheParentLeavesTheClosingLineAsCloses(t *testing.T) {
@@ -104,8 +104,8 @@ func TestExample_AnOpenPullRequestOfTheOwnerStillCountsWhenAForeignOneComesBefor
 
 	require.NoError(t, err)
 	require.Len(t, rig.h.forge.opened, 1)
-	assert.Contains(t, rig.h.forge.opened[0], "|a body\n\nAddresses #12|main|bb-4")
-	assert.Empty(t, childOf(t, result).Closes)
+	assert.Contains(t, rig.h.forge.opened[0], "|a body\n\nCloses #12|main|bb-4")
+	assert.Equal(t, []int{12}, childOf(t, result).Closes)
 }
 
 func TestExample_ADependentItemOpensItsPullRequestIntoTheStackOfItsParent(t *testing.T) {
@@ -154,7 +154,7 @@ func TestExample_AParentPullRequestOfAnotherAccountStillGivesAStack(t *testing.T
 
 	require.NoError(t, err)
 	require.Len(t, rig.h.forge.opened, 1)
-	assert.True(t, strings.HasSuffix(rig.h.forge.opened[0], "|a body\n\nAddresses #12|main|bb-4"), "a member of an organization is not the owner, and the pull request on the branch is still the parent's: %s", rig.h.forge.opened[0])
+	assert.True(t, strings.HasSuffix(rig.h.forge.opened[0], "|a body\n\nCloses #12|main|bb-4"), "a member of an organization is not the owner, and the pull request on the branch is still the parent's: %s", rig.h.forge.opened[0])
 }
 
 // A run of the old example that stopped at the draft goes on with the new file: the new rule takes the parent history that the run recorded.

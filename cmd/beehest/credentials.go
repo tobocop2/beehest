@@ -273,9 +273,14 @@ func readRole(ctx context.Context, project model.Project, opts flow.Options) (wr
 		return writerRole{}, fmt.Errorf("the writer credential: %w", err)
 	}
 
-	dir, err := emptyFolder(filepath.Join(opts.StateDir, "roles", model.SafeName(project.Name), "gh"))
+	dir, err := emptyFolder(roleFolder(opts.StateDir, project))
 
 	return writerRole{token: token, configDir: dir}, err
+}
+
+// roleFolder is the gh config folder of the writer of a project in the state folder state.
+func roleFolder(state string, project model.Project) string {
+	return filepath.Join(state, "roles", model.SafeName(project.Name), "gh")
 }
 
 // emptyFolder makes the folder dir with mode 0700, and empties it when it exists.
@@ -302,7 +307,10 @@ func (w *writers) of(project string) (writerRole, bool) {
 // writer, with its own environment, and fails when the credentials are not loaded.
 func (w *writers) runner(project model.Project) (proc.ExecRunner, error) {
 	if !project.HasWriter() {
-		return proc.NewExecRunner(forgegithub.Tool, ""), nil
+		runner := proc.NewExecRunner(forgegithub.Tool, "")
+		runner.Env = w.quiet()
+
+		return runner, nil
 	}
 
 	role, found := w.of(project.Name)
@@ -310,7 +318,19 @@ func (w *writers) runner(project model.Project) (proc.ExecRunner, error) {
 		return proc.ExecRunner{}, fmt.Errorf("project %s: %w", project.Name, reach.ErrNotLoaded)
 	}
 
-	return forgegithub.RoleRunner(role.token, role.configDir, w.env), nil
+	runner := forgegithub.RoleRunner(role.token, role.configDir, w.env)
+	runner.Only = append(runner.Only, w.quiet()...)
+
+	return runner, nil
+}
+
+// quiet returns the variables of a gh run of doctor. A nil writers holds none.
+func (w *writers) quiet() []string {
+	if w == nil {
+		return nil
+	}
+
+	return w.owner.quiet
 }
 
 // git returns the git runner for a call in dir that reaches the address remote of a project, for the engine and for the client alike. owner is the runner of

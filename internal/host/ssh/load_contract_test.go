@@ -125,8 +125,9 @@ func deviceRows() map[string]slotRow {
 
 // cgroupRows are the rows of the unit of a holder, read from its cgroup file.
 func cgroupRows() map[string]slotRow {
+	// The planned entry shows no descriptor, so the holder is named only with the time of its take in the lock file.
 	holder := func(cgroup string) slotRow {
-		return slotRow{locks: flockOne, cgroups: map[int]string{4242: cgroup}, wantPID: 4242}
+		return slotRow{locks: flockOne, took: "500.00\n", cgroups: map[int]string{4242: cgroup}, wantPID: 4242}
 	}
 
 	job := holder("0::/user.slice/user-1000.slice/user@1000.service/app.slice/beehest-rvprobe1.service\n")
@@ -172,9 +173,17 @@ func holderRows() map[string]slotRow {
 
 		"a_holder_that_opens_the_slot_file_is_named": {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: map[string]string{"3": "SLOT1"}, info: other.info}}, wantPID: 4242},
 
-		"a_program_of_another_user_that_started_after_the_take_is_not_named": {locks: flockOne, holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "900000000000"}}},
-		"a_holder_of_another_user_that_started_before_the_take_is_named":     {locks: flockOne, holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "100"}}, wantPID: 4242},
-		"a_program_with_the_number_of_an_ended_holder_is_not_named":          {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: other.opens, info: map[string]string{"3": "pos:\t0\n"}}}},
+		// The take was 500 seconds after the boot. A tick is a hundredth of a second.
+		"a_program_of_another_user_that_started_after_the_take_is_not_named": {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "900000000000"}}},
+		"a_holder_of_another_user_that_started_before_the_take_is_named":     {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "100"}}, wantPID: 4242},
+		"a_holder_is_named_after_the_host_clock_steps_forward":               {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "100", boot: "9000000000"}}, wantPID: 4242},
+		"a_program_that_started_within_a_second_of_the_take_is_named":        {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "50100"}}, wantPID: 4242},
+		"a_program_that_started_two_seconds_after_the_take_is_not_named":     {locks: flockOne, took: "500.00\n", holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "50200"}}},
+		// A job of an older build empties the lock file, and so does a take whose write fails on a full disk.
+		"a_lock_file_with_no_time_of_a_take_names_no_hidden_holder":                         {locks: flockOne, holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "900000000000"}}},
+		"a_lock_file_with_no_time_of_a_take_names_a_holder_whose_descriptor_has_the_lock":   {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: map[string]string{"3": "SLOT1"}, info: other.info}}, wantPID: 4242},
+		"a_lock_file_with_no_time_of_a_take_names_no_program_that_only_opens_the_slot_file": {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: map[string]string{"3": "SLOT1"}, info: map[string]string{"3": "pos:\t0\n"}}}},
+		"a_program_with_the_number_of_an_ended_holder_is_not_named":                         {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: other.opens, info: map[string]string{"3": "pos:\t0\n"}}}},
 
 		"the_first_holder_that_is_not_refuted_is_named": {locks: flockOne + "2: FLOCK  ADVISORY  WRITE 4243 KEY1 0 EOF\n", holders: map[int]*plannedHolder{4242: other}, wantPID: 4243},
 
@@ -364,6 +373,10 @@ func readRow(t *testing.T, row slotRow) model.HostLoad {
 	}
 
 	holdLock(t, filepath.Join(class, "1.lock"))
+
+	if row.took != "" {
+		require.NoError(t, os.WriteFile(filepath.Join(class, "1.lock"), []byte(row.took), 0o600))
+	}
 
 	runner := localRunner{}
 	if !row.realKernel {

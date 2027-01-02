@@ -10,7 +10,7 @@ builtin env	33c53e44ac6827ca
 builtin facts	6651c4c038470c1d
 builtin first_of	d815dba9401c3b36
 builtin forbidden_patterns	e379dc8f75a11c6c
-builtin gate	afec1b91aee52f7b
+builtin gate	bde805dc8fc9f6f8
 builtin gather	ab9e86225ceaeb4d
 builtin hand_off	f4dd711436f492a8
 builtin host_teardown	1fa1d91c5f1f4aa0
@@ -159,6 +159,7 @@ keyword host_up.host	7a7dc45d1a0596c2
 keyword host_up.name	f5bacb57f71de6ea
 keyword integration_pull.base	7a2fecb16dd66250
 keyword integration_pull.failure	762ec58a6da63535
+keyword integration_pull.forbid_text	82e44eb6233442ae
 keyword integration_pull.into	36221403cb687641
 keyword integration_pull.name	f5bacb57f71de6ea
 keyword integration_pull.pr	cfee47bb0e48fc4a

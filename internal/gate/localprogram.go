@@ -25,18 +25,24 @@ func (g Gate) localProgram(ctx context.Context, request Request, head string) (R
 
 	src := jobSource{from: request.Dir, cloneURL: request.CloneURL, tools: g.jobTools, local: true}
 	command := jobCommand(request.Project, request.pins, src, head, root+"/job", "", request.anchor())
-	out, code := g.runJob(ctx, request.Dir, root, command)
+	out, printed, code := g.runJob(ctx, request.Dir, root, command)
 
-	return localVerdict(ctx, request, head, out, code)
+	result, err := localVerdict(ctx, request, head, out, code)
+	result.Printed = printedInLog(printed, request.Project)
+
+	return result, err
 }
 
-// runJob runs the command of a gate_program job with the ProgramShell of the gate, or with its Shell in root.
-func (g Gate) runJob(ctx context.Context, from, root, command string) (string, int) {
+// runJob runs the command of a gate_program job with the ProgramShell of the gate, or with its Shell in root. It also gives what the command printed.
+func (g Gate) runJob(ctx context.Context, from, root, command string) (out, printed string, code int) {
+	ctx, kept := model.KeepPrinted(ctx)
 	if g.program != nil {
-		return g.program(ctx, from, root, command)
+		out, code = g.program(ctx, from, root, command)
+	} else {
+		out, code = g.shell(ctx, root, command)
 	}
 
-	return g.shell(ctx, root, command)
+	return out, kept.Text(), code
 }
 
 // localVerdict reads the result of a gate_program job from its exit code and its log, as the host gate reads the log of a failed job.
@@ -53,9 +59,9 @@ func localVerdict(ctx context.Context, request Request, head, out string, code i
 		return timedOut(request, head, out), nil
 	case code == 0:
 		steps := hostSteps(project, StatusPass)
-		giveCounts(steps, out, project)
+		report := passedReport(out, project, steps)
 
-		return Result{Passed: true, Head: head, Steps: steps}, nil
+		return Result{Passed: true, Report: report, Head: head, Steps: steps}, nil
 	}
 
 	return failedJob(project, head, out), nil

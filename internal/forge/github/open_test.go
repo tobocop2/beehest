@@ -211,6 +211,7 @@ func TestCreatePR_AFailedLabelStepOpensNoPullRequest(t *testing.T) {
 	_, err = newForge(t, repo, createDown).CreatePR(context.Background(), req)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `cannot create the label "made-by-beehest"`)
+	assert.Contains(t, err.Error(), "Run `gh label create --repo "+repo+" -- made-by-beehest` with a login that can make labels")
 	assert.Len(t, createDown.Calls, 3, "the list is read again after a failed create")
 }
 

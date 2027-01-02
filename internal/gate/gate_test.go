@@ -260,6 +260,43 @@ func TestRun_ATreeThatCannotBeReadIsAnError(t *testing.T) {
 	require.ErrorIs(t, err, failure)
 }
 
+func TestRun_ARedGateKeepsItsResultWhenTheTreeCannotBeReadAfterIt(t *testing.T) {
+	t.Parallel()
+
+	failure := errors.New("not a repository")
+	shell := &fakeShell{output: "FAIL", code: 1}
+	g := gate.New(shell.run, (&readTwice{failure: failure}).read, nil)
+
+	got, err := g.Run(context.Background(), gate.Request{Project: project("local"), Dir: "/w"})
+
+	require.NoError(t, err, "an error here would drop the red result")
+	assert.False(t, got.Passed)
+	assert.Equal(t, headA, got.Head)
+	assert.Contains(t, got.Report, "FAIL\n/w could not be read after the gate ran: ")
+	assert.Contains(t, got.Report, failure.Error())
+}
+
+func TestRun_AStopOfTheRunDuringTheReadAfterARedGateIsNoResult(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	after := &readTwice{failure: context.Canceled}
+	tree := func(c context.Context, dir string) (gate.State, error) {
+		if after.reads == 1 {
+			cancel()
+		}
+
+		return after.read(c, dir)
+	}
+	g := gate.New((&fakeShell{output: "FAIL", code: 1}).run, tree, nil)
+
+	_, err := g.Run(ctx, gate.Request{Project: project("local"), Dir: "/w"})
+
+	require.ErrorIs(t, err, context.Canceled)
+}
+
 type readTwice struct {
 	failure error
 	reads   int

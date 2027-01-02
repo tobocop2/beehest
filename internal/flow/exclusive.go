@@ -87,7 +87,7 @@ type ExclusiveOutput struct {
 
 // exclusive runs one gate or one merge. The exclusive queue holds one run for each repository at a time,
 // so a merge never starts while a gate of the same repository runs, and the other way round.
-// The step inside runs once: a failed step is recorded as the failure of the call, and the call does not run again.
+// The step inside runs once: a failed step is recorded as the failure of the call, and only a resume runs the call again (see endedOnRefusal).
 func (e *Engine) exclusive(ctx dbos.Context, in ExclusiveInput) (ExclusiveOutput, error) {
 	return e.stoppable(ctx, in, exclusiveQueueName+"/"+in.Project, partitionLimit, e.exclusiveCall)
 }
@@ -765,6 +765,11 @@ func (e *Engine) refuseUncommitted(ctx context.Context, in ExclusiveInput) error
 // The refusal of an older build after a run does not say which result it dropped, so it proves nothing.
 func droppedNoRed(err error) bool {
 	return errors.Is(err, gatepkg.ErrTreeChanged) && (errors.Is(err, gatepkg.ErrChangedAfterPass) || strings.Contains(err.Error(), gatepkg.Uncommitted))
+}
+
+// hidesRed reports whether the failure of a gate can stand in the place of a red result: a refusal of the folder that does not prove the opposite (see droppedNoRed).
+func hidesRed(err error) bool {
+	return errors.Is(err, gatepkg.ErrTreeChanged) && !droppedNoRed(err)
 }
 
 // stopOlderGates cancels the old gates of a gate that has a tip, in a recorded step: a replay reads the recorded list and cancels nothing again.

@@ -157,7 +157,8 @@ const forgeVersion = 23
 // Version 9 gives each entry of steps a code (rc) and an output, and retires the fields new_tests and revert and the new-tests part of checks: the compare is a step of the project.
 // Version 10 retires the checks field of the result of gate: the secret scan is a step of the project, so its code is an entry of steps.
 // Version 11 opens a canceled job again with a rewind that gives it the build of the run, recorded as DBOS.rewindWorkflow.
-const gateVersion = 11
+// Version 12 adds the failure field to the result of gate.
+const gateVersion = 12
 
 // roundVersion is the version of the round module. Version 2 added the step of the engine that makes the worktree at the start of every round item.
 // No builtin records that step, so a move to this build compares the round module for every run of a round item (requireSameRoundModule).
@@ -169,7 +170,8 @@ const gateVersion = 11
 // Version 8 adds the steps round_pass and next_pass, and the step pass:end that ends a run of a round item that is a pass or asked for one.
 // Version 9 records the slot of the pass that next_pass queues in its own step, next_pass:<name>#<n>.number, before the step that writes the row.
 // Version 10 adds the field stop_code to each run of run_read: the exit code of the stop of a stopped run, and 0 for any other.
-const roundVersion = 10
+// Version 11 adds the fields waiting and gave_place to each run of run_read: a running item that waits for a person, and one that gave its place back.
+const roundVersion = 11
 
 // inboxVersion is the version of the inbox module: the waits, the sends and the step inbox:take, which records one take of a message from the inbox of the run.
 // The messages of a run stay in the store of the build that started it, so a move to a build with another version of the module is refused for every run (requireSameInbox).

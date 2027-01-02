@@ -2,6 +2,7 @@ package flow
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/ciruns"
@@ -58,7 +59,7 @@ func gateOutputs(passed bool, head, tree, report string, steps []GateStep, requi
 	plain, counts := splitCounts(steps)
 	outputs := map[string]any{
 		"passed": passed, "head": head, treeName: tree, "report": report, "steps": plain, "required": append([]string{}, required...),
-		hostLossKey: map[string]any{}, hostLossesKey: 0, stepField: "",
+		hostLossKey: map[string]any{}, hostLossesKey: 0, stepField: "", failureField: "",
 	}
 
 	if len(counts) > 0 {
@@ -66,6 +67,56 @@ func gateOutputs(passed bool, head, tree, report string, steps []GateStep, requi
 	}
 
 	return outputs
+}
+
+// failureField is the field of a gate result that says what failed. It is empty for a gate that passed.
+const failureField = "failure"
+
+// failureTailLimit is the most bytes of the output of a failed gate that its failure holds, so the text fits a comment and a line of status.
+const failureTailLimit = 1000
+
+// gateFailure is the text of a failed gate for a person: the commit, the command, the failed steps and the end of what the commands printed.
+func gateFailure(head, command string, steps []GateStep, printed string) string {
+	var lines []string
+
+	if head != "" {
+		lines = append(lines, "Commit: "+head)
+	}
+
+	lines = append(lines, "Command: "+command)
+
+	if failed := failedSteps(steps); len(failed) > 0 {
+		lines = append(lines, "Failed steps: "+strings.Join(failed, ", "))
+	}
+
+	if end := failureTail(printed); end != "" {
+		lines = append(lines, "The end of its output:", end)
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// failureTail is the end of the printed text, cut to failureTailLimit with the note of a cut.
+func failureTail(printed string) string {
+	end := strings.TrimSpace(printed)
+	if len(end) > failureTailLimit {
+		return model.KeptNote(failureTailLimit) + model.KeptEnd(end, failureTailLimit)
+	}
+
+	return end
+}
+
+// failedSteps are the names of the failed steps. The step of the gate command itself is left out, because the failure names the command.
+func failedSteps(steps []GateStep) []string {
+	var failed []string
+
+	for _, step := range steps {
+		if step.Status == failStatus && step.Name != gatepkg.StepCommand {
+			failed = append(failed, step.Name)
+		}
+	}
+
+	return failed
 }
 
 // splitCounts returns a copy of the steps with no test counts, and the counts by step name.

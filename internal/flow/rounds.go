@@ -333,7 +333,7 @@ func (s *script) roundIntegration(b *starlark.Builtin, args starlark.Tuple, kwar
 
 	var label, failure string
 
-	err := unpack(b, args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR, titleKeyword: &req.Title, failureKeyword: &failure, nameKeyword: &label})
+	forbid, err := unpackPosting(b, args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR, titleKeyword: &req.Title, failureKeyword: &failure, nameKeyword: &label})
 	if err != nil {
 		return nil, err
 	}
@@ -341,6 +341,8 @@ func (s *script) roundIntegration(b *starlark.Builtin, args starlark.Tuple, kwar
 	if _, err = s.roundOps(); err != nil {
 		return nil, err
 	}
+
+	req.Forbid = forbid
 
 	return s.durableWith(roundIntegrationKind, label, map[string]any{errorField: ""}, s.integrationStep(req, failure))
 }

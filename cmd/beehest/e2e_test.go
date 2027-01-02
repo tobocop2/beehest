@@ -378,6 +378,9 @@ func (f e2eFiles) Holds(context.Context, string, string, string, string) (bool, 
 	return false, nil
 }
 
+// Refresh fetches nothing: the folder of the scripts has no remote.
+func (e2eFiles) Refresh(context.Context, string, string, string) error { return nil }
+
 // Ensure gives the git folder that e2eSetup makes. The gate reads the commit of that folder.
 func (f e2eFiles) Ensure(context.Context, string, string, string, string) (string, error) {
 	return filepath.Join(f.dir, "tree"), nil
@@ -741,10 +744,10 @@ if [ "$step" = review ] && [ -e points ]; then
       findings='[{\"id\":\"\",\"severity\":\"blocking\",\"path\":\"a.go\",\"text\":\"'"$lost"'\"}]'
     fi
   done < points
-  printf '{"verdict":"%s","mechanism":"","dependency":"","regressions":"0","open":"%s","findings":"%s"}\n' "$verdict" "$lost" "$findings" > "$(field write)"
+  printf '{"verdict":"%s","mechanism":"","dependency":"","regressions":"0","open":"%s","findings":"%s","fixes":"full"}\n' "$verdict" "$lost" "$findings" > "$(field write)"
 elif [ "$step" = review ]; then
   n=$(grep -c '^review ' calls.log)
-  printf '{"verdict":"%s","mechanism":"%s","dependency":"","regressions":"0","open":"","findings":"[]"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
+  printf '{"verdict":"%s","mechanism":"%s","dependency":"","regressions":"0","open":"","findings":"[]","fixes":"full"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
 fi
 if [ "$step" = domain ]; then
   printf '{"hold":""}\n' > "$(field write)"

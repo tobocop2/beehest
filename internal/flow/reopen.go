@@ -395,7 +395,7 @@ func (c *Client) reopenRow(row dbos.WorkflowStatus, canceled map[string]bool, op
 	return true, c.reopen(row.ID, opts...)
 }
 
-// refusedRun reports whether the row is an exclusive run or a host job that ended with a refusal that a person can repair (see endedOnRefusal), so a resume runs it again.
+// refusedRun reports whether the row is an exclusive run or a host job that ended with a failure that is no result (see endedOnRefusal), so a resume runs it again.
 // A gate that gave a verdict holds no failure and keeps its result.
 func (c *Client) refusedRun(row dbos.WorkflowStatus) (bool, error) {
 	if (row.Name != exclusiveName && row.Name != hostJobName) || stateOf(row.Status) != runDone {
@@ -410,8 +410,8 @@ func (c *Client) refusedRun(row dbos.WorkflowStatus) (bool, error) {
 	return slices.ContainsFunc(rows, endedOnRefusal), nil
 }
 
-// endedOnRefusal reports whether the recorded failure of the row is one of three refusals: a job that did not run because the program of a canceled job still ran,
-// a merge or a command job that did not run because its run had lost the claim, or a gate whose folder was not the commit to judge and that dropped no red result.
+// endedOnRefusal reports whether the row recorded a failure that is no result, so a resume runs it again: each failure of a gate that hides no red result,
+// and for a merge or a command job the refusal behind the program of a canceled job that still ran, or for a lost claim.
 // A row whose record cannot be read holds none.
 func endedOnRefusal(row dbos.WorkflowStatus) bool {
 	var out ExclusiveOutput
@@ -421,9 +421,11 @@ func endedOnRefusal(row dbos.WorkflowStatus) bool {
 	}
 
 	failure := out.Failure.err(productionKnown())
-	_, judges := gateInputOf(row.Input)
+	if _, judges := gateInputOf(row.Input); judges {
+		return failure != nil && !hidesRed(failure)
+	}
 
-	return errors.Is(failure, errProgramRuns) || errors.Is(failure, errClaimLost) || judges && droppedNoRed(failure)
+	return errors.Is(failure, errProgramRuns) || errors.Is(failure, errClaimLost)
 }
 
 // reopensOnResume reports whether a resume of the parent reopens the child: a failed child, a holder of a lease that a cancel ended, and an item run that a gather raise or a move canceled.

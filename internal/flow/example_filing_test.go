@@ -2,6 +2,8 @@ package flow
 
 import (
 	"maps"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -107,17 +109,38 @@ func TestExampleFiling_AnItemWhoseIDIsAGitHubNumberAddsNoPatternToTheForbidTextO
 	}
 }
 
+// namesOfGitDiff is what git diff --name-only writes for the paths: with -z each path as it is with a NUL after it, and without it one line for each path,
+// where a path with a letter outside ASCII stands between quotes with escapes.
+func namesOfGitDiff(run, paths []string) string {
+	written := ""
+
+	for _, path := range paths {
+		switch {
+		case slices.Contains(run, "-z"):
+			written += path + "\x00"
+		case strconv.QuoteToASCII(path) != `"`+path+`"`:
+			written += strconv.QuoteToASCII(path) + "\n"
+		default:
+			written += path + "\n"
+		}
+	}
+
+	return written
+}
+
 func TestExampleChangelog_TheMergeRefusesAChangeThatLeavesTheDeclaredChangelogAlone(t *testing.T) {
 	t.Parallel()
 
 	for name, tc := range map[string]struct {
-		changelog, changed string
-		landed             []string
+		changelog string
+		changed   []string
+		landed    []string
 	}{
-		"no changelog declared":                  {"", "a.go\n", []string{"1"}},
-		"the declared changelog is in the diff":  {"CHANGELOG.md", "a.go\nCHANGELOG.md\n", []string{"1"}},
-		"the declared changelog is not in diff":  {"CHANGELOG.md", "a.go\ndocs/CHANGELOG.md\n", nil},
-		"an empty diff leaves the changelog out": {"CHANGELOG.md", "", nil},
+		"no changelog declared":                                  {"", []string{"a.go"}, []string{"1"}},
+		"the declared changelog is in the diff":                  {"CHANGELOG.md", []string{"a.go", "CHANGELOG.md"}, []string{"1"}},
+		"the declared changelog is not in diff":                  {"CHANGELOG.md", []string{"a.go", "docs/CHANGELOG.md"}, nil},
+		"an empty diff leaves the changelog out":                 {"CHANGELOG.md", nil, nil},
+		"a changelog with a letter outside ASCII is in the diff": {"\u00c4nderungen.md", []string{"a.go", "\u00c4nderungen.md"}, []string{"1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -130,7 +153,7 @@ func TestExampleChangelog_TheMergeRefusesAChangeThatLeavesTheDeclaredChangelogAl
 			previous := rig.h.commands.reply
 			rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
 				if request.Run[0] == "git" && (request.Run[1] == "fetch" || request.Run[1] == "diff") {
-					return CommandOutput{Stdout: tc.changed}, nil
+					return CommandOutput{Stdout: namesOfGitDiff(request.Run, tc.changed)}, nil
 				}
 
 				return previous(request)
@@ -143,7 +166,7 @@ func TestExampleChangelog_TheMergeRefusesAChangeThatLeavesTheDeclaredChangelogAl
 
 			if tc.landed == nil {
 				// The child of the item reads the changed paths at the end of its run and fails with the refusal, so the item never reaches the land phase and gets no note.
-				assert.Contains(t, gitLines(rig), "git diff --name-only origin/main..."+rig.heads["1"])
+				assert.Contains(t, gitLines(rig), "git diff --name-only -z origin/main..."+rig.heads["1"])
 				assert.Empty(t, notesWithKey(rig.writer, "rejected"))
 			}
 		})

@@ -9,9 +9,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // tempDisk is a disk whose work folders and temporary folder have the given free space. oneDisk says that they are all on one file system.
@@ -155,4 +157,67 @@ func TestProjectGate_ASandboxedGateThatDoesNotStartForALowTemporaryFolderHasNoRe
 	gate.programs.Disk = lowDisk(t).check
 	_, code = gate.shellFor("p")(t.Context(), from, "true")
 	assert.Equal(t, 1, code, "a low work folder refuses as before")
+}
+
+func TestProjectGate_AGreenCommandWithARedReportOnAFullTemporaryFolderHasNoResult(t *testing.T) {
+	t.Parallel()
+
+	red := `<testsuite tests="1" failures="1"><testcase name="a"><failure message="x"/></testcase></testsuite>`
+
+	for name, full := range map[string]bool{"full": true, "room": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			projects := localProject()
+			found := projects["p"]
+			found.TestReport = "r.xml"
+			projects["p"] = found
+
+			answer := gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "ok"})
+			local := func(project, binary, where string, limit time.Duration) proc.Runner {
+				if binary != "git" {
+					writeReport(t, dir, "r.xml", red)
+				}
+
+				return answer(project, binary, where, limit)
+			}
+			g := projectGate{projects: projects, programs: program.Programs{Trees: treeAt(dir), Local: local}}
+
+			if full {
+				g.tempFull = tempDisk(t, 60, 1, false).tempFull
+			}
+
+			got, err := g.Run(t.Context(), "p", "1", "", flow.GateJob{})
+
+			require.NoError(t, err)
+			assert.False(t, got.Passed)
+			require.Len(t, got.Steps, 1)
+
+			if full {
+				assert.Equal(t, "unknown", got.Steps[0].Status, got.Report)
+				assert.Contains(t, got.Report, "problem of the machine")
+
+				return
+			}
+
+			assert.Equal(t, "fail", got.Steps[0].Status, got.Report)
+		})
+	}
+}
+
+func TestProjectGate_AGateWithNoSandboxThatDoesNotStartForALowTemporaryFolderHasNoResult(t *testing.T) {
+	t.Parallel()
+
+	g := projectGate{programs: program.Programs{Disk: tempDisk(t, 60, 1, false).check}}
+
+	for name, run := range map[string]func() (string, int){
+		"command": func() (string, int) { return g.shellFor("p")(t.Context(), t.TempDir(), "true") },
+		"program": func() (string, int) { return g.programShellFor("p")(t.Context(), t.TempDir(), t.TempDir(), "true") },
+	} {
+		out, code := run()
+
+		assert.Equal(t, model.ExitDiskFull, code, "%s: %s", name, out)
+		assert.Contains(t, out, "set TMPDIR", name)
+	}
 }
