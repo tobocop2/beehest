@@ -125,7 +125,7 @@ func TestSandboxPlan_ASandboxReadFolderThatTheStepWritesInStopsTheStep(t *testin
 	link := filepath.Join(r.home, "link")
 	require.NoError(t, os.Symlink(filepath.Dir(r.work), link))
 
-	for _, bad := range []string{r.work, filepath.Dir(r.work), link, filepath.Dir(agent.StepTemps())} {
+	for _, bad := range []string{r.work, filepath.Dir(r.work), link, agent.StepTemps()} {
 		r.lists(bad)
 
 		plan, note := r.planOf(t)

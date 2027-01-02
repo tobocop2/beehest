@@ -15,6 +15,7 @@ stdout -count=2 '^WARN sandbox_read of p for the agent claude$'
 stdout 'lists the file '$WORK'/home/single/one\.txt\.'
 
 # The work folders are a place where a step writes, also before the first step makes them.
+mkdir state
 chmod 700 state
 ! exists state/trees
 replace conf/projects/p.star '~/absent' $WORK/state/trees
