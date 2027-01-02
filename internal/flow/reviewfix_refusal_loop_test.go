@@ -223,7 +223,7 @@ func TestReviewFixBeforeReview_ARefusalSendsTheLoopToAFixRoundAndTheFixedHeadGet
 	assert.Equal(t, fixed, run.value.Head)
 	require.Len(t, run.fixes, 1, "the refusal sends the loop to one fix round")
 	assert.Contains(t, run.fixes[0], "The checks before review refused the head:")
-	assert.Contains(t, run.fixes[0], "is not a descendant of the base origin/main. Rebase the work on the base")
+	assert.Contains(t, run.fixes[0], "is not a descendant of the base origin/main. Run `git merge origin/main` in the folder of the item and commit the merge. Do not rebase")
 	assert.Equal(t, []string{refused, fixed, fixed}, run.reviews, "the scoped reviews read the refused head and the fixed head, and the one full review reads the fixed head: no full review reads the refused head")
 	assert.EqualValues(t, 2, run.gate.runs.Load(), "the gate runs once for the refused head and once for the fixed head")
 	assert.Equal(t, 2, stepsNamed(run.names, "command:candidate-before-review-ancestor"), "the checks run once for each candidate")

@@ -286,7 +286,7 @@ def before_review(check, base, allow = None, name = "before-review"):
 
     descends = _git_step(name + "-ancestor", ["merge-base", "--is-ancestor", base, head], ok = [0, 1])
     if descends.rc == 1:
-        return struct(ok = False, findings = findings + ["the head %s is not a descendant of the base %s. Rebase the work on the base" % (head, base)], unrepairable = [])
+        return struct(ok = False, findings = findings + ["the head %s is not a descendant of the base %s. Run `git merge %s` in the folder of the item and commit the merge. Do not rebase: a step that rewrites the history stops the item" % (head, base, base)], unrepairable = [])
 
     if allow != None:
         outside = _changed_outside(allow, base, head, name + "-paths")
@@ -853,7 +853,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
 
     steps is a dict from a step name to {"model": text, "runner": text}. The entries implement, review and fix are required, design is required with a design_prompt, and fix_late is optional.
     The library holds no model. An empty runner means the pool pick. design_after, void_reruns, void_asks and escalate_after are the limits of the loop, and the constants of the same names are their defaults.
-    base is the base branch of the item. The gate of each candidate runs on it, and the checks before review compare the head with origin/<base>.
+    base is the base branch of the item. The gate of each candidate runs on it, and the checks before review compare the head with origin/<base>. The loop fetches that branch once, before its first step.
     rounds caps the candidates. With 0 the loop runs no agent and ends exhausted at the head of the implementer. checks lists functions of one argument, the passed gate, that run after the checks before review and before the full review.
     Each returns an empty text for a clean head, or the findings as text, which send the candidate back to a fix.
     review_check is a function of one argument, the full review, that runs after each full review whose verdict is not reject. A reason ends the loop: held holds it.
@@ -901,6 +901,9 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
 
     _checked_allow(allow)
     kept_history(impl, "implement", item)
+
+    if rounds > 0:
+        base_fetch(base = base, name = "loop-base")
 
     loop = struct(
         item = item,
