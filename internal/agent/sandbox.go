@@ -111,7 +111,7 @@ func sandboxProblem(spec Spec, p Profile, goos string) string {
 
 	switch {
 	case !p.Sandbox:
-		return p.Binary + " has no sandbox, so a step with the sandbox on does not start. Set sandbox = \"off\" in the project, or use a Claude runner for the step."
+		return p.Binary + " has no sandbox, so a step with the sandbox on does not start. Set sandbox = \"off\" in the project, or use a runner whose agent has a sandbox: claude, gemini or opencode."
 	case goos == "windows":
 		return p.Binary + " runs commands with no sandbox on Windows, so a step with the sandbox on does not start. Set sandbox = \"off\" in the project to run it with no sandbox."
 	case p.Confine && spec.Enforcer == nil:

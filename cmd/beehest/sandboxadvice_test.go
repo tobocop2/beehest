@@ -38,8 +38,8 @@ func TestSandboxRefusalOf_OnlyARefusalThatOffersNoSandboxSaysToRemoveTheKeyword(
 	}{
 		"an agent with no sandbox": {
 			setup{agent: "codex"},
-			`codex has no sandbox, so a step with the sandbox on does not start. Set sandbox = "off" in the project, or use a Claude runner for the step.`,
-			`codex has no sandbox, so a step with the sandbox on does not start. Set sandbox = "off" in the project, or use a Claude runner for the step.` + advice,
+			`codex has no sandbox, so a step with the sandbox on does not start. Set sandbox = "off" in the project, or use a runner whose agent has a sandbox: claude, gemini or opencode.`,
+			`codex has no sandbox, so a step with the sandbox on does not start. Set sandbox = "off" in the project, or use a runner whose agent has a sandbox: claude, gemini or opencode.` + advice,
 		},
 		"Windows": {
 			setup{agent: "claude", goos: "windows"},
