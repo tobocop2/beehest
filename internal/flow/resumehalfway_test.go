@@ -735,3 +735,32 @@ func TestResumeHalfway_AGateThatPassedIsNotReadAgain(t *testing.T) {
 		require.EqualValues(t, 1, gated.runs.Load(), "the gate")
 	})
 }
+
+// TestResumeHalfway_TheComparisonTakesTheEndOfAPassedGateAsStillItsEnd asks the comparison of a resume about a passed gate. The run records the result of the gate after it, so a resume is
+// past the gate and skips it before it compares (see pastJobs): a test of a whole resume cannot see a fault in the comparison.
+func TestResumeHalfway_TheComparisonTakesTheEndOfAPassedGateAsStillItsEnd(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		h := base.h
+		h.commands.before = func(context.Context, CommandRequest) error { return errLateStep }
+
+		engine := launchHostEngine(t, h, &dirtyGate{dir: base.dir})
+		file := writeFlow(t, bodyFlow("g = gate(name = \"check\")\ncommand(name = \"late\", run = [\"late\", str(g.passed)])\n"))
+		_, err := engine.RunFile(testItem, testProject, file, modeOff())
+		require.Error(t, err)
+
+		steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+		require.NoError(t, err)
+
+		at := slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return step.StepName == exclusiveName })
+		require.GreaterOrEqual(t, at, 0, "the run started the gate")
+
+		client := h.client(t, testVersion)
+		gate, err := client.row(steps[at].ChildWorkflowID)
+		require.NoError(t, err)
+
+		require.False(t, client.movedOn(gate, steps[at:]), "the gate passed, and the run recorded that end")
+	})
+}

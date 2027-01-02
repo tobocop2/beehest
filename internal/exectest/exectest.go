@@ -1,5 +1,5 @@
 // Package exectest writes the executable files that tests start, changes their mode and that of test folders, and ends the loops and the stand-in servers of a
-// test process that is gone.
+// test process that is gone. It also holds the check of a test that needs flock.
 package exectest
 
 import (

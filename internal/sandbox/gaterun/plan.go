@@ -5,9 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -52,12 +52,24 @@ func (g Sandbox) runCopied(ctx context.Context, enforcer sandbox.Enforcer, proje
 	plan.Read = append(plan.Read, at.readable(project, git, g.Policy.SharedGitDirs)...)
 	plan, developer := plan.WithDeveloper(g.Developer, tmp)
 
-	settle, err := g.Policy.StartCarry(at.reports, copied.WorkTree, dir)
+	return g.carried(ctx, enforcer, project, plan, developer, tmp, at, copied.WorkTree, git.Runner(dir, proc.DefaultTimeout), argv, env, limit)
+}
+
+// carried runs the command of plan in the work folder work, and carries its test report back to the real folder of at.
+func (g Sandbox) carried(ctx context.Context, enforcer sandbox.Enforcer, project config.Project, plan sandbox.Plan, developer []string, tmp string, at folder, work string,
+	git gitexec.Runner, argv, env []string, limit time.Duration,
+) (string, int) {
+	settle, err := g.Policy.StartCarry(at.reports, work, at.path)
 	if err != nil {
 		return notStarted(err.Error() + ". The gate did not run.")
 	}
 
-	command := sandbox.Command{Argv: argv, Dir: copied.WorkTree, Env: append(g.commandEnv(ctx, project, env, tmp, git.Runner(dir, proc.DefaultTimeout)), developer...), Scope: g.scope()}
+	vars, err := g.commandEnv(ctx, project, env, tmp, git)
+	if err != nil {
+		return notStarted(fmt.Sprintf("write the git config of the sandbox: %v. The command did not run.", err))
+	}
+
+	command := sandbox.Command{Argv: argv, Dir: work, Env: append(vars, developer...), Scope: g.scope()}
 
 	// The gate reads the test report in the real work folder, and the command wrote it in the copy that beehest throws away.
 	return settle(g.collect(ctx, enforcer, plan, command, limit, g.linesOf(plan, enforcer.Name(), command.Env, g.unset(project))))
@@ -103,38 +115,48 @@ func stopScope(ctx context.Context, unit string) string {
 	return ""
 }
 
-// commandEnv returns the environment of the command: the one of envOf without the SSH agent, its temporary folder under each name that a shell uses, and for a
-// command call the git variables of the engine.
-func (g Sandbox) commandEnv(ctx context.Context, project config.Project, env []string, tmp string, git gitexec.Runner) []string {
+// commandEnv returns the environment of the command: the one of envOf without the SSH agent, its temporary folder tmp under each name that a shell uses, and
+// the git variables of the engine.
+func (g Sandbox) commandEnv(ctx context.Context, project config.Project, env []string, tmp string, git gitexec.Runner) ([]string, error) {
+	vars, err := gitVariables(tmp, g.Policy.GitIdentity(ctx, git))
 	// zsh keeps a here-document in a file that TMPPREFIX names, in /tmp unless it is set.
 	run := append(g.Policy.WithoutSocket(g.envOf(project, env)), "TMPDIR="+tmp, "TMPPREFIX="+filepath.Join(tmp, "zsh"))
-	if g.ownGit {
-		run = append(run, gitVariables(g.Policy.GitIdentity(ctx, git))...)
-	}
 
-	return run
+	return append(run, vars...), err
 }
 
-// gitVariables returns the variables that give git the identity of the engine and no config file of the owner: the plan closes ~/.gitconfig, so git would fail
-// on it. The identity goes by GIT_CONFIG_COUNT, which git reads as config values, so no file holds it and no quoting is needed. A value that is empty is left out.
-func gitVariables(identity agent.GitIdentity) []string {
-	vars := []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}
+// gitConfigName is the name of the git config file of a command, in its temporary folder.
+const gitConfigName = "beehest-gitconfig"
 
-	var pairs [][2]string
+// gitConfigMode lets the owner alone read and write the git config of a command.
+const gitConfigMode = 0o600
 
-	for _, pair := range [][2]string{{"user.name", identity.Name}, {"user.email", identity.Email}} {
+// gitVariables writes the git config of a command to its temporary folder tmp, and returns the variables that make git read that file in place of the config
+// files of the owner and of the machine. The plan closes the home folder, and git stops on a config file that it may not read.
+func gitVariables(tmp string, identity agent.GitIdentity) ([]string, error) {
+	path := filepath.Join(tmp, gitConfigName)
+	err := os.WriteFile(path, []byte(gitConfig(identity)), gitConfigMode)
+
+	return []string{"GIT_CONFIG_GLOBAL=" + path, "GIT_CONFIG_NOSYSTEM=1"}, err
+}
+
+// gitConfig is the git config file of a command. It names no ignore file and no attributes file, because git looks for both in the home folder, which the
+// plan closes. It holds the identity of the engine, and leaves out a value that is empty. It is the global config, so the config of a repository wins over it.
+func gitConfig(identity agent.GitIdentity) string {
+	// A value stands between double quotes, where git reads these escapes.
+	quoted := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\t", `\t`)
+
+	var text strings.Builder
+
+	text.WriteString("[core]\n\texcludesFile = /dev/null\n\tattributesFile = /dev/null\n[user]\n")
+
+	for _, pair := range [][2]string{{"name", identity.Name}, {"email", identity.Email}} {
 		if pair[1] != "" {
-			pairs = append(pairs, pair)
+			text.WriteString("\t" + pair[0] + ` = "` + quoted.Replace(pair[1]) + "\"\n")
 		}
 	}
 
-	vars = append(vars, "GIT_CONFIG_COUNT="+strconv.Itoa(len(pairs)))
-
-	for i, pair := range pairs {
-		vars = append(vars, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, pair[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, pair[1]))
-	}
-
-	return vars
+	return text.String()
 }
 
 // envOf returns env, or the short list of variables that a command step also gets when env is nil, and then each gate_env variable of the project that
@@ -260,8 +282,14 @@ func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, 
 	command.Stdout, command.Stderr = out, out
 
 	code, err = sandbox.Execute(ctx, enforcer, plan, command)
+	printed, ran := out.MarkedText(), started()
 
-	return result(ctx, added, out.MarkedText(), code, err, started())
+	// An enforcer prints the text of a refusal for a program that did not start, and systemd prints its own for a scope that did not. Neither is the command.
+	if (ran || code != model.SandboxFailed) && !strings.HasPrefix(printed, refusalPrefix) {
+		model.SetPrinted(ctx, printed)
+	}
+
+	return result(ctx, added, printed, code, err, ran)
 }
 
 // result is the output, with the lines of beehest, and the code of a command that ran, or that the sandbox did not start.

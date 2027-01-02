@@ -153,7 +153,7 @@ func (g projectGate) Run(ctx context.Context, project, item, cluster string, job
 
 	result = g.judgeReport(ctx, project, request.Project, result)
 
-	return flow.GateResult{Passed: result.Passed, Report: result.Report, Head: result.Head, Tree: result.Tree, Steps: gateSteps(result.Steps), Host: result.Host, Log: result.Log}, nil
+	return flow.GateResult{Passed: result.Passed, Report: result.Report, Printed: result.Printed, Head: result.Head, Tree: result.Tree, Steps: gateSteps(result.Steps), Host: result.Host, Log: result.Log}, nil
 }
 
 // takeJob gives the request the job to wait for and its plan.

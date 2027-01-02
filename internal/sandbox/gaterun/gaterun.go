@@ -68,8 +68,6 @@ type Sandbox struct {
 	Git gitexec.Guard
 	// Folders is the set of the folders that the engine made. The engine builds one set, and a second set on one root removes the live folders of the first.
 	Folders *fstree.Folders
-	// ownGit is true for a command call: git reads the identity of the engine in place of the config file of the owner, which the plan closes.
-	ownGit bool
 	// call is true for a command call, which is no gate.
 	call bool
 	// keep is the most bytes of output that a command holds, or zero for model.OutputLimit. The project gate reads the end of an output only.
@@ -95,7 +93,7 @@ func (g Sandbox) Asked(project string, box *model.Sandbox) Sandbox {
 
 	g.Projects = maps.Clone(g.Projects)
 	g.Projects[project] = found
-	g.ownGit, g.call = true, true
+	g.call = true
 
 	return g
 }
@@ -122,7 +120,7 @@ func (g Sandbox) RunGate(ctx context.Context, project, dir string, argv, env []s
 // RunJob is Run for the job of a gate_program in the empty folder root that beehest made. The job clones the head from the repository at from, so the plan
 // also lets it read that repository, its shared git folders and the source of the project when that is a folder.
 func (g Sandbox) RunJob(ctx context.Context, project, from, root string, argv, env []string, limit time.Duration) (out string, code int) {
-	g.ownGit, g.keep = true, model.ReportLimit
+	g.keep = model.ReportLimit
 
 	return g.runAt(ctx, project, folder{path: root, own: true, readFrom: from}, argv, env, limit)
 }

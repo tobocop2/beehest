@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +33,9 @@ func realBox(t *testing.T, repo string, write ...string) gaterun.Sandbox {
 
 	box := sandboxFor(t, enforcer, nil)
 	box.Enforcer = gitreads.ChooseEnforcer
-	box.Environ = model.EnvPairs(config.ProcessEnv())
+	env := config.ProcessEnv()
+	env["PATH"] = pathOutsideHome(env["PATH"], env["HOME"])
+	box.Environ = model.EnvPairs(env)
 	// The engine finds the developer folder of Apple at its start. Without it, the git of Apple does not start in the job.
 	box.Developer = gitreads.DeveloperFolder(box.Environ)
 	box.Projects = programGateProject("", []string{"scripts/"})
@@ -44,13 +47,23 @@ func realBox(t *testing.T, repo string, write ...string) gaterun.Sandbox {
 	return box
 }
 
+// pathOutsideHome is path without the folders in the home folder. The sandbox closes that folder, so a job cannot start a program there.
+func pathOutsideHome(path, home string) string {
+	return strings.Join(slices.DeleteFunc(filepath.SplitList(path), func(folder string) bool {
+		below, err := filepath.Rel(home, folder)
+
+		return err == nil && filepath.IsLocal(below)
+	}), string(os.PathListSeparator))
+}
+
 // realProgramGate returns a gate whose job of a gate_program runs in the realBox of repo and write, and the request of its project.
 func realProgramGate(t *testing.T, repo, head string, write ...string) (gate.Gate, gate.Request) {
 	t.Helper()
 
 	box := realBox(t, repo, write...)
 
-	tools, err := resolveGateTools(config.ProcessEnv()["PATH"])
+	env := config.ProcessEnv()
+	tools, err := resolveGateTools(pathOutsideHome(env["PATH"], env["HOME"]))
 	require.NoError(t, err)
 
 	shell := func(context.Context, string, string) (string, int) { return "the shell of the project gate ran", 1 }

@@ -91,7 +91,7 @@ func (r *batchRig) libCall(items, extra string) string {
 
 def main(item):
     out = batch_merge(prs = [` + strings.Join(prs, ", ") + `], base = "main", repo = "o/r", ` + extra + `name = "b")
-    command(name = "report", run = ["report", ",".join(out.merged), ",".join([r.item + ":" + r.reason for r in out.rejected]), ",".join([d.item + ":" + d.reason for d in out.deferred]), str(out.gates), "|".join(out.findings), out.note])
+    command(name = "report", run = ["report", ",".join(out.merged), ",".join([r.item + ":" + r.reason.split("\n")[0] for r in out.rejected]), ",".join([d.item + ":" + d.reason for d in out.deferred]), str(out.gates), "|".join(out.findings), out.note])
 `
 }
 
