@@ -94,6 +94,20 @@ func clientConfig(ctx context.Context, database config.Database, state store, lo
 // sharedPool migrates the tables of the workflow library in the Postgres database and returns the one pool of the database.
 // It asks the server first: the migration of the library tries again for as long as the server stays down, so it never runs against a server that does not answer.
 func sharedPool(ctx context.Context, database config.Database, logger *slog.Logger, terminal io.Writer) (*pgxpool.Pool, error) {
+	pool, err := reachDatabase(ctx, database)
+	if err != nil {
+		return nil, err
+	}
+
+	if err = migrateInTurn(ctx, pool, database, logger, terminal); err != nil {
+		return nil, fmt.Errorf("cannot make the workflow tables in the database at %s: %s%s", database.Host(), database.Redact(err.Error()), trackerstore.RightsAdvice(err))
+	}
+
+	return pool, nil
+}
+
+// reachDatabase returns the pool of the Postgres database when the server answers.
+func reachDatabase(ctx context.Context, database config.Database) (*pgxpool.Pool, error) {
 	pool, err := database.Pool(ctx)
 	if err == nil {
 		err = pool.Ping(ctx)
@@ -101,10 +115,6 @@ func sharedPool(ctx context.Context, database config.Database, logger *slog.Logg
 
 	if err != nil {
 		return nil, unreached(database, err)
-	}
-
-	if err = migrateInTurn(ctx, pool, database, logger, terminal); err != nil {
-		return nil, fmt.Errorf("cannot make the workflow tables in the database at %s: %s%s", database.Host(), database.Redact(err.Error()), trackerstore.RightsAdvice(err))
 	}
 
 	return pool, nil

@@ -23,7 +23,7 @@ const (
 )
 
 const (
-	databaseFile  = "local.db"
+	databaseFile  = store.LocalFile
 	storeName     = "local"
 	dirMode       = 0o700
 	schemaVersion = 2
