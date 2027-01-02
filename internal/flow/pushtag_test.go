@@ -68,12 +68,12 @@ func TestPushTag_IsNoPushStepForAFork(t *testing.T) {
 	assert.False(t, isPushStep("push_tag#1"), "a tag with no name is no push step")
 	assert.False(t, isPushStep("push_tag:t#1"), "a tag with a name is no push step")
 
-	push := dbos.StepInfo{StepName: "push#1", Output: `{"outputs":{"branch":"b1","head":"aaa"}}`}
+	push := dbos.StepInfo{StepName: "push#1", Output: `{"outputs":{"branch":"b1","head":"` + headA + `"}}`}
 	// The record of a tag step has no branch. The test adds one, so that only the name of the step keeps the record out of the rule.
-	tag := dbos.StepInfo{StepName: "push_tag#1", Output: `{"outputs":{"branch":"b1","tag":"v1","head":"aaa"}}`}
+	tag := dbos.StepInfo{StepName: "push_tag#1", Output: `{"outputs":{"branch":"b1","tag":"v1","head":"` + headA + `"}}`}
 
-	assert.Equal(t, []string{"b1"}, pushedBranches([]dbos.StepInfo{push}, nil), "control: a push step gives its branch to the fork rule")
-	assert.Empty(t, pushedBranches([]dbos.StepInfo{tag}, nil), "a tag step gives no branch to the fork rule")
+	assert.Len(t, recordedPushes("r1", []dbos.StepInfo{push}), 1, "control: a push step gives its head to the fork rule")
+	assert.Empty(t, recordedPushes("r1", []dbos.StepInfo{tag}), "a tag step gives no head to the fork rule")
 }
 
 func TestPushTag_IsNotHeldByAMergePin(t *testing.T) {

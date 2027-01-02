@@ -1732,16 +1732,19 @@ const forkLong = "Start a new run of an item from a step of a run that ended, wi
 	"Name the step as beehest status shows it, such as command:review#2. The old run does not change.\n" +
 	"--vars names a file that holds one JSON object. Each key replaces the same var of the source run. A key that names a fact of the project is refused.\n" +
 	"The run uses the workflow file that the source run pinned. A fork takes a fresh claim on the item, and refuses an item that has an open run: run beehest cancel first.\n" +
+	"A push of the new run can replace a commit that a run of the item pushed, and no other commit. The command warns when the branch on the remote holds another commit.\n" +
 	"The new run waits in the queue. Run beehest run for the item next: it continues the new run. A beehest serve of this build that runs continues it by itself, and beehest status shows its result."
 
 // forkRun starts the fork that the flags ask for and prints the id of the new run, which it returns. varsFile is empty when the owner gave no --vars.
-func forkRun(out io.Writer, client Steering, run, step, varsFile string) (string, error) {
+func forkRun(out, errOut io.Writer, client Steering, run, step, varsFile string) (string, error) {
 	vars, err := readForkVars(varsFile)
 	if err != nil {
 		return "", err
 	}
 
-	id, err := client.Fork(flow.ForkRequest{Run: run, Step: step, Vars: vars})
+	warn := func(line string) { fmt.Fprintf(errOut, "warning: %s\n", line) }
+
+	id, err := client.Fork(flow.ForkRequest{Run: run, Step: step, Vars: vars, Warn: warn})
 	if err != nil {
 		return "", err
 	}
@@ -1773,7 +1776,7 @@ func readForkVars(path string) (map[string]any, error) {
 // fork forks the run. A new run of a round item gets the login warnings.
 func (f flowCommands) fork(cmd *cobra.Command, flag, run, step, varsFile string) error {
 	return f.withConfig(cmd, flag, func(client Steering, cfg config.Config, opts flow.Options) error {
-		id, err := forkRun(cmd.OutOrStdout(), client, run, step, varsFile)
+		id, err := forkRun(cmd.OutOrStdout(), cmd.ErrOrStderr(), client, run, step, varsFile)
 		if flow.IsRoundRun(id) {
 			f.sayStartLimits(f.ctx, cmd.ErrOrStderr(), cfg, opts)
 		}

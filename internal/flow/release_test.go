@@ -255,6 +255,11 @@ func (lockedTrees) Git(dir string) proc.Runner { return engineGit(dir) }
 
 func (addressTrees) Git(dir string) proc.Runner { return engineGit(dir) }
 
+// RemoteHeads is Heads: the fake takes no lock.
+func (l lockedTrees) RemoteHeads(ctx context.Context, project string) (string, error) {
+	return l.Heads(ctx, project)
+}
+
 func (l lockedTrees) Heads(ctx context.Context, _ string) (string, error) {
 	return git(ctx, engineGit(l.dir), "ls-remote", "--heads", l.address)
 }
@@ -269,6 +274,11 @@ func (a addressTrees) WithTree(_ context.Context, _, _ string, fn func(dir strin
 	fn(a.dir)
 
 	return nil
+}
+
+// RemoteHeads is Heads: the fake takes no lock.
+func (a addressTrees) RemoteHeads(ctx context.Context, project string) (string, error) {
+	return a.Heads(ctx, project)
 }
 
 func (a addressTrees) Heads(ctx context.Context, _ string) (string, error) {
