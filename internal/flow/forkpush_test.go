@@ -214,7 +214,7 @@ func TestForkPush_AForkKeepsACommitOfSomebodyElse(t *testing.T) {
 	require.ErrorContains(t, errors.New(errorText(err)), "rejected: non-fast-forward")
 	assert.Contains(t, errorText(err), "Run "+id+" is a fork: it replaces a commit on branch fix-7 only when a run of item 12 pushed that commit")
 	assert.Contains(t, errorText(err), "If the branch holds a commit that you want, first keep that commit on a branch with another name, "+
-		"then run git push <remote> --delete fix-7, then run beehest run 12")
+		"then run git push <remote> --delete fix-7, then run beehest run 12 "+testProject)
 	assert.Equal(t, headC, remote.at("fix-7"), "the commit of somebody else stays")
 	assert.Equal(t, []string{"", headA}, remote.leases())
 }
@@ -258,13 +258,13 @@ func TestForkPush_ABranchThatTwoRunsPushedIsWarnedOfOnce(t *testing.T) {
 	// A run pushed Fix-7 and two runs pushed fix-7. The remote lists the name that it holds, and only that name is found there.
 	pushes := []recordedPush{{"r3", "Fix-7", headB}, {"r2", "fix-7", headB}, {"r1", "fix-7", headA}}
 
-	lines := branchWarnings("12", headC+"\trefs/heads/fix-7\n", pushes)
+	lines := branchWarnings(ItemInput{Item: "12", Project: testProject}, headC+"\trefs/heads/fix-7\n", pushes)
 
 	require.Len(t, lines, 1)
 	assert.Contains(t, lines[0], "holds commit "+headC)
-	assert.Empty(t, branchWarnings("12", headA+"\trefs/heads/fix-7\n", pushes), "a head of any run of the item is no warning")
+	assert.Empty(t, branchWarnings(ItemInput{Item: "12", Project: testProject}, headA+"\trefs/heads/fix-7\n", pushes), "a head of any run of the item is no warning")
 
-	shared := branchWarnings("12", headA+"\trefs/heads/fix-7\n", pushes, "Fix-7")
+	shared := branchWarnings(ItemInput{Item: "12", Project: testProject}, headA+"\trefs/heads/fix-7\n", pushes, "Fix-7")
 
 	require.Len(t, shared, 1)
 	assert.Contains(t, shared[0], "branch fix-7 is a base branch, and a fork replaces no commit on it")
@@ -608,7 +608,7 @@ func TestForkPush_TheForkWarnsBeforeItMakesARunWhenItCannotPush(t *testing.T) {
 		}},
 		"the_branch_holds_another_commit": {heads: line(headC, "fix-7"), want: []string{
 			"branch fix-7 holds commit " + headC + ", which no run of item 12 pushed",
-			"git push <remote> --delete fix-7, then run beehest run 12",
+			"git push <remote> --delete fix-7, then run beehest run 12 " + testProject,
 		}},
 		"the_remote_cannot_be_read": {err: errors.New("no route"), want: []string{"cannot tell whether the new run can push the branches of item 12: no route"}},
 	} {

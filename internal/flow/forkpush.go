@@ -175,7 +175,7 @@ func (s *script) forkReplace(id, branch string, write func(string) error) error 
 func (s *script) forkRetry(id, branch string, refused error, leases []string, write func(string) error) error {
 	if err := leasePush(leases, write); err != nil {
 		return fmt.Errorf("%w. Run %s is a fork: it replaces a commit on branch %s only when a run of item %s pushed that commit. The push with a lease failed: %w. "+
-			"If the branch holds a commit that you want, %s", refused, id, branch, s.in.Item, err, wayOn(branch, s.in.Item))
+			"If the branch holds a commit that you want, %s", refused, id, branch, s.in.Item, err, wayOn(branch, s.in.Item, s.in.Project))
 	}
 
 	return nil
@@ -187,11 +187,6 @@ func (s *script) pushedTo(id, branch string) (older, all []string, err error) {
 	older, all = headsOn(pushes, branch, id)
 
 	return older, all, err
-}
-
-// wayOn says how the owner frees branch for the runs of item.
-func wayOn(branch, item string) string {
-	return fmt.Sprintf("first keep that commit on a branch with another name, then run git push <remote> --delete %s, then run beehest run %s", branch, item)
 }
 
 // leasePush pushes with each lease in turn until one passes. When none does, it returns the error of the first, which names the newest commit of the item
@@ -249,7 +244,7 @@ func (c *Client) branchLines(in ItemInput) ([]string, error) {
 		return nil, err
 	}
 
-	return branchWarnings(in.Item, heads, pushes, c.give.baseOf(in.Project), in.Base), nil
+	return branchWarnings(in, heads, pushes, c.give.baseOf(in.Project), in.Base), nil
 }
 
 // pushingInput is the input of the run id. ok is false for a run that cannot be read and for a run of a project with no repository.
@@ -265,7 +260,7 @@ func (c *Client) pushingInput(id string) (in ItemInput, ok bool) {
 }
 
 // branchWarnings gives the lines of branchWarning for the branches of pushes, each branch once.
-func branchWarnings(item, heads string, pushes []recordedPush, bases ...string) []string {
+func branchWarnings(in ItemInput, heads string, pushes []recordedPush, bases ...string) []string {
 	var seen, lines []string
 
 	for _, push := range pushes {
@@ -275,7 +270,7 @@ func branchWarnings(item, heads string, pushes []recordedPush, bases ...string) 
 
 		seen = append(seen, push.branch)
 
-		if line := branchWarning(item, heads, push.branch, pushes, bases); line != "" {
+		if line := branchWarning(in, heads, push.branch, pushes, bases); line != "" {
 			lines = append(lines, line)
 		}
 	}
@@ -285,7 +280,7 @@ func branchWarnings(item, heads string, pushes []recordedPush, bases ...string) 
 
 // branchWarning gives the line for a branch whose tip in heads is a commit that no push of pushes left there, and for a base branch, since the new run
 // replaces no commit there. It gives an empty line for any other branch.
-func branchWarning(item, heads, branch string, pushes []recordedPush, bases []string) string {
+func branchWarning(in ItemInput, heads, branch string, pushes []recordedPush, bases []string) string {
 	_, all := headsOn(pushes, branch, "")
 	tip, found := branchTip(heads, branch)
 
@@ -296,7 +291,7 @@ func branchWarning(item, heads, branch string, pushes []recordedPush, bases []st
 		return fmt.Sprintf("branch %s is a base branch, and a fork replaces no commit on it: the new run can push it only when its own commits hold commit %s", branch, tip)
 	case !slices.Contains(all, tip):
 		return fmt.Sprintf("branch %s holds commit %s, which no run of item %s pushed, so the new run cannot push it unless its own commits hold that commit. "+
-			"To let the new run push, %s", branch, tip, item, wayOn(branch, item))
+			"To let the new run push, %s", branch, tip, in.Item, wayOn(branch, in.Item, in.Project))
 	default:
 		return ""
 	}
