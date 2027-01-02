@@ -870,7 +870,7 @@ The release waits while an agent lives that can use the worktree: an agent that 
 
 A run whose work ends, with an error or without one, waits for the same agents before it gives back its worktree and its claim. One way to get there is a step that fails at the stop limit while its agent still runs. beehest renews the claim while it waits, and names the process on the terminal. The run stays open until the agent ends, so a new run of the item joins it, and a `resume` is refused. A `cancel` ends this wait, and the release then waits as above. A loss of the claim ends it too, because the run then has nothing to give back. A stop of `beehest run` gives nothing back. The next start replays the run and looks again. A run that beehest gave up after its restart limit does not wait: it gives its claim back at once, also when an agent of it still runs. Its worktree stays.
 
-`beehest status` names the process for each run that waits for an agent, canceled or open, and `beehest status --json` shows it as `held_agent`.
+`beehest status` names the process for each run that waits for an agent, canceled or open, and `beehest status --json` shows it as `held_agent`. An open run shows it only when beehest knows the process number and could record it.
 
 The release runs beside the tick, so a slow tracker delays no renewal and no scan. Every release call has a timeout (30 seconds).
 
