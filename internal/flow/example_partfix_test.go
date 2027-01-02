@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -219,6 +221,57 @@ func TestExamplePrivateNames_ATitleThatChangedBeforeTheMergeHoldsTheMember(t *te
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"3"}, rig.merger.landed(), "only the member with a clean title merges")
+}
+
+// askedRounds is the round writer of a test that reads what each integration_pull was given.
+type askedRounds struct {
+	fakeRounds
+	mu    *sync.Mutex
+	asked *[]roundintegration.Request
+}
+
+func (r askedRounds) Integrate(ctx context.Context, project string, req roundintegration.Request) (roundintegration.Result, error) {
+	r.mu.Lock()
+	*r.asked = append(*r.asked, req)
+	r.mu.Unlock()
+
+	return r.fakeRounds.Integrate(ctx, project, req)
+}
+
+func TestExamplePrivateNames_TheIntegrationBodyGetsTheRulesThatItsTitlesMustPass(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1 3")
+	rig.project.Vars["private_names"] = []any{privateName}
+
+	var mu sync.Mutex
+
+	var asked []roundintegration.Request
+
+	rig.h.rounds = askedRounds{fakeRounds: fakeRounds{commands: rig.h.commands}, mu: &mu, asked: &asked}
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	require.NotEmpty(t, asked)
+
+	for _, req := range asked {
+		assert.True(t, slices.ContainsFunc(req.Forbid, func(rule *regexp.Regexp) bool { return rule.MatchString(privateText) }), "a title that holds a name is not copied")
+	}
+}
+
+func TestExamplePrivateNames_AnOpenPullRequestWithAWithheldTitleHoldsTheMember(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1 3")
+	rig.project.Vars["private_names"] = []any{privateName}
+	// The run may not read the title of a row of another account, so no check can pass it.
+	rig.h.forge.historyOf = map[string][]model.PriorPull{"1": {{Number: 5, State: "OPEN", Branch: "1", Title: ""}}}
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"3"}, rig.merger.landed())
 }
 
 func TestExamplePrivateNames_AnItemIdThatHoldsANameIsRefusedBeforeAnyAgent(t *testing.T) {
