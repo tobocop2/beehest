@@ -131,8 +131,7 @@ func (s *script) forkReplace(id, branch string, write func(string) error) error 
 	}
 
 	if err := leasePush(older, write); err != nil {
-		return fmt.Errorf("%w. Run %s is a fork: it replaces a commit on branch %s only when a run of item %s pushed that commit. The push with a lease failed: %w",
-			refused, id, branch, s.in.Item, err)
+		return fmt.Errorf("%w. Run %s is a fork: it replaces a commit on branch %s only when a run of item %s pushed that commit. The push with a lease failed: %w", refused, id, branch, s.in.Item, err)
 	}
 
 	return nil

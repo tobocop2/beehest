@@ -48,30 +48,37 @@ func (f *leaseForge) Push(_ context.Context, _, _, branch, head, expect string) 
 	defer f.mu.Unlock()
 
 	f.tries = append(f.tries, expect)
-	at, found := f.heads[strings.ToLower(branch)]
-	reject := func() error {
-		if f.refused != nil {
-			f.refused()
-		}
-
-		return errRejected
+	if f.down != nil {
+		return f.down
 	}
 
-	switch {
-	case f.down != nil:
-		return f.down
-	case at == head:
-	case expect != "" && at != expect:
-		return reject()
-	case expect != "" && f.protected != nil:
-		return f.protected
-	case expect == "" && found && !slices.Contains(f.under[head], at):
-		return reject()
+	if err := f.refusal(strings.ToLower(branch), head, expect); err != nil {
+		return err
 	}
 
 	f.heads[strings.ToLower(branch)] = head
 
 	return nil
+}
+
+// refusal is why the remote does not take head on branch with the lease expect, or nil when it takes it.
+func (f *leaseForge) refusal(branch, head, expect string) error {
+	at, found := f.heads[branch]
+
+	switch {
+	case at == head:
+		return nil
+	case expect != "" && at == expect:
+		return f.protected
+	case expect == "" && (!found || slices.Contains(f.under[head], at)):
+		return nil
+	}
+
+	if f.refused != nil {
+		f.refused()
+	}
+
+	return errRejected
 }
 
 func (f *leaseForge) at(branch string) string {
