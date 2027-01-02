@@ -277,7 +277,7 @@ The package `inbox` holds the messages to the runs in `inbox.db` in the state fo
 | `beehest item edit <project> <id> [--title <title>] [--body-file <file>]` | Changes the title, the body or both of an item that is not closed |
 | `beehest item list <project>` | Shows the open items |
 
-A run reads the title and the body of its item in a recorded step at its start, and `main` and `finish` get that text. The next run reads the text that `item edit` wrote. A run that has read the item keeps that text, also after `beehest resume` and `beehest fork`, and `item edit` says so. Each `item_read` call is a recorded step of its own: a call that the run had not finished before the edit reads the new text. To give a failed or open run the new text, cancel it and run the item again.
+A run reads the title and the body of its item in a recorded step at its start, and `main` and `finish` get that text. The next run reads the text that `item edit` wrote. A run that has read the item keeps that text, also after `beehest resume`, and `item edit` says so. A run from `beehest fork` keeps it too, unless `--from` names the step `item` or a step before it: that run reads the item again. Each `item_read` call is a recorded step of its own: a call that the run had not finished before the edit reads the new text. To give a failed or open run the new text, cancel it and run the item again.
 
 These commands refuse a project whose tracker is not `local`. `beehest run <id>` refuses an id that the local project never added, and names the fix: `beehest item add`.
 
