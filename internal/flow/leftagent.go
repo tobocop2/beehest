@@ -49,18 +49,24 @@ func (e *Engine) awaitLeftAgent(ctx context.Context, a *attempt) bool {
 }
 
 // noteAwaited records on the run the process that its end waits for, when it is not noted yet, and returns the noted process. An agent with no known process notes nothing.
+// The library tries a lost connection again with no limit, so the end of the run ends the write, and so does the time of the notice.
 func (e *Engine) noteAwaited(ctx context.Context, id string, process, noted int) int {
 	if process == 0 || process == noted {
 		return noted
 	}
 
-	if err := dbos.SetWorkflowAttributes(dbos.WithoutCancel(e.ctx), id, map[string]any{awaitedAttribute: process}, dbos.WithMergeAttributes()); err != nil {
-		e.logger.WarnContext(ctx, "cannot record the process that a run waits for; beehest status does not show it", "run", id, "process", process, "error", err)
+	bound, cancel := dbos.WithTimeout(e.ctx, e.stopLimit()/stopNoticePart)
+	defer cancel()
+	defer context.AfterFunc(ctx, cancel)()
 
-		return noted
+	err := dbos.SetWorkflowAttributes(bound, id, map[string]any{awaitedAttribute: process}, dbos.WithMergeAttributes())
+	if err == nil || ctx.Err() != nil {
+		return process
 	}
 
-	return process
+	e.logger.WarnContext(ctx, "cannot record the process that a run waits for; beehest status does not show it", "run", id, "process", process, "error", err)
+
+	return noted
 }
 
 // awaitedProcess returns the process that the row waits for, or 0 for any agent of its item. held is false for a row that waits for none.

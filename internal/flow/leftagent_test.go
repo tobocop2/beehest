@@ -322,6 +322,73 @@ func TestRun_AWaitForAnAgentThatCannotBeRecordedIsLoggedAndTriedAgain(t *testing
 	logged := &safeBuffer{}
 	engine.logger = newLogger(logged, runRedactor(nil))
 
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	engine.noteAwaited(ended, "", 7, 0)
+	assert.NotContains(t, logged.String(), "beehest status does not show it", "a run that ended waits for no process")
+
 	assert.Zero(t, engine.noteAwaited(t.Context(), "", 7, 0))
 	assert.Contains(t, logged.String(), "beehest status does not show it")
+}
+
+// awayWait is the wait of the test run for a left agent on an engine whose Postgres went away before the wait and stays away.
+type awayWait struct {
+	shown *safeBuffer
+	pid   int
+	end   context.CancelFunc
+	done  <-chan bool
+}
+
+func waitWithNoStore(t *testing.T, stop time.Duration) awayWait {
+	t.Helper()
+
+	h, wait := postgresHarness(t), awayWait{shown: &safeBuffer{}}
+	h.opts.Progress, h.jobStop = wait.shown, stop
+	wire, behind := through(t, h.opts.Database)
+	h.opts.Database = behind
+	engine := h.engine(t)
+
+	t.Cleanup(wire.mend)
+
+	pid, row := leaveAgent(t, engine.dir)
+	wait.pid = pid
+
+	engine.procs.mu.Lock()
+	engine.procs.rows = []groupRow{row}
+	engine.procs.mu.Unlock()
+
+	wire.drop()
+
+	ctx, end := context.WithCancel(t.Context())
+	t.Cleanup(end)
+
+	done := make(chan bool, 1)
+	wait.end, wait.done = end, done
+
+	go func() {
+		done <- engine.awaitLeftAgent(ctx, &attempt{id: testRun, in: ItemInput{Item: testItem, Project: testProject}})
+	}()
+
+	return wait
+}
+
+// The stop limit is an hour, so only the end of the run can end the write of the process.
+func TestRun_TheEndOfARunEndsItsWaitForAnAgentWhileTheStoreIsAway(t *testing.T) {
+	t.Parallel()
+
+	wait := waitWithNoStore(t, time.Hour)
+	wait.end()
+
+	assert.True(t, receive(t, wait.done))
+	assert.True(t, alive(wait.pid), "the wait ended before the agent")
+}
+
+func TestRun_AWaitForAnAgentNamesItsProcessWhileTheStoreIsAway(t *testing.T) {
+	t.Parallel()
+
+	wait := waitWithNoStore(t, time.Second)
+	waitOn(t, condition(func() bool { return strings.Contains(wait.shown.String(), fmt.Sprintf("(process %d)", wait.pid)) }))
+
+	stopAgent(t, wait.pid)
+	assert.True(t, receive(t, wait.done))
 }
