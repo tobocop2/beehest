@@ -136,8 +136,9 @@ var rules = map[string]rule{
 	"internal/flow.hostKeeper.Sized":     {Proof: "TestGateStart_AGateThatAnOlderBuildRecordedEndsWithTheErrorOfASizeTableThatCannotBeRead", Needle: "sizedErr"},
 	"internal/flow.hostKeeper.Defer":     {Proof: "TestHostUp_AHostThatCannotBeReadFailsTheCallAndAHostThatIsUpStartsNormally", Needle: "deferErr"},
 
-	"internal/agent.Server.BaseURL": {Proof: "TestRunner_AConfinedServedStepWhoseModelsAnswerCannotBeReadDoesNotStart", Needle: "the models answer cannot be read"},
-	"internal/agent.Server.Open":    {Proof: "TestRunner_ARunWhoseServerNamesOtherWorkOrDoesNotAnswerGoesOn", Needle: "the answer cannot be read"},
+	"internal/agent.Server.Open":          {Proof: "TestRunner_ARunWhoseServerNamesOtherWorkOrDoesNotAnswerGoesOn", Needle: "the answer cannot be read"},
+	"internal/agent.ServerModels.BaseURL": {Proof: "TestRunner_AConfinedServedStepWhoseModelsAnswerCannotBeReadDoesNotStart", Needle: "the models answer cannot be read"},
+	"internal/agent.ServerModels.Named":   {Proof: "TestRunner_AConfinedServedStepThatNamesNoModelDoesNotStartWhenItsConfigCannotBeRead", Needle: "the config answer cannot be read"},
 
 	// The two calls of a host job start the job and wait for it. Their errors are the result of the action.
 	"internal/flow.HostJobRunner.Submit": {Exempt: doesWork},

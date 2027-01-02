@@ -178,11 +178,12 @@ const (
 	modelBaseURL = "http://127.0.0.1:18080/v1"
 	idleAnswer   = "no session"
 	busyAnswer   = "session 1"
+	configAnswer = "model provider/model"
 )
 
 func sample() agenttest.ServerSample {
 	return agenttest.ServerSample{
-		ListenLine: listenLine, ListenURL: listenURL, TakenLine: takenLine, Models: modelsAnswer, Model: namedModel, BaseURL: modelBaseURL,
+		ListenLine: listenLine, ListenURL: listenURL, TakenLine: takenLine, Models: modelsAnswer, Model: namedModel, BaseURL: modelBaseURL, Config: configAnswer, Named: namedModel,
 		IdleAnswers: []string{idleAnswer}, BusyAnswers: []string{busyAnswer}, BusyIDs: []string{"1"},
 	}
 }
@@ -193,6 +194,7 @@ type fakeServer struct {
 	portless, detached, unasked, deaf, greedy, lies bool
 	blind, plain, calm, jumpy                       bool
 	aimless, sleepless, asleep                      bool
+	mute, vague, credulous                          bool
 	heard                                           *atomic.Int32
 }
 
@@ -236,6 +238,28 @@ func (s fakeServer) Work(url string) [][]string {
 	}
 
 	return [][]string{{"work", url}}
+}
+
+func (s fakeServer) Config(url string) []string {
+	if s.mute {
+		return []string{"config"}
+	}
+
+	return []string{"config", url}
+}
+
+// Named reads an answer of the form "model <model>".
+func (s fakeServer) Named(printed string) (string, error) {
+	name, ok := strings.CutPrefix(printed, "model ")
+
+	switch {
+	case s.vague:
+		return "", nil
+	case ok || s.credulous:
+		return name, nil
+	}
+
+	return "", errors.New("no answer")
 }
 
 // Open reads an answer of the form "session <id>".
@@ -324,6 +348,16 @@ func TestCheckServer(t *testing.T) {
 		},
 		{"an_answer_never_read", func(s *fakeServer) { s.blind = true }, whole, []string{notRead + `"" and ` + agent.ErrModelNotNamed.Error()}},
 		{"a_missing_model_with_a_plain_error", func(s *fakeServer) { s.plain = true }, whole, []string{notNamed + "no such model"}},
+		{"config_without_the_url", func(s *fakeServer) { s.mute = true }, whole, []string{`the arguments ["config"] of Config do not name ` + address}},
+		{
+			"the_model_of_the_config_not_read", func(s *fakeServer) { s.vague = true }, whole,
+			[]string{`Named does not read the model "provider/model" from the config answer: it returns "" and <nil>`, "Named gives no error for a text that is no config answer"},
+		},
+		{"a_config_read_from_anything", func(s *fakeServer) { s.credulous = true }, whole, []string{"Named gives no error for a text that is no config answer"}},
+		{
+			"no_config_answer", func(*fakeServer) {}, func(s *agenttest.ServerSample) { s.Config = "" },
+			[]string{"the profile sets a Server, but the suite has no answer of the config call: pass WithServer"},
+		},
 		{"work_without_the_url", func(s *fakeServer) { s.aimless = true }, whole, []string{`the arguments ["work"] of Work do not name ` + address}},
 		{
 			"work_from_every_answer", func(s *fakeServer) { s.sleepless = true }, whole,

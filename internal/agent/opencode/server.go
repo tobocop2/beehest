@@ -17,8 +17,9 @@ import (
 // modelsCommand names the answer of the models route in a decode error.
 const modelsCommand = "opencode api GET /api/model"
 
-// jobsRoute lists the jobs in the background, and activeRoute the sessions that work.
+// configRoute shows the config files that OpenCode read, jobsRoute lists the jobs in the background, and activeRoute the sessions that work.
 const (
+	configRoute = "/api/config"
 	jobsRoute   = "/api/experimental/job"
 	activeRoute = "/api/session/active"
 )
@@ -51,6 +52,68 @@ func (server) Attach(url string) []string { return []string{serverFlag, url} }
 
 func (server) Models(url string) []string {
 	return get("/api/model", url)
+}
+
+func (server) Config(url string) []string {
+	return get(configRoute, url)
+}
+
+// configDocument is one entry of the answer of configRoute, in the order in which OpenCode applies them. A folder entry has no info.
+type configDocument struct {
+	Info struct {
+		Model        *modelName `json:"model"`
+		DefaultAgent string     `json:"default_agent"`
+		Agents       map[string]struct {
+			Model *modelName `json:"model"`
+		} `json:"agents"`
+	} `json:"info"`
+}
+
+// modelName is a model in the answer of configRoute.
+type modelName struct {
+	ProviderID string `json:"providerID"`
+	Model      string `json:"model"`
+}
+
+// Named returns the model of the agent that OpenCode runs, else the model of the config: the order in which OpenCode 2.x picks the model of a new session.
+func (server) Named(printed string) (string, error) {
+	documents, err := model.Decode[[]configDocument]("opencode api GET "+configRoute, strings.TrimSpace(printed))
+	if err != nil {
+		return "", err
+	}
+
+	if chosen := cmp.Or(agentModel(documents), lastModel(documents)); chosen != nil {
+		return chosen.ProviderID + "/" + chosen.Model, nil
+	}
+
+	return "", nil
+}
+
+// lastModel returns the model of the last document that names one, or nil.
+func lastModel(documents []configDocument) *modelName {
+	var found *modelName
+
+	for _, document := range documents {
+		found = cmp.Or(document.Info.Model, found)
+	}
+
+	return found
+}
+
+// agentModel returns the model of the default agent, or of the agent build when no document names a default agent, or nil.
+func agentModel(documents []configDocument) *modelName {
+	name := ""
+	for _, document := range documents {
+		name = cmp.Or(document.Info.DefaultAgent, name)
+	}
+
+	var found *modelName
+
+	for _, document := range documents {
+		found = cmp.Or(document.Info.Agents[cmp.Or(name, defaultAgent)].Model, found)
+	}
+
+	return found
 }
 
 // Work asks for the jobs first: a job that ends wakes its session, so a session that the second answer does not name has no news from the first.
