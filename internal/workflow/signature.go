@@ -658,12 +658,18 @@ func refusal(params []Param, builtin string, positions int, kwargs []starlark.Tu
 	return missingRefusal(params, builtin, positions, given)
 }
 
-// missingRefusal is the error of a call that leaves out a required keyword with a reason.
+// missingRefusal is the error of a call whose first missing required keyword has a reason. Starlark names a first one that has none.
 func missingRefusal(params []Param, builtin string, positions int, given map[string]bool) error {
 	for i, param := range params {
-		if param.Required && param.Why != "" && i >= positions && !given[param.Name] {
-			return errors.New(missingText(builtin, param))
+		if !param.Required || i < positions || given[param.Name] {
+			continue
 		}
+
+		if param.Why == "" {
+			return nil
+		}
+
+		return errors.New(missingText(builtin, param))
 	}
 
 	return nil
