@@ -224,6 +224,13 @@ func (c *Client) Engine() (EngineInfo, bool, error) {
 	return info, running, err
 }
 
+// ServeContinues reports whether a live beehest serve of this build holds the state folder. A state that cannot be read reports false.
+func (c *Client) ServeContinues() bool {
+	info, running, err := c.Engine()
+
+	return err == nil && running && info.Mode == ModeServe && c.sameBuildAsEngine() == nil
+}
+
 // JoinRun gives the item to the engine that holds the state folder and waits for its result.
 // The run enters the items queue with the id of its attempt, so two joins of one item make one run. The engine dequeues it, and agents.max_concurrent applies.
 // The run picks its login at its first agent step, as a run that beehest run starts does. When no engine holds the state folder for a while, the call returns an EngineGoneError with the id of the run, and the run stays open.

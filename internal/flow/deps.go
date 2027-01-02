@@ -117,14 +117,18 @@ func (r *LostRun) session() string {
 // A gate that could not run returns an error instead: that ends the run and spends no fix round.
 // Steps holds one result for each step of the gate: pass, fail or unknown. The gate step records it as the output `steps`, and a merge call can check it.
 type GateResult struct {
-	Passed bool       `json:"passed"`
-	Report string     `json:"report"`
-	Head   string     `json:"head"`
-	Tree   string     `json:"tree"`
-	Steps  []GateStep `json:"steps"`
+	Passed bool   `json:"passed"`
+	Report string `json:"report"`
+	// Printed is the end of what the commands of a gate that did not pass printed, with no line that beehest adds. The failure is built from it.
+	Printed string     `json:"printed,omitempty"`
+	Head    string     `json:"head"`
+	Tree    string     `json:"tree"`
+	Steps   []GateStep `json:"steps"`
 	// Host and Log are the build host of the gate and the path of the log of its job there, or empty for a gate that keeps no log file.
 	Host string `json:"build_host,omitempty"`
 	Log  string `json:"log,omitempty"`
+	// Failure says what failed in a recorded result, see gateFailure. It is empty for a gate that passed and for the result of a gate itself.
+	Failure string `json:"failure,omitempty"`
 	// StepTests is the test counts by step name in a recorded result. The result of a gate itself carries them on its steps.
 	StepTests map[string]*gatepkg.TestCount `json:"step_tests,omitempty"`
 }
@@ -436,6 +440,8 @@ type CommandOutput struct {
 	Stdout string `json:"stdout"`
 	Stderr string `json:"stderr"`
 	RC     int    `json:"rc"`
+	// Printed is the end of what the program of a gate printed, with no line that beehest adds.
+	Printed string `json:"printed,omitempty"`
 }
 
 // commands runs the programs of command calls.

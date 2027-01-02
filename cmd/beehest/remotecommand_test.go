@@ -66,10 +66,10 @@ esac
 func newShellHost(t *testing.T) shellHost {
 	t.Helper()
 
+	exectest.RequireFlock(t)
+
 	flock, err := exec.LookPath("flock")
-	if err != nil {
-		t.Skip("a build host needs flock")
-	}
+	require.NoError(t, err)
 
 	git, err := exec.LookPath("git")
 	require.NoError(t, err)

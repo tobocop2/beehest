@@ -133,7 +133,7 @@ func readOrEmpty(t *testing.T, path string) string {
 func probeJob(t *testing.T, stub scannerStub, project model.Project, repo, head, base, baseSHA string) (log string, code int) {
 	t.Helper()
 
-	RequireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	command := hostCommand(project, nil, jobSource{from: repo, cloneURL: repo}, head, root+"/beehest-gate-demo-"+head, base, baseSHA)

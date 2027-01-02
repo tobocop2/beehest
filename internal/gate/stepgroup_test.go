@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
-	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -417,7 +416,7 @@ func stepShells(t *testing.T) map[string]string {
 // before the shell of the job.
 func assertEachSignalEndsTheStep(t *testing.T, caller, dirs []string) {
 	t.Helper()
-	gate.RequireFlock(t)
+	exectest.RequireFlock(t)
 
 	for _, signal := range []string{"INT", "QUIT"} {
 		for shell, shellDir := range stepShells(t) {

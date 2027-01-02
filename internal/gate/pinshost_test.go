@@ -163,7 +163,7 @@ func TestPins_TheHostCommandProbesThePinnedToolBeforeTheGateAndAToolAtAnotherVer
 
 	// The shim git prints nothing for `git version`, so the host tool is not at the pinned version.
 	cmd := exec.CommandContext(context.Background(), "/bin/sh", "-c", remote.submitted[0].Command) //nolint:gosec // the command is the one the code under test composes, run against a shim git
-	gate.RequireFlock(t)
+	exectest.RequireFlock(t)
 
 	flock, err := exec.LookPath("flock")
 	require.NoError(t, err)

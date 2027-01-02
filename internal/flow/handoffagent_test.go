@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -227,8 +228,7 @@ func TestHandoff_TheNoteIsCutAtTheSizeBound(t *testing.T) {
 
 		prompt := rig.h.agents.seen()[2].Prompt
 		// The prompt holds temporary paths, which can hold the letter, so only the run of letters of the note counts.
-		assert.Contains(t, prompt, strings.Repeat("Z", tc.marks), tc.name)
-		assert.NotContains(t, prompt, strings.Repeat("Z", tc.marks+1), tc.name)
+		assert.Equal(t, []string{strings.Repeat("Z", tc.marks)}, regexp.MustCompile("Z{10,}").FindAllString(prompt, -1), "%s: the prompt holds the note once", tc.name)
 		assert.Equal(t, tc.cut, strings.Contains(prompt, strings.Repeat("Z", tc.marks)+"..."), tc.name)
 	}
 }

@@ -3,7 +3,7 @@
 [!exec:jq] skip
 [!exec:ssh-keygen] skip
 [!exec:sqlite3] skip
-[!exec:flock] skip
+[!flock] skip 'a build host needs flock'
 [!exec:git] skip
 [!exec:sha256sum] [!exec:shasum] skip
 isolate
