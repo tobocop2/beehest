@@ -101,11 +101,11 @@ func TestExampleDraft_TheDraftSaysWhatTheImplementStepWroteAndNotWhatTheIssueAsk
 	t.Parallel()
 
 	for name, tc := range map[string]struct{ title, text, want string }{
-		"the words of the lane":           {"Add both forms\nmore", addsBothForms + "\n", "|Add both forms|" + addsBothForms + "\n\nAddresses #12|"},
-		"no words give a neutral text":    {" ", "", "|Work on o/r#12|" + neutralText + "\n\nAddresses #12|"},
-		"no title keeps the neutral one":  {"", addsBothForms, "|Work on o/r#12|" + addsBothForms + "\n\nAddresses #12|"},
-		"no text keeps the neutral text":  {"Add both forms", "", "|Add both forms|" + neutralText + "\n\nAddresses #12|"},
-		"a bar in the words stays a word": {"Add `a` and `b`", addsBothForms, "|Add `a` and `b`|" + addsBothForms + "\n\nAddresses #12|"},
+		"the words of the lane":           {"Add both forms\nmore", addsBothForms + "\n", "|Add both forms|" + addsBothForms + "\n\nCloses #12|"},
+		"no words give a neutral text":    {" ", "", "|Work on o/r#12|" + neutralText + "\n\nCloses #12|"},
+		"no title keeps the neutral one":  {"", addsBothForms, "|Work on o/r#12|" + addsBothForms + "\n\nCloses #12|"},
+		"no text keeps the neutral text":  {"Add both forms", "", "|Add both forms|" + neutralText + "\n\nCloses #12|"},
+		"a bar in the words stays a word": {"Add `a` and `b`", addsBothForms, "|Add `a` and `b`|" + addsBothForms + "\n\nCloses #12|"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -143,7 +143,7 @@ func TestExampleDraft_AnAnswerThatTakesAPartOutReachesTheDraftAndTheReviews(t *t
 
 	require.NoError(t, err)
 	require.Len(t, rig.h.forge.opened, 1)
-	assert.Contains(t, rig.h.forge.opened[0], "|Add the dotted form|"+addsDotted+"\n\nAddresses #12|")
+	assert.Contains(t, rig.h.forge.opened[0], "|Add the dotted form|"+addsDotted+"\n\nCloses #12|")
 	assert.Contains(t, dataOf(t, rig.agentRig, reviewMarker), `"draft":{"text":"`+addsDotted+`","title":"Add the dotted form"}`)
 }
 
@@ -165,9 +165,9 @@ func TestExampleDraft_AFixThatChangesTheCauseEditsTheDraftBeforeTheFullReview(t 
 	require.NoError(t, err)
 	assert.Equal(t, []EditRequest{{
 		Title: "Add both forms", ExpectTitle: "Add both forms",
-		Body: addsDotted + "\n\nAddresses #12", ExpectBody: addsBothForms + "\n\nAddresses #12",
+		Body: addsDotted + "\n\nCloses #12", ExpectBody: addsBothForms + "\n\nCloses #12",
 	}}, rig.h.forge.editAsked, "an empty title of the fix keeps the last one")
-	assert.Equal(t, addsDotted+"\n\nAddresses #12", rig.h.forge.pullBody)
+	assert.Equal(t, addsDotted+"\n\nCloses #12", rig.h.forge.pullBody)
 
 	counts := edits()
 	require.Len(t, counts, 3, "a scoped review before the fix, one after it, and the full review")
@@ -194,12 +194,12 @@ func TestExampleDraft_AClosingKeywordInTheWordsGoesBackToAFix(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, rig.h.forge.opened, 1)
-	assert.Contains(t, rig.h.forge.opened[0], "|Work on o/r#12|"+neutralText+"\n\nAddresses #12|", "the draft opens with no keyword")
+	assert.Contains(t, rig.h.forge.opened[0], "|Work on o/r#12|"+neutralText+"\n\nCloses #12|", "the draft opens with no keyword")
 
 	fixes := requestsWith(rig.agentRig, fixMarker)
 	require.Len(t, fixes, 1)
 	assert.Contains(t, fixes[0].Prompt+dataOf(t, rig.agentRig, fixMarker), "closes #12 with a closing keyword")
-	assert.Equal(t, addsDotted+"\n\nAddresses #12", rig.h.forge.pullBody)
+	assert.Equal(t, addsDotted+"\n\nCloses #12", rig.h.forge.pullBody)
 	assert.Equal(t, "Add both forms", rig.h.forge.pullTitle)
 }
 
@@ -208,7 +208,7 @@ func TestExampleDraft_TheTextThatAPersonWroteOnTheForgeStays(t *testing.T) {
 
 	rig, file := fixedDraftRig(t, func(kind string) (string, string) { return "Change the key", "words of " + kind })
 	rig.h.forge.onCreate = func(string) {
-		rig.h.forge.pullTitle, rig.h.forge.pullBody = "Change the key", "words of a person\r\n\r\nAddresses #12"
+		rig.h.forge.pullTitle, rig.h.forge.pullBody = "Change the key", "words of a person\r\n\r\nCloses #12"
 	}
 	rig.h.forge.editNumber = 7
 
@@ -246,7 +246,7 @@ func TestExampleDraft_ATextThatAPersonOwnsCostsNoFixAndTheApprovalNamesTheWrongS
 			rig, file := fixedDraftRig(t, func(kind string) (string, string) { return "Change the key", "words of " + kind })
 			rig.project.Vars["private_names"] = []any{privateName}
 			rig.h.forge.onCreate = func(string) {
-				rig.h.forge.pullTitle, rig.h.forge.pullBody = "Change the key", "It retries twice.\n\nAddresses #12"
+				rig.h.forge.pullTitle, rig.h.forge.pullBody = "Change the key", "It retries twice.\n\nCloses #12"
 			}
 			rig.h.forge.editNumber = 7
 
@@ -268,7 +268,7 @@ func TestExampleDraft_ATextThatAPersonOwnsCostsNoFixAndTheApprovalNamesTheWrongS
 
 				if !strings.Contains(request.Prompt, noFindingRule) && listed.Add(1) <= 3 {
 					rig.putOutputs(promptOutput(request.Prompt), map[string]string{
-						"verdict": "changes", "regressions": "0", "open": "a wrong sentence", "mechanism": "", "dependency": "",
+						"verdict": "changes", "fixes": "full", "regressions": "0", "open": "a wrong sentence", "mechanism": "", "dependency": "",
 						"findings": `[{"id":"","severity":"blocking","path":"the text of the pull request","text":"a wrong sentence"}]`,
 					})
 				}
@@ -281,7 +281,7 @@ func TestExampleDraft_ATextThatAPersonOwnsCostsNoFixAndTheApprovalNamesTheWrongS
 			require.NoError(t, err)
 			assert.Len(t, requestsWith(rig.agentRig, fixMarker), 1, "the text of the person starts no fix")
 			assert.Empty(t, rig.h.forge.editWrites)
-			assert.Equal(t, "It retries twice.\n\nAddresses #12", rig.h.forge.pullBody)
+			assert.Equal(t, "It retries twice.\n\nCloses #12", rig.h.forge.pullBody)
 
 			note := noteWith(rig.agentRig, "approved the head")
 			assert.Contains(t, note, editFailedText)
@@ -355,7 +355,7 @@ func TestExampleDraft_AFailedEditIsTriedAgainAlsoForTheWordsThatTheRunWroteLast(
 	_, err := runPipeline(rig.h.engine(t), file)
 
 	require.NoError(t, err)
-	assert.Len(t, rig.h.forge.editAsked, 2)
+	assert.Len(t, rig.h.forge.editAsked, 4, "each of the two fix rounds asks the forge before its scoped review and before its full review")
 	assert.Contains(t, dataOf(t, rig.agentRig, reviewMarker), `"text":"words of a person"`)
 	assert.Contains(t, noteWith(rig.agentRig, "approved the head"), editFailedText)
 }
@@ -372,10 +372,10 @@ func TestExampleDraft_AnEditThatWroteTheBodyOnlyIsFinishedByTheNextOne(t *testin
 	_, err := runPipeline(rig.h.engine(t), file)
 
 	require.NoError(t, err)
-	require.Len(t, rig.h.forge.editAsked, 2)
-	assert.Equal(t, EditRequest{Title: "title 2", ExpectTitle: "title 0", Body: "words 2\n\nAddresses #12", ExpectBody: "words 1\n\nAddresses #12"}, rig.h.forge.editAsked[1])
+	require.Len(t, rig.h.forge.editAsked, 3, "the failed edit, its second try before the scoped review, and the words of the second fix")
+	assert.Equal(t, EditRequest{Title: "title 2", ExpectTitle: "title 0", Body: "words 2\n\nCloses #12", ExpectBody: "words 1\n\nCloses #12"}, rig.h.forge.editAsked[2])
 	assert.Equal(t, "title 2", rig.h.forge.pullTitle)
-	assert.Equal(t, "words 2\n\nAddresses #12", rig.h.forge.pullBody)
+	assert.Equal(t, "words 2\n\nCloses #12", rig.h.forge.pullBody)
 	assert.NotContains(t, noteWith(rig.agentRig, "approved the head"), editFailedText, "the last edit went through")
 }
 
@@ -414,7 +414,13 @@ func TestExampleDraft_TheWordsOfTheLastFixAndOfTheSettleStepReachTheDraftAtTheCa
 			forge.editErr = nil
 			forge.mu.Unlock()
 
-			assert.Equal(t, tc.body+"\n\nAddresses #12", body)
+			// A run with no approval leaves Refs. The forge that is down at the cap refuses that edit too, so the line that the draft opened with stays.
+			closing := "\n\nRefs #12"
+			if tc.editErr != nil {
+				closing = "\n\nCloses #12"
+			}
+
+			assert.Equal(t, tc.body+closing, body)
 
 			if tc.question == "" {
 				assert.NotContains(t, question, "of the pull request")
@@ -434,7 +440,7 @@ func TestExampleDraft_TheWordsOfTheLastFixAndOfTheSettleStepReachTheDraftAtTheCa
 				want = tc.fix
 			}
 
-			assert.Equal(t, want+"\n\nAddresses #12", forge.pullBody)
+			assert.Equal(t, want+closing, forge.pullBody)
 		})
 	}
 }
@@ -448,11 +454,15 @@ func TestExampleDraft_ADraftThatWasOpenGetsTheWordsOfThisRun(t *testing.T) {
 	rig.h.forge.pullTitle, rig.h.forge.pullBody = "old", "old words"
 	laneWords(rig, func(string) (string, string) { return "Add both forms", addsBothForms })
 
+	counts := editsAtEachReview(rig)
+
 	_, err := runPipeline(rig.h.engine(t), file)
 
 	require.NoError(t, err)
+	require.NotEmpty(t, counts())
+	assert.Equal(t, 2, counts()[0], "the title and the body of this run are on the pull request before the first review")
 	assert.Equal(t, "Add both forms", rig.h.forge.pullTitle)
-	assert.Equal(t, addsBothForms+"\n\nAddresses #12", rig.h.forge.pullBody)
+	assert.Equal(t, addsBothForms+"\n\nCloses #12", rig.h.forge.pullBody)
 }
 
 // The text of a lane that no public text may hold is work for a fix, not the end of the run.
@@ -509,7 +519,7 @@ func TestExampleDraft_AForbiddenTextOfALaneGoesToAFixAndNeverReachesTheForge(t *
 			public := strings.ToLower(strings.Join(slices.Concat(rig.h.forge.opened, rig.h.forge.editWrites, rig.h.forge.notes), "\n"))
 			assert.NotContains(t, public, "acme")
 			assert.NotContains(t, public, "generated with")
-			assert.Equal(t, addsDotted+"\n\nAddresses #12", rig.h.forge.pullBody)
+			assert.Equal(t, addsDotted+"\n\nCloses #12", rig.h.forge.pullBody)
 		})
 	}
 }
@@ -520,7 +530,7 @@ func TestExampleDraft_AForeignItemDeclaresNoTextAndKeepsTheFixedSentence(t *test
 	run := runForeignWrite(t, foreignWriteCases()[1], true)
 
 	assert.Equal(t, []string{"Work on o/r#" + testItem}, openedTitles(run))
-	assert.Empty(t, run.rig.h.forge.editAsked)
+	assert.Equal(t, []EditRequest{{Body: "Closes #12", ExpectBody: "Closes #12"}}, run.rig.h.forge.editAsked, "the run writes the closing line and no words of a lane")
 	assert.NotContains(t, dataOf(t, run.rig, reviewMarker), `"draft":`)
 
 	for _, request := range run.rig.h.agents.seen() {
@@ -630,8 +640,8 @@ func TestExampleDraft_ARunOfTheOldFileKeepsItsDraftAndItsOutputs(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotContains(t, names, "DBOS.patch-draft-text", "a run that passed the call records no marker")
-	assert.Contains(t, h.forge.opened[0], "|a title|a body\n\nAddresses #12|", "the draft has the text of the issue")
-	assert.Empty(t, h.forge.editAsked)
+	assert.Contains(t, h.forge.opened[0], "|a title|a body\n\nCloses #12|", "the draft has the text of the issue")
+	assert.Equal(t, []EditRequest{{Body: "Closes #12", ExpectBody: "Closes #12"}}, h.forge.editAsked, "the run writes the closing line and no words of a lane")
 
 	for _, request := range h.agents.seen() {
 		assert.NotContains(t, request.Outputs, "pr_text")

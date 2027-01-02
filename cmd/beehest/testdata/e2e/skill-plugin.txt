@@ -188,7 +188,7 @@ fi
 case $step in
   domain) printf '{"hold":""}\n' > "$(field write)" ;;
   plan) printf '{"regressions":"0","hold":"","acceptance_script":""}\n' > "$(field write)" ;;
-  review) printf '{"verdict":"approve","mechanism":"","dependency":"","regressions":"0","open":"","findings":"[]"}\n' > "$(field write)" ;;
+  review) printf '{"verdict":"approve","mechanism":"","dependency":"","regressions":"0","open":"","findings":"[]","fixes":"full"}\n' > "$(field write)" ;;
   sync_review) printf '{"verdict":"approve"}\n' > "$(field write)" ;;
   sweep) printf '{"report":"# Report\\n"}\n' > "$(field write)" ;;
   implement)

@@ -600,6 +600,10 @@ The design step writes a `decision` (`keep`, `replace` or `delete`) and a `reaso
 
 A finding on another mechanism, and a finding with an empty mechanism, keep the normal fix rounds. The orchestrator ledger (`remedy ledger rounds`) holds the same rule for lanes.
 
+#### The `review_problem` argument
+
+The argument `review_problem` of `review_fix` is a function of two arguments: a review whose findings have the right form, and whether this is the first answer of that review. The loop calls it for each scoped review and each full review. A text that it returns is what is wrong, and the review gets its second try. When the second try is also wrong, the run stops. So a function that does not want to stop the run returns an empty text for a second answer. The current example passes this argument. A workflow folder that holds its own copy of `review_fix.star` from before the argument loads that example, and the run stops at the first `review_fix` call with `unexpected keyword argument "review_problem"`. Take the new copy of the library or keep the older example. Finish or cancel each open run before you update the program: the batch audit has no patch step for a run of an older build.
+
 #### The `review_outputs` argument
 
 The argument `review_outputs` of `review_fix` (default: an empty list) names more outputs for the review to write beside the verdict.

@@ -183,7 +183,6 @@ def queue(name, hold = "", label = "", base = "", own = {}, stream = ""):
             stop_code = settled.stop_code,
             delivered = number if settled.state == "delivered" else 0,
             value = settled.value,
-            # A recorded run_read of an older build has neither field.
             waiting = run.get("waiting", False),
             gave_place = run.get("gave_place", False),
         ))

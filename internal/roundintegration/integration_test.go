@@ -3,6 +3,7 @@ package roundintegration_test
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -210,6 +211,39 @@ func TestRun_FindsTheOpenPullRequestBeforeAMergedOneAndWritesItsBody(t *testing.
 	assert.Contains(t, w.bodies[0], "| #7 | Fix it |")
 	assert.Contains(t, w.bodies[0], "- Refs #12")
 	assert.Empty(t, w.created)
+}
+
+func TestRun_ATitleThatMatchesAForbiddenPatternIsNotCopiedIntoTheBody(t *testing.T) {
+	t.Parallel()
+
+	for name, found := range map[string][]model.PullRequest{"an open pull request": {pull(5, "OPEN")}, "a new one": nil} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := &world{found: found, merged: []model.PullRequest{item(7, "Fix the sync of Acme", "12"), item(8, "Fix it", "13")}, nextPR: 21}
+			req := request()
+			req.Forbid = []*regexp.Regexp{regexp.MustCompile(`(?i)acme`)}
+
+			_, err := roundintegration.Run(t.Context(), w, req)
+
+			require.NoError(t, err)
+
+			var body string
+
+			if found == nil {
+				require.Len(t, w.created, 1)
+				body = w.created[0].Body
+			} else {
+				require.Len(t, w.bodies, 1)
+				body = w.bodies[0]
+			}
+
+			assert.NotContains(t, body, "Acme")
+			assert.Contains(t, body, "| #7 | (title not copied) |")
+			assert.Contains(t, body, "| #8 | Fix it |")
+			assert.Contains(t, body, "- Refs #12")
+		})
+	}
 }
 
 func TestRun_ReportsAMergedPullRequestAndLeavesItsBodyAlone(t *testing.T) {

@@ -87,7 +87,7 @@ func TestExamplePlanQuestion_APlanWithAnOpenQuestionStopsTheRunBeforeTheImplemen
 	require.NoError(t, err)
 	require.Len(t, writer.notes, 2)
 	assert.Equal(t, testProject+"|"+testItem+"|"+testRun+":plan-hold-note-1|"+holdText+answerCommand(testItem), writer.notes[0], "the comment holds the question, each choice and the recommendation")
-	assert.Contains(t, writer.notes[1], "|"+testRun+":hold-note|", "a comment is written once for each key, so the second question needs another key")
+	assert.Contains(t, writer.notes[1], "|"+testRun+":implement-hold-note-1|", "a comment is written once for each key, so the second question needs another key")
 	assert.Equal(t, []string{testProject + "|" + testItem + "|hold", testProject + "|" + testItem + "|open"}, writer.statuses[:2])
 
 	resumed := requestsWith(rig.agentRig, answerMarker)
@@ -221,7 +221,7 @@ func TestExamplePlanQuestion_ARunThatPlannedOnTheOldFileGoesOnWithNoQuestionAndN
 	old := strings.NewReplacer(
 		`asking = patched("plan-question")`, "asking = False",
 		`PLAN_OUTPUTS = [HOLD_OUTPUT, "acceptance_script"]`, "PLAN_OUTPUTS = []",
-		"        sole_output = HOLD_OUTPUT,\n        output_check = hold_check,\n        output_tries = 2,\n        # The plan reads", "        # The plan reads",
+		"        sole_output = HOLD_OUTPUT,\n        output_check = plan_check(),\n        output_tries = 2,\n        # The plan reads", "        # The plan reads",
 	).Replace(string(now))
 	require.NotContains(t, old, `patched("plan-question")`)
 	require.Contains(t, old, "PLAN_OUTPUTS = []")
@@ -258,4 +258,50 @@ func TestExamplePlanQuestion_ARunThatPlannedOnTheOldFileGoesOnWithNoQuestionAndN
 	assert.Empty(t, writer.notes)
 	assert.NotContains(t, h.agents.seen()[2].Prompt, "## The acceptance script of the plan", "the implement step that the resumed run starts again")
 	assert.Contains(t, h.agents.seen()[2].Prompt, implementMarker)
+}
+
+// The three tests below each fail when one part of the plan question is gone.
+func TestExamplePlanQuestion_APlanThatStopsAtItsSpendingCapAfterTheAnswerStopsTheItem(t *testing.T) {
+	t.Parallel()
+
+	rig, _, file := holdingRig(t, "plan", holdNote, "approve", designReviewLimit)
+	inner := rig.h.agents.result
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		result := inner(request)
+
+		if strings.Contains(request.Call, planAnswerCall) {
+			rig.putOutputs(request.OutputFile, map[string]string{"regressions": "0", "hold": "", "acceptance_script": ""})
+			result.Outcome = agent.OutcomeBudgetCap
+		}
+
+		return result
+	}
+
+	_, err := answerHoldsWhileRunning(t, rig.h, holdAnswer, func() (ItemResult, error) { return runPipeline(rig.h.engine(t), file) })
+
+	require.ErrorContains(t, err, "the plan step stopped at the budget cap")
+	assert.Equal(t, -1, agentIndex(rig.agentRig, implementMarker), "no code is written")
+}
+
+func TestExamplePlanQuestion_APapersRoundSavesTheScriptOfThePlanUnderItsAllowedPaths(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRig(t, func(int) string { return "approve" })
+	setRoundOf(&rig.project, "lane_kind", "papers")
+	setRoundOf(&rig.project, "allow_paths", []any{"docs/**"})
+	inner := rig.h.agents.result
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		result := inner(request)
+
+		if strings.Contains(request.Prompt, planMarker) {
+			rig.putOutputs(request.OutputFile, map[string]string{"regressions": "0", "new_behavior": "no", "hold": "", "acceptance_script": planScript})
+		}
+
+		return result
+	}
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	assert.Contains(t, implementRequest(t, rig).Prompt, "This run allows changes only in these paths, so save it under one of them: `docs/**`.")
 }
