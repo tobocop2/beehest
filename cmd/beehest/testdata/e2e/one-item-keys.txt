@@ -47,7 +47,7 @@ rm pull/title pull/body
 cp keys mode
 exec beehestreal item add local 2 --title 'Add the settings' --body-file body.txt
 ! exec beehestreal run 2 local --workflow one-item/workflow.star
-stderr 'commits of this item add a line with a key'
+stderr 'commits of item 2 add a line with a key'
 stderr ' key\.txt'
 stderr ' pem\.bin'
 stderr ' a token\.txt'

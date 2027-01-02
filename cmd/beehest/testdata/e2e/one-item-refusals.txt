@@ -54,6 +54,7 @@ stderr 'the key check could not read the commits of head [0-9a-f]+ \(code -1\)'
 
 # A review that gives no usable answer is no approval: another word than approve or changes, and no answer at all.
 replace one-item/workflow.star 'kill -9 $$' 'export LC_ALL=C'
+replace one-item/workflow.star '"no-such-ref..$2"' '"origin/$1..$2"'
 cp garbage mode
 exec beehestreal item add local 4 --title 'Add a fourth greeting' --body-file body.txt
 ! exec beehestreal run 4 local --workflow one-item/workflow.star
