@@ -1,0 +1,180 @@
+# The key check of examples/one-item, which runs before each push. It reads the lines that the commits of the item add, and a hit stops the item with nothing pushed.
+isolate
+env HOME=$WORK/home
+env BEEHEST_STATE_DIR=$WORK/state
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+# The base holds a key already. It is spelled from two parts here.
+exec sh -c 'printf "%s%s\n" "-----BEGIN RSA PRIVATE" " KEY-----" > origin/old.pem'
+exec git -C origin add old.pem
+exec sh -c 'printf "%s\n" one two three four five six seven eight nine > origin/notes.txt'
+exec git -C origin add notes.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+example one-item/workflow.star
+example one-item/prompts/design.md
+example one-item/prompts/implement.md
+example one-item/prompts/sweep.md
+example one-item/prompts/review.md
+example one-item/prompts/fix.md
+example one-item/project.star config/projects/local.star
+replace config/projects/local.star 'tracker = "github",' 'source = "'$WORK'/origin",'
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
+subst origin/Makefile
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -a -m gate
+fixture gh-draft.sh fake/gh
+fixture one-item-claude.sh fake/claude
+claudemodel fake/claude
+subst fake/gh fake/claude
+mkdir home/.claude
+chmod 755 fake/gh
+chmod 755 fake/claude
+
+exec beehestreal check workflow one-item/workflow.star
+! stdout .
+! stderr .
+
+# A key of the base is not a key of the item, also under a new name.
+cp rename mode
+exec beehestreal item add local 1 --title 'Move the certificate' --body-file body.txt
+exec beehestreal run 1 local --workflow one-item/workflow.star
+stdout 'item 1 finished'
+exec git -C origin show 1:moved.pem
+
+# Added keys stop the item, in a file that git diff shows as binary too. The text names the files and never a key.
+rm pull/title pull/body
+cp keys mode
+exec beehestreal item add local 2 --title 'Add the settings' --body-file body.txt
+! exec beehestreal run 2 local --workflow one-item/workflow.star
+stderr 'commits of item 2 add a line with a key'
+stderr ' key\.txt'
+stderr ' pem\.bin'
+stderr ' a token\.txt'
+! stderr 'old\.pem'
+! stderr 'IOSFODNN7'
+! stderr 'ghp_0123'
+stderr 'Nothing of them was pushed'
+stderr 'delete the folder <state>/repos/<project>\.lane\.2,'
+! exec git -C origin rev-parse --verify -q refs/heads/2
+
+# The steps of that stop start the item again with no key. It has no pull request yet, so: delete the lane clone, resume, cancel and run.
+rm mode
+exists state/repos/local.lane.2
+mv state/repos/local.lane.2 removed-lane
+exec beehestreal resume 2
+stdout 'The run of item 2 is queued'
+exec beehestreal cancel 2
+exec beehestreal run 2 local --workflow one-item/workflow.star
+stdout 'item 2 finished'
+exec git -C origin show 2:greeting.txt
+! exec git -C origin show 2:key.txt
+exec git -C origin log --branches -p --text
+! stdout 'IOSFODNN7'
+! stdout 'ghp_0123'
+
+# A later commit that removes the key leaves it in the history, so the item stops all the same.
+rm pull/title pull/body
+cp gone mode
+exec beehestreal item add local 3 --title 'Add the certificate' --body-file body.txt
+! exec beehestreal run 3 local --workflow one-item/workflow.star
+stderr ' gone\.pem'
+! exec git -C origin rev-parse --verify -q refs/heads/3
+
+# A merge of a newer base that holds a key of its own does not blame the item.
+rm pull/title pull/body
+cp merge mode
+exec beehestreal item add local 4 --title 'Add a second greeting' --body-file body.txt
+exec beehestreal run 4 local --workflow one-item/workflow.star
+stdout 'item 4 finished'
+exec git -C origin show 4:notes.txt
+stdout '^branch$'
+stdout 'PRIVATE KEY'
+
+# A key that the merge commit itself adds is found, also in a file that is binary or marked -diff.
+rm pull/title pull/body
+cp evil mode
+exec beehestreal item add local 5 --title 'Add a third greeting' --body-file body.txt
+! exec beehestreal run 5 local --workflow one-item/workflow.star
+stderr ' merged\.pem'
+stderr ' merged\.bin'
+stderr ' merged\.key'
+! stderr ' notes\.txt'
+! exec git -C origin rev-parse --verify -q refs/heads/5
+
+# A merge of three parents: the key that it adds is found, and the key that the base brings is not blamed on the item.
+rm pull/title pull/body
+cp octopus mode
+exec beehestreal item add local 6 --title 'Add a fourth greeting' --body-file body.txt
+! exec beehestreal run 6 local --workflow one-item/workflow.star
+stderr ' third\.pem'
+! stderr 'newer\.pem'
+
+# A fix round pushes again, and the same check runs first: the branch and the draft keep the head that passed.
+rm pull/title pull/body
+cp leak mode
+exec beehestreal item add local 7 --title 'Add a fifth greeting' --body-file body.txt
+! exec beehestreal run 7 local --workflow one-item/workflow.star
+stderr 'commits of item 7 add a line with a key'
+stderr ' late\.txt'
+! stderr 'IOSFODNN7'
+exec git -C origin show 7:greeting.txt
+! exec git -C origin show 7:late.txt
+
+# No object of the remote holds a key that a run of this script wrote, on a branch or not.
+exec git -C origin cat-file --batch-all-objects --batch
+! stdout 'IOSFODNN7'
+! stdout 'ghp_0123'
+
+# The steps of that stop, with the pull request: close it, delete the branch and the lane clone, resume, cancel and run.
+rm pull/title pull/body mode
+exec git -C origin branch -q -D 7
+mv state/repos/local.lane.7 removed-lane-7
+exec beehestreal resume 7
+exec beehestreal cancel 7
+exec beehestreal run 7 local --workflow one-item/workflow.star
+stdout 'item 7 finished'
+exec git -C origin log --branches -p --text
+! stdout 'IOSFODNN7'
+
+# A key that the text of the issue quotes does not go into the text of a pull request.
+rm pull/title pull/body
+exec sh -c 'printf "The key is %s%s.\n" AKIA IOSFODNN7EXAMPLE > quoted.txt'
+exec beehestreal item add local 8 --title 'Use the key' --body-file quoted.txt
+! exec beehestreal run 8 local --workflow one-item/workflow.star
+! exists pull/body
+! grep 'IOSFODNN7' gh.log
+
+! grep '^pr merge' gh.log
+
+-- rename --
+rename
+-- keys --
+keys
+-- gone --
+gone
+-- merge --
+merge
+-- evil --
+evil
+-- octopus --
+octopus
+-- leak --
+leak
+-- origin/readme.txt --
+The source repository.
+-- origin/Makefile --
+check:
+	mkdir -p reports
+	echo gate >> @WORK@/gates.log
+	printf '<testsuite tests="1"><testcase name="one"/></testsuite>' > reports/one.xml
+-- origin/.gitignore --
+reports/
+-- pull/readme --
+The fake gh keeps the pull request here.
+-- body.txt --
+Add a file with a greeting.
+-- home/.gitconfig --
+[user]
+	name = e2e
+	email = e2e@example.com

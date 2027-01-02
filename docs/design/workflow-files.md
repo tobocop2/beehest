@@ -723,7 +723,7 @@ An empty `own` checks no assignee and no author.
 
 `branch_stop` is a function of the library: `load("@beehest//claims.star", "branch_stop")`. `branch_stop(name, pulls)` makes only the check of item 4 of `claim_stop`, with the same reason and the same step `claim_stop:<name>`. It needs no forge and no own logins.
 
-- A workflow that pushes a branch and calls no `claim_stop` calls it before its first paid step. `examples/local`, `examples/opencode-local`, `examples/local-model-cli`, the tasks of `examples/swarm` and the workflow of `beehest init` do.
+- A workflow that pushes a branch and calls no `claim_stop` calls it before its first paid step. `examples/local`, `examples/one-item`, `examples/opencode-local`, `examples/local-model-cli`, the tasks of `examples/swarm` and the workflow of `beehest init` do.
 - With `pulls = True`, a stop reads the pull request of the item with `pr_read`. The reason names an open pull request on the branch, and the code is 8 under an open draft. `pulls = True` needs a forge. Without `pulls`, the code is always 13.
 - A clear result makes no read of a pull request. A remote that cannot be read is no stop.
 
