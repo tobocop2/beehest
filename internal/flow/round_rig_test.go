@@ -729,6 +729,50 @@ type ownerClient interface {
 	records(id string) ([]dbos.StepInfo, error)
 }
 
+// askingClient is a client whose status is empty while no run asks a question. A whole status reads the steps of every run, so a
+// wait that reads it again and again spends more CPU time than the run that it waits for.
+type askingClient struct{ *Client }
+
+func (c askingClient) Status() ([]RunInfo, error) {
+	asks, err := c.asks()
+	if err != nil || !asks {
+		return nil, err
+	}
+
+	return c.Client.Status()
+}
+
+// asks reports whether an open run asks a question.
+func (c askingClient) asks() (bool, error) {
+	rows, err := c.itemRows()
+	if err != nil {
+		return false, err
+	}
+
+	for _, row := range rows {
+		if (run{Status: row}).terminal() {
+			continue
+		}
+
+		if question, _, err := c.waitOf(row.ID); err != nil || question != "" {
+			return question != "", err
+		}
+	}
+
+	return false, nil
+}
+
+// itemRows lists the rows that a status describes, with no input and no output.
+func (c askingClient) itemRows() ([]dbos.WorkflowStatus, error) {
+	rows, err := c.store().List(dbos.WithFilterWorkflowIDPrefix(runPrefix, passPrefix), dbos.WithFilterName(itemName),
+		dbos.WithFilterLoadInput(false), dbos.WithFilterLoadOutput(false))
+	if err != nil {
+		return nil, fmt.Errorf("list the rows of the runs: %w", err)
+	}
+
+	return rows, nil
+}
+
 // answerOnce reads the status and answers a question that shows and that the loop has not answered yet.
 func (r *roundRig) answerOnce(t *testing.T, client ownerClient, owner *answering) {
 	t.Helper()

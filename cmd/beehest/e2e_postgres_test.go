@@ -15,6 +15,7 @@ import (
 	"github.com/rogpeppe/go-internal/testscript"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 	"github.com/tobocop2/beehest/internal/store/storetest"
 )
@@ -33,6 +34,7 @@ const (
 	e2eSandboxCondition     = "sandbox"
 	e2eDashFaultCondition   = "dashfault"
 	e2eRootCondition        = "root"
+	e2eFlockCondition       = "flock"
 	e2eHostRuntimeVariable  = "HOST_XDG_RUNTIME_DIR"
 	e2eHostSystemdRunDir    = "HOST_SYSTEMD_RUN_DIR"
 )
@@ -60,8 +62,11 @@ func hostRuntimeDir() string {
 // "dashfault" is true under a dash that changes non-ASCII names.
 // "postgres" is true when BEEHEST_TEST_POSTGRES names a server. "usermanager" is true when systemd-run and the user bus of the test user exist.
 // "root" is true when root runs the tests, so a folder with no write permission stops nothing.
+// "flock" is true when flock is on PATH. On a Linux machine with none, it fails the script.
 func e2eCondition(name string) (bool, error) {
 	switch name {
+	case e2eFlockCondition:
+		return exectest.Flock()
 	case e2eRootCondition:
 		return os.Geteuid() == 0, nil
 	case e2ePostgresCondition:

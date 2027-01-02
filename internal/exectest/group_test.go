@@ -18,8 +18,18 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 )
 
+// The cases run in a test copy: a test run that was started with hangups and interrupts ignored hands both to the held program, which then answers.
 func TestGroupStop_AProgramInTheGroupOfTheCommandDiesAndOneOutsideAnswers(t *testing.T) {
 	t.Parallel()
+
+	if _, copied := exectest.InTestCopy(); !copied {
+		out, err := exectest.TestCopy(t.Context(), t.Name(), t.TempDir()).CombinedOutput()
+
+		require.NoError(t, err, string(out))
+		require.Contains(t, string(out), "--- PASS: "+t.Name())
+
+		return
+	}
 
 	for name, test := range map[string]struct {
 		own  string
@@ -48,6 +58,59 @@ func TestGroupStop_AProgramInTheGroupOfTheCommandDiesAndOneOutsideAnswers(t *tes
 			assert.Equal(t, test.want, out.String())
 		})
 	}
+}
+
+// reportSignals is the command of the test below, in a test copy. It takes the hangup and the interrupt, says that it started, and prints whether its release
+// and each signal came. The wait ends after half a minute. No shell takes the signals: bash can lose one of two that come together.
+func reportSignals(t *testing.T, folder string) {
+	t.Helper()
+
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, syscall.SIGHUP, os.Interrupt)
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "started"), nil, 0o600))
+
+	limit, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	got := map[os.Signal]bool{}
+	released := false
+
+	for limit.Err() == nil && (!released || len(got) < 2) {
+		select {
+		case sig := <-signals:
+			got[sig] = true
+		case <-time.After(10 * time.Millisecond):
+			_, err := os.Stat(filepath.Join(folder, "release"))
+			released = err == nil
+		}
+	}
+
+	t.Logf("released=%t hup=%t int=%t", released, got[syscall.SIGHUP], got[os.Interrupt])
+}
+
+// GroupStop runs here in the test process. The command is a test copy that takes both signals itself, also when the test run was started with them ignored.
+func TestGroupStop_SignalsTheCommandReleasesItAndReturnsItsResult(t *testing.T) {
+	t.Parallel()
+
+	if folder, copied := exectest.InTestCopy(); copied {
+		reportSignals(t, folder)
+		os.Exit(3) //nolint:forbidigo // the test reads this status of the copy; the copy runs with -test.v, so its line is out already
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+
+	folder := t.TempDir()
+	cmd := exectest.TestCopy(ctx, t.Name(), folder)
+
+	var out bytes.Buffer
+
+	cmd.Stdout = &out
+
+	err := exectest.GroupStop(ctx, cmd, folder)
+
+	require.EqualError(t, err, "exit status 3", out.String())
+	assert.Contains(t, out.String(), "released=true hup=true int=true\n")
 }
 
 func TestGroupStop_ReturnsTheErrorOfACommandThatCannotStart(t *testing.T) {

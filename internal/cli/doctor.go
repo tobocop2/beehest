@@ -125,7 +125,7 @@ func runDoctor(ctx context.Context, stdout io.Writer, env map[string]string, doc
 		return err
 	}
 
-	if printReport(stdout, doctorChecks(ctx, env, doctor, registry, dir)) {
+	if printReport(stdout, doctorChecks(notingLeft(ctx, stdout, "WARN "), env, doctor, registry, dir)) {
 		return &ExitError{Code: exitError}
 	}
 

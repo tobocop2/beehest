@@ -80,6 +80,32 @@ func TestCheckoutAt_IsAWorktreeAtTheCommitThatTheProgramMayWriteAndThatGoesAway(
 	require.ErrorIs(t, err, os.ErrPermission)
 }
 
+func TestCheckoutAt_ASecondDiscardKeepsTheNextCheckoutInTheSameFolder(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+	head := gitText(t, repo, "rev-parse", "HEAD")
+	tmp := filepath.Join(t.TempDir(), "0")
+	folder := func() (string, error) { return tmp, os.Mkdir(tmp, ownerOnly) }
+
+	_, first, err := CheckoutAt(t.Context(), Review{Project: "p", Item: "i", At: head}, repo, sourceFor(repo, free), folder)
+	require.NoError(t, err)
+	first()
+
+	next, done, err := CheckoutAt(t.Context(), Review{Project: "p", Item: "i", At: head}, repo, sourceFor(repo, free), folder)
+	require.NoError(t, err)
+
+	first()
+
+	assert.DirExists(t, next)
+	assert.Equal(t, 1, worktreeRecords(t, repo), "git still knows the next checkout")
+
+	done()
+
+	assert.NoDirExists(t, tmp)
+	assert.Zero(t, worktreeRecords(t, repo))
+}
+
 func TestReviews_CheckoutIsAFreshWorktreeAtTheHeadWithNoWriteBitForAStepWithNoSandbox(t *testing.T) {
 	t.Parallel()
 

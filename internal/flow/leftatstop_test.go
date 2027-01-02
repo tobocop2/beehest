@@ -80,8 +80,9 @@ func TestShutdown_TheStateFolderStaysLockedUntilTheWorkThatTheStopLeftHasEnded(t
 			leave func(*testing.T, func(*testing.T) *harness) leftWork
 			named string
 		}{
-			"an agent":  {leftAgent, "the agent of item 21 in run item-21-r1"},
-			"a command": {leftCommand, "the command of item 12 in run item-12-r1"},
+			"an agent":                    {leftAgent, "the agent of item 21 in run item-21-r1"},
+			"an agent its runner stopped": {leftByRunner, "the agent of item 21 in run item-21-r1"},
+			"a command":                   {leftCommand, "the command of item 12 in run item-12-r1"},
 		} {
 			t.Run(name+" on "+backend, func(t *testing.T) {
 				t.Parallel()
@@ -328,4 +329,44 @@ func TestShutdown_AWorkerThatWaitsForASilentDatabaseIsAnError(t *testing.T) {
 	require.ErrorContains(t, err, "the stop left work that had not ended")
 	assert.Equal(t, 1, strings.Count(said.String(), "The open runs stay open"))
 	assert.Zero(t, h.agents.running(), "the agent ended with the engine")
+}
+
+// On Postgres the engine also owns the database. Work that the stop left still runs for it, so an engine with another state folder waits as well.
+func TestShutdown_ThePostgresDatabaseStaysLockedUntilTheWorkThatTheStopLeftHasEnded(t *testing.T) {
+	t.Parallel()
+
+	for name, leave := range map[string]func(*testing.T, func(*testing.T) *harness) leftWork{"an agent": leftAgent, "an agent its runner stopped": leftByRunner, "a command": leftCommand} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// postgresHarness puts the state on a new Postgres database.
+			left := leave(t, postgresHarness)
+			require.ErrorIs(t, left.engine.Shutdown(t.Context()), errLeft)
+			// The cleanup of the harness stops the engine again, and gets the result of the first stop.
+			left.engine.downErr = nil
+
+			other := left.h.opts
+			other.StateDir = t.TempDir() + "/state"
+			other.Database = sameDatabase(t, left.h.opts.Database)
+
+			early, err := NewEngine(t.Context(), other, left.h.deps())
+			if err == nil {
+				require.NoError(t, early.Shutdown(t.Context()))
+			}
+
+			require.ErrorContains(t, err, "another engine holds this database", "the work still runs for this database")
+
+			left.free()
+			soon(t, func() bool {
+				running, err := engineRuns(left.engine.dir)
+
+				return err == nil && !running
+			}, "the state folder is free when the work has ended")
+
+			// The two locks go together, so the database is free as soon as the folder is.
+			next, err := NewEngine(t.Context(), other, left.h.deps())
+			require.NoError(t, err)
+			require.NoError(t, next.Shutdown(t.Context()))
+		})
+	}
 }

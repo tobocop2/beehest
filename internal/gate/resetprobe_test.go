@@ -24,6 +24,10 @@ const (
 	envWithTheOption    = "#!/bin/sh\nexit 0\n"
 )
 
+// timeoutWithoutALimit stands in for `timeout --kill-after=<s> <s>` in a test of the bytes that perl gets. It starts the program at once and keeps each
+// argument as it is. The `timeout` of uutils, which Ubuntu 26.04 ships, refuses an argument that is not UTF-8.
+const timeoutWithoutALimit = "#!/bin/sh\nshift 2\nexec \"$@\"\n"
+
 // resetProbeWait ends a run whose check does not end. It is far above the limit of the check, so a slow machine does not reach it.
 const resetProbeWait = time.Minute
 
@@ -250,7 +254,7 @@ func TestResetProbe_PerlStartsWithoutTheVariablesThatTheStepKeeps(t *testing.T) 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			out, err := afterResetProbe(t, map[string]string{"env": envWithoutTheOption}, show, c.env...)
+			out, err := afterResetProbe(t, map[string]string{"env": envWithoutTheOption, "timeout": timeoutWithoutALimit}, show, c.env...)
 
 			require.NoError(t, err, out)
 			assert.Equal(t, "starts with perl\n"+c.want, out)

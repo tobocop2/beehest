@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -15,7 +16,7 @@ import (
 func TestCleanup_ADiskThatTakesNoRecordKeepsTheResultAndTheQuietTime(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	require.NoError(t, os.Mkdir(filepath.Join(tools.root, ".beehest", "cleanup"), 0o750))
