@@ -38,7 +38,8 @@ stdout 'add the second greeting'
 
 # The fork does not move the branch of the clone, so the next run of the item does not start with the commit of the fork. It stops before its first agent,
 # and the remote keeps that commit.
-exec beehestreal run add-greeting local --workflow local/workflow.star
+! exec beehestreal run add-greeting local --workflow local/workflow.star
+stdout 'item add-greeting stopped at step claim_stop:start with exit code 13'
 stdout 'the branch ''add-greeting'' in the repository that the run pushes to holds commits that a new run of this item does not start with'
 exec git -C origin log --format=%s add-greeting
 stdout 'add the second greeting'
