@@ -126,14 +126,31 @@ func (s *script) forkReplace(id, branch string, write func(string) error) error 
 	}
 
 	older, _ := headsOn(pushes, branch, id)
-	switch {
-	case len(older) == 0:
+	if len(older) == 0 {
 		return refused
-	case slices.ContainsFunc(older, func(lease string) bool { return write(lease) == nil }):
-		return nil
-	default:
-		return fmt.Errorf("%w. Run %s is a fork: it replaces a commit on branch %s only when a run of item %s pushed that commit", refused, id, branch, s.in.Item)
 	}
+
+	if err := leasePush(older, write); err != nil {
+		return fmt.Errorf("%w. Run %s is a fork: it replaces a commit on branch %s only when a run of item %s pushed that commit. The push with a lease failed: %w",
+			refused, id, branch, s.in.Item, err)
+	}
+
+	return nil
+}
+
+// leasePush pushes with each lease in turn until one passes. When none does, it returns the error of the first, which names the newest commit of the item
+// and so tells why a branch that holds it was refused, such as a rule of the remote against a forced push.
+func leasePush(leases []string, write func(string) error) (first error) {
+	for _, lease := range leases {
+		err := write(lease)
+		if err == nil {
+			return nil
+		}
+
+		first = cmp.Or(first, err)
+	}
+
+	return first
 }
 
 // warnOfBranches tells req.Warn, before the fork makes a run, which branches that a run of the item pushed now hold a commit that no run of it pushed:
