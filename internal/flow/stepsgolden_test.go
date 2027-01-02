@@ -184,7 +184,7 @@ func TestStepsVersion_EveryPathThatRecordsAStepRefusesAKindOutsideTheTable(t *te
 	_, _, err = s.writePlan(writeRaw{})
 	require.ErrorIs(t, err, errUnknownStepKind)
 
-	_, err = s.gather(starlark.NewBuiltin("gather", nil), starlark.Tuple{starlark.NewList(nil)}, nil)
+	_, err = s.gather(starlark.NewBuiltin("gather", nil), starlark.Tuple{starlark.NewList(nil)}, []starlark.Tuple{{starlark.String(failureKeyword), starlark.String(failReturn)}})
 	require.ErrorIs(t, err, errUnknownStepKind)
 
 	assert.Empty(t, s.counts, "a refused kind counts no call")

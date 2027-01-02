@@ -317,7 +317,7 @@ func TestGivenUp_AParentAndItsChildThatAreGivenUpTogetherAreBothNamedAndTheResum
 	onNoticeStores(t, func(t *testing.T, c *storeCase) {
 		t.Helper()
 
-		c.flowIs(t, fmt.Sprintf(givenUpChildFlow, ""))
+		c.flowIs(t, fmt.Sprintf(givenUpChildFlow, `failure = "return", `))
 		c.open(t, testItem)
 		c.outOfAttempts(t, testRun, "item-21-r1")
 
@@ -351,7 +351,7 @@ func TestGivenUp_AChildWhoseParentFailsForAnotherCauseGivesItsOwnNotice(t *testi
 	onNoticeStores(t, func(t *testing.T, c *storeCase) {
 		t.Helper()
 
-		c.flowIs(t, fmt.Sprintf(givenUpChildFlow, "")+"    fail(\"the disk is full\")\n")
+		c.flowIs(t, fmt.Sprintf(givenUpChildFlow, `failure = "return", `)+"    fail(\"the disk is full\")\n")
 		c.open(t, testItem)
 		c.outOfAttempts(t, "item-21-r1")
 
@@ -457,7 +457,7 @@ func TestGivenUp_OneTimeLimitHoldsAllReleasesOfALook(t *testing.T) {
 	t.Parallel()
 
 	h := noticeHarness(t)
-	h.flowIs(t, fmt.Sprintf(givenUpChildFlow, ""))
+	h.flowIs(t, fmt.Sprintf(givenUpChildFlow, `failure = "return", `))
 	leftOpen(t, h, testItem, 1)
 	killed(t, h)
 
@@ -488,7 +488,7 @@ func TestGivenUp_AllReleasesOfALookShareOneDeadline(t *testing.T) {
 	t.Parallel()
 
 	h := noticeHarness(t)
-	h.flowIs(t, fmt.Sprintf(givenUpChildFlow, ""))
+	h.flowIs(t, fmt.Sprintf(givenUpChildFlow, `failure = "return", `))
 	leftOpen(t, h, testItem, 1)
 	killed(t, h)
 
