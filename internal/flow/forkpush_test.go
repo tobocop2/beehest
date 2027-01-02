@@ -8,7 +8,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
@@ -163,11 +162,11 @@ func forkHeadVars(t *testing.T, w *forkWorld, source, head, lease string, more .
 	id, err := w.client.Fork(req)
 	require.NoError(t, err)
 
-	require.Eventually(t, func() bool {
+	soon(t, func() bool {
 		rows, err := dbos.ListWorkflows(w.client.flow, dbos.WithFilterWorkflowIDs(id))
 
 		return err == nil && len(rows) == 1 && (rows[0].Status == dbos.WorkflowStatusSuccess || rows[0].Status == dbos.WorkflowStatusError)
-	}, forkSettle, 25*time.Millisecond)
+	}, "the fork ends")
 
 	return id, w.row(t, id).Error
 }
