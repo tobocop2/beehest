@@ -34,6 +34,9 @@ var tokenShape = regexp.MustCompile(`(?:sk-ant-|ghp_|gho_|ghs_|github_pat_|glpat
 // addressLogin matches the start of an address that holds a user or a password: the scheme, then everything up to the last @ before a blank.
 var addressLogin = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)\S+@`)
 
+// HideLogins removes the user and the password from each address in text.
+func HideLogins(text string) string { return addressLogin.ReplaceAllString(text, "$1"+redacted+"@") }
+
 // redactor removes secrets from text: the exact values it holds, any token shaped like an Anthropic key or a forge token, and then whatever next removes.
 type redactor struct {
 	replacer *strings.Replacer

@@ -35,6 +35,8 @@ type recorder struct {
 	during func(dir string)
 	// prints is what the command prints first, or empty.
 	prints string
+	// gitConfig is the content of the git config file that the environment of the command names, read while the command runs.
+	gitConfig string
 }
 
 func (*recorder) Name() string { return "rec" }
@@ -42,6 +44,10 @@ func (*recorder) Check() error { return nil }
 
 func (r *recorder) Run(ctx context.Context, plan sandbox.Plan, _ int, cmd sandbox.Command) (int, error) {
 	r.ran, r.plan, r.cmd = true, plan, cmd
+
+	if text, err := os.ReadFile(lastOf(cmd.Env, "GIT_CONFIG_GLOBAL")); err == nil {
+		r.gitConfig = string(text)
+	}
 
 	if r.block {
 		<-ctx.Done()
@@ -58,6 +64,17 @@ func (r *recorder) Run(ctx context.Context, plan sandbox.Plan, _ int, cmd sandbo
 	}
 
 	return r.code, r.err
+}
+
+// lastOf returns the value of the last variable name in env, which is the one that a program gets, or "".
+func lastOf(env []string, name string) string {
+	for _, pair := range slices.Backward(env) {
+		if value, found := strings.CutPrefix(pair, name+"="); found {
+			return value
+		}
+	}
+
+	return ""
 }
 
 // realName resolves the links of a path that exists and keeps any other path as written.
@@ -176,14 +193,11 @@ func TestSandbox_AskedGivesACommandItsOwnNetworkListAndLeavesTheOriginalAlone(t 
 	same := base.Asked("p", nil)
 	assert.Equal(t, []string{"proxy.golang.org"}, same.Projects["p"].GateNetwork, "a gate keeps the list of the project")
 	assert.Equal(t, []string{"JAVA_HOME"}, same.Projects["p"].GateEnv)
-	assert.False(t, same.ownGit, "a gate reads the config file of the owner as before")
 
 	asked := base.Asked("p", &model.Sandbox{Network: []string{"example.org"}})
 	assert.Equal(t, []string{"example.org"}, asked.Projects["p"].GateNetwork)
 	assert.Empty(t, asked.Projects["p"].GateEnv, "a command call names its own variables")
-	assert.True(t, asked.ownGit, "a command call reads the identity of the engine")
 	assert.Equal(t, []string{"proxy.golang.org"}, base.Projects["p"].GateNetwork, "the project of the engine keeps its list")
-	assert.False(t, base.ownGit)
 }
 
 func TestSandbox_RunPutsThePlanFirstAndKeepsAPlainFolderReadOnly(t *testing.T) {
@@ -313,9 +327,7 @@ func TestSandbox_RunJobLetsTheJobReadTheRepositoryItClonesAndTheLocalSourceAndGi
 	assert.Contains(t, rec.plan.Read, "/srv/source")
 	assert.Contains(t, rec.plan.Write, sandbox.RealPath(root), "the folder is made for the job, so the job may write it")
 	assert.NotContains(t, rec.plan.Write, sandbox.RealPath(from))
-	assert.Contains(t, rec.cmd.Env, "GIT_CONFIG_GLOBAL=/dev/null")
-	assert.Contains(t, rec.cmd.Env, "GIT_CONFIG_VALUE_0=E")
-	assert.False(t, box.ownGit, "the call changes its own copy of the sandbox only")
+	assert.Contains(t, rec.gitConfig, `name = "E"`)
 }
 
 func TestSandbox_RunJobDoesNotReadASourceThatIsNotAFolder(t *testing.T) {
@@ -345,7 +357,7 @@ func TestSandbox_RunGivesACommandWithNoEnvironmentTheShortListAndItsOwnTemporary
 	assert.NotContains(t, rec.cmd.Env, "E=1", "the project does not name the variable")
 	assert.NotContains(t, rec.cmd.Env, "SSH_AUTH_SOCK=/sock")
 	assert.Contains(t, rec.cmd.Env, "DEVELOPER_DIR=/dev")
-	assert.NotContains(t, strings.Join(rec.cmd.Env, "\n"), "GIT_CONFIG", "a gate keeps the git config of the owner")
+	assert.Contains(t, rec.cmd.Env, "GIT_CONFIG_NOSYSTEM=1", "a gate reads no config file of the owner or of the system")
 	at := slices.IndexFunc(rec.cmd.Env, func(pair string) bool { return strings.HasPrefix(pair, "TMPDIR=") })
 	require.GreaterOrEqual(t, at, 0, "the command gets a TMPDIR of its own")
 	assert.Contains(t, rec.cmd.Env, "TMPPREFIX="+strings.TrimPrefix(rec.cmd.Env[at], "TMPDIR=")+"/zsh", "zsh keeps its files in that folder too")
@@ -599,37 +611,109 @@ func TestPlanOf_ANetworkListOpensTheNetworkAndAnEmptyListClosesIt(t *testing.T) 
 	assert.False(t, planOf(nil, "/w", "/t", nil, nil, false).Network)
 }
 
-func TestGitVariables_CarryTheIdentityAsConfigValuesAndLeaveOutAnEmptyOne(t *testing.T) {
+func TestGitConfig_GitReadsBackTheIdentityAndAnEmptyValueIsLeftOut(t *testing.T) {
 	t.Parallel()
 
-	tests := map[string]struct {
-		identity agent.GitIdentity
-		want     []string
-	}{
-		"both": {
-			agent.GitIdentity{Name: `A "B" \ C`, Email: "a@example.org"},
-			[]string{
-				"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_COUNT=2",
-				`GIT_CONFIG_KEY_0=user.name`, `GIT_CONFIG_VALUE_0=A "B" \ C`, "GIT_CONFIG_KEY_1=user.email", "GIT_CONFIG_VALUE_1=a@example.org",
-			},
-		},
-		"email only": {
-			agent.GitIdentity{Email: "a@example.org"},
-			[]string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.email", "GIT_CONFIG_VALUE_0=a@example.org"},
-		},
-		"none": {
-			agent.GitIdentity{},
-			[]string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_COUNT=0"},
-		},
+	tests := map[string]agent.GitIdentity{
+		"both":                          {Name: "E", Email: "e@example.org"},
+		"quotes, backslashes and marks": {Name: `A "B" \ C # D; E`, Email: "a\tb\nc@example.org"},
+		"email only":                    {Email: "a@example.org"},
+		"none":                          {},
 	}
 
-	for name, tc := range tests {
+	for name, identity := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tc.want, gitVariables(tc.identity))
+			dir := t.TempDir()
+			vars, err := gitVariables(dir, identity)
+			require.NoError(t, err)
+
+			path := filepath.Join(dir, "beehest-gitconfig")
+			require.Equal(t, []string{"GIT_CONFIG_GLOBAL=" + path, "GIT_CONFIG_NOSYSTEM=1"}, vars)
+
+			listed := gitIn(t, dir, "config", "--file", path, "--null", "--list")
+			want := []string{"core.excludesfile\n/dev/null\x00core.attributesfile\n/dev/null\x00"}
+
+			for _, pair := range [][2]string{{"user.name", identity.Name}, {"user.email", identity.Email}} {
+				if pair[1] != "" {
+					want = append(want, pair[0]+"\n"+pair[1]+"\x00")
+				}
+			}
+
+			assert.Equal(t, strings.Join(want, ""), listed)
 		})
 	}
+}
+
+func TestSandbox_EveryRunNamesAGitConfigOfItsOwnInItsTemporaryFolder(t *testing.T) {
+	t.Parallel()
+
+	runs := map[string]func(*testing.T, Sandbox) (string, int){
+		"a gate command": func(t *testing.T, box Sandbox) (string, int) {
+			t.Helper()
+
+			return box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+		},
+		"a gate with a report": func(t *testing.T, box Sandbox) (string, int) {
+			t.Helper()
+
+			return box.RunGate(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+		},
+		"a command call": func(t *testing.T, box Sandbox) (string, int) {
+			t.Helper()
+
+			return box.Asked("p", &model.Sandbox{}).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+		},
+		"a folder of its own": func(t *testing.T, box Sandbox) (string, int) {
+			t.Helper()
+
+			return box.RunOwn(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+		},
+		"a gate program job": func(t *testing.T, box Sandbox) (string, int) {
+			t.Helper()
+
+			return box.RunJob(t.Context(), "p", t.TempDir(), t.TempDir(), []string{"true"}, nil, 0)
+		},
+	}
+
+	for name, run := range runs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := &recorder{}
+			box := boxOver(t, rec)
+			found := box.Projects["p"]
+			found.GateEnv = []string{"GIT_CONFIG_GLOBAL"}
+			box.Projects["p"] = found
+			box.Environ = []string{"GIT_CONFIG_GLOBAL=/home/owner/.gitconfig"}
+
+			out, code := run(t, box)
+
+			require.Zero(t, code, out)
+			assert.Equal(t, filepath.Join(lastOf(rec.cmd.Env, "TMPDIR"), "beehest-gitconfig"), lastOf(rec.cmd.Env, "GIT_CONFIG_GLOBAL"))
+			assert.Equal(t, "1", lastOf(rec.cmd.Env, "GIT_CONFIG_NOSYSTEM"))
+			assert.Contains(t, rec.gitConfig, `email = "e@example.org"`)
+		})
+	}
+}
+
+func TestSandbox_RunDoesNotStartACommandWhoseGitConfigCannotBeWritten(t *testing.T) {
+	t.Parallel()
+
+	rec := &recorder{}
+	box := boxOver(t, rec)
+	box.Projects = projectOf("")
+	// The copy of a repository is in the temporary folder of the command, so a folder with the name of the config file blocks the write.
+	box.Policy.StartCarry = func(_ []string, copied, _ string) (Settle, error) {
+		return nil, os.Mkdir(filepath.Join(filepath.Dir(copied), "beehest-gitconfig"), 0o700)
+	}
+
+	out, code := box.Run(t.Context(), "p", repoWithCommit(t), []string{"true"}, nil, 0)
+
+	assert.Equal(t, model.SandboxFailed, code)
+	assert.Contains(t, out, "beehest sandbox: write the git config of the sandbox: ")
+	assert.False(t, rec.ran)
 }
 
 // The clone config names a hooks folder after the copy of the gate is made. The plan of the gate cannot read the hooks folder, so it makes no plan that
@@ -678,7 +762,7 @@ func TestSandbox_AGateGetsTheVariablesThatItsProjectNamesAndTheFirstLineNamesThe
 			assert.NotContains(t, strings.Join(rec.cmd.Env, "\n"), "OTHER")
 
 			line, _, _ := strings.Cut(out, "\n")
-			assert.Contains(t, line, `variables: ["EMPTY" "JAVA_HOME" "LANG" "TMPDIR" "TMPPREFIX"], gate_env variables that beehest does not have: ["ABSENT"]`)
+			assert.Contains(t, line, `variables: ["EMPTY" "GIT_CONFIG_GLOBAL" "GIT_CONFIG_NOSYSTEM" "JAVA_HOME" "LANG" "TMPDIR" "TMPPREFIX"], gate_env variables that beehest does not have: ["ABSENT"]`)
 			assert.NotContains(t, out, "/opt/a=b")
 			assert.NotContains(t, out, "OTHER")
 			assert.Equal(t, []string{"JAVA_HOME", "EMPTY", "ABSENT", "LANG", "ABSENT"}, project.GateEnv, "the project keeps its list")
@@ -719,8 +803,33 @@ func TestSandbox_AGateThatFailsOrReachesItsLimitNamesItsVariablesAfterTheOutputA
 
 			require.Equal(t, tc.code, code)
 			assert.Equal(t, tc.want, strings.Contains(out, note), out)
-			assert.Equal(t, tc.want, strings.Contains(out, "\n"+note+`["LANG" "TMPDIR" "TMPPREFIX"]. If it needs another variable of beehest, add the name to gate_env in the project file.`+"\n"), out)
+			assert.Equal(t, tc.want, strings.Contains(out, "\n"+note+`["GIT_CONFIG_GLOBAL" "GIT_CONFIG_NOSYSTEM" "LANG" "TMPDIR" "TMPPREFIX"]. If it needs another variable of beehest, add the name to gate_env in the project file.`+"\n"), out)
 			assert.NotContains(t, out, "secret-value")
+		})
+	}
+}
+
+func TestSandbox_ARunKeepsWhatItsCommandPrintedWithNoLineOfBeehest(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		enforcer *recorder
+		want     string
+	}{
+		"a command that failed":          {enforcer: &recorder{code: 3}, want: "ran\n"},
+		"a program that did not start":   {enforcer: &recorder{code: model.SandboxFailed, prints: refusalPrefix + "cannot open /home/owner/x\n"}},
+		"an enforcer that did not start": {enforcer: &recorder{err: errors.New("no enforcer")}, want: "ran\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, kept := model.KeepPrinted(t.Context())
+
+			out, code := boxOver(t, tc.enforcer).Run(ctx, "p", t.TempDir(), []string{"true"}, nil, 0)
+
+			require.NotZero(t, code)
+			assert.Contains(t, out, "sandbox rec plan: {", "control: the output holds the line of beehest")
+			assert.Equal(t, tc.want, kept.Text())
 		})
 	}
 }
