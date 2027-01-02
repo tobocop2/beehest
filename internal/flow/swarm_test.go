@@ -553,7 +553,7 @@ func TestSpawnGather_ARefusedCallNamesTheProblemAndTheFix(t *testing.T) {
 		"not a list":      {bodyFlow(`spawn(items = 7 + 0)`), "items must be a list of strings"},
 		"not strings":     {bodyFlow(`spawn(items = [7])`), "items must hold strings only"},
 		"no such entry":   {bodyFlow("name = \"no\" + \"pe\"\nspawn(items = [\"21\"], entry = name)"), "entry \"nope\" is not a function of the workflow file. Add def nope(item)"},
-		"bad fail":        {bodyFlow("mode = \"x\" + \"\"\ngather([], failure = mode)"), "`fail` is \"x\". Use \"return\" or \"raise\""},
+		"bad failure":     {bodyFlow("mode = \"x\" + \"\"\ngather([], failure = mode)"), "failure is \"x\". Use \"raise\" or \"return\""},
 		"runs not a list": {bodyFlow(`gather(1, failure = "return")`), "runs must be the value that spawn returned"},
 		"run not struct":  {bodyFlow(`gather([1], failure = "return")`), "runs must hold the runs that spawn returned, and 1 is a int"},
 		"run no fields":   {bodyFlow(`gather([struct(item = "1")], failure = "return")`), "has no item and run"},
