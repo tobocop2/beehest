@@ -420,7 +420,7 @@ func TestOutputFile_ASeparatorOrADotInAnItemOrAStepNeverMakesTwoPairsShareAFolde
 	for _, pair := range [][2]string{{"a/b", "c"}, {"a", "b/c"}, {"a.b", "c"}, {"a", "b.c"}, {"..", "a#1"}, {"a", "a#1"}} {
 		path := outputFile(state, pair[0], pair[1])
 
-		assert.Equal(t, filepath.Join(state, outputsFolder), filepath.Dir(filepath.Dir(path)), "the outputs folder holds the folder of every call")
+		assert.Equal(t, OutputsFolder(state), filepath.Dir(filepath.Dir(path)), "the outputs folder holds the folder of every call")
 		assert.False(t, seen[filepath.Dir(path)], "%v shares a folder", pair)
 
 		seen[filepath.Dir(path)] = true

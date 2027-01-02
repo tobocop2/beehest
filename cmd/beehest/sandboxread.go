@@ -94,9 +94,16 @@ func (a agents) stepWrites(request flow.AgentRequest, dir string) []string {
 	return a.writePlaces(slices.Concat([]string{dir}, sharedGitDirs(a.repos, dir), outputWrites(request))...)
 }
 
-// writePlaces returns the places where a step of any project writes, and the places of more.
+// writePlaces returns the places where a step of any project writes, and the places of more: for each project the folder of its work folders and the git
+// folder of its clone, and the folders of the clones, of the output files and of the temporary folders.
 func (a agents) writePlaces(more ...string) []string {
-	return append(more, a.clones.Repos, agent.StepTemps())
+	places := slices.Concat(more, []string{a.clones.Repos, flow.OutputsFolder(a.disk.state), agent.StepTemps()})
+
+	for _, name := range slices.Sorted(maps.Keys(a.projects)) {
+		places = append(places, filepath.Join(a.disk.root, model.SafeName(name)), filepath.Join(a.clones.Repos, model.SafeName(name), ".git"))
+	}
+
+	return places
 }
 
 // folderNote says why a sandbox_read folder cannot be closed to writes, or returns "" when each can. places are the places where the step writes.
@@ -210,7 +217,7 @@ func unreadPaths(read []string, home string) []string {
 			texts = append(texts, fmt.Sprintf("sandbox_read lists %s, which lies below a link. The shell of the agent cannot read the folder by that path. List its real path %s.", path, shell.RealPath(path)))
 		case isFolder(path):
 		case isFile(path):
-			texts = append(texts, fmt.Sprintf("sandbox_read lists the file %s. A gate and a command can read it, and the tools of the agent cannot. "+
+			texts = append(texts, fmt.Sprintf("sandbox_read lists the file %s. A gate and a command can read it, and the Read tool of the agent cannot. "+
 				"To let the agent read it, list its folder %s. A listed folder opens everything in it for reading, so first move the file to a folder with no private file.", path, filepath.Dir(path)))
 		default:
 			texts = append(texts, fmt.Sprintf("sandbox_read lists %s, which beehest cannot find on this machine, so no step can read it. Make the folder, or remove the path.", path))
@@ -250,7 +257,7 @@ func (a adapters) stepsOf(cfg config.Config, env map[string]string) agents {
 
 	if a.state != nil {
 		if state, err := a.state(); err == nil {
-			steps.clones.Repos = reposFolder(state)
+			steps.clones.Repos, steps.disk = reposFolder(state), newLocalDisk(cfg.Projects, state)
 		}
 	}
 

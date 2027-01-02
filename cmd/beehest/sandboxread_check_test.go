@@ -132,7 +132,13 @@ func TestSandboxRead_TheCheckRefusesThePathsThatStopAStep(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "link")
 	require.NoError(t, os.Symlink(filepath.Join(home, ".ssh"), link))
 
-	for bad, want := range map[string]string{state: "where a step writes", link: "overlaps the credential path", filepath.Join(home, "others"): "overlaps the credential path"} {
+	cases := map[string]string{state: "where a step writes", link: "overlaps the credential path", filepath.Join(home, "others"): "overlaps the credential path"}
+	for _, name := range []string{"trees", "trees/p", "outputs", "repos", "repos/p", "repos/p/.git"} {
+		cases[filepath.Join(state, name)] = "where a step writes"
+		require.NoError(t, os.MkdirAll(filepath.Join(state, name), 0o700))
+	}
+
+	for bad, want := range cases {
 		listed, listedCfg := listing(steps, cfg, bad)
 
 		refused, unread := listed.readReport(listedCfg, home)

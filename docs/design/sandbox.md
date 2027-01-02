@@ -48,7 +48,7 @@ The project file also takes these keys. Each path is absolute or starts with `~/
 
 | Key | Meaning |
 |---|---|
-| `sandbox_read` | Extra paths that a step can read and cannot write. For a Claude step, list folders (see [The paths of `sandbox_read`](#the-paths-of-sandbox_read)). |
+| `sandbox_read` | Extra paths that a step can read. An agent step cannot write to them. A gate or a `command` step can write to one only when `gate_allow_write` covers it. For a Claude step, list folders (see [The paths of `sandbox_read`](#the-paths-of-sandbox_read)). |
 | `sandbox_deny` | Extra credential paths. |
 
 ### The paths of `sandbox_read`
@@ -56,7 +56,7 @@ The project file also takes these keys. Each path is absolute or starts with `~/
 A Claude step reads each folder of the list, with the shell and with the Read tool. It cannot write to one, also through a link and also when the folder lies in the work folder.
 
 - **A listed folder opens everything in it for reading.** This includes a `.env` file in it, because the `.env*` patterns cover only the work folder. List a folder that holds no private file. The credential paths stay closed.
-- **The tools of the agent cannot read a single file of the list.** Claude Code opens a path outside the work folder only as a folder. A gate and a `command` step can read the file. To let the agent read it, list its folder.
+- **The agent cannot read a single file of the list with its Read tool, or with a shell command that names the file.** Claude Code opens a path outside the work folder only as a folder. A script that the shell starts can still read the file. A gate and a `command` step can read the file. To let the agent read it, list its folder.
 - A link in a listed folder opens nothing outside the list. When the listed path is a link to a folder, the step reads the folder through the link, through each other link of a chain and through its real path.
 - If a folder above the listed path is a link in the home folder, the shell cannot read the folder by that path, and the Read tool can. List the real path.
 - The files of a listed folder are data. The step does not load the settings, hooks, skills, commands, subagents, MCP servers or memory files (`CLAUDE.md`) of the folder. The agent can read these files as text.
@@ -169,7 +169,7 @@ For the last rule, list the `gate_allow_write` folder itself in `sandbox_read`. 
 
 An agent step also does not start when a `sandbox_read` folder:
 
-- is or holds a place where a step writes: the work folder, the shared git directory, the folder of an output file, the folder of the clones in the state folder, or the folder of the temporary folders. The folder could not stay closed to writes;
+- is or holds a place where a step writes: the work folder, the shared git directory, the folder of an output file, the folder of the work folders, of the clones or of the outputs in the state folder, or the folder of the temporary folders. The folder could not stay closed to writes;
 - goes through a link in the work folder to a place outside it, because a step can change that link;
 - has a character in its path that Claude Code reads as a pattern, such as `*` or `[`.
 
