@@ -1286,7 +1286,7 @@ func statusLine(info flow.RunInfo, now time.Time) string {
 	return line + notesTail(info, now) + contextTail(info) + itemTail(info)
 }
 
-// contextTail names the other orchestrators of a run and the folder of the worktree that the run kept. It is empty when the run has neither.
+// contextTail names the other orchestrators of a run, the folder of the worktree that the run kept and the agent process that holds its item. It is empty when the run has none.
 func contextTail(info flow.RunInfo) string {
 	tail := ""
 	if len(info.Others) > 0 {
@@ -1297,7 +1297,19 @@ func contextTail(info flow.RunInfo) string {
 		tail += "\tkept worktree: " + info.Kept
 	}
 
-	return tail
+	return tail + heldTail(info.Held)
+}
+
+// heldTail names the process that keeps the worktree and the claim of a run, or is empty for none.
+func heldTail(held *flow.HeldAgent) string {
+	switch {
+	case held == nil:
+		return ""
+	case held.Unproved:
+		return fmt.Sprintf("\tholds its item until process %d ends, which can be its agent", held.Process)
+	}
+
+	return fmt.Sprintf("\tholds its item until its agent ends (process %d)", held.Process)
 }
 
 // itemTail is the tab and text that names the item of a run and its project. It is empty when the stored input does not read.
