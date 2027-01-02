@@ -11,8 +11,8 @@ A project on GitHub also needs [`gh`](https://cli.github.com) 2.94.0 or newer. `
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
 curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh   # macOS and Linux, no package manager
-docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.19 --version   # any platform with Docker
-nix --extra-experimental-features 'nix-command flakes' profile install github:tobocop2/beehest/v0.1.0-alpha.19   # Linux and macOS with Nix
+docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.20 --version   # any platform with Docker
+nix --extra-experimental-features 'nix-command flakes' profile install github:tobocop2/beehest/v0.1.0-alpha.20   # Linux and macOS with Nix
 go install github.com/tobocop2/beehest/cmd/beehest@latest   # Linux and macOS with Go 1.27 or later
 ```
 

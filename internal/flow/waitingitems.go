@@ -75,36 +75,33 @@ func (e *Engine) asksPerson(row dbos.WorkflowStatus, set []string) (bool, error)
 	return question != "", err
 }
 
-// itemsLimit is the limit of an items queue whose open runs are in open.
-func (e *Engine) itemsLimit(open []dbos.WorkflowStatus) (int, error) {
-	asked, err := e.asked(e.ctx)
-	if err != nil {
-		return 0, err
-	}
+// limitOf is max_concurrent and one more for each item of open that gave its place back.
+func (e *Engine) limitOf(open []dbos.WorkflowStatus, asked map[string][]string) (int, error) {
+	gave, err := e.gavePlace(open, asked)
 
-	return e.limitOf(open, asked)
+	return e.maxConcurrent + len(gave), err
 }
 
-// limitOf is max_concurrent and one more for each item of open that waits for a person, up to max_waiting more. asked holds the question events of the open runs.
-func (e *Engine) limitOf(open []dbos.WorkflowStatus, asked map[string][]string) (int, error) {
-	waiting := 0
+// gavePlace names the runs of open that gave their place back: the items that wait for a person, in the order of open, up to max_waiting. asked holds the question events of the open runs.
+func (e *Engine) gavePlace(open []dbos.WorkflowStatus, asked map[string][]string) ([]string, error) {
+	var gave []string
 
 	for _, row := range open {
-		if waiting == e.maxWaiting {
+		if len(gave) == e.maxWaiting {
 			break
 		}
 
 		asks, err := e.asksPerson(row, asked[row.ID])
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 
 		if asks {
-			waiting++
+			gave = append(gave, row.ID)
 		}
 	}
 
-	return e.maxConcurrent + waiting, nil
+	return gave, nil
 }
 
 // storedItemsLimit reads the open runs of the queue and returns its limit. When no open run ever asked, the limit is max_concurrent, and the call lists no run.

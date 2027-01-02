@@ -149,6 +149,7 @@ def queue(name, hold = "", label = "", base = "", own = {}, stream = ""):
     Another person is an assignee that is not the account of the tracker and not one of the logins of `own`. A name of Beads that holds a comma counts as one login.
     The reads are recorded steps named <name>-items, <name>-pulls, <name>-runs and <name>-state-<item>, so a replay returns the first answers.
     A label adds the read <name>-all and a base adds the read <name>-all-pulls: the rows join with every open item and every open pull request.
+    A running row has waiting True while its item waits for a person, and gave_place True while it also gave its place in the items queue back (agents.max_waiting).
     The rows are sorted by severity and then by item id. free is the cap of the items queue less its open runs, read before the runs."""
     items = item_list(label = label, name = name + "-items").items
 
@@ -182,6 +183,9 @@ def queue(name, hold = "", label = "", base = "", own = {}, stream = ""):
             stop_code = settled.stop_code,
             delivered = number if settled.state == "delivered" else 0,
             value = settled.value,
+            # A recorded run_read of an older build has neither field.
+            waiting = run.get("waiting", False),
+            gave_place = run.get("gave_place", False),
         ))
     ids = [i["id"] for i in named]
     # The branch name of a foreign pull request is text that another account chose. It stays only when it is the id of an open item.
