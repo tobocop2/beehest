@@ -162,7 +162,10 @@ A `sandbox_read` path is refused, when the project loads and when the step start
 
 - is `/`, the home folder or a folder above it;
 - equals, holds or lies inside a credential path or a `.env` file;
-- is a link that leads through such a path, when the step starts.
+- is a link that leads through such a path, when the step starts;
+- lies below a `gate_allow_write` path of any project, or leads through a path below one, when the step starts.
+
+For the last rule, list the `gate_allow_write` folder itself in `sandbox_read`. For example, a project with `gate_allow_write = ["~/go/pkg"]` and `sandbox_read = ["~/go/pkg/mod"]` does not start a step. Write `sandbox_read = ["~/go/pkg"]`. The same path in both lists is allowed. The rule holds for an agent step, a gate and a sandboxed `command` step.
 
 An agent step also does not start when a `sandbox_read` folder:
 
@@ -422,7 +425,7 @@ The project file keeps three lists for the gate, and `beehest` records them. The
 | Key | Default | Meaning |
 |---|---|---|
 | `gate_network` | empty list | The domains that the gate command can reach. |
-| `gate_allow_write` | none | Extra paths that the gate command can write. A relative path starts at the work folder. |
+| `gate_allow_write` | none | Extra paths that the gate command can write. A relative path starts at the work folder. No `sandbox_read` path can lie below one (see [Refused paths](#refused-paths)). |
 | `gate_env` | empty list | The names of the extra variables of beehest that the gate command gets. |
 
 ### Choice of the enforcer

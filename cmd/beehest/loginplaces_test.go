@@ -134,7 +134,7 @@ func TestLoginPlaces_ASandboxReadPathIsRefusedForTheFolderOfTheLoginFilesAndNotF
 		{opencode.New(), "~/.local/share", ".local/share/uv", false},
 		{codex.New(), "~", "sdk", false},
 	} {
-		note := loginPlacesOf("other", tc.adapter, tc.config).readNote([]string{filepath.Join(home, tc.read)}, home, nil)
+		note := loginPlacesOf("other", tc.adapter, tc.config).readNote(nil, []string{filepath.Join(home, tc.read)}, home, nil)
 
 		assert.Equal(t, tc.refused, note != "", "config_dir %s and sandbox_read %s: %s", tc.config, tc.read, note)
 	}

@@ -131,6 +131,65 @@ func workLinkNote(folders []string, dir string) string {
 	return ""
 }
 
+// gateWriteNote says why a sandbox_read path cannot start the step for a gate_allow_write path of one of the projects, or returns "". The same path may be in
+// both lists.
+func gateWriteNote(projects map[string]config.Project, read []string, home string) string {
+	for _, name := range slices.Sorted(maps.Keys(projects)) {
+		for _, write := range gateWritesOf(projects[name], home) {
+			if at := slices.IndexFunc(read, func(path string) bool { return passesBelow(path, write) }); at >= 0 {
+				return fmt.Sprintf("The project lists the sandbox_read path %s, which lies below the gate_allow_write path %s of the project %s, or leads through a path below it. "+
+					"The step did not start. List the gate_allow_write folder itself.", read[at], write, name)
+			}
+		}
+	}
+
+	return ""
+}
+
+// gateWritesOf returns the gate_allow_write paths of the project that are not relative. A relative path lies in the work folder, which has rules of its own.
+func gateWritesOf(project config.Project, home string) []string {
+	return slices.DeleteFunc(expandAll(project.GateAllowWrite, home), func(path string) bool { return !filepath.IsAbs(path) })
+}
+
+// passesBelow reports whether the system reaches path through a name below the folder, and not only through the folder itself. Names compare without case.
+func passesBelow(path, folder string) bool {
+	real := strings.ToLower(shell.RealPath(folder))
+
+	return slices.ContainsFunc(namesPassed(path), func(name string) bool {
+		name = strings.ToLower(name)
+
+		return name != real && nameInside(real, name)
+	})
+}
+
+// maxLinks is the most links that namesPassed follows. The system follows fewer, so a path with more opens nothing.
+const maxLinks = 255
+
+// namesPassed returns each name that the system reads on its way to the absolute path, in order: each folder above it, and the same for the target of each link.
+// The folder that holds a name has its links resolved.
+func namesPassed(path string) (names []string) {
+	at, rest, links := "/", strings.Split(path, "/"), 0
+	for len(rest) > 0 {
+		next := filepath.Join(at, rest[0])
+		names, rest = append(names, next), rest[1:]
+
+		target, err := os.Readlink(next)
+		if err != nil || links == maxLinks {
+			at = next
+
+			continue
+		}
+
+		if filepath.IsAbs(target) {
+			at = "/"
+		}
+
+		rest, links = append(strings.Split(target, "/"), rest...), links+1
+	}
+
+	return names
+}
+
 // closedByLink reports whether a folder above a name of the path (linkNames) is a link in the home folder. The sandbox closes the home folder, so the shell
 // cannot follow that link.
 func closedByLink(path, home string) bool {
@@ -182,7 +241,7 @@ func (a agents) readRefusal(name, home string, runner model.Runner) string {
 	login := a.loginsOf(runner.Name, adapter, folder)
 	box := a.readPlan(name, home, login, "")
 
-	return cmp.Or(unknown, login.readNote(box.Read, home, box.Deny), folderNote(box.ReadFolders, a.writePlaces()))
+	return cmp.Or(unknown, login.readNote(a.projects, box.Read, home, box.Deny), folderNote(box.ReadFolders, a.writePlaces()))
 }
 
 // stepsOf returns what judges the sandbox_read paths of the projects with the runners and the state folder of a run. It starts no step.

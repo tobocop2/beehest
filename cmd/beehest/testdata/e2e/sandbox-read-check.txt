@@ -24,6 +24,20 @@ stderr 'project p: The project lists the sandbox_read path '$WORK'/state, which 
 exec sh -c 'beehestreal doctor || true'
 stdout 'sandbox_read path '$WORK'/state, which is or holds .*, where a step writes'
 
+# A path below a gate_allow_write folder is refused, and the folder itself is not.
+replace conf/projects/p.star 'sandbox_read = [' 'gate_allow_write = ["~/cache"], sandbox_read = ["~/cache/cur", '
+replace conf/projects/p.star $WORK/state '~/absent'
+exitcode 2 beehestreal check config
+stderr 'project p: The project lists the sandbox_read path '$WORK'/home/cache/cur, which lies below the gate_allow_write path '$WORK'/home/cache of the project p'
+stderr 'List the gate_allow_write folder itself\.'
+exec sh -c 'beehestreal doctor || true'
+stdout 'which lies below the gate_allow_write path '$WORK'/home/cache of the project p'
+replace conf/projects/p.star '~/cache/cur' '~/cache'
+exec beehestreal check config
+! stderr 'gate_allow_write'
+
+-- home/cache/cur/a.txt --
+a
 -- home/my sdk/a.txt --
 a
 -- home/single/one.txt --
