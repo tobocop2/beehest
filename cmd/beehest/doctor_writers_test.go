@@ -84,8 +84,8 @@ func TestDoctorWriters_RefusesAFileWhereARunMakesTheGhConfigFolder(t *testing.T)
 		opts.Env["BEEHEST_STATE_DIR"] = state
 		folder := filepath.Join(state, closed)
 		require.NoError(t, os.MkdirAll(folder, 0o700), name)
-		require.NoError(t, os.Chmod(folder, 0o500), name)                //nolint:gosec // the test closes a folder, which the check refuses
-		t.Cleanup(func() { assert.NoError(t, os.Chmod(folder, 0o700)) }) //nolint:gosec // a folder needs the right to search it
+		require.NoError(t, exectest.ChmodFolder(folder, 0o500), name)
+		t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(folder, 0o700)) })
 
 		require.ErrorContains(t, doctorWriters(t.Context(), cfg, opts.Env), "Run `chmod u+wx "+model.ShellQuote(folder)+"`", name)
 		require.Error(t, (&writers{}).start(t.Context(), cfg, flow.Options{StateDir: state, Env: opts.Env}), name)
