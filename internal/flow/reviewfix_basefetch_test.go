@@ -55,7 +55,7 @@ func TestReviewFix_ALoopWithNoRoundsFetchesNoBase(t *testing.T) {
 func TestReviewFix_AnOpenRunFromBeforeTheFetchGoesOn(t *testing.T) {
 	t.Parallel()
 
-	now := repositoryText(t, "..", "workflow", "lib", "review_fix.star")
+	now := string(mustRead(t, loopFile("review_fix.star")))
 	before := strings.Replace(now, "    if rounds > 0:\n        base_fetch(base = base, name = \"loop-base\")\n", "", 1)
 	require.NotContains(t, before, "base_fetch(", "control: the text that the run starts on has no fetch")
 	require.NotEqual(t, now, before)
@@ -73,7 +73,7 @@ func TestReviewFix_AnOpenRunFromBeforeTheFetchGoesOn(t *testing.T) {
 
 			rig := newUnmovedRig(t, unmovedCase{red: 1, fixes: []unmovedFix{{commits: true}}})
 			own := filepath.Join(filepath.Dir(rig.file), "review_fix.star")
-			require.NoError(t, os.WriteFile(rig.file, []byte(strings.Replace(unmovedFlow, "@beehest//review_fix.star", "//review_fix.star", 1)), 0o600))
+			require.NoError(t, os.WriteFile(rig.file, []byte(unmovedFlow), 0o600))
 
 			resume := openThenAdopt(t, rig.h, own, before, now, tc.hang,
 				func(engine *Engine) { _, _ = runPipelineOf(engine, testItem, rig.file) }) //nolint:errcheck // the stop of the engine ends the run, and the test reads the store

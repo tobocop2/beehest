@@ -53,7 +53,7 @@ func (g *lossyGate) Run(context.Context, string, string, string, GateJob) (GateR
 const loopSteps = "{\"implement\": {\"model\": \"sonnet\"}, \"review\": {\"model\": \"opus\"}, \"fix\": {\"model\": \"sonnet\"}}"
 
 // loopFlow runs the review loop of the library on the base main, on the host gpu-b, and returns the loop result fields that the tests read.
-const loopFlow = "load(\"@beehest//review_fix.star\", \"review_fix\")\n\n" +
+const loopFlow = "load(\"//review_fix.star\", \"review_fix\")\n\n" +
 	"def main(item):\n" +
 	"    return pipeline(item)\n\n" +
 	"def pipeline(item):\n" +

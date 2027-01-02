@@ -307,6 +307,68 @@ func TestResumePlace_ACallInAChangedFile(t *testing.T) {
 	}
 }
 
+// TestResumePlace_ACallInALoadedFileWithANewName moves the file that holds the agent call and changes its load line. Each line and column stays.
+// A resume dropped the finished agent step, and only the place of its call finds the result again. The place holds the file name.
+func TestResumePlace_ACallInALoadedFileWithANewName(t *testing.T) {
+	t.Parallel()
+
+	const warning = "no earlier agent run is at the place of this step"
+
+	loaded := "def step():\n    " + indented(againCall("a", ""))
+	flowOf := func(name, more string) string {
+		return "load(\"//" + name + "\", \"step\")\n" + againFlow(againHandled+"step()\n"+againEnd+more)
+	}
+
+	for name, c := range map[string]struct {
+		after          string
+		starts, warned int
+	}{
+		"the file keeps its name, and the call keeps its result": {"old.star", 1, 0},
+		"the file has a new name, and the call starts again":     {"new.star", 2, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				rig := newAgainRig(t, base, nil)
+				rig.childFails["21"] = 2
+
+				file := flowFile(t, flowOf("old.star", ""), againPrompt)
+				before := filepath.Join(filepath.Dir(file), "old.star")
+				require.NoError(t, os.WriteFile(before, []byte(loaded), 0o600))
+
+				engine := rig.h.engine(t)
+				_, err := engine.RunFile(testItem, testProject, file, modeOff())
+				require.ErrorContains(t, err, againFails)
+
+				client := rig.h.client(t, testVersion)
+
+				require.NoError(t, os.Rename(before, filepath.Join(filepath.Dir(file), c.after)))
+				require.NoError(t, os.WriteFile(file, []byte(flowOf(c.after, "command(run = [\"adopted\"])\n")), 0o600))
+
+				var out lockedBuffer
+
+				engine.logger = slog.New(slog.NewTextHandler(&out, nil))
+
+				require.NoError(t, client.ResumeOnThisFile(testItem))
+
+				handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
+				require.NoError(t, err)
+
+				_, err = resultOfHandle(t, engine.ctx, handle)
+				require.ErrorContains(t, err, againFails, "the child fails twice")
+
+				_, err = resumeAndJoin(t, engine, client)
+				require.NoError(t, err)
+				require.Equal(t, c.starts, rig.state().total)
+				require.Equal(t, c.warned, strings.Count(out.String(), warning), out.String())
+				rig.mixesNoStarts(t)
+			})
+		})
+	}
+}
+
 // TestResumePlace_TheAdviceNamesTheCostOfAComment gives a plain resume to a run whose workflow file has one more comment line. The advice names the cost before the user pays it.
 func TestResumePlace_TheAdviceNamesTheCostOfAComment(t *testing.T) {
 	t.Parallel()
