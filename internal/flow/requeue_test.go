@@ -193,7 +193,7 @@ func (p *requeueRound) finish(t *testing.T) (runOutcome, bool) {
 func (p *requeueRound) chainRuns(t *testing.T) bool {
 	t.Helper()
 
-	return chainRuns(passRunsOf(t, p.client, p.rig.roundBaseOf(t)))
+	return chainRuns(t, p.client, p.rig.roundBaseOf(t))
 }
 
 func (p *requeueRound) reads() int { return p.queue.passes() }

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -16,9 +17,7 @@ import (
 func TestGuardedJob_AFolderAndAUnitWithShellTextRunNothing(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
+	exectest.RequireFlock(t)
 
 	for name, slot := range map[string]model.Slot{
 		"beside others":  {Class: "bench", Count: 1},
@@ -72,9 +71,7 @@ func inShell(t *testing.T, name, script string) *exec.Cmd {
 func TestGuardedJob_AStateFolderWithLettersKeepsItsNameInEachShell(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
+	exectest.RequireFlock(t)
 
 	for _, name := range []string{"dash", "bash"} {
 		t.Run(name, func(t *testing.T) {
@@ -103,9 +100,7 @@ func TestGuardedJob_AStateFolderWithLettersKeepsItsNameInEachShell(t *testing.T)
 func TestGuardedJob_ADrainMarkerThatIsALinkToNothingHoldsTheJobBack(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
+	exectest.RequireFlock(t)
 
 	state := t.TempDir()
 	drain := filepath.Join(state, host.DrainMarker)
@@ -122,9 +117,7 @@ func TestGuardedJob_ADrainMarkerThatIsALinkToNothingHoldsTheJobBack(t *testing.T
 func TestGuardedJob_AWholeHostJobNamesItselfInBothLocksOfAFolderWithLetters(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
+	exectest.RequireFlock(t)
 
 	for _, name := range []string{"dash", "bash"} {
 		t.Run(name, func(t *testing.T) {
@@ -149,9 +142,7 @@ func TestGuardedJob_AWholeHostJobNamesItselfInBothLocksOfAFolderWithLetters(t *t
 func TestGuardedJob_AWholeHostJobThatWaitsForItsSlotNamesTheSlot(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
+	exectest.RequireFlock(t)
 
 	state := t.TempDir()
 	job := host.GuardedJob{Slot: model.Slot{Class: "bench", Count: 1, Whole: true}, State: state, Unit: "u", Command: "true"}

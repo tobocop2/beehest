@@ -155,7 +155,7 @@ func TestReadLoad_ASlotFileThatCannotBeOpenedStopsTheReadWithAnErrorThatNamesFlo
 		t.Skip("the read script reads /proc")
 	}
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	if os.Geteuid() == 0 {
 		t.Skip("root opens a file with no permission")

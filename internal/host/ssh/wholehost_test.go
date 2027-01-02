@@ -42,7 +42,7 @@ func readRoot(t *testing.T, root string) model.HostLoad {
 func TestWholeHost_TheJobWaitsForEachRunningJobAndGoesBeforeALaterOne(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b, c := newEngine(t, root, "a"), newEngine(t, root, "b"), newEngine(t, root, "c")
@@ -70,7 +70,7 @@ func TestWholeHost_TheJobWaitsForEachRunningJobAndGoesBeforeALaterOne(t *testing
 func TestWholeHost_AJobWithNoSlotWaitsToo(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b := newEngine(t, root, "a"), newEngine(t, root, "b")
@@ -89,7 +89,7 @@ func TestWholeHost_AJobWithNoSlotWaitsToo(t *testing.T) {
 func TestWholeHost_AJobWithNoSlotHoldsTheWholeHostJobBack(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b := newEngine(t, root, "a"), newEngine(t, root, "b")
@@ -108,7 +108,7 @@ func TestWholeHost_AJobWithNoSlotHoldsTheWholeHostJobBack(t *testing.T) {
 func TestWholeHost_AJobThatWaitsForASlotGivesItsShareOfTheHostBack(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b, c := newEngine(t, root, "a"), newEngine(t, root, "b"), newEngine(t, root, "c")
@@ -134,7 +134,7 @@ func TestWholeHost_AJobThatWaitsForASlotGivesItsShareOfTheHostBack(t *testing.T)
 func TestWholeHost_TwoWholeJobsNeverOverlap(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b := newEngine(t, root, "a"), newEngine(t, root, "b")
@@ -153,7 +153,7 @@ func TestWholeHost_TwoWholeJobsNeverOverlap(t *testing.T) {
 func TestWholeHost_AKilledJobOpensTheHostAndALivingChildKeepsItClosed(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b, c := newEngine(t, root, "a"), newEngine(t, root, "b"), newEngine(t, root, "c")
@@ -184,7 +184,7 @@ func TestWholeHost_AKilledJobOpensTheHostAndALivingChildKeepsItClosed(t *testing
 func TestWholeHost_ACancelInTheWaitLeavesNoLockAndNoMarker(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b, c := newEngine(t, root, "a"), newEngine(t, root, "b"), newEngine(t, root, "c")
@@ -207,7 +207,7 @@ func TestWholeHost_ACancelInTheWaitLeavesNoLockAndNoMarker(t *testing.T) {
 func TestWholeHost_TheEndOfTheJobKeepsTheDrainOfAPerson(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b := newEngine(t, root, "a"), newEngine(t, root, "b")
@@ -230,7 +230,7 @@ func TestWholeHost_TheEndOfTheJobKeepsTheDrainOfAPerson(t *testing.T) {
 func TestWholeHost_AWaitingJobStartsNothingOnADrainedHost(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b := newEngine(t, root, "a"), newEngine(t, root, "b")
@@ -254,7 +254,7 @@ func TestWholeHost_AWaitingJobStartsNothingOnADrainedHost(t *testing.T) {
 func TestReadHost_AReservedHostNamesTheJobAndTheWaitForTheHost(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b := newEngine(t, root, "a"), newEngine(t, root, "b")

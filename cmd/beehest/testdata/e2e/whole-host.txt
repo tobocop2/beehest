@@ -1,6 +1,6 @@
 # A command of a class with the count "all" has the build host alone. A gate that is queued while it runs waits on the host, and runs when the command ends.
 # The command is beehestreal, the real composition root. The host is a folder of the script behind a fake ssh, and only systemd is a stand-in: each job runs for real, with the real flock.
-[!exec:flock] skip 'a build host needs flock'
+[!flock] skip 'a build host needs flock'
 isolate
 
 exec git init -q -b main origin

@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -183,7 +184,7 @@ func toolFolder(t *testing.T, dir string) {
 func runJobText(t *testing.T, text func(root string) string) (int, string) {
 	t.Helper()
 
-	RequireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	bin := filepath.Join(root, "bin")
