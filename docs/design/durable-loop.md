@@ -95,7 +95,7 @@ The `gate` step runs the gate of the project and reports `passed`, `head`, `tree
 
 #### The `follow_ups` argument of the review loop
 
-The `agent` step has no follow-ups setting. The review loop of the library (`review_fix`) takes `follow_ups = "allow"` (the default) or `"forbid"`.
+The `agent` step has no follow-ups setting. The review loop of the remediation example (`review_fix`) takes `follow_ups = "allow"` (the default) or `"forbid"`.
 
 With `"forbid"`, the loop adds the output `open` to each review call. The agent writes `open` as a text with one line for each open finding, and an empty text for none. A review with a non-empty `open` and a verdict that is not `reject` gets the verdict `changes` in the loop. With `"allow"`, the verdict of the agent stands.
 
@@ -446,7 +446,7 @@ A round chains passes and starts many items. A round does not start unless `agen
 
 ### Fix rounds
 
-The library `review_fix.star` sets the fix rounds. `examples/remediation/workflow.star` calls `review_fix` with `rounds` from the project setting `fix_rounds` (see [Fix caps across runs](#fix-caps-across-runs-earlier_calls)).
+The file `review_fix.star` of the remediation example sets the fix rounds. `examples/remediation/workflow.star` calls `review_fix` with `rounds` from the project setting `fix_rounds` (see [Fix caps across runs](#fix-caps-across-runs-earlier_calls)).
 
 #### Two levels: candidates and scoped fixes
 
@@ -501,7 +501,7 @@ A kept result is for the base that its gate read. The loop does not compare the 
 
 #### The steps and the limits
 
-The library holds no model name. The argument `steps` of `review_fix` is a dict from a step name to `{"model": text, "runner": text}`. The entries `implement`, `review` and `fix` are required. `design` is required when the call has a `design_prompt`. `fix_late` is optional. A missing or blank model is a refusal that names the step. A runner that is empty or left out means the pool pick. An entry may also hold `fallback`, the fallback of its agent calls (see the `fallback` keyword of `agent`). The library drops a `family` in it. A step with a runner never reads the pool, so the usage caps of the pool do not apply to it, for a Claude runner too.
+The loop holds no model name. The argument `steps` of `review_fix` is a dict from a step name to `{"model": text, "runner": text}`. The entries `implement`, `review` and `fix` are required. `design` is required when the call has a `design_prompt`. `fix_late` is optional. A missing or blank model is a refusal that names the step. A runner that is empty or left out means the pool pick. An entry may also hold `fallback`, the fallback of its agent calls (see the `fallback` keyword of `agent`). The loop drops a `family` in it. A step with a runner never reads the pool, so the usage caps of the pool do not apply to it, for a Claude runner too.
 
 The four limits are arguments of `review_fix`. The constants of the same names in capitals are the defaults.
 
@@ -559,7 +559,7 @@ The argument `guard` of `review_fix` is a dict of `base`, `stacked_on`, `hold`, 
 
 The builtin `earlier_calls(call = "<name>")` returns `count`: the number of `agent` calls with that `name` that the item started before this run. It reads the `spend` rows of the ledger, so it counts the calls of runs that the retention deleted. A new try of a call and the rerun after a provider limit are part of the same call. It is a recorded step, so a replay keeps the count of the first start.
 
-A candidate counts as spent when its first agent starts: its first scoped fix `fix-scoped-1`, or `scoped-review-implement` when no findings were due. Each candidate makes one of these two calls once. The library function `candidates_spent()` adds up both calls in the other runs of the item, and the example loads it. The first candidate reviews the implementer, so `fix_rounds` fix rounds need one candidate more. The example passes:
+A candidate counts as spent when its first agent starts: its first scoped fix `fix-scoped-1`, or `scoped-review-implement` when no findings were due. Each candidate makes one of these two calls once. The function `candidates_spent()` of `review_fix.star` adds up both calls in the other runs of the item, and the example loads it. The first candidate reviews the implementer, so `fix_rounds` fix rounds need one candidate more. The example passes:
 
 ```
 rounds = max(fix_rounds + 1 - candidates_spent(), 0)
@@ -602,7 +602,7 @@ A finding on another mechanism, and a finding with an empty mechanism, keep the 
 
 #### The `review_problem` argument
 
-The argument `review_problem` of `review_fix` is a function of two arguments: a review whose findings have the right form, and whether this is the first answer of that review. The loop calls it for each scoped review and each full review. A text that it returns is what is wrong, and the review gets its second try. When the second try is also wrong, the run stops. So a function that does not want to stop the run returns an empty text for a second answer. The current example passes this argument. A workflow folder that holds its own copy of `review_fix.star` from before the argument loads that example, and the run stops at the first `review_fix` call with `unexpected keyword argument "review_problem"`. Take the new copy of the library or keep the older example. Finish or cancel each open run before you update the program: the batch audit has no patch step for a run of an older build.
+The argument `review_problem` of `review_fix` is a function of two arguments: a review whose findings have the right form, and whether this is the first answer of that review. The loop calls it for each scoped review and each full review. A text that it returns is what is wrong, and the review gets its second try. When the second try is also wrong, the run stops. So a function that does not want to stop the run returns an empty text for a second answer. The current example passes this argument. A workflow folder that holds its own copy of `review_fix.star` from before the argument loads that example, and the run stops at the first `review_fix` call with `unexpected keyword argument "review_problem"`. Take the new copy of the file or keep the older example. Finish or cancel each open run before you update the program: the batch audit has no patch step for a run of an older build.
 
 #### The `review_outputs` argument
 
@@ -1116,7 +1116,7 @@ A line of the list also shows these facts when the run has them. Each is a tab-s
 | `gate running` or `gate queued` | The newest gate has no result yet. It runs, or it waits for its turn on a queue. The result of an earlier gate does not show then. |
 | `scope check off: the project has no forge` | The run could not fix a scope because its project has no forge, so no merge of the run checks for a new closing issue. |
 | `check <steps>: a resume kept the result, which can be the one of another round of the loop` | These agent steps are in a loop, and a resume kept their results. The `loop_note` of each step says what to do. |
-| The latest label, such as `review 3/24` | The `label` of the latest agent call that has one. The review loop of the library labels its reviews with the count against `rounds * (MAX_INNER + 1)` and its fixes with the count against `rounds * MAX_INNER`. |
+| The latest label, such as `review 3/24` | The `label` of the latest agent call that has one. The review loop of the remediation example labels its reviews with the count against `rounds * (MAX_INNER + 1)` and its fixes with the count against `rounds * MAX_INNER`. |
 
 Every value is read from the step records, the events and the options of the client. The store has no table for it. The deadline of a `wait` with a `timeout` is the output of the step `wait:deadline`, which the wait records before its first take. Status shows it only while the question is open.
 
@@ -1231,7 +1231,7 @@ A failed step shows its error. The last line is `run`: the state of the run (run
 The label of a lane is the `label` argument of the `agent` call. A label is free text. It shows in the status and never changes what the step does.
 
 - A call with no `label` has an empty label.
-- The review loop of the library labels its calls with the round, for example `review 3/24` and `fix 2/18`, and `design` for its design step.
+- The review loop of the remediation example labels its calls with the round, for example `review 3/24` and `fix 2/18`, and `design` for its design step.
 - The run status shows the latest label.
 - A record that an older version wrote has no label.
 

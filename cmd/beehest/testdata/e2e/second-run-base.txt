@@ -10,6 +10,7 @@ fixture project.star config/projects/local.star
 replace config/projects/local.star '~/work/your-repo' $WORK/origin
 # The script tests the base of a run, not the sandbox, so its project keeps the sandbox off.
 replace config/projects/local.star 'sandbox = "on"' 'sandbox = "off"'
+example remediation/review_fix.star flow/review_fix.star
 subst flow/wf.star
 subst fake/claude
 chmod 755 fake/claude
@@ -54,7 +55,7 @@ reports/
 -- origin/docs/outside.txt --
 A file outside the scope.
 -- flow/wf.star --
-load("@beehest//review_fix.star", "before_review")
+load("//review_fix.star", "before_review")
 
 def main(item):
     agent(name = "implement", prompt = "prompts/implement.md", model = "m")

@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -52,6 +53,10 @@ func checkTableModule(t *testing.T, path string) starlark.StringDict {
 	require.NoError(t, err)
 
 	thread := &starlark.Thread{Load: func(_ *starlark.Thread, module string) (starlark.StringDict, error) {
+		if local, ok := strings.CutPrefix(module, "//"); ok {
+			return checkTableModule(t, filepath.Join(filepath.Dir(path), local)), nil
+		}
+
 		return checkTableModule(t, checkTableLib+strings.TrimPrefix(module, "@beehest//")), nil
 	}}
 
@@ -138,7 +143,7 @@ func checkTableNamed(field string, values ...string) []string {
 func checkTableOfTheLoop(t *testing.T) map[string]checkTableCheck {
 	t.Helper()
 
-	module := checkTableModule(t, checkTableLib+"review_fix.star")
+	module := checkTableModule(t, loopFile("review_fix.star"))
 	loop := checkTableLoop(t)
 	fix := func(resolved, wontfix string) (starlark.Value, starlark.Tuple) {
 		lists := checkTableRecord(starlark.StringDict{"resolved": starlark.String(resolved), "wontfix": starlark.String(wontfix)})
