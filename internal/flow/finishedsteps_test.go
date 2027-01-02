@@ -27,7 +27,7 @@ var takenEnds = map[string]struct{ call, rest string }{
 	"a gate that passed":          {call: `    gate(name = "g")`},
 	"a command that finished":     {call: slotJob},
 	"a child that the run left open": {
-		call: `    gather(spawn(items = ["21"], entry = "w", name = "fan").runs, timeout = "1s", on_timeout = "return", name = "fan")`,
+		call: `    gather(spawn(items = ["21"], entry = "w", name = "fan").runs, timeout = "1s", on_timeout = "return", name = "fan", failure = "return")`,
 		rest: lateChild,
 	},
 }
@@ -154,7 +154,7 @@ func TestFinishedSteps_AResumeRunsARefusedJobWhenFinishRecordedARefusedCommand(t
     command(name = "after", run = ["after"])
 
 def finish(item):
-    command(name = "far", run = ["far"], host = "box", slots = "nope", failure = "return")
+    command(name = "far", run = ["far"], host = "build", slots = "nope", failure = "return")
     command(name = "bye", run = ["bye"])
 `)
 					require.ErrorIs(t, receive(t, done).err, errClaimLost)
@@ -221,7 +221,7 @@ func TestFinishedSteps_AResumeWaitsAgainForAnOpenChildWhenOnlyFinishWentOn(t *te
 		t.Helper()
 
 		rig, late := takenRig(t, h, endsFailed)
-		done := rig.start(`    got = gather(spawn(items = ["21"], entry = "w", name = "fan").runs, timeout = "1s", on_timeout = "return", name = "fan")
+		done := rig.start(`    got = gather(spawn(items = ["21"], entry = "w", name = "fan").runs, timeout = "1s", on_timeout = "return", name = "fan", failure = "return")
     if got.results[0].open:
         fail("STILL OPEN")
 
@@ -424,7 +424,7 @@ def finish(item):
 		"an undo": {`    write(name = "a", run = ["make"], undo = ["drop"])
     fail("broke")
 `, testRun, 1},
-		"an item run, which has no finish": {`    gather(spawn(items = ["21"], entry = "w").runs, fail = "raise")
+		"an item run, which has no finish": {`    gather(spawn(items = ["21"], entry = "w").runs, failure = "raise")
 
 def w(item):
     fail("broke")

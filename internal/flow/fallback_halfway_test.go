@@ -50,7 +50,7 @@ func (r *accRig) halfwayRow(t *testing.T, flow, end string, c accChange) {
 func TestAcceptance_AResumeAfterOneThatStoppedHalfwayKeepsTheRule(t *testing.T) {
 	t.Parallel()
 
-	flow := strings.Replace(accShape{}.flow(), "):\n", "):\n    done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\n", 1) + "\ndef w(item):\n    command(run = [\"child\"])\n"
+	flow := strings.Replace(accShape{}.flow(), "):\n", "):\n    done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"), failure = \"return\")\n", 1) + "\ndef w(item):\n    command(run = [\"child\"])\n"
 
 	for _, end := range []string{accFinished, accRefused} {
 		for _, c := range accChanges {
@@ -77,7 +77,7 @@ func TestAcceptance_AKeptRunStaysTheOwnerOfItsSession(t *testing.T) {
 		t.Helper()
 
 		r := newAccRig(t, base)
-		flow := bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\n"+
+		flow := bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"), failure = \"return\")\n"+
 			`v = agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", name = "a", `+fallbackArg+")\n"+
 			"command(run = [\"child\"])\n"+
 			`agent(model = "paid", prompt = "prompts/a.md", resume = v.session, name = "b")`+"\n") + "\ndef w(item):\n    command(run = [\"child\"])\n"
@@ -125,7 +125,7 @@ func TestAcceptance_AForkReplaysACallOnTheRunnerOfItsRecord(t *testing.T) {
 func TestAcceptance_AKeptMoveAfterALimitTakesTheSameSteps(t *testing.T) {
 	t.Parallel()
 
-	flow := bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\n"+
+	flow := bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"), failure = \"return\")\n"+
 		`agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", name = "a", `+fallbackArg+")\n"+
 		"command(run = [\"child\"])\n") + "\ndef w(item):\n    command(run = [\"child\"])\n"
 

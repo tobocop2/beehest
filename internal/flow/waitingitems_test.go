@@ -67,7 +67,7 @@ func placeFlow(ask string, asks, works []string) string {
 		}
 	}
 
-	return flow.String() + "    gather(runs, name = \"g\")\n"
+	return flow.String() + "    gather(runs, name = \"g\", failure = \"return\")\n"
 }
 
 // placeTicks sends the engine tick that a real engine gets every 2 seconds, until ctx ends. The harness has no ticker of its own.
@@ -290,7 +290,7 @@ func TestItemsQueue_AnItemThatWaitsForNoPersonKeepsItsPlace(t *testing.T) {
 		"a_command":        `command(name = "w", run = ["w"])`,
 		"a_timed_ci_look":  `sleep("1h", name = "ci")`,
 		"a_provider_limit": `agent(name = "fix", prompt = "prompts/work.md", model = "m")`,
-		"a_child_run":      `gather(spawn(items = ["31"], entry = "child", name = "c").runs, name = "gc")`,
+		"a_child_run":      `gather(spawn(items = ["31"], entry = "child", name = "c").runs, name = "gc", failure = "return")`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -314,7 +314,7 @@ func TestItemsQueue_AChildThatWaitsForAPersonFreesAPlaceOfItsOwnDepthOnly(t *tes
 	t.Parallel()
 
 	p := newPlaceRig(t, 1)
-	flow := strings.Replace(placeFlow(`gather(spawn(items = ["31", "32"], entry = "child", name = "c").runs, name = "gc")`, []string{"21"}, []string{"22"}),
+	flow := strings.Replace(placeFlow(`gather(spawn(items = ["31", "32"], entry = "child", name = "c").runs, name = "gc", failure = "return")`, []string{"21"}, []string{"22"}),
 		"def child(item):\n", "def child(item):\n    "+askText+"\n", 1)
 	p.start(t, flow)
 
@@ -484,7 +484,7 @@ def main(item):
     command(name = "look", run = ["look"])
     q = queue(name = "q")
     command(name = "seen", run = ["seen", q.rows[0].state, "free=" + str(q.free)])
-    gather(runs, name = "g")
+    gather(runs, name = "g", failure = "return")
 `)
 
 	seen := func() []string { return h.commands.ranBy(testItem) }

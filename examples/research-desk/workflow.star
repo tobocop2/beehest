@@ -136,7 +136,7 @@ def run_section(item, run, n, gen):
             parent = item.id,
         )
         spawned = spawn([made.id], entry = "source", name = "spawn-source-%d-%s-%d" % (n, gen, k + 1))
-        result = gather(spawned.runs, fail = "return", name = "wait-source-%d-%s-%d" % (n, gen, k + 1)).results[0]
+        result = gather(spawned.runs, failure = "return", name = "wait-source-%d-%s-%d" % (n, gen, k + 1)).results[0]
         if not result.ok:
             fail("REFUSE: source %d of section %d stopped. See the child item %s. %s" % (k + 1, n, made.id, result.error))
     judge_and_write(run, str(n), gen, title, question)
@@ -185,7 +185,7 @@ def source(item):
         parent = item.id,
     )
     spawned = spawn([made.id], entry = "claims", name = "spawn-claims")
-    result = gather(spawned.runs, fail = "return", name = "wait-claims").results[0]
+    result = gather(spawned.runs, failure = "return", name = "wait-claims").results[0]
     if not result.ok:
         fail("REFUSE: the claims of source %d stopped. See the child item %s. %s" % (spec["k"], made.id, result.error))
 

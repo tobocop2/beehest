@@ -12,13 +12,13 @@ import (
 )
 
 const askingWorker = "def worker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
-	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    gather(runs, name = \"fan\")\n"
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    gather(runs, name = \"fan\", failure = \"return\")\n"
 
 const workingParent = "def worker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
-	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    sleep(\"1h\", name = \"own\")\n    gather(runs, name = \"fan\")\n"
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    sleep(\"1h\", name = \"own\")\n    gather(runs, name = \"fan\", failure = \"return\")\n"
 
 const sleepingWorker = "def worker(item):\n    sleep(\"1h\", name = \"nap\")\n\n" +
-	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    gather(runs, name = \"fan\")\n"
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    gather(runs, name = \"fan\", failure = \"return\")\n"
 
 const firstOfWorkers = "def worker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
 	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, name = \"next\")\n"
@@ -52,13 +52,13 @@ const nestedSleep = "def leaf(item):\n    sleep(\"1h\", name = \"nap\")\n\n" +
 	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    first_of(runs = runs, name = \"next\")\n"
 
 const gatherWithTimeout = "def worker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
-	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    gather(runs, timeout = \"1h\", name = \"fan\")\n"
+	"def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    gather(runs, timeout = \"1h\", name = \"fan\", failure = \"return\")\n"
 
 // The run of item 22 ends with no question, and the run of item 21 asks.
 const gatherWithAnEndedRun = "def asker(item):\n    wait(name = \"held\", question = \"Child?\")\n\n" +
 	"def quick(item):\n    pass\n\n" +
 	"def main(item):\n    held = spawn(items = [\"21\"], entry = \"asker\", name = \"fan\")\n    ended = spawn(items = [\"22\"], entry = \"quick\", name = \"short\")\n" +
-	"    gather(held.runs + ended.runs, name = \"fan\")\n"
+	"    gather(held.runs + ended.runs, name = \"fan\", failure = \"return\")\n"
 
 // looks waits until the run of testItem has recorded a turn of the first_of call of name, so the call is in its wait.
 func looks(t *testing.T, engine *Engine, name string) {
@@ -211,9 +211,9 @@ func TestActive_AGatherWhoseRunEndedIsActiveBeforeItReadsIt(t *testing.T) {
 		// asks says that the run of item 22 asks a question beside the run that ends.
 		asks bool
 	}{
-		"each_run_ended": {gather: "    gather(runs, name = \"fan\")\n"},
+		"each_run_ended": {gather: "    gather(runs, name = \"fan\", failure = \"return\")\n"},
 		"one_ended_beside_one_asker": {
-			gather: "    gather(runs.runs + spawn(items = [\"22\"], entry = \"asker\", name = \"other\").runs, name = \"fan\")\n",
+			gather: "    gather(runs.runs + spawn(items = [\"22\"], entry = \"asker\", name = \"other\").runs, name = \"fan\", failure = \"return\")\n",
 			asks:   true,
 		},
 	} {

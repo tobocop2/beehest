@@ -93,10 +93,10 @@ def main(item):
     one = now()
     got = stream(runs.runs[0], timeout = "1s", name = "watch")
     two = now()
-    late = gather(runs, timeout = "1s", on_timeout = "return", name = "late")
+    late = gather(runs, timeout = "1s", on_timeout = "return", name = "late", failure = "return")
     three = now()
     let_go()
-    gather(runs, timeout = "1h", name = "end")
+    gather(runs, timeout = "1h", name = "end", failure = "return")
     fail("AT %s %s %s | %s %s %s | %s" % (one, two, three, first.kind, got.ended, late.results[0].open, now()))
 `)
 	released := make(chan struct{})
@@ -149,7 +149,7 @@ func TestDryRun_AWaitOfMoreThanOneTurnEndsAtItsDeadline(t *testing.T) {
 		"first_of on an empty topic":   spawnChild + `first_of(runs = runs, topics = ["go"], timeout = "65m", name = "w")`,
 		"first_of on an open child":    spawnChild + `first_of(runs = runs, timeout = "65m", name = "w")`,
 		"stream of an open child":      spawnChild + `stream(runs.runs[0], timeout = "65m", name = "w")`,
-		"gather of an open child":      spawnChild + `gather(runs, timeout = "65m", on_timeout = "return", name = "w")`,
+		"gather of an open child":      spawnChild + `gather(runs, timeout = "65m", on_timeout = "return", name = "w", failure = "return")`,
 		"recv":                         `recv(topic = "go", timeout = "65m", name = "w")`,
 		"wait for the owner":           `wait(name = "w", question = "Go?", timeout = "65m")`,
 		"wait for people on the forge": `wait(name = "w", question = "Go?", to = ["ana"], via = 1, timeout = "65m", remind = [0.5])`,
@@ -242,7 +242,7 @@ func TestDryRun_AFirstOfAfterAGatherReachesItsDeadlineInItsShortTurns(t *testing
     pass
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "child", name = "fan"), name = "all")
+    gather(spawn(items = ["21"], entry = "child", name = "fan"), name = "all", failure = "return")
     first_of(topics = ["go"], timeout = "2s", name = "w")
     fail("AT " + now())
 `)

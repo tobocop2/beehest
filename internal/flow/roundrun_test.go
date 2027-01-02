@@ -354,7 +354,7 @@ func TestRoundRun_SpawnOfARoundItemPlacesItWithoutATrackerRead(t *testing.T) {
 
 def main(item):
     runs = spawn(items = ["round/next"], entry = "worker", name = "fan")
-    gather(runs, name = "fan")
+    gather(runs, name = "fan", failure = "return")
 `)
 	require.NoError(t, err)
 

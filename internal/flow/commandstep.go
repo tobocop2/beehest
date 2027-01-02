@@ -48,6 +48,10 @@ func (s *script) commandCall(b *starlark.Builtin, args starlark.Tuple, kwargs []
 		return commandPlan{}, err
 	}
 
+	if err := workflow.HostWord(c.host); err != nil {
+		return commandPlan{}, fmt.Errorf("%s: %w", builtinCommand, err)
+	}
+
 	pinned := s.pinCall(&c.host)
 
 	plan := commandPlan{label: c.label}
@@ -406,27 +410,50 @@ func commandRecord(name string, out CommandOutput, plan commandPlan, attempts in
 // errStopped unwinds the run when a command stops the item. It is not a failure: runStar turns it into a result.
 var errStopped = errors.New("a command stopped the item")
 
-// gateCall unpacks the arguments of the gate builtin: the request, the head and the label.
-func (s *script) gateCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (request CommandRequest, head, label string, err error) {
-	var host, timeout, base, pinBase, at string
+// gateArgs is the arguments of a gate call.
+type gateArgs struct {
+	run                                           starlark.Value
+	host, timeout, head, base, pinBase, at, label string
+}
 
-	var run starlark.Value
+// unpackGate reads the arguments of a gate call and refuses a host that is no build host.
+func unpackGate(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (gateArgs, error) {
+	var in gateArgs
 
-	if err = unpack(b, args, kwargs, map[string]any{
-		runKeyword: &run, hostKeyword: &host, timeoutKeyword: &timeout, headKeyword: &head, baseKeyword: &base, pinBaseKeyword: &pinBase, atKeyword: &at, nameKeyword: &label,
+	if err := unpack(b, args, kwargs, map[string]any{
+		runKeyword: &in.run, hostKeyword: &in.host, timeoutKeyword: &in.timeout, headKeyword: &in.head, baseKeyword: &in.base, pinBaseKeyword: &in.pinBase, atKeyword: &in.at, nameKeyword: &in.label,
 	}); err != nil {
-		return request, head, label, err
+		return in, err
 	}
 
-	pinned := s.pinCall(&host)
-	request, err = s.request(run, host, timeout)
-	request.Base, request.PinBase = base, pinBase
+	if err := workflow.HostWord(in.host); err != nil {
+		return in, fmt.Errorf("%s: %w", kindGate, err)
+	}
+
+	return in, nil
+}
+
+// gateCall reads a gate call: the request, the head and the label.
+func (s *script) gateCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (request CommandRequest, head, label string, err error) {
+	in, err := unpackGate(b, args, kwargs)
+	if err != nil {
+		return request, "", in.label, err
+	}
+
+	named := in.host != ""
+	pinned := s.pinCall(&in.host)
+	request, err = s.request(in.run, in.host, in.timeout)
+	request.Base, request.PinBase = in.base, in.pinBase
 
 	if err == nil {
-		head, err = s.gateHead(&request, head, at, gave(kwargs, atKeyword))
+		if ruleErr := workflow.GateProgramOnly(len(request.Run) > 0, in.timeout != "", named); ruleErr != nil {
+			return request, "", in.label, ruleErr
+		}
+
+		head, err = s.gateHead(&request, in.head, in.at, gave(kwargs, atKeyword))
 	}
 
-	return request, head, label, s.pinRefusal(pinned, err)
+	return request, head, in.label, s.pinRefusal(pinned, err)
 }
 
 // gateHead sets the commit of a gate call and returns the head that the call runs for: the commit in at when the call names one. A head that names another commit is refused.

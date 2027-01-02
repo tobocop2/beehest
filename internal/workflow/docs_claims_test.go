@@ -85,11 +85,10 @@ func TestKeywordDocs_ADocThatSaysAKeywordIsNotEmptyNamesARequiredKeywordWhoseRul
 	t.Parallel()
 
 	notEmpty := regexp.MustCompile(`(?i)\b(?:is|be|are) (?:not|never) empty|\b(?:cannot|can not|may not|must not|should not) be empty|non-empty`)
-	selector := "Any text that is not empty"
 	seen := 0
 
 	eachKeyword(func(builtin string, p Param) {
-		if notEmpty.MatchString(strings.ReplaceAll(p.Doc, selector, "")) {
+		if notEmpty.MatchString(p.Doc) {
 			seen++
 
 			assert.True(t, p.Required && refusesEmpty(p), "%s.%s takes an empty value or may be left out, and its doc says that it is not empty", builtin, p.Name)

@@ -810,7 +810,7 @@ func handedRecordOf(t *testing.T, project model.Project, value string) string {
     return ` + value + `
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "first", name = "s"), name = "g")
+    gather(spawn(items = ["21"], entry = "first", name = "s"), name = "g", failure = "return")
     command(name = "seen", run = ["seen", str(handed_record(struct(id = "21"), "land", settings(facts(), "land")))])
 `
 	_, err := h.engine(t).RunFile(testItem, testProject, exampleWithMain(t, main), modeOff())

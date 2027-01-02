@@ -13,7 +13,7 @@ func TestDynamicCommands_CountsTheCallsWhoseRunListIsNotALiteral(t *testing.T) {
 
 	file := repository(t, map[string]string{
 		"flow.star": "def main(item):\n    argv = [\"./s.sh\"]\n    command(run = argv)\n    command(run = [\"./\" + \"s.sh\"])\n    command(run = [\"/bin/sh\"] + [\"-c\"])\n" +
-			"    command(run = [\"true\"])\n    command(run = argv, host = \"box\")\n",
+			"    command(run = [\"true\"])\n    command(run = argv, host = \"build\")\n",
 		"s.sh": "echo\n",
 	}, "flow.star")
 

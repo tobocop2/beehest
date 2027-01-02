@@ -16,8 +16,8 @@ const spawnOneByOne = spawnWorker + `def main(item):
     a = spawn(items = ["21"], entry = "worker", name = "a")
     b = spawn(items = ["22"], entry = "worker", name = "b")
     command(name = "hold", run = ["hold"])
-    gather(a.runs, fail = "raise", name = "first")
-    gather(b.runs, fail = "raise", name = "second")
+    gather(a.runs, failure = "raise", name = "first")
+    gather(b.runs, failure = "raise", name = "second")
 `
 
 func TestHints_ASpawnThatMeetsAnOpenRunOfAnotherBuildNamesCommandsThatWork(t *testing.T) {

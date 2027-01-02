@@ -59,13 +59,13 @@ var spawnRounds = map[string]string{
 	"one spawn call": spawnWorker + `def main(item):
     fan = spawn(items = ["21", "22"], entry = "worker", name = "fan")
     command(name = "hold", run = ["hold"])
-    gather(fan.runs, fail = "raise", name = "fan")
+    gather(fan.runs, failure = "raise", name = "fan")
 `,
 	"one spawn call for each item": spawnWorker + `def main(item):
     a = spawn(items = ["21"], entry = "worker", name = "a")
     b = spawn(items = ["22"], entry = "worker", name = "b")
     command(name = "hold", run = ["hold"])
-    gather(a.runs + b.runs, fail = "raise", name = "fan")
+    gather(a.runs + b.runs, failure = "raise", name = "fan")
 `,
 }
 
@@ -150,8 +150,8 @@ func TestSpawnResume_ARunThatGoesOnCountsOnceForItsLogin(t *testing.T) {
     a = spawn(items = ["21"], entry = "worker", name = "a")
     b = spawn(items = ["22", "9"], entry = "worker", again = True, name = "b")
     command(name = "hold", run = ["hold"])
-    gather(b.runs[1:], fail = "raise", name = "nine")
-    gather(a.runs + b.runs, fail = "raise", name = "fan")
+    gather(b.runs[1:], failure = "raise", name = "nine")
+    gather(a.runs + b.runs, failure = "raise", name = "fan")
 `)
 	engine := h.engineWith(t, func(e *Engine) { e.deps.Logins = picks })
 
@@ -203,7 +203,7 @@ func TestSpawnResume_ASpawnOfAnItemWithAnOpenRestartedRunIsStillRefused(t *testi
 	}
 	file := writeFlow(t, spawnWorker+`def main(item):
     fan = spawn(items = ["21", "22"], entry = "worker", retries = 1, name = "fan")
-    first_of(fan.runs)
+    first_of(runs = fan.runs)
     spawn(items = ["21"], entry = "worker", name = "again")
 `)
 	engine := h.engine(t)
@@ -223,8 +223,8 @@ func TestSpawnResume_AnOpenRunOfAnotherBuildIsStillRefused(t *testing.T) {
     a = spawn(items = ["21"], entry = "worker", name = "a")
     b = spawn(items = ["22"], entry = "worker", name = "b")
     command(name = "hold", run = ["hold"])
-    gather(a.runs, fail = "raise", name = "first")
-    gather(b.runs, fail = "raise", name = "second")
+    gather(a.runs, failure = "raise", name = "first")
+    gather(b.runs, failure = "raise", name = "second")
 `)
 	engine := h.engine(t)
 
@@ -248,7 +248,7 @@ func TestSpawnResume_OnOpenReplaceOpensTheEndedRunOfTheItemAgain(t *testing.T) {
     a = spawn(items = ["21"], entry = "worker", name = "a")
     b = spawn(items = ["22"], entry = "worker", on_open = "replace", name = "b")
     command(name = "hold", run = ["hold"])
-    gather(a.runs + b.runs, fail = "raise", name = "fan")
+    gather(a.runs + b.runs, failure = "raise", name = "fan")
 `)
 	engine := h.engine(t)
 
@@ -290,7 +290,7 @@ func TestSpawnResume_AnOpenRunThatAUserStartedIsStillRefused(t *testing.T) {
 	file := writeFlow(t, spawnWorker+`def main(item):
     command(name = "between", run = ["between"])
     fan = spawn(items = ["22"], entry = "worker", name = "fan")
-    gather(fan.runs, name = "fan")
+    gather(fan.runs, name = "fan", failure = "return")
 `)
 	users := writeFlow(t, `def main(item):
     command(name = "work", run = ["work"])
@@ -354,8 +354,8 @@ func TestSpawnResume_ARunThatAPersonCanceledGetsANewAttempt(t *testing.T) {
 	file := writeFlow(t, spawnWorker+`def main(item):
     a = spawn(items = ["21"], entry = "worker", name = "a")
     b = spawn(items = ["9"], entry = "worker", name = "b")
-    gather(a.runs, fail = "raise", name = "first")
-    gather(b.runs, fail = "raise", name = "second")
+    gather(a.runs, failure = "raise", name = "first")
+    gather(b.runs, failure = "raise", name = "second")
 `)
 	engine := h.engine(t)
 

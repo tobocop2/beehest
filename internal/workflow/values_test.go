@@ -67,12 +67,12 @@ func TestCheck_ReadsEveryKindOfLiteralBeforeApplyingTheRulesOfTheRun(t *testing.
 	t.Parallel()
 
 	cases := []struct{ name, call, want string }{
-		{"float element", `agent("p", "m", outputs = [1.5])`, "outputs must hold strings only"},
-		{"big element", `agent("p", "m", outputs = [100000000000000000000])`, "outputs must hold strings only"},
-		{"negative float element", `agent("p", "m", outputs = [-1.5])`, "outputs must hold strings only"},
-		{"negative big", `agent("p", "m", output_tries = -100000000000000000000)`, "output_tries\": -100000000000000000000 out of range"},
-		{"tuple of False", `agent("p", "m", outputs = (False,))`, "outputs must hold strings only"},
-		{"parenthesis and None", `agent("p", "m", outputs = ([None]))`, "outputs must hold strings only"},
+		{"float element", `agent(prompt = "p", model = "m", outputs = [1.5])`, "outputs must hold strings only"},
+		{"big element", `agent(prompt = "p", model = "m", outputs = [100000000000000000000])`, "outputs must hold strings only"},
+		{"negative float element", `agent(prompt = "p", model = "m", outputs = [-1.5])`, "outputs must hold strings only"},
+		{"negative big", `agent(prompt = "p", model = "m", output_tries = -100000000000000000000)`, "output_tries\": -100000000000000000000 out of range"},
+		{"tuple of False", `agent(prompt = "p", model = "m", outputs = (False,))`, "outputs must hold strings only"},
+		{"parenthesis and None", `agent(prompt = "p", model = "m", outputs = ([None]))`, "outputs must hold strings only"},
 	}
 
 	for _, tc := range cases {
@@ -90,7 +90,7 @@ func TestCheck_ReadsEveryKindOfLiteralBeforeApplyingTheRulesOfTheRun(t *testing.
 func TestCheck_ABytesLiteralIsBytesAndNotTheTextItSpells(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "def main(item):\n    agent(\"p\", \"m\", outputs = [b\"x\"])\n")
+	got := checkText(t, "def main(item):\n    agent(prompt = \"p\", model = \"m\", outputs = [b\"x\"])\n")
 
 	require.Len(t, got, 1)
 	assert.Contains(t, got[0], "outputs must hold strings only, and b\"x\" is a bytes")
@@ -100,9 +100,9 @@ func TestCheck_LeavesAValueThatIsNotAWholeLiteralToTheRun(t *testing.T) {
 	t.Parallel()
 
 	got := checkText(t, "N = 0\n\ndef main(item):\n"+
-		"    agent(\"p\", \"m\", output_tries = N, outputs = [\"a\", N], allow_paths = [\"a\"] + [\"[\"], inputs = {N: 1}, timeout = N)\n"+
-		"    agent(\"p\", \"m\", outputs = [-N],inputs = {\"a\": N})\n"+
-		"    agent(\"p\", \"m\", output_tries = 5, allow_paths = [\"a\"])\n"+
+		"    agent(prompt = \"p\", model = \"m\", output_tries = N, outputs = [\"a\", N], allow_paths = [\"a\"] + [\"[\"], inputs = {N: 1}, timeout = N)\n"+
+		"    agent(prompt = \"p\", model = \"m\", outputs = [-N],inputs = {\"a\": N})\n"+
+		"    agent(prompt = \"p\", model = \"m\", output_tries = 5, allow_paths = [\"a\"])\n"+
 		"    command(run = [\"x\"], host = N, max_new_processes = 5)\n"+
 		"    command(run = [\"x\"], max_new_processes = 5)\n")
 

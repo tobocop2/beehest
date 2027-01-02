@@ -232,22 +232,19 @@ func resultClass(builtin step.Builtin) string {
 	return text.String() + "\n\n"
 }
 
-// parameters lists the keywords in the order that the call binds them. Python allows no required parameter after an optional one, so the first
-// required keyword that follows an optional one starts the keyword-only parameters, behind a bare star. A builtin with no fixed keywords takes any.
+// parameters lists the keywords in the order of the signature. The keywords that take a name only stand behind a bare star. A builtin with no fixed keywords takes any.
 func parameters(params []workflow.Param) string {
 	if params == nil {
 		return "**kwargs"
 	}
 
 	texts := make([]string, 0, len(params)+1)
-	optional, keywordOnly := false, false
 
-	for _, param := range params {
-		if param.Required && optional && !keywordOnly {
-			texts, keywordOnly = append(texts, "*"), true
+	for i, param := range params {
+		if !param.Positional && (i == 0 || params[i-1].Positional) {
+			texts = append(texts, "*")
 		}
 
-		optional = optional || !param.Required
 		texts = append(texts, parameter(param))
 	}
 

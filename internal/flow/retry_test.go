@@ -431,7 +431,7 @@ func TestCommandRetries_TheRunRefusesAValueThatTheCheckCannotSee(t *testing.T) {
 	cases := map[string]string{
 		"retries out of range":  "n = 11\ncommand(run = [\"a\"], retries = n)\n",
 		"backoff with no retry": "w = \"1s\"\ncommand(run = [\"a\"], backoff = w)\n",
-		"retries with slots":    "n = 1\ncommand(run = [\"a\"], retries = n, host = \"box\", slots = \"big\")\n",
+		"retries with slots":    "n = 1\ncommand(run = [\"a\"], retries = n, host = \"build\", slots = \"big\")\n",
 		"an unknown failure":    "f = \"ignore\"\ncommand(run = [\"a\"], failure = f)\n",
 		"spawn retries":         "n = -1\nspawn(items = [\"21\"], retries = n)\n",
 		"write backoff":         "w = \"0s\"\nwrite(run = [\"a\"], retries = 1, backoff = w)\n",

@@ -9,7 +9,7 @@ stderr 'merge: `members` is empty'
 
 -- bad.star --
 def main(item):
-    agent("p", "m", output_tries = 0)
+    agent(prompt = "p", model = "m", output_tries = 0)
     command(run = ["x"], timeout = "soon")
     command(run = ["x"], host = None)
     merge(members = [], base = "b", repo = "r", name = "n")

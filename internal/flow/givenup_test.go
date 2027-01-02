@@ -169,7 +169,7 @@ func givenUpChild(t *testing.T, gatherArgs string, parent dbos.WorkflowStatusTyp
 func TestGivenUp_AChildOfAParentThatFailsSendsItsOwnNoticeBesideThatOfTheParentAndTheResumeOfTheParentGoesOn(t *testing.T) {
 	t.Parallel()
 
-	h := givenUpChild(t, `fail = "raise", `, dbos.WorkflowStatusError)
+	h := givenUpChild(t, `failure = "raise", `, dbos.WorkflowStatusError)
 
 	texts := strings.Join(noticeTexts(h), "\n")
 	assert.Len(t, noticeTexts(h), 2)
@@ -186,7 +186,7 @@ func TestGivenUp_AChildOfAParentThatFailsSendsItsOwnNoticeBesideThatOfTheParentA
 func TestGivenUp_AChildOfAParentThatGoesOnSendsItsOwnNotice(t *testing.T) {
 	t.Parallel()
 
-	h := givenUpChild(t, "", dbos.WorkflowStatusSuccess)
+	h := givenUpChild(t, `failure = "return", `, dbos.WorkflowStatusSuccess)
 
 	assert.Equal(t, []string{strings.ReplaceAll(givenUpText, " "+testItem+" ", " 21 ")}, noticeTexts(h))
 }

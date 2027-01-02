@@ -513,13 +513,13 @@ func endedRuns(t *testing.T, engine *Engine, name string) []dbos.WorkflowStatusT
 	return states
 }
 
-// lostChildFlow is a parent that spawns item 21 and gathers it with fail = "raise". The child runs its gate on the host gpu-b.
+// lostChildFlow is a parent that spawns item 21 and gathers it with failure = "raise". The child runs its gate on the host gpu-b.
 const lostChildFlow = `def worker(item):
     host_up(name = "start", host = "gpu-b")
     gate(name = "check")
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker"), fail = "raise")
+    gather(spawn(items = ["21"], entry = "worker"), failure = "raise")
 `
 
 func TestLostJob_NoProofAtTheLimitIsAnOwnerWaitAndNotAFailedStep(t *testing.T) {

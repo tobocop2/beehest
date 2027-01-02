@@ -24,7 +24,7 @@ const publishingChild = `def worker(item):
 
 def main(item):
     runs = spawn(items = ["21"], entry = "worker", name = "fan")
-    gather(runs, name = "fan")
+    gather(runs, name = "fan", failure = "return")
 `
 
 // runGatherThen runs the parent that gathers the publishing child, then the statements of read.
@@ -91,7 +91,7 @@ def main(item):
     runs = spawn(items = ["21"], entry = "worker", name = "fan")
     p = progress(runs, "stage", name = "peek")
     command(name = "log", run = ["log", str(p[0].set)])
-    gather(runs, name = "fan")
+    gather(runs, name = "fan", failure = "return")
 `
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, flow), modeOff())
 
@@ -269,7 +269,7 @@ func TestGather_CostUSDIsTheSpendOfTheChildRun(t *testing.T) {
     agent(model = "m", prompt = "prompts/a.md", name = "y")
 
 def main(item):
-    done = gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan")
+    done = gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan", failure = "return")
     command(name = "cost", run = ["cost", str(done.results[0].cost_usd)])
 `
 	_, err := rig.h.engine(t).RunFile(testItem, testProject, capFile(t, flow), modeOff())
@@ -286,9 +286,9 @@ func TestGather_TheCostSaysThatAPartIsEstimatedOrUnknown(t *testing.T) {
 		wait   string
 		want   string
 	}{
-		"gather_known":      {costing(0.5), `gather(runs, name = "g").results[0]`, "cost 3.0 False False"},
-		"gather_estimated":  {estimated(0.5), `gather(runs, name = "g").results[0]`, "cost 3.0 True False"},
-		"gather_unknown":    {unpriced(), `gather(runs, name = "g").results[0]`, "cost 2.5 False True"},
+		"gather_known":      {costing(0.5), `gather(runs, name = "g", failure = "return").results[0]`, "cost 3.0 False False"},
+		"gather_estimated":  {estimated(0.5), `gather(runs, name = "g", failure = "return").results[0]`, "cost 3.0 True False"},
+		"gather_unknown":    {unpriced(), `gather(runs, name = "g", failure = "return").results[0]`, "cost 2.5 False True"},
 		"first_of_unknown":  {unpriced(), `first_of(runs = runs, name = "g").outcome`, "cost 2.5 False True"},
 		"first_of_estimate": {estimated(0.5), `first_of(runs = runs, name = "g").outcome`, "cost 3.0 True False"},
 	} {
@@ -474,7 +474,7 @@ func TestPublish_AValueThatHoldsAnAnthropicKeyIsRedactedForProgressAndForStatusE
 
 def main(item):
     runs = spawn(items = ["21"], entry = "worker", name = "fan")
-    gather(runs, name = "fan")
+    gather(runs, name = "fan", failure = "return")
     p = progress(runs, "note", name = "peek")
     command(name = "log", run = ["log", p[0].value["text"]])
 `
@@ -504,14 +504,14 @@ func TestGather_CostUSDAtDepthThreeIncludesEveryRunBelowTheChild(t *testing.T) {
 
 def middle(item):
     agent(model = "m", prompt = "prompts/a.md", name = "middle")
-    gather(spawn(items = ["23"], entry = "leaf", name = "deep"), name = "deep")
+    gather(spawn(items = ["23"], entry = "leaf", name = "deep"), name = "deep", failure = "return")
 
 def child(item):
     agent(model = "m", prompt = "prompts/a.md", name = "child")
-    gather(spawn(items = ["22"], entry = "middle", name = "mid"), name = "mid")
+    gather(spawn(items = ["22"], entry = "middle", name = "mid"), name = "mid", failure = "return")
 
 def main(item):
-    done = gather(spawn(items = ["21"], entry = "child", name = "fan"), name = "fan")
+    done = gather(spawn(items = ["21"], entry = "child", name = "fan"), name = "fan", failure = "return")
     command(name = "cost", run = ["cost", str(done.results[0].cost_usd)])
 `
 	_, err := rig.h.engine(t).RunFile(testItem, testProject, capFile(t, flow), modeOff())

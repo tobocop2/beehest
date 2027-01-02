@@ -48,21 +48,21 @@ func TestCheck_ReportsEachBuiltinCallThatBreaksItsSignature(t *testing.T) {
 		{"run_read text for items", `run_read(items = "1")`, "items must be a list, not a text."},
 		{"next_pass text for posted", `next_pass(posted = "row")`, "posted must be a list, not a text."},
 		{"round_pass unknown keyword", `round_pass(round = 1)`, "round_pass takes no argument round"},
-		{"gather unknown keyword", `gather([], wait = True)`, "gather takes no argument wait"},
-		{"gather missing runs", `gather(fail = "raise")`, "gather needs the `runs` keyword"},
-		{"gather bad fail", `gather([], fail = "ignore")`, `fail is "ignore". Use one of: return, raise.`},
-		{"gather has no until", `gather([], until = "any")`, "gather takes no argument until"},
+		{"gather unknown keyword", `gather([], wait = True, failure = "return")`, "gather takes no argument wait"},
+		{"gather missing runs", `gather(failure = "raise")`, "gather needs the `runs` keyword"},
+		{"gather bad failure", `gather([], failure = "ignore")`, `failure is "ignore". Use one of: raise, return.`},
+		{"gather has no until", `gather([], until = "any", failure = "return")`, "gather takes no argument until"},
 		{"first_of bad topics", `first_of(topics = "a")`, "topics must be a list"},
 		{"first_of bad topic name", `first_of(topics = ["Bad Topic"])`, "topic"},
 		{"first_of reserved topic", `first_of(topics = ["beehest.child"])`, "reserved"},
 		{"first_of bad timeout", `first_of(timeout = "soon")`, "timeout"},
 		{"first_of with no source", `first_of()`, "first_of needs"},
-		{"gather number for fail", `gather([], fail = 3)`, "fail is 3. Use one of: return, raise."},
-		{"gather negative number for fail", `gather([], fail = -3)`, "fail is -3. Use one of: return, raise."},
-		{"gather list for fail", `gather([], fail = ["raise"])`, "fail is list. Use one of: return, raise."},
-		{"item_comment unknown keyword", `item_comment("1", "t", "k", body = "b")`, "item_comment takes no argument body"},
-		{"item_comment missing key", `item_comment("1", "t")`, "item_comment needs the `key` keyword"},
-		{"item_create unknown keyword", `item_create("t", "k", label = "x")`, "item_create takes no argument label"},
+		{"gather number for failure", `gather([], failure = 3)`, "failure is 3. Use one of: raise, return."},
+		{"gather negative number for failure", `gather([], failure = -3)`, "failure is -3. Use one of: raise, return."},
+		{"gather list for failure", `gather([], failure = ["raise"])`, "failure is list. Use one of: raise, return."},
+		{"item_comment unknown keyword", `item_comment(id = "1", text = "t", key = "k", body = "b")`, "item_comment takes no argument body"},
+		{"item_comment missing key", `item_comment(id = "1", text = "t")`, "item_comment needs the `key` keyword"},
+		{"item_create unknown keyword", `item_create(title = "t", key = "k", label = "x")`, "item_create takes no argument label"},
 		{"item_create missing key", `item_create(title = "t")`, "item_create needs the `key` keyword"},
 		{"item_create text for shared", `item_create(title = "t", key = "k", shared = "yes")`, "shared must be a bool, not a text."},
 		{"pr_state missing pr", `pr_state(name = "s")`, "pr_state needs the `pr` keyword"},
@@ -83,10 +83,10 @@ func TestCheck_ReportsEachBuiltinCallThatBreaksItsSignature(t *testing.T) {
 		{"earlier_reads missing kind", `earlier_reads(name = "n")`, "earlier_reads needs the `kind` keyword"},
 		{"earlier_reads missing name", `earlier_reads(kind = "wait")`, "earlier_reads needs the `name` keyword"},
 		{"earlier_reads text for own_run", `earlier_reads(kind = "wait", name = "n", own_run = "yes")`, "own_run must be a bool, not a text."},
-		{"item_status unknown keyword", `item_status("1", "open", state = "x")`, "item_status takes no argument state"},
+		{"item_status unknown keyword", `item_status(id = "1", status = "open", state = "x")`, "item_status takes no argument state"},
 		{"item_status missing status", `item_status(id = "1")`, "item_status needs the `status` keyword"},
-		{"item_status bad status", `item_status("1", "done")`, `status is "done". Use one of: open, closed, hold.`},
-		{"item_status number for status", `item_status("1", 3)`, "status is 3. Use one of: open, closed, hold."},
+		{"item_status bad status", `item_status(id = "1", status = "done")`, `status is "done". Use one of: open, closed, hold.`},
+		{"item_status number for status", `item_status(id = "1", status = 3)`, "status is 3. Use one of: open, closed, hold."},
 		{"preflight unknown keyword", `preflight(state = "open")`, "preflight takes no argument state"},
 		{"preflight number for head", `preflight(head = 3)`, "head must be a text, not an int."},
 		{"preflight list for head", `preflight(head = ["h"])`, "head must be a text, not a list."},
@@ -128,20 +128,20 @@ func TestCheck_AcceptsACallThatKeepsItsSignature(t *testing.T) {
 	t.Parallel()
 
 	calls := []string{
-		`agent("p", "m", label = "fix 1/3", outputs = ["verdict"], output_tries = 2, inputs = {"a": 1}, allow_paths = ["papers/**"])`,
-		`agent("p", "m", skill = "lint-pass")`,
-		`agent("p", "m", skill = "")`,
-		`merge(item.id, "b", "r", name = "n", hold = "hold")`,
-		`command(["a"], env = {"A": "b"}, stop_on_rc = [1], name = "n")`,
-		`command(["a"], max_new_processes = 50)`,
-		`command(["a"], max_new_processes = len(item))`,
-		`command(["a"], max_new_processes = +3)`,
+		`agent(prompt = "p", model = "m", label = "fix 1/3", outputs = ["verdict"], output_tries = 2, inputs = {"a": 1}, allow_paths = ["papers/**"])`,
+		`agent(prompt = "p", model = "m", skill = "lint-pass")`,
+		`agent(prompt = "p", model = "m", skill = "")`,
+		`merge(members = item.id, base = "b", repo = "r", name = "n", hold = "hold")`,
+		`command(run = ["a"], env = {"A": "b"}, stop_on_rc = [1], name = "n")`,
+		`command(run = ["a"], max_new_processes = 50)`,
+		`command(run = ["a"], max_new_processes = len(item))`,
+		`command(run = ["a"], max_new_processes = +3)`,
 		`env("HOME")`,
 		`gate(run = ["a"], head = "h")`,
-		`gather([], "raise")`,
-		`item_comment("1", "t", "k")`,
-		`item_create("t", "k", body = "b")`,
-		`item_status("1", "hold")`,
+		`gather([], failure = "raise")`,
+		`item_comment(id = "1", text = "t", key = "k")`,
+		`item_create(title = "t", key = "k", body = "b")`,
+		`item_status(id = "1", status = "hold")`,
 		`preflight(head = "h", base = "b", name = "intake")`,
 		`preflight(id = "7", name = "before-fix-1")`,
 		`item_list(label = "beehest-round", name = "n")`,
@@ -170,7 +170,7 @@ func TestCheck_AcceptsACallThatKeepsItsSignature(t *testing.T) {
 func TestCheck_LeavesAValueThatIsNotALiteralToTheRun(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "def main(item):\n    run = [\"a\"]\n    status = \"open\"\n    command(run = run, env = struct(a = 1))\n    item_status(\"1\", status)\n    item_status(\"1\", status + \"x\")\n    command(*run)\n    gate(**{\"run\": run})\n    command(**{})\n")
+	got := checkText(t, "def main(item):\n    run = [\"a\"]\n    status = \"open\"\n    command(run = run, env = struct(a = 1))\n    item_status(id = \"1\", status = status)\n    item_status(id = \"1\", status = status + \"x\")\n    command(*run)\n    gate(**{\"run\": run})\n    command(**{})\n")
 
 	assert.Empty(t, got)
 }
@@ -178,7 +178,7 @@ func TestCheck_LeavesAValueThatIsNotALiteralToTheRun(t *testing.T) {
 func TestCheck_LeavesACallOfAShadowingFunctionAlone(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "def merge(a, b, c):\n    pass\n\ndef main(item):\n    merge(1, 2, 3)\n    merge(a = 1)\n")
+	got := checkText(t, "def merge(a, b, c):\n    pass\n\ndef main(item):\n    merge(members = 1, base = 2, repo = 3)\n    merge(a = 1)\n")
 
 	assert.Empty(t, got)
 }
@@ -214,13 +214,13 @@ func TestUnpack_ReadsTheKeywordsOfTheSignature(t *testing.T) {
 	}
 
 	kwargs := []starlark.Tuple{{starlark.String("name"), starlark.String("n")}}
-	err := unpackOf("command", starlark.Tuple{starlark.NewList(nil)}, kwargs, into)
+	err := unpackOf("command", nil, append(kwargs, starlark.Tuple{starlark.String("run"), starlark.NewList(nil)}), into)
 
 	require.NoError(t, err)
 	assert.Equal(t, "n", label)
 
 	kwargs = []starlark.Tuple{{starlark.String("stop_on_code"), starlark.MakeInt(1)}}
-	err = unpackOf("command", starlark.Tuple{starlark.NewList(nil)}, kwargs, into)
+	err = unpackOf("command", nil, append(kwargs, starlark.Tuple{starlark.String("run"), starlark.NewList(nil)}), into)
 
 	assert.ErrorContains(t, err, `unexpected keyword argument "stop_on_code"`)
 }

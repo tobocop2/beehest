@@ -51,9 +51,9 @@ func TestGatherCost_AResultHoldsTheCostOfEachAttemptThatFailed(t *testing.T) {
 	t.Parallel()
 
 	joins := map[string]string{
-		"gather": `    r = gather(runs, name = "fan").results[0]`,
-		"gather twice": `    gather(runs, name = "first")
-    r = gather(runs, name = "again").results[0]`,
+		"gather": `    r = gather(runs, name = "fan", failure = "return").results[0]`,
+		"gather twice": `    gather(runs, name = "first", failure = "return")
+    r = gather(runs, name = "again", failure = "return").results[0]`,
 		"first_of": `    r = first_of(runs = runs, name = "fan").outcome`,
 	}
 
@@ -89,7 +89,7 @@ func TestGatherCost_AResultHoldsTheCostOfAnAgentThatACancelStopped(t *testing.T)
 	t.Parallel()
 
 	joins := map[string]string{
-		"gather":   `    r = gather(runs, name = "fan").results[0]`,
+		"gather":   `    r = gather(runs, name = "fan", failure = "return").results[0]`,
 		"first_of": `    r = first_of(runs = runs, name = "fan").outcome`,
 	}
 
@@ -136,7 +136,7 @@ func TestGatherCost_AResultOfARunWhoseAgentStillRunsSaysThatAPartIsUnknown(t *te
 				t.Helper()
 
 				h := costHarness(t, database)
-				h.flowIs(t, waitingWorker(`    r = gather(runs, timeout = "1s", on_timeout = "`+mode+`", name = "fan").results[0]`))
+				h.flowIs(t, waitingWorker(`    r = gather(runs, timeout = "1s", on_timeout = "`+mode+`", name = "fan", failure = "return").results[0]`))
 				h.agents.hangAt = 1
 
 				release := holdCommandsOf(h, testItem, "wait")

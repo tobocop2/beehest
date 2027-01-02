@@ -1014,7 +1014,7 @@ func TestAgentStep_EditsFalseGoesToTheAgentRequestAndTheDefaultAllowsEdits(t *te
 	rig = newAgentRig(t)
 	rig.reply("", exited)
 
-	_, err = rig.run(t, bodyFlow(`agent("prompts/a.md", "m", "", {}, [], "", "", ["**"], 1, False, name = "a")`+"\n"), "x")
+	_, err = rig.run(t, bodyFlow(`agent(prompt = "prompts/a.md", model = "m", runner = "", inputs = {}, outputs = [], pin = "", resume = "", allow_paths = ["**"], output_tries = 1, edits = False, name = "a")`+"\n"), "x")
 
 	require.NoError(t, err)
 	assert.True(t, rig.h.agents.seen()[0].NoEdits, "edits is the tenth argument of a call without names")
@@ -1043,7 +1043,7 @@ func TestAgentStep_AChildRunDoesNotInheritTheSubagentsOfItsParent(t *testing.T) 
 
 def main(item):
     agent(model = "m", prompt = "prompts/a.md", name = "parent", subagents = True)
-    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan")
+    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan", failure = "return")
 `
 
 	rig := newAgentRig(t)

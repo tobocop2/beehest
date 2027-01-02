@@ -3,7 +3,6 @@ package flow
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 
 	"go.starlark.net/starlark"
@@ -81,15 +80,11 @@ func (s *script) preflight(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 
 // preflightArgs reads the keywords of a preflight call: the request, the name of the step and the id of the item to read.
 // The id is empty when the call leaves it out, and the call then reads the item of the run.
-// A claim keyword is refused with the name of claim_stop, also when a splat of a dict brings it.
 func preflightArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (req preflight.Request, label, id string, err error) {
-	for _, pair := range kwargs {
-		if key, isText := pair[0].(starlark.String); isText && slices.Contains(workflow.ClaimKeywords(), key.GoString()) {
-			return req, "", "", errors.New(workflow.PreflightClaimRefusal(key.GoString()))
-		}
-	}
-
 	err = unpack(b, args, kwargs, map[string]any{headKeyword: &req.ExpectHead, baseKeyword: &req.ExpectBase, stackedOnKeyword: &req.StackedOn, nameKeyword: &label, idKeyword: &id})
+	if err == nil {
+		err = workflow.StackedOnNeedsBase(req.StackedOn != "", req.ExpectBase != "")
+	}
 
 	return req, label, id, err
 }

@@ -21,7 +21,7 @@ func spawnLanesFlow(spawnArgs string) string {
     command(name = "work", run = ["work"])
 
 def main(item):
-    for r in gather(spawn(entry = "lane", ` + spawnArgs + `)).results:
+    for r in gather(spawn(entry = "lane", ` + spawnArgs + `), failure = "return").results:
         if not r.ok:
             fail(r.error)
 `

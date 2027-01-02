@@ -28,9 +28,9 @@ def lander(item):
     batch_merge(prs = [PRS], base = "main", repo = "o/r", name = "b")
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker"), fail = "raise")
-    gather(spawn(items = ["22"], entry = "worker"), fail = "raise")
-    gather(spawn(items = ["23"], entry = "lander"), fail = "raise")
+    gather(spawn(items = ["21"], entry = "worker"), failure = "raise")
+    gather(spawn(items = ["22"], entry = "worker"), failure = "raise")
+    gather(spawn(items = ["23"], entry = "lander"), failure = "raise")
 `
 
 // lastRunOf is the id of the last run of item.

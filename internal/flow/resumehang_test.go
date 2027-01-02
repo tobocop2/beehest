@@ -106,7 +106,7 @@ func jobRound(items []string, head, job string) string {
 def main(item):
     fan = spawn(items = ["` + strings.Join(items, `", "`) + `"], entry = "worker", name = "fan")
     command(name = "hold", run = ["hold"])
-    gather(fan.runs, fail = "raise", name = "fan")
+    gather(fan.runs, failure = "raise", name = "fan")
     command(name = "after", run = ["after"])
 `
 }
@@ -239,8 +239,8 @@ func (r *jobRig) ends(t *testing.T, engine *Engine) {
 }
 
 const (
-	slotJob = `    command(name = "job", run = ["job"], host = "box", slots = "mutation")`
-	hostJob = `    command(name = "job", run = ["job"], host = "box")`
+	slotJob = `    command(name = "job", run = ["job"], host = "build", slots = "mutation")`
+	hostJob = `    command(name = "job", run = ["job"], host = "build")`
 )
 
 var programJobs = map[string]string{"a slot command": slotJob, "a command with a host and no slots": hostJob}

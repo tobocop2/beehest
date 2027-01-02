@@ -28,7 +28,7 @@ func TestStream_ACursorInTheSecondPhaseOfAChildSkipsTheFirstPhase(t *testing.T) 
 	rig.reply("", exited)
 	rig.h.agents.startSaid = [][]agent.Said{{{Text: "A1"}, {Text: "A2"}}, {{Text: "B1"}, {Text: "B2"}}}
 
-	flow := twoPhaseWorker + "def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"w\")\n    w = runs.runs[0]\n    gather(runs, name = \"w\")\n" +
+	flow := twoPhaseWorker + "def main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"w\")\n    w = runs.runs[0]\n    gather(runs, name = \"w\", failure = \"return\")\n" +
 		"    all = stream(w, timeout = \"5s\", name = \"all\")\n" +
 		"    phase = all.next.rpartition(\"/\")[0]\n" +
 		"    mid = stream(w, after = phase + \"/1\", timeout = \"5s\", name = \"mid\")\n" +
@@ -194,7 +194,7 @@ func textPage(t *testing.T, sizes ...int) []string {
 		rig.h.agents.said = append(rig.h.agents.said, agent.Said{Text: strings.Repeat("x", size)})
 	}
 
-	body := "gather(runs, name = \"w\")\na = stream(w, timeout = \"5s\", name = \"a\")\n" + `command(name = "log", run = ["log", str(len(a.entries)), str(a.ended)])`
+	body := "gather(runs, name = \"w\", failure = \"return\")\na = stream(w, timeout = \"5s\", name = \"a\")\n" + `command(name = "log", run = ["log", str(len(a.entries)), str(a.ended)])`
 	_, err := rig.run(t, a853Parent(body), "Work.\n")
 	require.NoError(t, err)
 
@@ -220,11 +220,11 @@ func grandchildFlow(body string) string {
 
 def worker(item):
     sub = spawn(items = ["22"], entry = "grand", name = "g")
-    gather(sub, name = "g")
+    gather(sub, name = "g", failure = "return")
 
 def main(item):
     runs = spawn(items = ["21"], entry = "worker", name = "w")
-    gather(runs, name = "w")
+    gather(runs, name = "w", failure = "return")
     ` + strings.ReplaceAll(strings.TrimSpace(body), "\n", "\n    ") + "\n"
 }
 

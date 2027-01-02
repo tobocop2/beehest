@@ -177,7 +177,7 @@ const shortRoundFlow = `def worker(item):
     command(name = "w", run = ["w"])
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan")
+    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan", failure = "return")
 `
 
 func TestUncappedRound_ARestartOrAForkOfARoundWhoseRunEndedIsRefused(t *testing.T) {

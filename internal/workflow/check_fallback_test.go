@@ -26,7 +26,7 @@ func TestCheck_ReportsAnAgentCallWithABadFallback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := checkText(t, "def main(item):\n    agent(\"p\", \"m\", fallback = "+tc.fallback+")\n")
+			got := checkText(t, "def main(item):\n    agent(prompt = \"p\", model = \"m\", fallback = "+tc.fallback+")\n")
 
 			require.NotEmpty(t, got)
 			assert.Contains(t, got[0], tc.want)
@@ -38,11 +38,11 @@ func TestCheck_AcceptsAnAgentCallWithAFallbackOrOneThatTheRunFills(t *testing.T)
 	t.Parallel()
 
 	got := checkText(t, "def main(item):\n"+
-		"    agent(\"p\", \"m\", fallback = {\"model\": \"free\", \"runner\": \"oc-free\", \"free\": True})\n"+
-		"    agent(\"p\", \"m\", fallback = {\"model\": str(item), \"runner\": \"oc-free\", \"free\": True})\n"+
-		"    agent(\"p\", \"m\", fallback = {\"runner\": \"oc-free\", \"free\": str(item)})\n"+
-		"    agent(\"p\", \"m\", fallback = None)\n"+
-		"    agent(\"p\", \"m\", fallback = item)\n")
+		"    agent(prompt = \"p\", model = \"m\", fallback = {\"model\": \"free\", \"runner\": \"oc-free\", \"free\": True})\n"+
+		"    agent(prompt = \"p\", model = \"m\", fallback = {\"model\": str(item), \"runner\": \"oc-free\", \"free\": True})\n"+
+		"    agent(prompt = \"p\", model = \"m\", fallback = {\"runner\": \"oc-free\", \"free\": str(item)})\n"+
+		"    agent(prompt = \"p\", model = \"m\", fallback = None)\n"+
+		"    agent(prompt = \"p\", model = \"m\", fallback = item)\n")
 
 	assert.Empty(t, got)
 }

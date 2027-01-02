@@ -14,7 +14,7 @@ func TestCheck_ReportsAnUnknownFieldOfTheItemParameter(t *testing.T) {
 		{"main", "def main(item):\n    command(run = [item.parent])\n"},
 		{"main with another name", "def main(work):\n    command(run = [work.parent])\n"},
 		{"finish", "def main(item):\n    pass\n\ndef finish(item):\n    command(run = [item.parent])\n"},
-		{"spawn entry", "def worker(unit):\n    command(run = [unit.parent])\n\ndef main(item):\n    spawn([\"1\"], \"worker\")\n"},
+		{"spawn entry", "def worker(unit):\n    command(run = [unit.parent])\n\ndef main(item):\n    spawn([\"1\"], entry = \"worker\")\n"},
 		{"spawn entry keyword", "def worker(unit):\n    command(run = [unit.parent])\n\ndef main(item):\n    spawn(items = [\"1\"], entry = \"worker\")\n"},
 	}
 
@@ -36,7 +36,7 @@ func TestCheck_AcceptsTheFieldsOfTheItemAndLeavesOtherNamesToTheRun(t *testing.T
 	got := checkText(t, "def helper(item):\n    return item.parent\n\n"+
 		"def reassigned(item):\n    item = struct(parent = 1)\n    return item.parent\n\n"+
 		"def second(item, other):\n    return other.parent\n\n"+
-		"def main(item):\n    command(run = [item.id, item.title, item.body])\n    spawn([\"1\"], \"second\")\n    return [helper(item), reassigned(item)]\n")
+		"def main(item):\n    command(run = [item.id, item.title, item.body])\n    spawn([\"1\"], entry = \"second\")\n    return [helper(item), reassigned(item)]\n")
 
 	assert.Empty(t, got)
 }

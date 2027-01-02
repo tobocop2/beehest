@@ -154,7 +154,7 @@ func TestPreflight_ACallByPositionGivesTheItemAndTheNameBeforeTheParentBranch(t 
 
 	h, fake, _ := preflightHarness(t, preflight.Result{})
 
-	_, err := walkBody(t, h, `preflight("HEAD", "integration", "7", "a", "parent")
+	_, err := walkBody(t, h, `preflight(head = "HEAD", base = "integration", id = "7", name = "a", stacked_on = "parent")
 `)
 
 	require.NoError(t, err)

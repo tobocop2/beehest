@@ -31,7 +31,7 @@ func TestBuiltins_ABadCallIsRefusedAtItsPositionAndRunsNothing(t *testing.T) {
 		{"write env spread hands back the SSH agent", `write(run = ["x"], **{"env": {"SSH_AUTH_SOCK": "x"}})`, "env cannot set `SSH_AUTH_SOCK`"},
 		{"env reads the SSH agent by a computed name", `env("SSH_" + "AUTH_SOCK")`, "env cannot read `SSH_AUTH_SOCK`"},
 		{"env reads the SSH agent for another name", `command(run = ["x"], env = {"GIT_SSH_COMMAND": "ssh -o IdentityAgent=" + env("SSH_AUTH_SOCK", "")})`, "env cannot read `SSH_AUTH_SOCK`"},
-		{"command host with env", `command(run = ["x"], host = "h", env = {"A": "b"})`, "stdin and env cannot be used together with host"},
+		{"command host with env", `command(run = ["x"], host = "build", env = {"A": "b"})`, "stdin and env cannot be used together with host"},
 		{"command stop code is not a number", `command(run = ["x"], stop_on_rc = ["a"])`, "stop_on_rc must hold whole numbers"},
 		{"command stop codes are not a list", `command(run = ["x"], stop_on_rc = 3)`, "stop_on_rc must be a list"},
 		{"command has an unknown argument", `command(run = ["x"], nope = 1)`, "nope"},
@@ -114,7 +114,7 @@ func TestCommand_AHostCallWithNoEnvRuns(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	_, err := walkBody(t, h, `command(run = ["x"], host = "h")`)
+	_, err := walkBody(t, h, `command(run = ["x"], host = "build")`)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"x"}, h.commands.ran())

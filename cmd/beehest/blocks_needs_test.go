@@ -35,7 +35,7 @@ func blockProbes() map[string]blockProbe {
 		"send": {call: `send(to = "item:" + item.id, topic = "t", value = 1)`}, "recv": {call: `recv(topic = "t", timeout = "1s")`},
 		"publish": {call: `publish(key = "k", value = 1)`}, "progress": {probeSpawn, `progress(runs = runs.runs, key = "k")`, "", ""},
 		"stream": {probeSpawn, `stream(run = runs.runs[0], timeout = "1s")`, "", ""}, "spawn": {call: `spawn(items = ["child-1"])`},
-		"gather": {probeSpawn, `gather(runs = runs)`, "", ""}, "first_of": {call: `first_of(timeout = "1s")`},
+		"gather": {probeSpawn, `gather(runs = runs, failure = "return")`, "", ""}, "first_of": {call: `first_of(timeout = "1s")`},
 		"cancel": {probeSpawn, `cancel(run = runs.runs[0])`, "", ""}, "run_read": {call: `run_read(items = ["child-1"])`},
 		"lease_take":    {call: `lease_take(lease = "one")`},
 		"lease_release": {`lease_take(lease = "one")`, `lease_release(lease = "one")`, "", ""},

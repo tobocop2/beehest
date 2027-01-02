@@ -39,7 +39,7 @@ func TestQueue_TwoPassesAndTwoStoppedRowsReadEachClaimStopAgain(t *testing.T) {
     item_stop(name = "c", step = "claim_stop:c", code = 8, reason = "STOP: recorded")
 
 def main(item):
-    gather(spawn(items = ["21", "22"], entry = "work", name = "s"), name = "g")
+    gather(spawn(items = ["21", "22"], entry = "work", name = "s"), name = "g", failure = "return")
     queue(name = "q", hold = "hold"`+queue1401Own+`)
     q = queue(name = "q", hold = "hold"`+queue1401Own+`)
     command(name = "seen", run = ["seen"] + [r.item + "|" + r.state + "|" + r.stop_step for r in q.rows])

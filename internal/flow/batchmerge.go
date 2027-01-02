@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -101,10 +100,6 @@ func (s *script) batchCall(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 
 	var members, own, forbid starlark.Value
 
-	if err := refuseBatchKeywords(kwargs); err != nil {
-		return call, err
-	}
-
 	if err := unpack(b, args, kwargs, map[string]any{
 		membersKeyword: &members, baseKeyword: &call.settings.Base, repoKeyword: &call.settings.Repo, holdKeyword: &call.settings.Hold, ownKeyword: &own,
 		"forbid_text": &forbid, nameKeyword: &call.name, kindGate: &call.gate,
@@ -117,17 +112,6 @@ func (s *script) batchCall(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 	}
 
 	return call, call.fillUnion(members, forbid, own)
-}
-
-// refuseBatchKeywords fails on the first keyword of the batch of the library, with the name of batch_merge.
-func refuseBatchKeywords(kwargs []starlark.Tuple) error {
-	for _, pair := range kwargs {
-		if key, isText := pair[0].(starlark.String); isText && slices.Contains(workflow.BatchKeywords(), key.GoString()) {
-			return errors.New(workflow.MergeBatchRefusal(key.GoString()))
-		}
-	}
-
-	return nil
 }
 
 // membersKeyword is the keyword of merge that lists the members of one gated union.

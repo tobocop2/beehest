@@ -195,7 +195,7 @@ func (s accShape) numbered(end string) string {
 		flow = s.twoLines()
 	}
 
-	flow = strings.Replace(flow, "):\n", "):\n    done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\n    "+numberAbove+"\n", 1) + "\ndef w(item):\n    command(run = [\"child\"])\n"
+	flow = strings.Replace(flow, "):\n", "):\n    done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"), failure = \"return\")\n    "+numberAbove+"\n", 1) + "\ndef w(item):\n    command(run = [\"child\"])\n"
 	if end == numberNone {
 		flow = strings.Replace(flow, `command(run = ["show", n, v.verdict])`, `command(run = ["child"])`, 1)
 	}
@@ -321,7 +321,7 @@ func TestAcceptance_ACallThatMovedGoesOnOnlyOnARunnerThatTheFileNames(t *testing
 func TestAcceptance_AFinishedCallWithASkillKeepsItsResult(t *testing.T) {
 	t.Parallel()
 
-	flow := bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\n"+
+	flow := bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"), failure = \"return\")\n"+
 		`agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", skill = "tdd", name = "a", `+fallbackArg+")\n"+
 		"command(run = [\"child\"])\n") + "\ndef w(item):\n    command(run = [\"child\"])\n"
 

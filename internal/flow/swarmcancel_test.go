@@ -22,7 +22,7 @@ const cancelFlow = `def worker(item):
 def main(item):
     runs = spawn(items = ["21", "22"], entry = "worker", name = "fan")
     c = cancel(runs.runs[0], name = "drop")
-    done = gather(runs, name = "fan")
+    done = gather(runs, name = "fan", failure = "return")
     command(name = "after", run = ["after", str(c.cancelled)] + [r.item + ":" + ("ok" if r.ok else "failed") for r in done.results])
 `
 
@@ -34,7 +34,7 @@ func deadlineFlow(timeout, mode string) string {
 def main(item):
     runs = spawn(items = ["21"], entry = "worker", name = "fan")
     command(name = "ready", run = ["ready"])
-    r = gather(runs, timeout = "` + timeout + `", on_timeout = "` + mode + `", name = "fan").results[0]
+    r = gather(runs, timeout = "` + timeout + `", on_timeout = "` + mode + `", name = "fan", failure = "return").results[0]
     command(name = "after", run = ["after", str(r.ok), r.error, str(r.open)])
 `
 }
@@ -92,7 +92,7 @@ func TestCancel_ARunThatEndedBeforeTheCallReadsFalse(t *testing.T) {
 
 def main(item):
     runs = spawn(items = ["21"], entry = "worker", name = "fan")
-    gather(runs, name = "fan")
+    gather(runs, name = "fan", failure = "return")
     c = cancel(runs.runs[0], name = "late")
     command(name = "after", run = ["after", str(c.cancelled)])
 `
@@ -237,7 +237,7 @@ func TestGatherDeadline_ATimeoutAloneCancelsAtTheDeadline(t *testing.T) {
     command(name = "w", run = ["w"])
 
 def main(item):
-    r = gather(spawn(items = ["21"], entry = "worker", name = "fan"), timeout = "1s", name = "fan").results[0]
+    r = gather(spawn(items = ["21"], entry = "worker", name = "fan"), timeout = "1s", name = "fan", failure = "return").results[0]
     command(name = "after", run = ["after", r.error])
 `
 	engine := h.engine(t)
@@ -252,9 +252,9 @@ func TestGatherDeadline_ARefusedModeNamesTheRule(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct{ body, want string }{
-		"mode alone":   {"mode = \"cancel\" + \"\"\ngather([], on_timeout = mode)", "on_timeout needs a timeout"},
-		"unknown mode": {"mode = \"wait\" + \"\"\ngather([], timeout = \"1s\", on_timeout = mode)", "on_timeout is \"wait\". Use \"cancel\" or \"return\""},
-		"zero":         {"t = \"0s\" + \"\"\ngather([], timeout = t)", "timeout is \"0s\", which must be above zero"},
+		"mode alone":   {"mode = \"cancel\" + \"\"\ngather([], on_timeout = mode, failure = \"return\")", "on_timeout needs a timeout"},
+		"unknown mode": {"mode = \"wait\" + \"\"\ngather([], timeout = \"1s\", on_timeout = mode, failure = \"return\")", "on_timeout is \"wait\". Use \"cancel\" or \"return\""},
+		"zero":         {"t = \"0s\" + \"\"\ngather([], timeout = t, failure = \"return\")", "timeout is \"0s\", which must be above zero"},
 	}
 
 	for name, c := range cases {

@@ -2,7 +2,7 @@
 
 A workflow file is a [Starlark](https://github.com/google/starlark-go/blob/master/doc/spec.md) program, and this page lists the calls that beehest adds to it. beehest writes the list from its code, so the list matches the code of the same version.
 
-Each block takes its arguments by name, and some take the first ones by position. The [workflow API](design/workflow-api.md) gives the rules of the language, and [workflow files](design/workflow-files.md) says which steps are not safe to repeat after a crash.
+Each block takes its arguments by name. The first ones of some blocks also take a position: the call line of each block shows those as a bare name, and each other required argument as `name = ...`. The [workflow API](design/workflow-api.md) gives the rules of the language, and [workflow files](design/workflow-files.md) says which steps are not safe to repeat after a crash.
 
 <!-- blocks:begin, written by make docs-blocks -->
 ## The groups
@@ -22,7 +22,7 @@ Each block takes its arguments by name, and some take the first ones by position
 Run one agent step and return its result: the outputs that the agent wrote, its session, the skills it called and the cost of the step.
 
 ```starlark
-agent(prompt, model)
+agent(prompt = prompt, model = model)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -60,13 +60,13 @@ Returns: `text`, `session`, `transcript`, `head_sha`, `violations`, `stop`, `cos
 Run a program as a recorded step and return its stdout, stderr and rc. With host, the program gets files of the repository only with at.
 
 ```starlark
-command(run)
+command(run = run)
 ```
 
 | Argument | Type | Required | Default | What it is |
 |---|---|---|---|---|
 | `run` | list | Yes |  | the program and its arguments, as a list of text. |
-| `host` | text |  |  | the build host that runs the program. Any text that is not empty selects it: the host that host_up chose, or the default host of the project. No value runs the program on this machine. |
+| `host` | text |  |  | "build" runs the program on the build host of the project: the host that host_up chose, or the default host. No value runs the program on this machine. Any other text is refused. |
 | `stdin` | text |  |  | the text that the program reads on its standard input. |
 | `env` | dict |  |  | a dict of text that the program gets as environment variables. |
 | `timeout` | text |  |  | a duration text that limits the program. |
@@ -93,8 +93,8 @@ gate()
 | Argument | Type | Required | Default | What it is |
 |---|---|---|---|---|
 | `run` | list |  |  | the program to run as the gate, as a list of text. The gate passes when the program exits with 0. No value runs the gate of the project. |
-| `host` | text |  |  | used with run only. Any text that is not empty runs the program on the build host: the host that host_up chose, or the default host of the project. No value runs the program on this machine. A gate with no run takes its host from the project. |
-| `timeout` | text |  |  | a duration text that limits the program that run names. A gate with no run ignores it. |
+| `host` | text |  |  | "build" runs the program that run names on the build host of the project: the host that host_up chose, or the default host. No value runs the program on this machine. Any other text is refused, and so is host with no run: a gate with no run takes its host from the project. |
+| `timeout` | text |  |  | a duration text that limits the program that run names. A gate with no run refuses it. |
 | `head` | text |  |  | the head of the pull request that the gate runs for. It is the head on the forge when left out. A gate of a newer head stops this gate. It does not choose the commit that the gate tests: that is the head of the item folder, or the commit in at. |
 | `base` | text |  |  | the base branch of a candidate head. Each step gets the variables BEEHEST_BASE and BEEHEST_BASE_SHA, and the pin file is read from this branch. |
 | `pin_base` | text |  |  | the branch that the pin file is read from. It wins over base for the pin file and turns on no check of a candidate. |
@@ -110,7 +110,7 @@ Needs a repository, unless `run` is given.
 Run a program that changes a system outside the run, with a read-back and an undo, and return its result.
 
 ```starlark
-write(run)
+write(run = run)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -176,7 +176,7 @@ Returns: `down`, `reason`.
 Ask the owner a question and return the answer, or timed_out true at the deadline.
 
 ```starlark
-wait()
+wait(question)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -214,7 +214,7 @@ Returns: `slept`.
 Put a message on the inbox of the parent run, of a run that spawn or round_pass returned, or of the open run of an item. Return the id of the message.
 
 ```starlark
-send(to, topic, value)
+send(to = to, topic = topic, value = value)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -231,7 +231,7 @@ Returns: `id`.
 Wait for the next message of a topic on the inbox of the run. Return value, sender, id and timed_out, which is true at the deadline.
 
 ```starlark
-recv(topic, timeout)
+recv(topic, timeout = timeout)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -275,7 +275,7 @@ progress(runs, key)
 Return the entries of the agent stream of a run that spawn or round_pass returned after a cursor, in entries, with next and ended. The call waits up to the timeout for a new entry.
 
 ```starlark
-stream(run, timeout)
+stream(run, timeout = timeout)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -314,13 +314,13 @@ Returns: `runs`.
 Wait for the runs that spawn or round_pass returned and return results, one outcome for each run in call order. With fail "raise", the call fails after the first failed run.
 
 ```starlark
-gather(runs)
+gather(runs, failure = failure)
 ```
 
 | Argument | Type | Required | Default | What it is |
 |---|---|---|---|---|
 | `runs` | any | Yes |  | the result of spawn or round_pass, or a list of its runs. A run that neither call returned in this run fails the call. |
-| `fail` | text |  |  | "return" gives every outcome to the workflow. "raise" cancels the open runs at the first failed run and then fails the call. The call uses "return" when left out. |
+| `failure` | text | Yes |  | "raise" cancels the open runs at the first failed run and then fails the call. "return" gives every outcome to the workflow. |
 | `timeout` | text |  |  | a duration text above zero that limits the wait of the whole group. No value waits with no deadline. |
 | `on_timeout` | text |  |  | "cancel" cancels the runs that are still open at the timeout. "return" leaves them open. It needs timeout, and the call uses "cancel" when left out. |
 | `name` | text |  |  | the suffix of the name of the step in the record. |
@@ -364,7 +364,7 @@ Returns: `cancelled`.
 Return the last run of each item in runs, in the order asked, and the number of free slots of the items queue in free.
 
 ```starlark
-run_read(items)
+run_read(items = items)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -379,7 +379,7 @@ Returns: `runs`, `free`.
 Take a named lease of the project and hold it across the steps that follow, until lease_release or the end of the run. Return acquired, false when the lease stayed with another run for the whole timeout.
 
 ```starlark
-lease_take(lease)
+lease_take(lease = lease)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -395,7 +395,7 @@ Returns: `acquired`.
 Free a lease that this run holds and return released. A lease that the run does not hold is refused.
 
 ```starlark
-lease_release(lease)
+lease_release(lease = lease)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -412,7 +412,7 @@ Returns: `released`.
 Push a head of the clone of the project to a branch from the engine, and return head and branch. A branch that is at the head already is no error.
 
 ```starlark
-push(branch, head)
+push(branch = branch, head = head)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -431,7 +431,7 @@ Needs a repository.
 Open the draft pull request of the item once and return number, created and stack. A pull request that is open on the branch of the item is not written again.
 
 ```starlark
-pr_open(title, base)
+pr_open(title = title, base = base)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -452,7 +452,7 @@ Needs a forge.
 Post a review on the pull request of the item, or on pull request pr, at the head that the workflow read, and return number and error. The forge posts nothing when the pull request is not open or its head is not head.
 
 ```starlark
-pr_review(head, event, text, key)
+pr_review(head = head, event = event, text = text, key = key)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -475,7 +475,7 @@ Needs a forge.
 Merge the members of one union in landing order and return merged, rejected, deferred, rest, moved, reason and tip. With a gate that this run recorded, it merges only the union that the gate judged.
 
 ```starlark
-merge(members, base, repo, name)
+merge(members = members, base = base, repo = repo, name = name)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -536,7 +536,7 @@ Needs a forge.
 Resolve one review thread of the pull request of the item, or of pull request pr, and return number, resolved, changed and error. A thread that is resolved already changes nothing.
 
 ```starlark
-pr_thread_resolve(thread)
+pr_thread_resolve(thread = thread)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -555,7 +555,7 @@ Needs a forge.
 Add a comment to the pull request of the item, or to pull request pr, and return number and error. The same key in the same run adds one comment.
 
 ```starlark
-pr_comment(text, key)
+pr_comment(text = text, key = key)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -615,7 +615,7 @@ Needs a forge.
 Read the state of pull request pr, open or not, and return state: OPEN, CLOSED or MERGED. A read that fails ends the run.
 
 ```starlark
-pr_state(pr)
+pr_state(pr = pr)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -632,7 +632,7 @@ Needs a forge.
 Fetch the head of pull request pr from the remote of the project with the hooks off, and return head. The files of the item folder stay as they are. An agent call with edits = False and at = head reads the files of the pull request. A gate and a command with at = head test it. A fork head is read from refs/pull. A pull request that the remote lacks gives an error of the step. A run of an own item fetches only a pull request of the owner. A pull request of another account, or one whose author cannot be read, gives an error and is not fetched.
 
 ```starlark
-pr_fetch(pr)
+pr_fetch(pr = pr)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -664,7 +664,7 @@ Returns: `pulls`.
 Return the newest pull requests merged into a base in pulls, at most 500, each with number, base and the issues that it closes with a keyword in closing.
 
 ```starlark
-pr_merged(base)
+pr_merged(base = base)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -731,7 +731,7 @@ Needs a repository.
 Post a notice on a pull request of another person, or take it after the grace period. Return code, lines and pr, and a refusal ends the item.
 
 ```starlark
-pr_take(pr, me, idle, grace, step)
+pr_take(pr = pr, me = me, idle = idle, grace = grace, step = step)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -761,7 +761,7 @@ preflight()
 | `base` | text |  |  | the base branch that the caller gated against. A pull request that targets another branch stops with base changed. An empty value checks nothing. |
 | `id` | text |  |  | the id of the item whose pull request the call reads. It is the item of the run when left out. |
 | `name` | text |  |  | the suffix of the name of the step in the record. |
-| `stacked_on` | text |  |  | the branch of the open parent of a stacked pull request. A pull request that targets it passes the check of base too, because the forge moves the pull request to base when the parent merges. The call reads it only with base. |
+| `stacked_on` | text |  |  | the branch of the open parent of a stacked pull request. A pull request that targets it passes the check of base too, because the forge moves the pull request to base when the parent merges. A call that names it and no base is refused. |
 
 Returns: `ok`, `stop`, `code`, `reason`.
 
@@ -772,7 +772,7 @@ Needs a forge.
 Cancel or rerun the Actions runs of a branch for a project that sets vars.ci_once, and return two lists, the ids of the runs that it canceled and the ids of the runs that it reran, and error, the failed read or write of the forge that ended the call early or the empty text. A lane branch has each run that is queued or in progress canceled. An integration branch has the runs of other commits canceled, and the runs of the tip canceled until gate_green is true. When gate_green is true, the newest canceled run of each workflow at the tip is rerun once. Only a run that a push or a pull request of this repository started is touched. A run of the commit that the branch is at now is not canceled because tip is old. The trunk is refused for every kind. A repository with no active workflow is left as it is. A forge that has no runs ability gives an error of the step.
 
 ```starlark
-ci_sweep(branch, kind)
+ci_sweep(branch = branch, kind = kind)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -792,7 +792,7 @@ Needs a repository.
 Push a lightweight tag at a head of the clone of the project from the engine, and return tag and head. The push never moves a tag: a tag that is at the head already is no error, and a tag at another commit stops the step.
 
 ```starlark
-push_tag(tag, head)
+push_tag(tag = tag, head = head)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -810,7 +810,7 @@ Needs a repository.
 Run the guards of merge on each pull request, mark it ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected, deferred, note and moved hold data. It lands nothing itself.
 
 ```starlark
-hand_off(prs, base, repo, own, name)
+hand_off(prs = prs, base = base, repo = repo, own = own, name = name)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -832,7 +832,7 @@ Needs a forge.
 Check on the forge that each landed member is on the base, and return unproven, the members that the forge cannot show there, each with item and reason.
 
 ```starlark
-landing_proof(base, start, end, landed)
+landing_proof(base = base, start = start, end = end, landed = landed)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -852,7 +852,7 @@ Needs a forge.
 Fetch the base branch and return commit, tree and refused: the tip commit of the base on the forge, its tree, and the members that a run of an own item may not build, each with item and reason. A tip with no commit ends the step.
 
 ```starlark
-base_tip(base, members)
+base_tip(base = base, members = members)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -902,7 +902,7 @@ Returns: `items`.
 File an item in the tracker and return its id, created and error. In one run, a repeat call with the same key returns the same item with created false. With shared true, the key counts across runs.
 
 ```starlark
-item_create(title, key)
+item_create(title = title, key = key)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -926,7 +926,7 @@ Returns: `id`, `created`, `error`.
 Add a comment to an item of the tracker and return the id of the item. In one run, a call with the same key on the same item adds one comment.
 
 ```starlark
-item_comment(id, text, key)
+item_comment(id = id, text = text, key = key)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -944,7 +944,7 @@ Returns: `id`.
 Set the status of an item to open, closed or hold, and return its id and status. A call with the status that the item has changes nothing.
 
 ```starlark
-item_status(id, status)
+item_status(id = id, status = status)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -960,7 +960,7 @@ Returns: `id`, `status`.
 Record a stop of an item with a step, an exit code and a reason, and return recorded. The run goes on after the call. A stop of the item of the run shows in the result of the run. A stop of another item changes nothing in the result, and recorded is false.
 
 ```starlark
-item_stop(step, code, reason)
+item_stop(step = step, code = code, reason = reason)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -978,7 +978,7 @@ Returns: `recorded`.
 Read the state of an issue and return state, found and error. State is OPEN or CLOSED. A read that fails gives found false and the cause in error.
 
 ```starlark
-issue_state(number)
+issue_state(number = number)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -1018,7 +1018,7 @@ Needs a forge.
 Return assignees, the logins that hold an issue. An issue that nobody holds gives an empty list, and a read that fails ends the run.
 
 ```starlark
-issue_assignees(number)
+issue_assignees(number = number)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -1036,7 +1036,7 @@ Needs a forge.
 Return the issues of an owner line in the form keep #N, each as #N or owner/repo#N.
 
 ```starlark
-keep_issues(text)
+keep_issues(text = text)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -1048,7 +1048,7 @@ keep_issues(text)
 Return the issues that the text closes with a closing keyword, each as #N or owner/repo#N.
 
 ```starlark
-closing_references(text)
+closing_references(text = text)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -1094,7 +1094,7 @@ Returns: `id`.
 Cut the next round branch at the trunk tip and move the open pull requests of the old branch to it. Return lines, and a refusal ends the item.
 
 ```starlark
-round_cut(old, new, pr, trunk)
+round_cut(old = old, new = new, pr = pr, trunk = trunk)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -1114,7 +1114,7 @@ Needs a forge.
 Merge the trunk into a sync branch of the round branch and open a draft sync pull request. Return state, branch, source, number, head, base_tip and reason.
 
 ```starlark
-round_sync(base, trunk)
+round_sync(base = base, trunk = trunk)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -1132,7 +1132,7 @@ Needs a forge.
 Merge the sync pull request of a round, pinned to the gated head and the base tip that round_sync recorded. Return state, branch, source, number, head, base_tip and reason.
 
 ```starlark
-round_land(pr, head, base_tip)
+round_land(pr = pr, head = head, base_tip = base_tip)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -1152,7 +1152,7 @@ Needs a forge.
 Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number, state and error.
 
 ```starlark
-integration_pull(base, into)
+integration_pull(base = base, into = into)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -1185,7 +1185,7 @@ Returns: `repo`, `source`, `forge`, `tracker`, `base_branch`, `gate`, `gate_step
 Read a variable of the engine environment. The value is recorded, so a replay sees the first value.
 
 ```starlark
-env(name)
+env(name, default)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -1206,7 +1206,7 @@ now()
 Return the number of calls of the named step that the earlier runs of the item made.
 
 ```starlark
-earlier_calls(call)
+earlier_calls(call = call)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -1221,7 +1221,7 @@ Returns: `count`.
 Return the recorded results of the earlier steps of one kind and name, newest first.
 
 ```starlark
-earlier_reads(kind, name)
+earlier_reads(kind = kind, name = name)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -1258,7 +1258,7 @@ struct(...)
 Return the sorted paths that no glob of allow matches.
 
 ```starlark
-paths_outside(allow, paths)
+paths_outside(allow = allow, paths = paths)
 ```
 
 | Argument | Type | Required | Default | What it is |
@@ -1271,7 +1271,7 @@ paths_outside(allow, paths)
 Return the positions of the forbid_text patterns that a line of the text matches, counted from 1.
 
 ```starlark
-forbidden_patterns(text, forbid_text)
+forbidden_patterns(text = text, forbid_text = forbid_text)
 ```
 
 | Argument | Type | Required | Default | What it is |

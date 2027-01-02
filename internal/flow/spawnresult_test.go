@@ -14,7 +14,7 @@ func twoSpawns(joined string) string {
 	return `def main(item):
     a = spawn(items = ["21"], entry = "worker", name = "a")
     b = spawn(items = ["22"], entry = "worker", name = "b")
-    done = gather(` + joined + `, name = "all")
+    done = gather(` + joined + `, name = "all", failure = "return")
     command(name = "saw", run = ["saw", " ".join([one.item for one in done.results])])
 
 def worker(item):

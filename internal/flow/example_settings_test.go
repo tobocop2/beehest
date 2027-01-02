@@ -171,7 +171,7 @@ def worker(item):
 
 def main(item):
     runs = spawn(items = ["21"], entry = "worker", name = "fan")
-    gather(runs, name = "fan")
+    gather(runs, name = "fan", failure = "return")
     p = progress(runs, "review_family_waiver", name = "peek")[0]
     fail("W=%s|%s" % (p.set, p.value))
 `

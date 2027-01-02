@@ -27,7 +27,7 @@ func retriedFlow(stop string) string {
 
 def child(item):
     command(name = "c", run = ["c"])
-    gather(spawn(items = ["23"], entry = "inner", name = "deep"), name = "deep")
+    gather(spawn(items = ["23"], entry = "inner", name = "deep"), name = "deep", failure = "return")
 
 def quick(item):
     command(name = "q", run = ["q"])
@@ -72,7 +72,7 @@ func TestCancelRetry_EndsTheLatestAttemptOfARetriedChildAndItsChild(t *testing.T
 
 	cases := map[string]struct{ stop, want string }{
 		"cancel":   {`str(cancel(a.runs[0], name = "drop").` + workflow.CancelledField + `)`, "True"},
-		"deadline": {`gather(a, timeout = "1s", on_timeout = "cancel", name = "cut").results[0].error`, "deadline"},
+		"deadline": {`gather(a, timeout = "1s", on_timeout = "cancel", name = "cut", failure = "return").results[0].error`, "deadline"},
 	}
 
 	for name, c := range cases {
@@ -142,7 +142,7 @@ func TestGatherDeadline_ARetryInsideTheWaitKeepsTheOneDeadline(t *testing.T) {
 
 def main(item):
     a = spawn(items = ["21"], entry = "child", retries = 1, name = "a")
-    r = gather(a, timeout = "3s", on_timeout = "cancel", name = "cut").results[0]
+    r = gather(a, timeout = "3s", on_timeout = "cancel", name = "cut", failure = "return").results[0]
     command(name = "after", run = ["after", r.error, str(r.attempts)])
 `
 	engine = h.engine(t)

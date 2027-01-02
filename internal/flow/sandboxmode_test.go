@@ -143,7 +143,7 @@ func TestSpawn_AChildRunKeepsTheSandboxModeOfItsParent(t *testing.T) {
 
 	h := newHarness(t)
 	engine := h.engine(t)
-	spawner := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"))\n"
+	spawner := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"), failure = \"return\")\n"
 
 	_, err := engine.RunFile(testItem, testProject, writeFlow(t, spawner), RunSandbox(model.SandboxOn))
 	require.NoError(t, err)
@@ -155,7 +155,7 @@ func TestSpawn_AChildOfARunWithNoStoredModeStoresTheModeItsParentRunsWith(t *tes
 	t.Parallel()
 
 	rig := newAgentRig(t)
-	spawner := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"))\n"
+	spawner := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"), failure = \"return\")\n"
 
 	_, err := runOldRecord(t, rig, spawner)
 	require.NoError(t, err)
@@ -596,7 +596,7 @@ func TestServe_ARunStartedAfterTheEngineStartedSaysNoOffLineNeitherItsChildNorAJ
 	var out safeBuffer
 
 	engine, stop := launchMode(t, h, ModeServe, &out)
-	spawner := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"))\n"
+	spawner := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\"), failure = \"return\")\n"
 
 	_, err := engine.RunFile(testItem, testProject, writeFlow(t, spawner), RunSandbox(model.SandboxOff))
 	require.NoError(t, err)

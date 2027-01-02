@@ -77,7 +77,7 @@ def chunk_item(item, request, days, label):
 def run_chunk(item, request, days, label):
     made = chunk_item(item, request, days, label)
     spawned = spawn([made.id], entry = "chunk", name = "spawn-" + label)
-    return gather(spawned.runs, fail = "return", name = "gather-" + label).results[0]
+    return gather(spawned.runs, failure = "return", name = "gather-" + label).results[0]
 
 # Runs the chunks of the plan one after the other. Returns struct(stopped, problems): stopped is true when the budget ended the round.
 def run_chunks(item, request, days, round):

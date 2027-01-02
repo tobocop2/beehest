@@ -86,7 +86,7 @@ func (s accShape) flow() string {
 	}
 
 	return strings.Replace(bodyFlow(body), "def main(", "def w(", 1) + "\n" +
-		bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\nif not done.results[0].ok:\n    fail(\""+againFails+"\")\n")
+		bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"), failure = \"return\")\nif not done.results[0].ok:\n    fail(\""+againFails+"\")\n")
 }
 
 // accRig is a rig whose starts cost what the test says, and whose first start on limitOn a rate limit stops.

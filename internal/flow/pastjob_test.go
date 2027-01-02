@@ -19,7 +19,7 @@ const (
 	// goesOn is the work after a job: a local command, a job on the host, a command that ends the run the first time, and a last command.
 	goesOn = `
     command(name = "local", run = ["local"])
-    command(name = "other", run = ["other"], host = "box", slots = "mutation")
+    command(name = "other", run = ["other"], host = "build", slots = "mutation")
     command(name = "hold", run = ["hold"])
     command(name = "after", run = ["after"])
 `
@@ -276,7 +276,7 @@ func TestHostResult_AResumeRunsARefusedJobThatEndedTheRunBeforeItsFinish(t *test
 
 def finish(item):
     command(name = "job", run = ["bye"])
-    command(name = "far", run = ["far"], host = "box", slots = "mutation")
+    command(name = "far", run = ["far"], host = "build", slots = "mutation")
 `)
 			require.ErrorIs(t, receive(t, done).err, errClaimLost)
 			require.Equal(t, map[string]int{"job": 1, "bye": 1, "far": 1}, rig.ran(), "control: finish ran its commands after the refusal")
@@ -401,7 +401,7 @@ func TestHostResult_AResumeKeepsAFailedWaitForAProgramThatTheRunTookAsAValueBefo
 				t.Parallel()
 
 				rig := newPastRig(t, end, nil)
-				stop := rig.stuckJob(asValue(job) + strings.Replace(goesOn, `, host = "box", slots = "mutation"`, "", 1))
+				stop := rig.stuckJob(asValue(job) + strings.Replace(goesOn, `, host = "build", slots = "mutation"`, "", 1))
 				receive(t, rig.holding)
 				stop()
 				rig.endInHold()

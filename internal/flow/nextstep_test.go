@@ -111,7 +111,7 @@ func brokenWorks() map[string]brokenWork {
 		"a limit with no reset time":            {body: agentCall, set: brokenAgent(limited(time.Time{}, 0)), item: resume},
 		"a child that fails": {
 			head: "def worker(item):\n    command(name = \"c\", run = [\"probe\"])\n\n",
-			body: "    gather(spawn(items = [\"21\"], entry = \"worker\"), fail = \"raise\")\n",
+			body: "    gather(spawn(items = [\"21\"], entry = \"worker\"), failure = \"raise\")\n",
 			set:  brokenCommand(func(string) error { return errFake }),
 			item: resume,
 			pass: []string{"cancel 21"},
@@ -280,7 +280,7 @@ func waitedJob(t *testing.T, h *harness) (*Engine, string) {
 	h.slots = func(string, string, string) (SlotGrant, error) { return SlotGrant{Host: "box", Count: 1}, nil }
 	engine := h.engine(t)
 
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    command(name = \"job\", run = [\"job\"], host = \"box\", slots = \"mutation\")\n"), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    command(name = \"job\", run = [\"job\"], host = \"build\", slots = \"mutation\")\n"), modeOff())
 	require.NoError(t, err)
 
 	jobs, err := engine.store().List(dbos.WithFilterName(hostJobName))

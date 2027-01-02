@@ -67,7 +67,7 @@ func TestWalk_AHostCommandWithStdinOrEnvIsRefusedBeforeItRuns(t *testing.T) {
 
 			h := newHarness(t)
 
-			_, err := walkBody(t, h, "command(run = [\"a\"], host = \"box\", "+setting+")\n")
+			_, err := walkBody(t, h, "command(run = [\"a\"], host = \"build\", "+setting+")\n")
 
 			require.ErrorContains(t, err, "host")
 			assert.Empty(t, h.commands.requests)
@@ -108,7 +108,7 @@ func TestWalk_ACommandSandboxThatTheSandboxCannotApplyIsRefusedBeforeItRuns(t *t
 	t.Parallel()
 
 	tests := map[string]string{
-		"a host":              `host = str("box"), sandbox = sandbox()`,
+		"a host":              `host = str("build"), sandbox = sandbox()`,
 		"stdin":               `stdin = str("x"), sandbox = sandbox()`,
 		"a process cap":       `max_new_processes = int("5"), sandbox = sandbox()`,
 		"a text":              `sandbox = str("on")`,
@@ -136,7 +136,7 @@ func TestWalk_ACommandWithNoneAndAHostIsNotRefused(t *testing.T) {
 
 	h := newHarness(t)
 
-	_, err := walkBody(t, h, "command(run = [\"a\"], host = \"box\", sandbox = None)\n")
+	_, err := walkBody(t, h, "command(run = [\"a\"], host = \"build\", sandbox = None)\n")
 
 	require.NoError(t, err)
 	require.Len(t, h.commands.requests, 1)
@@ -174,7 +174,7 @@ func TestWalk_ASettingThatIsWrongFailsTheStepBeforeItRuns(t *testing.T) {
 		"cap a fraction":       `max_new_processes = 2.5`,
 		"cap a text":           `max_new_processes = "5"`,
 		"cap computed to 0":    `max_new_processes = 1 - 1`,
-		"cap with a host":      `host = "box", max_new_processes = 5`,
+		"cap with a host":      `host = "build", max_new_processes = 5`,
 		"run not a list":       `run = "a"`,
 		"run holds a number":   `run = [1]`,
 	}

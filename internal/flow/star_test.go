@@ -665,8 +665,8 @@ func TestSignature_ClosedSetsAreTheValuesThatTheRunAccepts(t *testing.T) {
 	_, err := trackerstore.ParseStatus("nope")
 	require.Error(t, err)
 
-	for _, mode := range workflow.FailModes() {
-		assert.Contains(t, []string{failReturn, "raise"}, mode)
+	for _, mode := range workflow.FailureModes() {
+		assert.Contains(t, []string{failReturn, failRaise}, mode)
 	}
 }
 

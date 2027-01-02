@@ -60,7 +60,7 @@ func TestRunSecrets_PublishAndProgressHoldNeitherPlantedValue(t *testing.T) {
 
 def main(item):
     runs = spawn(items = ["21"], entry = "worker", name = "fan")
-    gather(runs, name = "fan")
+    gather(runs, name = "fan", failure = "return")
     p = progress(runs, "note", name = "peek")
     command(name = "log", run = ["log", p[0].value["text"]])
 `
@@ -89,7 +89,7 @@ func TestRunSecrets_ASendFromAWorkflowHoldsNeitherPlantedValue(t *testing.T) {
 def main(item):
     k = spawn(items = ["21"], entry = "child", name = "fan")
     m = recv("t", timeout = "1m", name = "got")
-    gather(k, name = "all")
+    gather(k, name = "all", failure = "return")
     command(name = "got", run = ["got", m.value])
 `
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, flow), modeOff())

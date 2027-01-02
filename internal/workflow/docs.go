@@ -36,7 +36,7 @@ fallback: a dict {"model": text, "runner": text, "free": True}. The step runs on
 `
 	commandDocs = `
 run: the program and its arguments, as a list of text.
-host: the build host that runs the program. Any text that is not empty selects it: the host that host_up chose, or the default host of the project. No value runs the program on this machine.
+host: "build" runs the program on the build host of the project: the host that host_up chose, or the default host. No value runs the program on this machine. Any other text is refused.
 stdin: the text that the program reads on its standard input.
 env: a dict of text that the program gets as environment variables.
 timeout: a duration text that limits the program.
@@ -105,8 +105,8 @@ sandbox.network: the list of hosts that the program may reach.
 	// The keywords of the builtins that need a repository, a tracker or child runs. A line is `builtin.keyword: text`.
 	moduleDocs = `
 gate.run: the program to run as the gate, as a list of text. The gate passes when the program exits with 0. No value runs the gate of the project.
-gate.host: used with run only. Any text that is not empty runs the program on the build host: the host that host_up chose, or the default host of the project. No value runs the program on this machine. A gate with no run takes its host from the project.
-gate.timeout: a duration text that limits the program that run names. A gate with no run ignores it.
+gate.host: "build" runs the program that run names on the build host of the project: the host that host_up chose, or the default host. No value runs the program on this machine. Any other text is refused, and so is host with no run: a gate with no run takes its host from the project.
+gate.timeout: a duration text that limits the program that run names. A gate with no run refuses it.
 gate.head: the head of the pull request that the gate runs for. It is the head on the forge when left out. A gate of a newer head stops this gate. It does not choose the commit that the gate tests: that is the head of the item folder, or the commit in at.
 gate.base: the base branch of a candidate head. Each step gets the variables BEEHEST_BASE and BEEHEST_BASE_SHA, and the pin file is read from this branch.
 gate.pin_base: the branch that the pin file is read from. It wins over base for the pin file and turns on no check of a candidate.
@@ -204,7 +204,7 @@ preflight.head: the full 40-character commit id that the caller expects. A pull 
 preflight.base: the base branch that the caller gated against. A pull request that targets another branch stops with base changed. An empty value checks nothing.
 preflight.id: the id of the item whose pull request the call reads. It is the item of the run when left out.
 preflight.name: the suffix of the name of the step in the record.
-preflight.stacked_on: the branch of the open parent of a stacked pull request. A pull request that targets it passes the check of base too, because the forge moves the pull request to base when the parent merges. The call reads it only with base.
+preflight.stacked_on: the branch of the open parent of a stacked pull request. A pull request that targets it passes the check of base too, because the forge moves the pull request to base when the parent merges. A call that names it and no base is refused.
 push.branch: the name of the branch to push to. It is not empty.
 push.head: the commit of the clone to push. It is not empty.
 push.expect: the commit that the branch must hold now. The push then carries a lease on it. No value allows a new branch or a fast forward only.
@@ -275,7 +275,7 @@ first_of.topics: the topics of the messages to wait for. A message on one of the
 first_of.timeout: a duration text above zero. The call returns kind "timer" at this time. No value waits with no deadline.
 first_of.name: the suffix of the name of the step in the record.
 gather.runs: the result of spawn or round_pass, or a list of its runs. A run that neither call returned in this run fails the call.
-gather.fail: "return" gives every outcome to the workflow. "raise" cancels the open runs at the first failed run and then fails the call. The call uses "return" when left out.
+gather.failure: "raise" cancels the open runs at the first failed run and then fails the call. "return" gives every outcome to the workflow.
 gather.timeout: a duration text above zero that limits the wait of the whole group. No value waits with no deadline.
 gather.on_timeout: "cancel" cancels the runs that are still open at the timeout. "return" leaves them open. It needs timeout, and the call uses "cancel" when left out.
 gather.name: the suffix of the name of the step in the record.

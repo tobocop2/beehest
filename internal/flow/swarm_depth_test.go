@@ -19,7 +19,7 @@ import (
 func chainFlow(top string) string {
 	return `def down(n):
     command(name = "at", run = ["at"])
-    r = gather(spawn(items = ["2%d" % n], entry = "l%d" % n)).results[0]
+    r = gather(spawn(items = ["2%d" % n], entry = "l%d" % n), failure = "return").results[0]
     if not r.ok:
         fail(r.error)
 
@@ -36,7 +36,7 @@ def l4(item):
     command(name = "leaf", run = ["leaf"])
 
 def main(item):
-    r = gather(spawn(items = ["21"], entry = "` + top + `")).results[0]
+    r = gather(spawn(items = ["21"], entry = "` + top + `"), failure = "return").results[0]
     if not r.ok:
         fail(r.error)
     command(name = "after", run = ["after"])
@@ -176,15 +176,15 @@ func TestNestedSpawn_ResumeOnThisBuildReachesTheRunsAtDepthTwoAndThree(t *testin
 	}
 }
 
-// raiseBelow is a root that spawns item 20, and item 20 gathers the items 21, 22 and 23 at depth 2 with fail = "raise".
+// raiseBelow is a root that spawns item 20, and item 20 gathers the items 21, 22 and 23 at depth 2 with failure = "raise".
 const raiseBelow = `def worker(item):
     command(name = "w", run = ["w"])
 
 def mid(item):
-    gather(spawn(items = ["21", "22", "23"], entry = "worker"), fail = "raise")
+    gather(spawn(items = ["21", "22", "23"], entry = "worker"), failure = "raise")
 
 def main(item):
-    r = gather(spawn(items = ["20"], entry = "mid")).results[0]
+    r = gather(spawn(items = ["20"], entry = "mid"), failure = "return").results[0]
     if not r.ok:
         fail(r.error)
     command(name = "after", run = ["after"])
@@ -387,16 +387,16 @@ const failAfterSpawn = `def l4(item):
     command(name = "leaf", run = ["leaf"])
 
 def l3(item):
-    gather(spawn(items = ["24"], entry = "l4"))
+    gather(spawn(items = ["24"], entry = "l4"), failure = "return")
     command(name = "post", run = ["post"])
 
 def l2(item):
-    r = gather(spawn(items = ["23"], entry = "l3")).results[0]
+    r = gather(spawn(items = ["23"], entry = "l3"), failure = "return").results[0]
     if not r.ok:
         fail(r.error)
 
 def main(item):
-    r = gather(spawn(items = ["21"], entry = "l2")).results[0]
+    r = gather(spawn(items = ["21"], entry = "l2"), failure = "return").results[0]
     if not r.ok:
         fail(r.error)
     command(name = "after", run = ["after"])

@@ -11,7 +11,7 @@ const roundSpawnFlow = `def worker(item):
     command(name = "w", run = ["w"])
 
 def main(item):
-    gather(spawn(items = ["21", "22"], entry = "worker", name = "fan"), name = "fan")
+    gather(spawn(items = ["21", "22"], entry = "worker", name = "fan"), name = "fan", failure = "return")
 `
 
 // roundOfNoRepository is a harness whose round item makes no worktree, so its spawn is the first step that touches the round.

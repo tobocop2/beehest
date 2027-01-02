@@ -95,6 +95,54 @@ func TagKeywords(add, remove, milestone, copyFrom bool) error {
 	return nil
 }
 
+// The keywords of gate and preflight that a rule ties together, and the keyword host of command and gate.
+const (
+	hostKeyword      = "host"
+	baseKeyword      = "base"
+	stackedOnKeyword = "stacked_on"
+	// buildHost is the only value of the keyword host of command and gate.
+	buildHost = "build"
+)
+
+// HostWord is the rule of the keyword host of command and gate: it is empty for this machine, or "build" for the build host of the project.
+func HostWord(host string) error {
+	if host == "" || host == buildHost {
+		return nil
+	}
+
+	return fmt.Errorf("host is %q. The only value is \"build\", the build host of the project. Write host = \"build\", or remove host", host)
+}
+
+// hostRule is HostWord for a literal value.
+func hostRule(v starlark.Value) error {
+	host, _ := starlark.AsString(v) // the unpack check has refused a value that is not text
+
+	return HostWord(host)
+}
+
+// GateProgramOnly is the rule that timeout and host of a gate call need run. With no program the gate of the project runs, which reads neither.
+func GateProgramOnly(hasRun, hasTimeout, hasHost bool) error {
+	switch {
+	case hasRun:
+		return nil
+	case hasTimeout:
+		return errors.New("gate: timeout limits the program in run, and the call gives no run. Add run = [...] to the call, or remove timeout")
+	case hasHost:
+		return errors.New("gate: host says where the program in run runs, and the call gives no run. Add run = [...] to the call, or remove host")
+	}
+
+	return nil
+}
+
+// StackedOnNeedsBase is the rule that preflight reads stacked_on with base only.
+func StackedOnNeedsBase(hasStackedOn, hasBase bool) error {
+	if hasStackedOn && !hasBase {
+		return errors.New("preflight: stacked_on is read with base only. Add base = ... to the call, or remove stacked_on")
+	}
+
+	return nil
+}
+
 // ThreadStates lists the values of the state argument of a pr_feedback call.
 func ThreadStates() []string { return []string{"unresolved", "resolved", "all"} }
 

@@ -14,8 +14,8 @@ import (
 
 const (
 	localGateCall = `gate(name = "g")`
-	hostGateCall  = `gate(name = "g", host = "box")`
-	heldCommand   = `command(name = "c", run = ["hold"], host = "box")`
+	hostGateCall  = `gate(name = "g", run = ["hold"], host = "build")`
+	heldCommand   = `command(name = "c", run = ["hold"], host = "build")`
 	movedBuild    = "moved-build"
 )
 

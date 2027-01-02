@@ -291,8 +291,8 @@ func againFlow(body string) string {
 
 const (
 	againSpawn   = `runs = spawn(items = ["21"], entry = "worker")` + "\n"
-	againGather  = "if not gather(runs).results[0].ok:\n    fail(\"" + againFails + "\")\n"
-	againHandled = `ok = gather(spawn(items = ["21"], entry = "worker")).results[0].ok` + "\n"
+	againGather  = "if not gather(runs, failure = \"return\").results[0].ok:\n    fail(\"" + againFails + "\")\n"
+	againHandled = `ok = gather(spawn(items = ["21"], entry = "worker"), failure = "return").results[0].ok` + "\n"
 	againEnd     = "if not ok:\n    fail(\"" + againFails + "\")\n"
 )
 
@@ -555,8 +555,8 @@ func TestResumeAgain_ACallThatTheResumeSkipsMovesNoFinishedCall(t *testing.T) {
 // movedFlow is a flow that handles the failure of the child 22 and then reuses the child 23, which succeeded: a walk records no start of 23, so each later step number moves down.
 func movedFlow(body string) string {
 	return "def worker22(item):\n    command(run = [\"child\", \"22\"])\n\ndef worker23(item):\n    command(run = [\"child\", \"23\"])\n\n" + bodyFlow(
-		"ok = gather(spawn(items = [\"22\"], entry = \"worker22\")).results[0].ok\n"+
-			"gather(spawn(items = [\"23\"], entry = \"worker23\"))\n"+body+againEnd)
+		"ok = gather(spawn(items = [\"22\"], entry = \"worker22\"), failure = \"return\").results[0].ok\n"+
+			"gather(spawn(items = [\"23\"], entry = \"worker23\"), failure = \"return\")\n"+body+againEnd)
 }
 
 // TestResumeAgain_AMovedCallKeepsTheCostOfEachOfItsTries walks a finished call at other step numbers. The status counts its refused and its limited agent runs too.
@@ -697,18 +697,18 @@ func TestResumeAgain_AWaitForFailedChildrenKeepsTheFinishedCalls(t *testing.T) {
 	}{
 		"a first_of before the gather": {
 			// The child 23 ends after the first first_of, so one look never returns both children and leaves the second first_of without a run.
-			body:   "runs = spawn(items = [\"22\", \"23\"], entry = \"lane\", name = \"fan\")\nfirst_of(runs = runs, name = \"w\")\ncommand(run = [\"release\"])\ndone = gather(runs)\n" + checks + "if not ok:\n    first_of(runs = runs, name = \"w\")\n",
+			body:   "runs = spawn(items = [\"22\", \"23\"], entry = \"lane\", name = \"fan\")\nfirst_of(runs = runs, name = \"w\")\ncommand(run = [\"release\"])\ndone = gather(runs, failure = \"return\")\n" + checks + "if not ok:\n    first_of(runs = runs, name = \"w\")\n",
 			fails:  map[string]int{"22": 1},
 			starts: 2,
 			held:   "23",
 		},
 		"a gather that starts a child again": {
-			body:   "done = gather(spawn(items = [\"22\", \"23\"], entry = \"bare\", retries = 1, name = \"fan\"))\n" + checks + "if not ok:\n    command(run = [\"x\"])\n",
+			body:   "done = gather(spawn(items = [\"22\", \"23\"], entry = \"bare\", retries = 1, name = \"fan\"), failure = \"return\")\n" + checks + "if not ok:\n    command(run = [\"x\"])\n",
 			fails:  map[string]int{"22": 2},
 			starts: 0,
 		},
 		"a swarm with two failed children": {
-			body:   "done = gather(spawn(items = [\"21\", \"22\", \"23\", \"24\", \"25\"], entry = \"lane\", name = \"fan\"))\n" + checks,
+			body:   "done = gather(spawn(items = [\"21\", \"22\", \"23\", \"24\", \"25\"], entry = \"lane\", name = \"fan\"), failure = \"return\")\n" + checks,
 			fails:  map[string]int{"22": 1, "24": 1},
 			starts: 5,
 			same:   true,
@@ -783,7 +783,7 @@ func TestResumeAgain_AFinishedCallKeepsItsCommit(t *testing.T) {
 // againLane is the function work<item>: it handles the failure of its child, and an agent call finishes before it fails.
 func againLane(item, child string) string {
 	return "def worker" + child + "(item):\n    command(run = [\"child\", \"" + child + "\"])\n\n" +
-		"def work" + item + "(item):\n    ok = gather(spawn(items = [\"" + child + "\"], entry = \"worker" + child + "\")).results[0].ok\n" +
+		"def work" + item + "(item):\n    ok = gather(spawn(items = [\"" + child + "\"], entry = \"worker" + child + "\"), failure = \"return\").results[0].ok\n" +
 		"    a = agent(model = \"m\", prompt = \"prompts/a.md\", outputs = [\"verdict\"], output_tries = 2, name = \"a\")\n" +
 		"    command(run = [\"show\", \"" + item + "\", a.text, a.verdict])\n    if not ok:\n        fail(\"the child failed\")\n\n"
 }
@@ -798,7 +798,7 @@ func TestResumeAgain_TwoItemsSideBySideAndAChildRunKeepTheirFinishedCalls(t *tes
 		rig.childFails["32"], rig.childFails["33"] = 1, 1
 		flow := againLane("22", "32") + againLane("23", "33") +
 			"def main(item):\n    runs = spawn(items = [\"22\"], entry = \"work22\", name = \"one\").runs + spawn(items = [\"23\"], entry = \"work23\", name = \"two\").runs\n    a = agent(model = \"m\", prompt = \"prompts/a.md\", outputs = [\"verdict\"], name = \"a\")\n" +
-			"    command(run = [\"show\", \"main\", a.text, a.verdict])\n    if not all([one.ok for one in gather(runs).results]):\n        fail(\"the child failed\")\n"
+			"    command(run = [\"show\", \"main\", a.text, a.verdict])\n    if not all([one.ok for one in gather(runs, failure = \"return\").results]):\n        fail(\"the child failed\")\n"
 		engine, client, _ := rig.fails(t, flow, againFails)
 		first := rig.state()
 
@@ -1135,10 +1135,10 @@ func (w *randomWalk) step(n int) {
 	case 2:
 		item := w.child()
 		fmt.Fprintf(&w.body, "run%s = spawn(items = [%q], entry = \"worker%s\")\n", item, item, item)
-		w.handled = append(w.handled, fmt.Sprintf("gather(run%s).results[0].ok", item))
+		w.handled = append(w.handled, fmt.Sprintf("gather(run%s, failure = \"return\").results[0].ok", item))
 	case 3:
 		item := w.child()
-		fmt.Fprintf(&w.body, "ok%s = gather(spawn(items = [%q], entry = \"worker%s\")).results[0].ok\n", item, item, item)
+		fmt.Fprintf(&w.body, "ok%s = gather(spawn(items = [%q], entry = \"worker%s\"), failure = \"return\").results[0].ok\n", item, item, item)
 		w.handled = append(w.handled, "ok"+item)
 	default:
 		w.body.WriteString(againCall(name, w.call(testItem, name)))

@@ -24,17 +24,17 @@ func TestItemStop_TheRunGoesOnAfterTheCall(t *testing.T) {
 	assert.Equal(t, []string{"after"}, h.commands.ran(), "the step after the stop ran")
 }
 
-func TestCommand_ACallWithNoHostRunsOnThisMachineAndACallWithAnyHostTextRunsOnABuildHost(t *testing.T) {
+func TestCommand_ACallWithNoHostRunsOnThisMachineAndACallWithHostBuildRunsOnTheBuildHost(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
 
-	_, err := walkBody(t, h, "command(name = \"here\", run = [\"x\"])\ncommand(name = \"there\", run = [\"y\"], host = \"any-text\")\n")
+	_, err := walkBody(t, h, "command(name = \"here\", run = [\"x\"])\ncommand(name = \"there\", run = [\"y\"], host = \"build\")\n")
 
 	require.NoError(t, err)
 	require.Len(t, h.commands.requests, 2)
 	assert.Empty(t, h.commands.requests[0].Host, "a call with no host names no build host")
-	assert.Equal(t, "any-text", h.commands.requests[1].Host, "a call with a host text asks for a build host")
+	assert.Equal(t, "build", h.commands.requests[1].Host, "a call with host = \"build\" asks for a build host")
 }
 
 func TestGate_AProgramGateRunsItsProgramWithTheTimeoutOfTheCall(t *testing.T) {
@@ -57,17 +57,13 @@ func TestGate_AProgramGateRunsItsProgramWithTheTimeoutOfTheCall(t *testing.T) {
 	assert.Equal(t, []time.Duration{5 * time.Second}, limits)
 }
 
-func TestGate_AGateWithNoProgramIgnoresTheTimeoutOfTheCall(t *testing.T) {
+func TestGate_AGateWithNoProgramRefusesATimeout(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
 
 	_, err := walkBody(t, h, "gate(timeout = \"5s\", name = \"g\")\n")
 
-	require.NoError(t, err)
-	assert.Equal(t, 1, h.gate.calls, "the gate of the project ran")
-
-	for _, request := range h.commands.requests {
-		assert.Zero(t, request.Timeout, "no program ran for the gate, so no timeout limited one: %v", request.Run)
-	}
+	require.ErrorContains(t, err, "gate: timeout limits the program in run, and the call gives no run")
+	assert.Zero(t, h.gate.calls, "no gate ran")
 }

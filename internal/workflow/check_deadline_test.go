@@ -13,7 +13,7 @@ import (
 func TestCheck_AcceptsAGatherWithADeadlineAndACancelOfAChild(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "def main(item):\n    runs = spawn([\"1\"])\n    cancel(runs.runs[0], name = \"drop\")\n    gather(runs, timeout = \"30s\", on_timeout = \"return\")\n    gather(runs, timeout = \"30s\", on_timeout = \"cancel\")\n    gather(runs, timeout = \"30s\")\n")
+	got := checkText(t, "def main(item):\n    runs = spawn([\"1\"])\n    cancel(runs.runs[0], name = \"drop\")\n    gather(runs, timeout = \"30s\", on_timeout = \"return\", failure = \"return\")\n    gather(runs, timeout = \"30s\", on_timeout = \"cancel\", failure = \"return\")\n    gather(runs, timeout = \"30s\", failure = \"return\")\n")
 
 	assert.Empty(t, got)
 }
@@ -22,9 +22,9 @@ func TestCheck_ADeadlineModeIsRefusedAloneOrOutsideItsSet(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct{ call, want string }{
-		"mode alone":   {`gather(runs, on_timeout = "cancel")`, "gather: on_timeout needs a timeout. Add timeout = \"10m\" to the call, or leave on_timeout out."},
-		"unknown mode": {`gather(runs, timeout = "30s", on_timeout = "wait")`, "on_timeout"},
-		"zero timeout": {`gather(runs, timeout = "0s")`, "timeout is \"0s\", which must be above zero"},
+		"mode alone":   {`gather(runs, on_timeout = "cancel", failure = "return")`, "gather: on_timeout needs a timeout. Add timeout = \"10m\" to the call, or leave on_timeout out."},
+		"unknown mode": {`gather(runs, timeout = "30s", on_timeout = "wait", failure = "return")`, "on_timeout"},
+		"zero timeout": {`gather(runs, timeout = "0s", failure = "return")`, "timeout is \"0s\", which must be above zero"},
 		"cancel bare":  {`cancel()`, "cancel needs the `run` keyword"},
 	}
 

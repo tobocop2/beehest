@@ -121,7 +121,7 @@ def main(item):
     k = spawn(items = ["21"], entry = "child", name = "fan")
     send(to = k.runs[0], topic = "job", value = "x", name = "give")
     m = recv("found", timeout = "1m", name = "got")
-    gather(k, name = "all")
+    gather(k, name = "all", failure = "return")
     command(name = "got", run = ["got", m.value])
 `
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, flow), modeOff())

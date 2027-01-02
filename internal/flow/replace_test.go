@@ -351,7 +351,7 @@ const replaceChildFlow = `def worker(item):
 
 def main(item):
     runs = spawn(items = ["21"], entry = "worker", on_open = "replace", name = "fan")
-    gather(runs, name = "fan")
+    gather(runs, name = "fan", failure = "return")
 `
 
 const firstParentFlow = `def worker(item):
@@ -359,7 +359,7 @@ const firstParentFlow = `def worker(item):
 
 def main(item):
     runs = spawn(items = ["21"], entry = "worker", name = "fan")
-    gather(runs, name = "fan")
+    gather(runs, name = "fan", failure = "return")
     command(name = "after", run = ["after"])
 `
 

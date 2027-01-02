@@ -302,7 +302,7 @@ func TestReplayCut_ARunWhoseReleaseAnOlderBuildKeptFinishesOnTheChangedFile(t *t
 func TestReplayCut_AParentReopensAChildThatFailedOutsideAStepOnce(t *testing.T) {
 	t.Parallel()
 
-	const parent = "\ndef main(item):\n    gather(spawn(items = [\"22\"], entry = \"worker\", name = \"fan\"), fail = \"raise\", name = \"fan\")\n"
+	const parent = "\ndef main(item):\n    gather(spawn(items = [\"22\"], entry = \"worker\", name = \"fan\"), failure = \"raise\", name = \"fan\")\n"
 
 	const worker = "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n"
 

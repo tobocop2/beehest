@@ -48,7 +48,7 @@ func TestCheckSandboxedGates_AcceptsAMergeOfAUnionWhichRunsNoGate(t *testing.T) 
 func TestCheckSandboxedGates_AProgramGateThatNamesAHostRunsWhereTheProjectGateRuns(t *testing.T) {
 	t.Parallel()
 
-	file := folder(t, map[string]string{"workflow.star": "def main(item):\n    gate(run = [\"true\"], host = \"cluster\", name = \"a\")\n    gate(run = [\"true\"], host = \"\", name = \"b\")\n"}, "workflow.star")
+	file := folder(t, map[string]string{"workflow.star": "def main(item):\n    gate(run = [\"true\"], host = \"build\", name = \"a\")\n    gate(run = [\"true\"], host = \"\", name = \"b\")\n"}, "workflow.star")
 
 	found := workflow.FixtureChecker().CheckSandboxedGates(file, "far", refusal, false)
 

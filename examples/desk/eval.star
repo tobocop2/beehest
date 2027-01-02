@@ -78,7 +78,7 @@ def grade_all(cases):
 def run_alone(case_id, entry):
     # A case that fails starts once more as the next attempt of its item, so a run that a lock of the shared clone stopped gets a second chance.
     runs = spawn([case_id], entry = entry, retries = 1, name = "spawn-" + case_id)
-    gather(runs.runs, fail = "return", name = "wait-" + case_id)
+    gather(runs.runs, failure = "return", name = "wait-" + case_id)
 
 def last_line(text):
     lines = text.splitlines()

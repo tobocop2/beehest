@@ -25,7 +25,7 @@ func TestClient_ResumeOnThisBuildFinishesARunWithSwarmChildren(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.flowIs(t, swarmFile(`fail = "raise", `))
+	h.flowIs(t, swarmFile(`failure = "raise", `))
 
 	var healed atomic.Bool
 

@@ -93,7 +93,7 @@ func TestSpawnGather_ThreeChildrenSucceedAndTheParentSeesEachResultInOrder(t *te
 	h := newHarness(t)
 	engine := h.engine(t)
 
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile("")), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`failure = "return", `)), modeOff())
 
 	require.NoError(t, err)
 
@@ -121,7 +121,7 @@ func TestSpawnGather_AFailedChildIsDataWithFailReturnAndItsErrorPassesTheRedacto
 	failing.Store(true)
 	failItem(h, "22", &failing)
 
-	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, swarmFile(`fail = "return", `)), modeOff())
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, swarmFile(`failure = "return", `)), modeOff())
 
 	require.NoError(t, err, "the parent goes on with the failed child as data")
 
@@ -158,7 +158,7 @@ func TestSpawnGather_FailRaiseCancelsTheOpenChildrenAndRaisesAfterTheStep(t *tes
 	}
 
 	engine := h.engine(t)
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`fail = "raise", `)), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`failure = "raise", `)), modeOff())
 
 	require.ErrorContains(t, err, "item 22 did not finish")
 	require.ErrorContains(t, err, errFake.Error())
@@ -407,13 +407,13 @@ func dumpRuns(engine *Engine, parent string, children ...string) string {
 	return out.String()
 }
 
-// stopSwarm is a parent that gathers three children with fail="raise". Each child stops on a code and prints its own item, so a parent can tell whose output it reads.
+// stopSwarm is a parent that gathers three children with failure="raise". Each child stops on a code and prints its own item, so a parent can tell whose output it reads.
 const stopSwarm = `def worker(item):
     command(name = "w", run = ["w"], stop_on_rc = [2])
 
 def main(item):
     runs = spawn(items = ["21", "22", "23"], entry = "worker", name = "fan")
-    done = gather(runs, fail = "raise", name = "fan")
+    done = gather(runs, failure = "raise", name = "fan")
     command(name = "after", run = ["after"] + [r.item + ":" + r.stopped.output for r in done.results])
 `
 
@@ -455,7 +455,7 @@ func TestSpawnGather_SpawnRefusesAnItemWithAnOpenRunAndNamesHowToEndIt(t *testin
 
 	startOpenRun(t, h, engine, "21", testProject)
 
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile("")), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`failure = "return", `)), modeOff())
 
 	require.ErrorContains(t, err, "item 21 has an open run, item-21-r1. Run beehest status to see it, or beehest cancel 21 to end it, then start this item again")
 	assert.Empty(t, h.commands.ranBy("22"), "no child started")
@@ -469,7 +469,7 @@ func TestSpawnGather_SpawnRefusesAnItemWithAnOpenRunUnderAnotherProject(t *testi
 
 	startOpenRun(t, h, engine, "21", "other")
 
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile("")), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`failure = "return", `)), modeOff())
 
 	require.ErrorIs(t, err, errProjectConflict)
 	require.ErrorContains(t, err, "project other")
@@ -492,7 +492,7 @@ func TestSpawnGather_SpawnRefusesAnItemWhoseLastAttemptFailedAndNamesResume(t *t
 	_, err := engine.RunFile("21", testProject, writeFlow(t, bodyFlow(`command(name = "w", run = ["w"])`)), modeOff())
 	require.Error(t, err)
 
-	_, err = engine.RunFile(testItem, testProject, writeFlow(t, swarmFile("")), modeOff())
+	_, err = engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`failure = "return", `)), modeOff())
 
 	require.ErrorIs(t, err, errRunFailed)
 	require.ErrorContains(t, err, "Run beehest resume 21 to continue it from the last finished step")
@@ -532,7 +532,7 @@ func TestSpawnGather_SpawnWithAgainStartsTheNextAttemptOfAChildThatFinished(t *t
 	_, err := engine.RunFile("21", testProject, writeFlow(t, "def main(item):\n    command(name = \"w\", run = [\"w\"], stop_on_rc = [2])\n"), modeOff())
 	require.NoError(t, err)
 
-	again := "def worker(item):\n    command(name = \"w\", run = [\"w\"], stop_on_rc = [2])\n\ndef main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", again = True, name = \"fan\")\n    gather(runs, name = \"fan\")\n"
+	again := "def worker(item):\n    command(name = \"w\", run = [\"w\"], stop_on_rc = [2])\n\ndef main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", again = True, name = \"fan\")\n    gather(runs, name = \"fan\", failure = \"return\")\n"
 	_, err = engine.RunFile(testItem, testProject, writeFlow(t, again), modeOff())
 
 	require.NoError(t, err)
@@ -553,11 +553,11 @@ func TestSpawnGather_ARefusedCallNamesTheProblemAndTheFix(t *testing.T) {
 		"not a list":      {bodyFlow(`spawn(items = 7 + 0)`), "items must be a list of strings"},
 		"not strings":     {bodyFlow(`spawn(items = [7])`), "items must hold strings only"},
 		"no such entry":   {bodyFlow("name = \"no\" + \"pe\"\nspawn(items = [\"21\"], entry = name)"), "entry \"nope\" is not a function of the workflow file. Add def nope(item)"},
-		"bad fail":        {bodyFlow("mode = \"x\" + \"\"\ngather([], fail = mode)"), "`fail` is \"x\". Use \"return\" or \"raise\""},
-		"runs not a list": {bodyFlow(`gather(1)`), "runs must be the value that spawn returned"},
-		"run not struct":  {bodyFlow(`gather([1])`), "runs must hold the runs that spawn returned, and 1 is a int"},
-		"run no fields":   {bodyFlow(`gather([struct(item = "1")])`), "has no item and run"},
-		"run text":        {bodyFlow(`gather([struct(item = 1, run = 2)])`), "has no item and run"},
+		"bad fail":        {bodyFlow("mode = \"x\" + \"\"\ngather([], failure = mode)"), "`fail` is \"x\". Use \"return\" or \"raise\""},
+		"runs not a list": {bodyFlow(`gather(1, failure = "return")`), "runs must be the value that spawn returned"},
+		"run not struct":  {bodyFlow(`gather([1], failure = "return")`), "runs must hold the runs that spawn returned, and 1 is a int"},
+		"run no fields":   {bodyFlow(`gather([struct(item = "1")], failure = "return")`), "has no item and run"},
+		"run text":        {bodyFlow(`gather([struct(item = 1, run = 2)], failure = "return")`), "has no item and run"},
 	}
 
 	for name, c := range cases {
@@ -576,7 +576,7 @@ func TestSpawnGather_AnEmptyCallReturnsAtOnce(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	flow := bodyFlow("none = gather(spawn(items = []))\ncommand(name = \"after\", run = [\"after\", str(len(none.results))])")
+	flow := bodyFlow("none = gather(spawn(items = []), failure = \"return\")\ncommand(name = \"after\", run = [\"after\", str(len(none.results))])")
 
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, flow), modeOff())
 
@@ -619,7 +619,7 @@ func TestSpawnGather_FiveChildrenRunAtMostMaxConcurrentAtOnce(t *testing.T) {
 		return nil
 	}
 
-	flow := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\", \"22\", \"23\", \"24\", \"25\"], entry = \"worker\"))\n"
+	flow := "def worker(item):\n    command(name = \"w\", run = [\"w\"])\n\ndef main(item):\n    gather(spawn(items = [\"21\", \"22\", \"23\", \"24\", \"25\"], entry = \"worker\"), failure = \"return\")\n"
 	engine := h.engine(t)
 	file := writeFlow(t, flow)
 	done := make(chan error, 1)
@@ -660,7 +660,7 @@ func TestSpawnGather_CancelOfTheParentWhileItGathersEndsTheChildren(t *testing.T
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 	done := make(chan error, 1)
-	file := writeFlow(t, swarmFile(""))
+	file := writeFlow(t, swarmFile(`failure = "return", `))
 
 	go func() {
 		_, err := engine.RunFile(testItem, testProject, file, modeOff())
@@ -693,7 +693,7 @@ const agentSwarm = `def worker(item):
     agent(name = "work", prompt = "prompts/work.md", model = "m")
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker"), fail = "raise")
+    gather(spawn(items = ["21"], entry = "worker"), failure = "raise")
 `
 
 // claimFails is a lifecycle that cannot claim one item.
@@ -822,7 +822,7 @@ func TestSpawnGather_SpawnReportsAnItemWhoseLoginCannotBePicked(t *testing.T) {
 	h := newHarness(t)
 	h.picker = pickFails{item: "22"}
 
-	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, swarmFile("")), modeOff())
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, swarmFile(`failure = "return", `)), modeOff())
 
 	require.ErrorContains(t, err, "pick the login of item 22")
 	assert.Empty(t, h.commands.ranBy("21"), "no child started")
@@ -834,7 +834,7 @@ func TestSpawnGather_SpawnReportsAnItemWhoseFieldsCannotBeRead(t *testing.T) {
 	h := newHarness(t)
 	h.items.failFor = "22"
 
-	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, swarmFile("")), modeOff())
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, swarmFile(`failure = "return", `)), modeOff())
 
 	require.ErrorContains(t, err, "read the fields of item 22")
 	assert.Empty(t, h.commands.ranBy("21"), "no child started")
@@ -846,7 +846,7 @@ func TestSpawnGather_SpawnReportsAChildTheQueueCannotStart(t *testing.T) {
 	h := newHarness(t)
 	engine := h.engineWith(t, func(e *Engine) { e.itemQueues[1] = nil })
 
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile("")), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, swarmFile(`failure = "return", `)), modeOff())
 
 	require.ErrorContains(t, err, "start the run of item 21")
 }

@@ -73,10 +73,10 @@ func (j *slotJobs) order() []string {
 // slotFlow is the workflow file of one item: one host command of the program, in the slot class when the class is not empty.
 func slotFlow(program, class string) string {
 	if class == "" {
-		return bodyFlow(fmt.Sprintf("command(name = \"job\", run = [%q], host = \"box\")", program))
+		return bodyFlow(fmt.Sprintf("command(name = \"job\", run = [%q], host = \"build\")", program))
 	}
 
-	return bodyFlow(fmt.Sprintf("command(name = \"job\", run = [%q], host = \"box\", slots = %q)", program, class))
+	return bodyFlow(fmt.Sprintf("command(name = \"job\", run = [%q], host = \"build\", slots = %q)", program, class))
 }
 
 // runSlotItem runs the workflow file of an item in the background and returns the channel of its end.
@@ -217,19 +217,19 @@ func TestCommand_ASlotClassTheBuildCannotGrantIsRefusedAtTheCall(t *testing.T) {
 		body  string
 		words string
 	}{
-		"the build has no slot classes": {nil, `command(run = ["x"], host = "box", slots = "mutation")`, "the build has no slot classes"},
+		"the build has no slot classes": {nil, `command(run = ["x"], host = "build", slots = "mutation")`, "the build has no slot classes"},
 		"the host names no such class": {
 			func(_, _, class string) (SlotGrant, error) {
 				return SlotGrant{}, fmt.Errorf("host %q names no slot class %q", "box", class)
 			},
-			`command(run = ["x"], host = "box", slots = "mutation")`, `host "box" names no slot class "mutation"`,
+			`command(run = ["x"], host = "build", slots = "mutation")`, `host "box" names no slot class "mutation"`,
 		},
 		"a grant of no slots": {
 			func(_, _, _ string) (SlotGrant, error) { return SlotGrant{Host: "box", Count: 0}, nil },
-			`command(run = ["x"], host = "box", slots = "mutation")`, `register the queue of the slot class "mutation"`,
+			`command(run = ["x"], host = "build", slots = "mutation")`, `register the queue of the slot class "mutation"`,
 		},
 		"no host":    {nil, `command(run = ["x"], slots = "mutation")`, "slots cannot be used without host"},
-		"blank name": {nil, `command(run = ["x"], host = "box", slots = " ")`, "slots must be the name of a slot class"},
+		"blank name": {nil, `command(run = ["x"], host = "build", slots = " ")`, "slots must be the name of a slot class"},
 	}
 
 	for name, tc := range tests {

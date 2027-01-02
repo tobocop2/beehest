@@ -23,7 +23,7 @@ def main(item):
         spawn(items = ["21"], entry = "worker", name = "fan")
         next_pass()
         return None
-    gather(p.runs, name = "fan")
+    gather(p.runs, name = "fan", failure = "return")
 `
 
 // openJoinedItem opens pass 1 of a round whose item 21 waits as a run that no run of the round started as its child, and returns the harness and the engine.

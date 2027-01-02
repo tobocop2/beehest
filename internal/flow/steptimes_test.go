@@ -15,7 +15,7 @@ const waitingParent = `def worker(item):
     command(name = "w", run = ["w"])
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan")
+    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan", failure = "return")
 `
 
 // stepsWhileChildRuns runs the parent until its child runs, and returns the steps view of the parent at that time.

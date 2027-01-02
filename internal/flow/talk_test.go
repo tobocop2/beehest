@@ -495,7 +495,7 @@ func TestSay_TheMessagesOfOneMillisecondKeepTheirOrderWhateverTheirKeys(t *testi
 // waitingChildFlow is a run whose child waits for the owner. The text before the spawn goes in front of it.
 func waitingChildFlow(before string) string {
 	return "def worker(item):\n    wait(name = \"ask\", question = \"What now?\")\n\ndef main(item):\n" + before +
-		"    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    gather(runs, name = \"fan\")\n"
+		"    runs = spawn(items = [\"21\"], entry = \"worker\", name = \"fan\")\n    gather(runs, name = \"fan\", failure = \"return\")\n"
 }
 
 func TestSay_ARunWithNoAgentOfItsOwnNamesItsOpenChildrenAndStoresNothing(t *testing.T) {

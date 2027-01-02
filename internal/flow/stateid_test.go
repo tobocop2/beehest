@@ -121,7 +121,7 @@ func TestJobKey_ARunThatAClientQueuesRecordsTheStateIDOfItsFolder(t *testing.T) 
 const spawnedHostCommand = `def worker(item):
     ` + hostCommand + `
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan")
+    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan", failure = "return")
 `
 
 func TestJobKey_TheSpawnedRunsOfTwoStateFoldersGetTwoKeys(t *testing.T) {

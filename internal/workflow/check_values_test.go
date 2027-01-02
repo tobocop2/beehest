@@ -11,17 +11,17 @@ func TestCheck_RefusesTheLiteralValuesThatTheRunRefuses(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct{ name, call, want string }{
-		{"output_tries zero", `agent("p", "m", output_tries = 0)`, "agent: output_tries must be a whole number of 1 or more"},
-		{"output_tries negative", `agent("p", "m", output_tries = -2)`, "agent: output_tries must be a whole number of 1 or more"},
-		{"agent timeout", `agent("p", "m", timeout = "soon")`, `agent: timeout is "soon", which is not a duration`},
-		{"agent idle_timeout", `agent("p", "m", idle_timeout = "10")`, `agent: idle_timeout is "10", which is not a duration`},
-		{"agent max_budget_usd negative", `agent("p", "m", max_budget_usd = -1)`, "agent: max_budget_usd must be 0 (no cap) or more, in dollars"},
-		{"agent max_budget_usd text", `agent("p", "m", max_budget_usd = "5")`, "agent: max_budget_usd must be a number of dollars"},
-		{"agent max_budget_usd none", `agent("p", "m", max_budget_usd = None)`, "agent: max_budget_usd must be a number of dollars"},
-		{"agent max_context_percent over 100", `agent("p", "m", max_context_percent = 101)`, "agent: max_context_percent must be a whole number from 0 (no limit) to 100"},
-		{"agent max_context_percent negative", `agent("p", "m", max_context_percent = -1)`, "agent: max_context_percent must be a whole number from 0 (no limit) to 100"},
+		{"output_tries zero", `agent(prompt = "p", model = "m", output_tries = 0)`, "agent: output_tries must be a whole number of 1 or more"},
+		{"output_tries negative", `agent(prompt = "p", model = "m", output_tries = -2)`, "agent: output_tries must be a whole number of 1 or more"},
+		{"agent timeout", `agent(prompt = "p", model = "m", timeout = "soon")`, `agent: timeout is "soon", which is not a duration`},
+		{"agent idle_timeout", `agent(prompt = "p", model = "m", idle_timeout = "10")`, `agent: idle_timeout is "10", which is not a duration`},
+		{"agent max_budget_usd negative", `agent(prompt = "p", model = "m", max_budget_usd = -1)`, "agent: max_budget_usd must be 0 (no cap) or more, in dollars"},
+		{"agent max_budget_usd text", `agent(prompt = "p", model = "m", max_budget_usd = "5")`, "agent: max_budget_usd must be a number of dollars"},
+		{"agent max_budget_usd none", `agent(prompt = "p", model = "m", max_budget_usd = None)`, "agent: max_budget_usd must be a number of dollars"},
+		{"agent max_context_percent over 100", `agent(prompt = "p", model = "m", max_context_percent = 101)`, "agent: max_context_percent must be a whole number from 0 (no limit) to 100"},
+		{"agent max_context_percent negative", `agent(prompt = "p", model = "m", max_context_percent = -1)`, "agent: max_context_percent must be a whole number from 0 (no limit) to 100"},
 		{"command timeout", `command(run = ["x"], timeout = "1 hour")`, `command: timeout is "1 hour", which is not a duration`},
-		{"gate timeout", `gate(timeout = "later")`, `gate: timeout is "later", which is not a duration`},
+		{"gate timeout", `gate(run = ["x"], timeout = "later")`, `gate: timeout is "later", which is not a duration`},
 		{"wait timeout text", `wait(question = "q", timeout = "soon")`, `wait: timeout is "soon", which is not a duration`},
 		{"wait timeout zero", `wait(question = "q", timeout = "0s")`, `wait: timeout is "0s", which must be above zero`},
 		{"wait timeout bare zero", `wait(question = "q", timeout = "0")`, `wait: timeout is "0", which must be above zero`},
@@ -61,28 +61,28 @@ func TestCheck_RefusesTheLiteralValuesThatTheRunRefuses(t *testing.T) {
 		{"stop_on_rc zero", `command(run = ["x"], stop_on_rc = [0])`, "command: stop_on_rc must hold whole numbers from 1 to 255"},
 		{"stop_on_rc text", `command(run = ["x"], stop_on_rc = ["2"])`, "command: stop_on_rc must hold whole numbers from 1 to 255"},
 		{"stop_on_rc large", `command(run = ["x"], stop_on_rc = [256])`, "command: stop_on_rc must hold whole numbers from 1 to 255"},
-		{"allow_paths empty", `agent("p", "m", allow_paths = [])`, "agent: allow_paths is an empty list"},
-		{"allow_paths number", `agent("p", "m", allow_paths = [1])`, "agent: allow_paths must hold strings only"},
-		{"allow_paths glob", `agent("p", "m", allow_paths = ["[a"])`, `agent: allow_paths has the pattern "[a", which does not parse`},
+		{"allow_paths empty", `agent(prompt = "p", model = "m", allow_paths = [])`, "agent: allow_paths is an empty list"},
+		{"allow_paths number", `agent(prompt = "p", model = "m", allow_paths = [1])`, "agent: allow_paths must hold strings only"},
+		{"allow_paths glob", `agent(prompt = "p", model = "m", allow_paths = ["[a"])`, `agent: allow_paths has the pattern "[a", which does not parse`},
 		{"paths_outside allow absolute", `paths_outside(allow = ["/x"], paths = [])`, `paths_outside: allow has the absolute pattern "/x"`},
 		{"paths_outside allow empty", `paths_outside(allow = [], paths = [])`, "paths_outside: allow is an empty list"},
 		{"paths_outside allow none", `paths_outside(allow = None, paths = [])`, "paths_outside: allow is None, which names no scope. To check no scope, leave out the call of paths_outside"},
-		{"outputs element", `agent("p", "m", outputs = [1])`, "agent: outputs must hold strings only"},
-		{"sole_output not declared", `agent("p", "m", outputs = ["a"], sole_output = "b")`, `agent: sole_output names "b", which is not in outputs`},
-		{"sole_output of no outputs", `agent("p", "m", sole_output = "b")`, `agent: sole_output names "b", which is not in outputs`},
-		{"sole_output of typed outputs", `agent("p", "m", outputs = {"b": {"type": "string"}}, sole_output = "b")`, "agent: sole_output needs outputs as a list of names"},
-		{"inputs key", `agent("p", "m", inputs = {1: "a"})`, "agent: a value cannot go into a prompt or a request"},
-		{"data list", `agent("p", "m", data = ["a"])`, "data must be a dict, not a list"},
-		{"data key", `agent("p", "m", data = {1: "a"})`, "agent: a value cannot go into a prompt or a request"},
-		{"max_new_processes with host", `command(run = ["x"], host = "h", max_new_processes = 5)`, "command: max_new_processes cannot be used together with host"},
+		{"outputs element", `agent(prompt = "p", model = "m", outputs = [1])`, "agent: outputs must hold strings only"},
+		{"sole_output not declared", `agent(prompt = "p", model = "m", outputs = ["a"], sole_output = "b")`, `agent: sole_output names "b", which is not in outputs`},
+		{"sole_output of no outputs", `agent(prompt = "p", model = "m", sole_output = "b")`, `agent: sole_output names "b", which is not in outputs`},
+		{"sole_output of typed outputs", `agent(prompt = "p", model = "m", outputs = {"b": {"type": "string"}}, sole_output = "b")`, "agent: sole_output needs outputs as a list of names"},
+		{"inputs key", `agent(prompt = "p", model = "m", inputs = {1: "a"})`, "agent: a value cannot go into a prompt or a request"},
+		{"data list", `agent(prompt = "p", model = "m", data = ["a"])`, "data must be a dict, not a list"},
+		{"data key", `agent(prompt = "p", model = "m", data = {1: "a"})`, "agent: a value cannot go into a prompt or a request"},
+		{"max_new_processes with host", `command(run = ["x"], host = "build", max_new_processes = 5)`, "command: max_new_processes cannot be used together with host"},
 		{"max_new_processes none", `command(run = ["x"], max_new_processes = None)`, "command: max_new_processes must be a whole number from 1 to 100000"},
 		{"max_new_processes fraction", `command(run = ["x"], max_new_processes = 2.5)`, "command: max_new_processes must be a whole number from 1 to 100000"},
 		{"slots without host", `command(run = ["x"], slots = "mutation")`, "command: slots cannot be used without host"},
 		{"slots with an empty host", `command(run = ["x"], slots = "mutation", host = "")`, "command: slots cannot be used without host"},
-		{"slots blank", `command(run = ["x"], slots = " ", host = "h")`, "command: slots must be the name of a slot class"},
-		{"slots none", `command(run = ["x"], slots = None, host = "h")`, "command: slots must be the name of a slot class"},
+		{"slots blank", `command(run = ["x"], slots = " ", host = "build")`, "command: slots must be the name of a slot class"},
+		{"slots none", `command(run = ["x"], slots = None, host = "build")`, "command: slots must be the name of a slot class"},
 		{"timeout none", `command(run = ["x"], timeout = None)`, `command: for parameter "timeout": got NoneType, want string`},
-		{"output_tries none", `agent("p", "m", output_tries = None)`, `agent: for parameter "output_tries": got NoneType, want int`},
+		{"output_tries none", `agent(prompt = "p", model = "m", output_tries = None)`, `agent: for parameter "output_tries": got NoneType, want int`},
 		{"max_new_processes range", `command(run = ["x"], max_new_processes = 0)`, "command: max_new_processes must be a whole number from 1 to 100000"},
 		{"command run element", `command(run = ["x", 1])`, "command: run must hold strings only"},
 		{"gate run element", `gate(run = [1])`, "gate: run must hold strings only"},
@@ -100,9 +100,9 @@ func TestCheck_RefusesTheLiteralValuesThatTheRunRefuses(t *testing.T) {
 		{"command host none", `command(run = ["x"], host = None)`, `command: for parameter "host": got NoneType, want string`},
 		{"gate host none", `gate(run = ["x"], host = None)`, `gate: for parameter "host": got NoneType, want string`},
 		{"merge hold none", `merge(members = x, base = "b", repo = "r", name = "n", hold = None)`, `merge: for parameter "hold": got NoneType, want string`},
-		{"agent edits none", `agent("p", "m", edits = None)`, `agent: for parameter "edits": got NoneType, want bool`},
-		{"output_tries beyond 64 bits", `agent("p", "m", output_tries = 1180591620717411303424)`, `agent: for parameter "output_tries": 1180591620717411303424 out of range`},
-		{"output_tries negative beyond 64 bits", `agent("p", "m", output_tries = -1180591620717411303424)`, `agent: for parameter "output_tries": -1180591620717411303424 out of range`},
+		{"agent edits none", `agent(prompt = "p", model = "m", edits = None)`, `agent: for parameter "edits": got NoneType, want bool`},
+		{"output_tries beyond 64 bits", `agent(prompt = "p", model = "m", output_tries = 1180591620717411303424)`, `agent: for parameter "output_tries": 1180591620717411303424 out of range`},
+		{"output_tries negative beyond 64 bits", `agent(prompt = "p", model = "m", output_tries = -1180591620717411303424)`, `agent: for parameter "output_tries": -1180591620717411303424 out of range`},
 		{"merge members empty", `merge(members = [], base = "b", repo = "r", name = "n")`, "merge: `members` is empty"},
 		{"merge members element", `merge(members = [1], base = "b", repo = "r", name = "n")`, "merge: members[0]: the member has the type int, not struct"},
 		{"merge members dict element", `merge(members = [{"item": "a", "head": "h"}], base = "b", repo = "r", name = "n")`, "merge: members[0]: the member has the type dict, not struct"},
@@ -115,12 +115,12 @@ func TestCheck_RefusesTheLiteralValuesThatTheRunRefuses(t *testing.T) {
 		{"command backoff text", `command(run = ["x"], retries = 1, backoff = "soon")`, `command: backoff is "soon", which is not a duration`},
 		{"command backoff alone", `command(run = ["x"], backoff = "1s")`, "command: backoff is set, but the call has no retries"},
 		{"command backoff with no retry", `command(run = ["x"], retries = 0, backoff = "1s")`, "command: backoff is set, but the call has no retries"},
-		{"command retries with slots", `command(run = ["x"], host = "h", slots = "big", retries = 1)`, "command: retries cannot be used with slots"},
+		{"command retries with slots", `command(run = ["x"], host = "build", slots = "big", retries = 1)`, "command: retries cannot be used with slots"},
 		{"command failure", `command(run = ["x"], failure = "ignore")`, "failure"},
 		{"write retries", `write(run = ["x"], retries = 11)`, "write: retries is 11"},
 		{"write backoff alone", `write(run = ["x"], backoff = "1s")`, "write: backoff is set, but the call has no retries"},
 		{"spawn retries", `spawn(items = ["a"], retries = 11)`, "spawn: retries is 11"},
-		{"agent retries", `agent("p", "m", retries = 1)`, "agent takes no argument retries"},
+		{"agent retries", `agent(prompt = "p", model = "m", retries = 1)`, "agent takes no argument retries"},
 	}
 
 	for _, tc := range cases {
@@ -139,22 +139,22 @@ func TestCheck_AcceptsTheLiteralValuesThatTheRunAccepts(t *testing.T) {
 	t.Parallel()
 
 	got := checkText(t, "D = \"5s\"\nwho = [\"a\"]\n\ndef main(item):\n"+
-		"    agent(\"p\", \"m\", output_tries = 3, timeout = \"90s\", idle_timeout = \"10m\", allow_paths = [\"a/**\", \"./b\"], outputs = [\"o\"], inputs = {\"k\": [1, 2.5, None]})\n"+
-		"    agent(\"p\", \"m\", output_tries = 1, timeout = D, allow_paths = [D])\n"+
-		"    agent(\"p\", \"m\", \"claude\", {}, [\"a\"], \"\", \"\", [\"a/**\"], 1, True, \"label\")\n"+
-		"    agent(\"p\", \"m\", outputs = [\"a\", \"b\"], sole_output = \"b\")\n"+
-		"    agent(\"p\", \"m\", outputs = [\"a\"], sole_output = \"\")\n"+
-		"    agent(\"p\", \"m\", outputs = [D], sole_output = \"b\")\n"+
-		"    agent(\"p\", \"m\", outputs = [\"a\"], sole_output = D)\n"+
-		"    agent(\"p\", \"m\", max_budget_usd = 2.5)\n"+
-		"    agent(\"p\", \"m\", max_budget_usd = 0)\n"+
-		"    agent(\"p\", \"m\", timeout_as_stop = True)\n"+
-		"    agent(\"p\", \"m\", max_context_percent = 0)\n"+
-		"    agent(\"p\", \"m\", max_context_percent = 80)\n"+
-		"    agent(\"p\", \"m\", max_context_percent = 100)\n"+
-		"    agent(\"p\", \"m\", label = \"fix 1/5\")\n"+
-		"    agent(\"p\", \"m\", data = {\"base_reds\": [\"a\"]})\n"+
-		"    agent(\"p\", \"m\", data = None)\n"+
+		"    agent(prompt = \"p\", model = \"m\", output_tries = 3, timeout = \"90s\", idle_timeout = \"10m\", allow_paths = [\"a/**\", \"./b\"], outputs = [\"o\"], inputs = {\"k\": [1, 2.5, None]})\n"+
+		"    agent(prompt = \"p\", model = \"m\", output_tries = 1, timeout = D, allow_paths = [D])\n"+
+		"    agent(prompt = \"p\", model = \"m\", runner = \"claude\", inputs = {}, outputs = [\"a\"], pin = \"\", resume = \"\", allow_paths = [\"a/**\"], output_tries = 1, edits = True, label = \"label\")\n"+
+		"    agent(prompt = \"p\", model = \"m\", outputs = [\"a\", \"b\"], sole_output = \"b\")\n"+
+		"    agent(prompt = \"p\", model = \"m\", outputs = [\"a\"], sole_output = \"\")\n"+
+		"    agent(prompt = \"p\", model = \"m\", outputs = [D], sole_output = \"b\")\n"+
+		"    agent(prompt = \"p\", model = \"m\", outputs = [\"a\"], sole_output = D)\n"+
+		"    agent(prompt = \"p\", model = \"m\", max_budget_usd = 2.5)\n"+
+		"    agent(prompt = \"p\", model = \"m\", max_budget_usd = 0)\n"+
+		"    agent(prompt = \"p\", model = \"m\", timeout_as_stop = True)\n"+
+		"    agent(prompt = \"p\", model = \"m\", max_context_percent = 0)\n"+
+		"    agent(prompt = \"p\", model = \"m\", max_context_percent = 80)\n"+
+		"    agent(prompt = \"p\", model = \"m\", max_context_percent = 100)\n"+
+		"    agent(prompt = \"p\", model = \"m\", label = \"fix 1/5\")\n"+
+		"    agent(prompt = \"p\", model = \"m\", data = {\"base_reds\": [\"a\"]})\n"+
+		"    agent(prompt = \"p\", model = \"m\", data = None)\n"+
 		"    command(run = [\"x\"], stop_on_rc = [1, 255], max_new_processes = 5, timeout = \"\")\n"+
 		"    wait(question = \"q\", timeout = \"48h\")\n"+
 		"    wait(question = \"q\", via = 7, to = [\"a\", \"b\"], quorum = 2, choices = [\"yes\", \"no\"], timeout = \"1h\")\n"+
@@ -162,14 +162,14 @@ func TestCheck_AcceptsTheLiteralValuesThatTheRunAccepts(t *testing.T) {
 		"    wait(question = \"q\", via = 7, to = [\"a\"], timeout = \"1h\", remind = [0.5, 0.9])\n"+
 		"    wait(question = \"q\", via = 7, to = who, timeout = D, remind = (0.25,))\n"+
 		"    wait(question = \"q\", via = 7, to = who, quorum = 3)\n"+
-		"    command(run = [\"x\"], host = \"h\")\n"+
+		"    command(run = [\"x\"], host = \"build\")\n"+
 		"    command(run = [\"x\"], max_new_processes = 5, host = \"\")\n"+
-		"    command(run = [\"x\"], host = \"h\", slots = \"mutation\")\n"+
+		"    command(run = [\"x\"], host = \"build\", slots = \"mutation\")\n"+
 		"    command(run = [\"x\"], host = who[0], slots = D)\n"+
 		"    command(run = [\"x\"], retries = 10, backoff = \"2s\", failure = \"return\")\n"+
 		"    command(run = [\"x\"], retries = 0, failure = \"raise\")\n"+
 		"    command(run = [\"x\"], retries = len(who), backoff = D)\n"+
-		"    command(run = [\"x\"], host = \"h\", slots = \"mutation\", retries = 0)\n"+
+		"    command(run = [\"x\"], host = \"build\", slots = \"mutation\", retries = 0)\n"+
 		"    write(run = [\"x\"], retries = 2, backoff = \"1s\")\n"+
 		"    spawn(items = [\"a\"], retries = 3)\n"+
 		"    merge(members = [struct(item = \"a\", head = \"h\", closes = [])], base = \"b\", repo = \"r\", name = \"n\", own = {})\n"+
@@ -196,7 +196,7 @@ func TestCheck_AcceptsEachTargetOfSend(t *testing.T) {
 func TestCheck_ASlotsValueOfTheWrongKindGetsTheKindErrorAndNoSecondOne(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "def main(item):\n    command(run = [\"x\"], host = \"h\", slots = 5)\n")
+	got := checkText(t, "def main(item):\n    command(run = [\"x\"], host = \"build\", slots = 5)\n")
 
 	require.Len(t, got, 1)
 	assert.Contains(t, got[0], "slots must be a text, not an int")
@@ -205,7 +205,7 @@ func TestCheck_ASlotsValueOfTheWrongKindGetsTheKindErrorAndNoSecondOne(t *testin
 func TestCheck_ReportsOneErrorForOneArgument(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "def main(item):\n    command(run = [\"x\"], max_new_processes = -1, host = \"h\")\n")
+	got := checkText(t, "def main(item):\n    command(run = [\"x\"], max_new_processes = -1, host = \"build\")\n")
 
 	require.Len(t, got, 1)
 	assert.Contains(t, got[0], "command: max_new_processes cannot be used together with host")
