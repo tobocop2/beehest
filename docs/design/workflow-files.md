@@ -180,7 +180,7 @@ At the start of a run, the engine pins the SHA-256 of the workflow file and of e
 
 `beehest resume <item> --on-this-file` puts an open, failed or cancelled run on the workflow file as it is on disk now. The author runs it once, after the edit. An edit never moves a run by itself.
 
-- The command reads the workflow file and each file it loads, and stores that pin on the run. The run keeps its id and its finished steps, and replays them over the new file. But an agent call whose line or column moved runs again and costs again, also when only a comment above it moved it. A child run of the run takes the same pin.
+- The command reads the workflow file and each file it loads, and stores that pin on the run. The run keeps its id and its finished steps, and replays them over the new file. But an agent call whose line or column moved runs again and costs again, also when only a comment above it moved it. The same is true for each agent call in a loaded file that has a new name, also when no line moved. A child run of the run takes the same pin.
 - A change after the step that the run reached goes on at once, and the run ends done on the new file.
 - An edit of an `agent()` call that failed or was cancelled reaches the agent when the call runs again. This holds for `max_budget_usd`, `max_context_percent`, `model`, `runner`, `timeout`, `idle_timeout`, `subagents`, `resume` and `outputs`.
 - An edit of `fallback` reaches a call that failed or was cancelled at its next start. A call that finished keeps its result. If the edit removes the fallback, the call goes on with its own runner, which costs its normal price. [Configuration](configuration.md) gives the rules.
