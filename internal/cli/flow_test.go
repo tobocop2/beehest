@@ -232,6 +232,8 @@ type fakeSteering struct {
 	forkErr error
 	// forked is the run id that Fork returns. Empty means item-12-r2.
 	forked string
+	// forkWarns is the line that Fork gives to the Warn of its request. Empty gives none.
+	forkWarns string
 	// failed and failedErr are what FailedRuns returns. filters lists the filter of each call.
 	failed    []flow.FailedRun
 	failedErr error

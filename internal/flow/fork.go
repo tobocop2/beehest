@@ -22,9 +22,6 @@ var errBadFork = errors.New("cannot fork")
 // forkAttributePrefix starts the name of the attribute that holds the vars overlay of a forked run. The attribute sits on the row of the source run, and the fork copies it to the new run.
 const forkAttributePrefix = "fork:"
 
-// forkPushedPrefix starts the name of the attribute that holds the branches that the runs before a forked run pushed.
-const forkPushedPrefix = "fork-pushed:"
-
 // headShaField is the output of an agent call that holds the head of the item folder after the call.
 const headShaField = "head_sha"
 
@@ -34,6 +31,8 @@ type ForkRequest struct {
 	Run  string
 	Step string
 	Vars map[string]any
+	// Warn takes a line about a branch that the new run cannot push. A nil Warn drops it.
+	Warn func(string)
 }
 
 // ParseForkVars decodes the text of a vars file once, at the edge. A nil text holds no vars.
@@ -77,6 +76,8 @@ func (c *Client) Fork(req ForkRequest) (string, error) {
 	if err := req.check(); err != nil {
 		return "", err
 	}
+
+	c.warnOfBranches(req)
 
 	var id string
 
@@ -128,7 +129,7 @@ func (c *Client) forkReady(req ForkRequest, in ItemInput, attempt int) ([]dbos.S
 
 // forkAs takes the claim of the run id and forks the source run into it. A fork that fails gives the claim back.
 func (c *Client) forkAs(id string, in ItemInput, req ForkRequest, records []dbos.StepInfo, start uint) error {
-	overlay, err := forkOverlayOf(c.store(), req.Run, records)
+	vars, err := forkVarsOf(c.store(), req.Run)
 	if err != nil {
 		return err
 	}
@@ -138,9 +139,7 @@ func (c *Client) forkAs(id string, in ItemInput, req ForkRequest, records []dbos
 		return err
 	}
 
-	overlay.vars = mergedVars(overlay.vars, req.Vars)
-
-	if err := c.forkRun(req.Run, id, start, overlay); err != nil {
+	if err := c.forkRun(req.Run, id, start, mergedVars(vars, req.Vars)); err != nil {
 		return errors.Join(err, c.dropClaim(context.Background(), in.Project, in.Item, id, owner))
 	}
 
@@ -255,8 +254,8 @@ func (c *Client) forkClaim(in ItemInput, id string, records []dbos.StepInfo, sta
 
 // forkRun stores the vars overlay of the new run on the row of the source run, then forks. The fork copies the attribute in the transaction that creates the new run,
 // so the run has its overlay from its first instant. The key is set on every fork, an empty overlay included, so a key that an earlier failed fork left under the same id is never read.
-func (c *Client) forkRun(source, id string, start uint, overlay forkOverlay) error {
-	attributes := map[string]any{forkAttribute(id): overlay.vars, forkPushedAttribute(id): overlay.pushed}
+func (c *Client) forkRun(source, id string, start uint, vars map[string]any) error {
+	attributes := map[string]any{forkAttribute(id): vars}
 	if err := dbos.SetWorkflowAttributes(c.flow, source, attributes, dbos.WithMergeAttributes()); err != nil {
 		return fmt.Errorf("store the vars of run %s: %w", id, err)
 	}
@@ -291,7 +290,6 @@ func (c *Client) rewriteWithout(source, id string) error {
 	}
 
 	delete(kept, forkAttribute(id))
-	delete(kept, forkPushedAttribute(id))
 
 	if err := dbos.SetWorkflowAttributes(c.flow, source, kept); err != nil {
 		return fmt.Errorf("remove the vars of run %s from run %s: %w", id, source, err)
@@ -303,17 +301,8 @@ func (c *Client) rewriteWithout(source, id string) error {
 // forkAttribute is the name of the attribute that holds the vars overlay of the run id.
 func forkAttribute(id string) string { return forkAttributePrefix + id }
 
-// forkPushedAttribute is the name of the attribute that holds the branches that the runs before the run id pushed. The run id may not push to them.
-func forkPushedAttribute(id string) string { return forkPushedPrefix + id }
-
-// forkOverlay is what a fork stores for the new run: the vars that replace the vars of the source run, and the branches that the source run and its ancestors pushed.
-type forkOverlay struct {
-	vars   map[string]any
-	pushed []string
-}
-
-// forkAttributeOf reads the attribute key of the run id from its row, or nil when the run has none.
-func forkAttributeOf(v storeView, id, key string) (any, error) {
+// forkVarsOf reads the vars overlay of the run id from its row. A run that no fork made has none.
+func forkVarsOf(v storeView, id string) (map[string]any, error) {
 	rows, err := v.List(dbos.WithFilterWorkflowIDs(id))
 	if err != nil {
 		return nil, fmt.Errorf("read the vars of run %s: %w", id, err)
@@ -322,60 +311,10 @@ func forkAttributeOf(v storeView, id, key string) (any, error) {
 	var value any
 
 	for _, row := range rows {
-		value = row.Attributes[key]
+		value = row.Attributes[forkAttribute(id)]
 	}
 
-	return value, nil
-}
-
-// forkVarsOf reads the vars overlay of the run id from its row. A run that no fork made has none.
-func forkVarsOf(v storeView, id string) (map[string]any, error) {
-	value, err := forkAttributeOf(v, id, forkAttribute(id))
-
-	return objectOf(value), err
-}
-
-// forkPushedOf reads the branches that the runs before the run id pushed. A run that no fork made has none.
-func forkPushedOf(v storeView, id string) ([]string, error) {
-	value, err := forkAttributeOf(v, id, forkPushedAttribute(id))
-	if err != nil {
-		return nil, err
-	}
-
-	var pushed []string
-
-	items, _ := value.([]any) //nolint:errcheck // a run that no fork made has no list
-	for _, item := range items {
-		pushed = append(pushed, textOf(item))
-	}
-
-	return pushed, nil
-}
-
-// forkOverlayOf is the overlay that the source run passes on: its own overlay, and the branches that its pushes named.
-func forkOverlayOf(v storeView, source string, records []dbos.StepInfo) (forkOverlay, error) {
-	vars, err := forkVarsOf(v, source)
-	if err != nil {
-		return forkOverlay{}, err
-	}
-
-	pushed, err := forkPushedOf(v, source)
-
-	return forkOverlay{vars: vars, pushed: pushedBranches(records, pushed)}, err
-}
-
-// pushedBranches adds the branch of each push step in records to pushed, once, in order.
-func pushedBranches(records []dbos.StepInfo, pushed []string) []string {
-	branches := slices.Clone(pushed)
-
-	for _, record := range records {
-		branch := textOf(recordedOutputs(record)[branchKeyword])
-		if isPushStep(record.StepName) && branch != "" && !slices.Contains(branches, branch) {
-			branches = append(branches, branch)
-		}
-	}
-
-	return branches
+	return objectOf(value), nil
 }
 
 // isPushStep reports whether a step name is a push: push#1 with no name, or push:<name>#1 with one.
@@ -499,23 +438,6 @@ func (s *script) overlayVars(facts map[string]any) error {
 	}
 
 	facts[varsField] = mergedVars(objectOf(facts[varsField]), overlay)
-
-	return nil
-}
-
-// forkMayPush refuses a push to a branch that a run before this fork pushed to. A fork gets its own branch from the vars, or its push stops the item.
-func (s *script) forkMayPush(branch string) error {
-	id := workflowID(s.ctx)
-
-	pushed, err := forkPushedOf(s.e.store(), id)
-	if err != nil {
-		return err
-	}
-
-	// A remote on a case-insensitive disk holds two names that differ only by case as one branch, so the names compare without case.
-	if slices.ContainsFunc(pushed, func(earlier string) bool { return strings.EqualFold(earlier, branch) }) {
-		return fmt.Errorf("%w: run %s is a fork, and a run before it pushed to branch %s. Push the fork to another branch", errBadFork, id, branch)
-	}
 
 	return nil
 }

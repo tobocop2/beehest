@@ -1,0 +1,477 @@
+package flow
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/model"
+)
+
+// The heads of the pushes of these tests. A push that a fork may replace names a full commit id.
+var (
+	headA = strings.Repeat("a", 40)
+	headB = strings.Repeat("b", 40)
+	headC = strings.Repeat("c", 40)
+)
+
+var errRejected = errors.New("rejected: non-fast-forward")
+
+// leaseForge is a forge whose Push follows the rules of git on a remote that holds one head for each branch. It keeps the head of each branch in heads, and
+// the commits that each head holds below it in under. A push takes a head that is there already, a new branch and a fast forward, and with a lease only the
+// head that the lease names. tries records the lease of each call. down fails each push, as a remote that cannot be read does.
+type leaseForge struct {
+	*fakeForge
+
+	mu    sync.Mutex
+	heads map[string]string
+	under map[string][]string
+	tries []string
+	down  error
+}
+
+func (f *leaseForge) Push(_ context.Context, _, _, branch, head, expect string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.tries = append(f.tries, expect)
+	at, found := f.heads[strings.ToLower(branch)]
+
+	switch {
+	case f.down != nil:
+		return f.down
+	case at == head:
+	case expect != "" && at != expect:
+		return errRejected
+	case expect == "" && found && !slices.Contains(f.under[head], at):
+		return errRejected
+	}
+
+	f.heads[strings.ToLower(branch)] = head
+
+	return nil
+}
+
+func (f *leaseForge) at(branch string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.heads[strings.ToLower(branch)]
+}
+
+// set puts head on branch of the remote as somebody else would, and forgets the tries before it.
+func (f *leaseForge) set(branch, head string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if head == "" {
+		delete(f.heads, strings.ToLower(branch))
+	} else {
+		f.heads[strings.ToLower(branch)] = head
+	}
+
+	f.tries = nil
+}
+
+func (f *leaseForge) leases() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.tries)
+}
+
+// leasePushFlow pushes the head and the lease that the vars name to the branch that they name.
+const leasePushFlow = `def main(item):
+    f = facts()
+    command(name = "one", run = ["one"])
+    push(name = "p", branch = f.vars["branch"], head = f.vars["head"], expect = f.vars["expect"])
+    command(name = "three", run = ["three"])
+`
+
+// leaseWorld is an item whose first run pushed headA to branch fix-7 of a lease remote and ended. It returns the world and the remote.
+func leaseWorld(t *testing.T, change ...func(*Engine)) (*forkWorld, *leaseForge) {
+	t.Helper()
+
+	w := &forkWorld{h: newHarness(t), mode: &atomic.Value{}}
+	w.h.facts = func(project string) model.Project {
+		return model.Project{Name: project, Repo: "o/n", BaseBranch: "main", Vars: map[string]any{"branch": "fix-7", "head": headA, "expect": ""}}
+	}
+	remote := &leaseForge{fakeForge: w.h.forge, heads: map[string]string{}, under: map[string][]string{}}
+	w.engine = w.h.engineWith(t, func(e *Engine) {
+		e.deps.Forge = remote
+
+		for _, apply := range change {
+			apply(e)
+		}
+	})
+	w.client = w.h.client(t, testVersion)
+	w.file = writeFlow(t, leasePushFlow)
+
+	_, err := w.engine.RunFile(testItem, testProject, w.file, modeOff())
+	require.NoError(t, err)
+	require.Equal(t, headA, remote.at("fix-7"), "control: the first run pushed")
+	remote.set("fix-7", headA)
+
+	return w, remote
+}
+
+// forkHeadVars forks the run source from the command before the push with head and lease.
+func forkHeadVars(t *testing.T, w *forkWorld, source, head, lease string, more ...func(*ForkRequest)) (string, error) {
+	t.Helper()
+
+	req := ForkRequest{Run: source, Step: "command:one#1", Vars: map[string]any{"head": head, "expect": lease}}
+	for _, apply := range more {
+		apply(&req)
+	}
+
+	id, err := w.client.Fork(req)
+	require.NoError(t, err)
+	w.settled(t, id)
+
+	return id, w.row(t, id).Error
+}
+
+func TestForkPush_AForkMakesTheBranchThatIsNotOnTheRemote(t *testing.T) {
+	t.Parallel()
+
+	w, remote := leaseWorld(t)
+	remote.set("fix-7", "")
+
+	_, err := forkHeadVars(t, w, testRun, headB, "")
+
+	require.NoError(t, err)
+	assert.Equal(t, headB, remote.at("fix-7"))
+	assert.Equal(t, []string{""}, remote.leases(), "one plain push")
+}
+
+func TestForkPush_AForkReplacesTheCommitThatAnOlderRunPushed(t *testing.T) {
+	t.Parallel()
+
+	w, remote := leaseWorld(t)
+
+	_, err := forkHeadVars(t, w, testRun, headB, "")
+
+	require.NoError(t, err)
+	assert.Equal(t, headB, remote.at("fix-7"))
+	assert.Equal(t, []string{"", headA}, remote.leases(), "a plain push first, then a lease on the recorded head")
+}
+
+func TestForkPush_AForkKeepsACommitOfSomebodyElse(t *testing.T) {
+	t.Parallel()
+
+	w, remote := leaseWorld(t)
+	remote.under[headC] = []string{headA}
+	remote.set("fix-7", headC)
+
+	id, err := forkHeadVars(t, w, testRun, headB, "")
+
+	require.ErrorContains(t, errors.New(errorText(err)), "rejected: non-fast-forward")
+	assert.Contains(t, errorText(err), "Run "+id+" is a fork: it replaces a commit on branch fix-7 only when a run of item 12 pushed that commit")
+	assert.Equal(t, headC, remote.at("fix-7"), "the commit of somebody else stays")
+	assert.Equal(t, []string{"", headA}, remote.leases())
+}
+
+func TestForkPush_AForkWhoseCommitsHoldTheCommitOfSomebodyElsePushesIt(t *testing.T) {
+	t.Parallel()
+
+	w, remote := leaseWorld(t)
+	remote.under[headB] = []string{headA, headC}
+	remote.set("fix-7", headC)
+
+	_, err := forkHeadVars(t, w, testRun, headB, "")
+
+	require.NoError(t, err)
+	assert.Equal(t, headB, remote.at("fix-7"), "a fast forward loses no commit")
+}
+
+func TestForkPush_ARemoteThatCannotBeReadTakesNothing(t *testing.T) {
+	t.Parallel()
+
+	w, remote := leaseWorld(t)
+	remote.down = errors.New("could not read from remote repository")
+
+	_, err := forkHeadVars(t, w, testRun, headB, "")
+
+	assert.Contains(t, errorText(err), "could not read from remote repository")
+	assert.Equal(t, headA, remote.at("fix-7"))
+}
+
+// A push that reached the remote and left no record, as after a kill, is a push of the head that is there: the replay changes nothing and passes.
+func TestForkPush_AReplayOfAPushThatLeftNoRecordPasses(t *testing.T) {
+	t.Parallel()
+
+	w, remote := leaseWorld(t)
+	remote.set("fix-7", headB)
+
+	_, err := forkHeadVars(t, w, testRun, headB, "")
+
+	require.NoError(t, err)
+	assert.Equal(t, headB, remote.at("fix-7"))
+}
+
+func TestForkPush_AForkReplacesTheCommitThatAForkBeforeItPushed(t *testing.T) {
+	t.Parallel()
+
+	w, remote := leaseWorld(t)
+
+	_, err := forkHeadVars(t, w, testRun, headB, "")
+	require.NoError(t, err)
+	remote.set("fix-7", headB)
+
+	_, err = forkHeadVars(t, w, testRun, headC, "")
+
+	require.NoError(t, err, "the source of the second fork did not push headB, and the run that did is a run of the item")
+	assert.Equal(t, headC, remote.at("fix-7"))
+	assert.Equal(t, []string{"", headB}, remote.leases(), "the newest recorded head first")
+}
+
+func TestForkPush_ABranchThatDiffersOnlyByCaseIsTheBranchOfAnEarlierRun(t *testing.T) {
+	t.Parallel()
+
+	w, remote := leaseWorld(t)
+
+	_, err := forkHeadVars(t, w, testRun, headB, "", func(req *ForkRequest) { req.Vars["branch"] = "Fix-7" })
+
+	require.NoError(t, err)
+	assert.Equal(t, headB, remote.at("fix-7"))
+	assert.Equal(t, []string{"", headA}, remote.leases())
+}
+
+func TestForkPush_ARunThatIsNoForkReplacesNothing(t *testing.T) {
+	t.Parallel()
+
+	w, remote := leaseWorld(t)
+	w.h.facts = func(project string) model.Project {
+		return model.Project{Name: project, Repo: "o/n", BaseBranch: "main", Vars: map[string]any{"branch": "fix-7", "head": headB, "expect": ""}}
+	}
+
+	_, err := w.engine.RunFile(testItem, testProject, w.file, modeOff())
+
+	require.ErrorContains(t, err, "rejected: non-fast-forward")
+	assert.Equal(t, headA, remote.at("fix-7"))
+	assert.Equal(t, []string{""}, remote.leases(), "a second run of an item tries no lease of its own")
+}
+
+func TestForkPush_ALeaseOfAForkNamesOnlyACommitThatTheItemPushed(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a_recorded_commit_is_the_lease", func(t *testing.T) {
+		t.Parallel()
+
+		w, remote := leaseWorld(t)
+
+		_, err := forkHeadVars(t, w, testRun, headB, headA)
+
+		require.NoError(t, err)
+		assert.Equal(t, headB, remote.at("fix-7"))
+		assert.Equal(t, []string{headA}, remote.leases())
+	})
+
+	t.Run("a_commit_of_somebody_else_is_refused", func(t *testing.T) {
+		t.Parallel()
+
+		w, remote := leaseWorld(t)
+		remote.set("fix-7", headC)
+
+		id, err := forkHeadVars(t, w, testRun, headB, headC)
+
+		assert.Contains(t, errorText(err), "run "+id+" is a fork, and no run of item 12 pushed commit "+headC+" to branch fix-7")
+		assert.Equal(t, headC, remote.at("fix-7"))
+		assert.Empty(t, remote.leases(), "no push was tried")
+	})
+
+	t.Run("a_branch_that_no_run_pushed_takes_the_lease_of_the_step", func(t *testing.T) {
+		t.Parallel()
+
+		w, remote := leaseWorld(t)
+		remote.set("other", headC)
+
+		_, err := forkHeadVars(t, w, testRun, headB, headC, func(req *ForkRequest) { req.Vars["branch"] = "other" })
+
+		require.NoError(t, err)
+		assert.Equal(t, headB, remote.at("other"))
+	})
+}
+
+// A head that git would resolve to another commit in the push repository is no proof of a push.
+func TestForkPush_ARecordOfANameThatIsNoCommitIDIsNoLease(t *testing.T) {
+	t.Parallel()
+
+	records := []dbos.StepInfo{{StepName: "push#1", Output: `{"outputs":{"branch":"b1","head":"main"}}`}}
+
+	assert.Empty(t, recordedPushes("item-12-r1", records))
+}
+
+func TestForkPush_TheRunsAreListedWithTheNewestPushFirst(t *testing.T) {
+	t.Parallel()
+
+	records := []dbos.StepInfo{
+		recordOf(t, 1, "push#1", map[string]any{"branch": "b1", "head": headA}),
+		recordOf(t, 2, "push:p#2", map[string]any{"branch": "b1", "head": headB}),
+	}
+
+	pushes := recordedPushes("r1", records)
+
+	assert.Equal(t, []recordedPush{{"r1", "b1", headB}, {"r1", "b1", headA}}, pushes)
+
+	older, all := headsOn(append(pushes, recordedPush{"r2", "B1", headC}), "b1", "r2")
+
+	assert.Equal(t, []string{headB, headA}, older, "the heads of the other runs")
+	assert.Equal(t, []string{headB, headA, headC}, all)
+}
+
+func TestForkPush_AStoreThatCannotBeReadStopsThePush(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		lease string
+		after int32
+		want  string
+	}{
+		"whether the run is a fork":              {"", 0, "read the run item-12-r2"},
+		"the pushes after a refusal":             {"", 1, "rejected: non-fast-forward. Read the pushes of the item: list the runs of item 12"},
+		"the pushes for the lease of a step":     {headA, 1, "list the runs of item 12"},
+		"the pushes of a fork with another name": {headC, 1, "list the runs of item 12"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			armed, count := &atomic.Bool{}, &atomic.Int32{}
+			w, remote := leaseWorld(t, func(e *Engine) { e.ctx = &listFailsAfter{Context: e.ctx, armed: armed, after: tc.after, count: count} })
+			w.h.commands.before = func(context.Context, CommandRequest) error {
+				armed.Store(true)
+
+				return nil
+			}
+
+			_, err := forkHeadVars(t, w, testRun, headB, tc.lease)
+
+			assert.Contains(t, errorText(err), tc.want)
+			assert.Equal(t, headA, remote.at("fix-7"))
+		})
+	}
+}
+
+// listFailsAfter is a store whose list of runs fails once armed is set and the next after lists have passed. The push step lists the runs in this order:
+// whether the run is a fork, then the runs of the item.
+type listFailsAfter struct {
+	dbos.Context
+
+	armed *atomic.Bool
+	count *atomic.Int32
+	after int32
+}
+
+func (l *listFailsAfter) ListWorkflows(_ dbos.Client, opts ...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) {
+	if l.armed.Load() && l.count.Add(1) > l.after {
+		return nil, errors.New("the store failed")
+	}
+
+	return dbos.ListWorkflows(l.Context, opts...)
+}
+
+func TestForkPush_TheStepsOfARunThatCannotBeReadGiveNoPushes(t *testing.T) {
+	t.Parallel()
+
+	w, _ := leaseWorld(t)
+	store := w.client.store()
+	store.flow = (&forkFault{steps: errors.New("no steps")}).over(store.flow)
+
+	_, err := pushesOf(store, testItem)
+
+	require.ErrorContains(t, err, "read the steps of item-12-r1: no steps")
+}
+
+// remoteListing is the trees of a client whose remote lists the branches of heads. err fails the read.
+type remoteListing struct {
+	fakeTrees
+
+	heads string
+	err   error
+}
+
+func (r remoteListing) Heads(context.Context, string) (string, error) { return r.heads, r.err }
+
+func TestForkPush_TheForkWarnsBeforeItMakesARunWhenItCannotPush(t *testing.T) {
+	t.Parallel()
+
+	line := func(sha, branch string) string { return sha + "\trefs/heads/" + branch + "\n" }
+
+	for name, tc := range map[string]struct {
+		heads string
+		err   error
+		want  []string
+	}{
+		"the_branch_holds_what_the_run_pushed": {heads: line(headA, "fix-7")},
+		"the_branch_is_not_there":              {heads: line(headC, "other")},
+		"the_branch_holds_another_commit": {heads: line(headC, "fix-7"), want: []string{
+			"branch fix-7 holds commit " + headC + ", which no run of item 12 pushed",
+			"git push <remote> --delete fix-7, then run beehest run 12",
+		}},
+		"the_remote_cannot_be_read": {err: errors.New("no route"), want: []string{"cannot tell whether the new run can push the branches of item 12: no route"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w, _ := leaseWorld(t)
+			w.client.give.Trees = remoteListing{fakeTrees: w.h.trees, heads: tc.heads, err: tc.err}
+
+			var (
+				warned []string
+				made   int
+			)
+
+			_, err := forkHeadVars(t, w, testRun, headB, "", func(req *ForkRequest) {
+				req.Warn = func(text string) {
+					rows, listErr := dbos.ListWorkflows(w.client.flow, dbos.WithFilterWorkflowIDs("item-12-r2"))
+					require.NoError(t, listErr)
+
+					made += len(rows)
+					warned = append(warned, text)
+				}
+			})
+			require.NoError(t, err, "a warning does not refuse the fork")
+
+			assert.Zero(t, made, "the warning comes before the run is made")
+
+			if tc.want == nil {
+				assert.Empty(t, warned)
+
+				return
+			}
+
+			require.Len(t, warned, 1)
+
+			for _, want := range tc.want {
+				assert.Contains(t, warned[0], want)
+			}
+		})
+	}
+}
+
+func TestForkPush_AForkOfARunThatPushedNothingOrOfAProjectWithNoRepositoryWarnsOfNothing(t *testing.T) {
+	t.Parallel()
+
+	warned := 0
+	warn := func(string) { warned++ }
+
+	seed := forkSeed(t)
+	seed.client.give.Trees = remoteListing{fakeTrees: seed.h.trees, err: errors.New("no route")}
+	seed.client.warnOfBranches(ForkRequest{Run: testRun, Warn: warn})
+
+	w, _ := leaseWorld(t)
+	w.client.give.Trees = remoteListing{fakeTrees: w.h.trees, err: errors.New("no route")}
+	w.client.warnOfBranches(ForkRequest{Run: "item-99-r1", Warn: warn})
+	w.client.give.Repository = func(string) bool { return false }
+	w.client.warnOfBranches(ForkRequest{Run: testRun, Warn: warn})
+
+	assert.Zero(t, warned)
+}

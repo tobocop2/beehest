@@ -244,14 +244,6 @@ const forkPushFlow = `def main(item):
     command(name = "three", run = ["three"])
 `
 
-// forkPushUnlabeledFlow pushes with no name, so the step is push#1 and not push:<name>#1.
-const forkPushUnlabeledFlow = `def main(item):
-    f = facts()
-    command(name = "one", run = ["one"])
-    push(branch = f.vars["branch"], head = "aaa", expect = "")
-    command(name = "three", run = ["three"])
-`
-
 // pushWorld is an item that pushed head aaa to branch fix-7 and ended.
 func pushWorld(t *testing.T) *forkWorld {
 	t.Helper()
@@ -276,75 +268,6 @@ func pushWorldOf(t *testing.T, src string) *forkWorld {
 	return w
 }
 
-func TestFork_AForkNeverPushesToABranchThatAPushWithNoNameAlreadyPushed(t *testing.T) {
-	t.Parallel()
-
-	w := pushWorldOf(t, forkPushUnlabeledFlow)
-
-	id, err := w.client.Fork(ForkRequest{Run: testRun, Step: "command:one#1"})
-	require.NoError(t, err)
-
-	assert.Contains(t, w.failed(t, id), "fix-7", "the error names the branch")
-	assert.Equal(t, []string{testProject + "|" + testItem + "|fix-7|aaa|"}, w.h.forge.pushed, "the fork pushed nothing")
-}
-
-func TestFork_ABranchThatDiffersOnlyByCaseCountsAsTheBranchOfAnEarlierRun(t *testing.T) {
-	t.Parallel()
-
-	w := pushWorld(t)
-
-	id, err := w.client.Fork(ForkRequest{Run: testRun, Step: "command:one#1", Vars: map[string]any{"branch": "Fix-7"}})
-	require.NoError(t, err)
-
-	assert.Contains(t, w.failed(t, id), "Fix-7", "a remote on a case-insensitive disk holds both names as one branch")
-	assert.Len(t, w.h.forge.pushed, 1, "the fork pushed nothing")
-}
-
-func (w *forkWorld) failed(t *testing.T, id string) string {
-	t.Helper()
-
-	require.Eventually(t, func() bool {
-		rows, err := dbos.ListWorkflows(w.client.flow, dbos.WithFilterWorkflowIDs(id))
-
-		return err == nil && len(rows) == 1 && rows[0].Status == dbos.WorkflowStatusError
-	}, forkSettle, 25*time.Millisecond)
-
-	return errorText(w.row(t, id).Error)
-}
-
-func TestFork_APushStopsTheItemWhenTheBranchesOfTheForkCannotBeRead(t *testing.T) {
-	t.Parallel()
-
-	var armed atomic.Bool
-
-	w := &forkWorld{h: newHarness(t)}
-	w.h.commands.before = func(context.Context, CommandRequest) error {
-		armed.Store(true)
-
-		return nil
-	}
-	w.engine = w.h.engineWith(t, func(e *Engine) { e.ctx = &listFailsWhenArmed{Context: e.ctx, armed: &armed} })
-
-	_, err := w.engine.RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    command(name = \"arm\", run = [\"arm\"])\n    push(name = \"p\", branch = \"fix-7\", head = \"aaa\", expect = \"\")\n"), modeOff())
-
-	require.ErrorContains(t, err, "read the vars of run item-12-r1")
-	assert.Empty(t, w.h.forge.pushed, "nothing was pushed")
-}
-
-func TestFork_AForkNeverPushesToABranchThatTheRunItCameFromPushed(t *testing.T) {
-	t.Parallel()
-
-	w := pushWorld(t)
-
-	id, err := w.client.Fork(ForkRequest{Run: testRun, Step: "command:one#1"})
-	require.NoError(t, err)
-
-	text := w.failed(t, id)
-
-	assert.Contains(t, text, "fix-7", "the error names the branch")
-	assert.Equal(t, []string{testProject + "|" + testItem + "|fix-7|aaa|"}, w.h.forge.pushed, "the fork pushed nothing")
-}
-
 func TestFork_AForkPushesToAnotherBranchWhenItsVarsNameOne(t *testing.T) {
 	t.Parallel()
 
@@ -353,17 +276,4 @@ func TestFork_AForkPushesToAnotherBranchWhenItsVarsNameOne(t *testing.T) {
 	w.fork(t, testRun, "command:one#1", map[string]any{"branch": "fix-7-again"})
 
 	assert.Equal(t, []string{testProject + "|" + testItem + "|fix-7|aaa|", testProject + "|" + testItem + "|fix-7-again|aaa|"}, w.h.forge.pushed)
-}
-
-func TestFork_AForkOfAForkStillRefusesTheBranchesOfEveryRunBeforeIt(t *testing.T) {
-	t.Parallel()
-
-	w := pushWorld(t)
-
-	parent := w.fork(t, testRun, "command:one#1", map[string]any{"branch": "fix-7-again"})
-
-	id, err := w.client.Fork(ForkRequest{Run: parent, Step: "command:one#1", Vars: map[string]any{"branch": "fix-7"}})
-	require.NoError(t, err)
-
-	assert.Contains(t, w.failed(t, id), "fix-7", "the first run pushed it")
 }
