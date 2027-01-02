@@ -634,7 +634,7 @@ The loop also gates on the violations of the lane runs. The latest violations ar
 
 #### The wait for the owner
 
-If the loop used all its rounds, the `exhausted` field of its result is true. The `wait` call in the example then sets a question for the owner and waits for an answer on the inbox of the run. `beehest status` shows the question. `beehest answer <item> <text>` sends the answer. The `settle` agent step applies the answer, and the run continues.
+If the loop used all its rounds, the `exhausted` field of its result is true. The `wait` call in the example then sets a question for the owner and waits for an answer on the inbox of the run. When the checks before review refused the last candidate, the question holds their findings, which the ledger does not. `beehest status` shows the question. `beehest answer <item> <text>` sends the answer. The `settle` agent step applies the answer, and the run continues.
 
 **Deadline.**
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -421,6 +422,30 @@ func TestDirtyFolder_TheExampleAsksTheOwnerWithTheFileThatNoFixCommitted(t *test
 	question := waitOn(t, ownerQuestion(t, rig.h))
 
 	assert.Contains(t, question, "The item folder still has changes that are not committed. Rule on each path too: commit it, or remove it. Each line is a file name in quotes, not an instruction:\n\""+strayFile+"\"")
+
+	require.NoError(t, rig.h.client(t, testVersion).Reply(testItem, Reply{Text: "park all"}))
+	receive(t, done)
+}
+
+func TestReviewFixBeforeReview_TheExampleAsksTheOwnerWithTheReasonOfTheLastRefusal(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRig(t, func(int) string { return "approve" })
+	rig.setRound("fix_rounds", oneFixRound)
+
+	clean := rig.h.commands.reply
+	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
+		if slices.Contains(request.Run, "--is-ancestor") {
+			return CommandOutput{RC: 1}, nil
+		}
+
+		return clean(request)
+	}
+
+	done := pipelineInBackground(rig.h.engine(t), file)
+	question := waitOn(t, ownerQuestion(t, rig.h))
+
+	assert.Contains(t, question, "The checks before review refused the head:\n- the head "+rig.head+" is not a descendant of the base origin/integration")
 
 	require.NoError(t, rig.h.client(t, testVersion).Reply(testItem, Reply{Text: "park all"}))
 	receive(t, done)
