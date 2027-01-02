@@ -114,7 +114,9 @@ func onSibling(state, base string) model.PriorPull {
 func TestExampleParent_ASiblingThatMergedIntoTheBranchOfAClosedParentHoldsNothing(t *testing.T) {
 	t.Parallel()
 
-	rig, file, writer := intakeRig(t, "CLOSED", map[string]any{})
+	rig, file := stackedRig(t, "CLOSED")
+	writer := newFakeWriter()
+	rig.h.writer = writer
 	rig.h.forge.historyOf[testItem] = []model.PriorPull{onSibling("MERGED", parentBranch)}
 
 	result, err := runPipeline(rig.h.engine(t), file)
