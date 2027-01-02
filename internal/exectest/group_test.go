@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"flag"
-	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -86,8 +85,7 @@ func reportSignals(t *testing.T, folder string) {
 		}
 	}
 
-	_, err := fmt.Fprintf(os.Stdout, "released=%t hup=%t int=%t\n", released, got[syscall.SIGHUP], got[os.Interrupt])
-	require.NoError(t, err)
+	t.Logf("released=%t hup=%t int=%t", released, got[syscall.SIGHUP], got[os.Interrupt])
 }
 
 // GroupStop runs here in the test process. The command is a test copy that takes both signals itself, also when the test run was started with them ignored.
@@ -96,7 +94,7 @@ func TestGroupStop_SignalsTheCommandReleasesItAndReturnsItsResult(t *testing.T) 
 
 	if folder, copied := exectest.InTestCopy(); copied {
 		reportSignals(t, folder)
-		os.Exit(3)
+		os.Exit(3) //nolint:forbidigo // the test reads this status of the copy; the copy runs with -test.v, so its line is out already
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
