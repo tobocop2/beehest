@@ -159,6 +159,8 @@ func report(stdout io.Writer, item check) bool {
 		_, _ = fmt.Fprintf(stdout, "ok   %s\n", item.name)
 	case errors.As(err, &known):
 		_, _ = fmt.Fprintf(stdout, "WARN %s\n     %s\n", item.name, known)
+	case errors.Is(err, readiness.ErrUnread):
+		_, _ = fmt.Fprintf(stdout, "WARN %s\n     %s\n", item.name, err)
 	case errors.Is(err, readiness.ErrUnsupported):
 		_, _ = fmt.Fprintf(stdout, "skip %s\n     %s\n", item.name, err)
 	default:

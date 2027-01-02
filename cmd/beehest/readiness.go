@@ -72,7 +72,8 @@ func doctorFindings(ctx context.Context, cfg config.Config, table adapters, deve
 // projectFindings checks the programs and the git of every project of the config with the gate sandbox box.
 func projectFindings(ctx context.Context, cfg config.Config, table adapters, box gaterun.Sandbox) []readiness.Finding {
 	checks := newReadiness(table, box)
-	steps := agents{projects: cfg.Projects, adapter: table.agent, env: config.ProcessEnv(), home: box.Home, enforcer: box.Enforcer, developer: box.Developer}
+	steps := table.stepsOf(cfg, config.ProcessEnv())
+	steps.home, steps.enforcer, steps.developer = box.Home, box.Enforcer, box.Developer
 
 	var found []readiness.Finding
 
@@ -82,6 +83,7 @@ func projectFindings(ctx context.Context, cfg config.Config, table adapters, box
 		if cfg.Projects[name].SandboxByDefault() {
 			for _, runner := range oneOfEachAgent(cfg.Runners) {
 				found = append(found, steps.doctorGit(ctx, name, runner))
+				found = append(found, steps.doctorRead(name, runner)...)
 			}
 		}
 	}
@@ -125,6 +127,23 @@ func (a agents) doctorGit(ctx context.Context, name string, runner model.Runner)
 	return finding
 }
 
+// doctorRead returns one finding for each sandbox_read path that the agent of the runner cannot read. A home folder that is unknown and a path that stops the
+// step are findings of doctorGit.
+func (a agents) doctorRead(name string, runner model.Runner) []readiness.Finding {
+	home, err := a.home()
+	if err != nil || a.readRefusal(name, home, runner) != "" {
+		return nil
+	}
+
+	var found []readiness.Finding
+
+	for _, text := range a.unread(name, home, runner) {
+		found = append(found, readiness.Finding{Name: fmt.Sprintf("sandbox_read of %s for the agent %s", name, runner.Agent), Err: fmt.Errorf("%w: %s", readiness.ErrUnread, text)})
+	}
+
+	return found
+}
+
 // gitIn checks git for a step of the runner in the folder dir.
 func (a agents) gitIn(ctx context.Context, name string, runner model.Runner, dir string) error {
 	home, err := a.home()
@@ -138,7 +157,7 @@ func (a agents) gitIn(ctx context.Context, name string, runner model.Runner, dir
 	box := a.readPlan(name, home, login, dir)
 	enforcer, unconfined := a.enforcerOf(name, adapter, &box)
 
-	if note := cmp.Or(unknown, login.readNote(box.Read, home, box.Deny), unconfined); note != "" {
+	if note := cmp.Or(unknown, login.readNote(a.projects, name, box.Read, home, box.Deny), folderNote(box, a.writePlaces()), unconfined); note != "" {
 		return fmt.Errorf("%w: %s", readiness.ErrNotChecked, note)
 	}
 
