@@ -170,19 +170,40 @@ func TestExample_AWrongAnswerOfAReviewOrAPlanGetsASecondTryWithTheReason(t *test
 func TestExample_ARunThatEndsWithNoApprovalLeavesRefsOnTheDraft(t *testing.T) {
 	t.Parallel()
 
-	for label, verdict := range map[string]string{"rejected": "reject", "out of rounds": "changes"} {
-		t.Run(label, func(t *testing.T) {
-			t.Parallel()
+	t.Run("rejected", func(t *testing.T) {
+		t.Parallel()
 
-			rig, file := exampleRig(t, func(int) string { return verdict })
+		rig, file := exampleRig(t, func(int) string { return "reject" })
+		rig.h.writer = newFakeWriter()
 
-			_, err := runPipeline(rig.h.engine(t), file)
+		_, err := runPipeline(rig.h.engine(t), file)
 
-			require.NoError(t, err)
-			require.NotEmpty(t, rig.h.forge.editAsked)
-			assert.True(t, strings.HasSuffix(rig.h.forge.editAsked[len(rig.h.forge.editAsked)-1].Body, "Refs #"+testItem))
-		})
-	}
+		require.NoError(t, err)
+		require.NotEmpty(t, rig.h.forge.editAsked)
+		assert.True(t, strings.HasSuffix(rig.h.forge.editAsked[len(rig.h.forge.editAsked)-1].Body, "Refs #"+testItem))
+	})
+
+	t.Run("out of rounds", func(t *testing.T) {
+		t.Parallel()
+
+		base, file := exampleRig(t, func(int) string { return "changes" })
+		rig := newCommittingRig(t, base, onlyImplementMarker, fixMarker)
+		rig.setRound("fix_rounds", oneFixRound)
+		keepsTheDraft(rig.agentRig)
+
+		done := pipelineInBackground(rig.h.engine(t), file)
+		waitOn(t, ownerQuestion(t, rig.h))
+
+		rig.h.forge.mu.Lock()
+		body := rig.h.forge.pullBody
+		rig.h.forge.mu.Unlock()
+
+		assert.True(t, strings.HasSuffix(body, "Refs #"+testItem), body)
+
+		require.NoError(t, rig.h.client(t, testVersion).Reply(testItem, Reply{Text: "park all"}))
+		require.NoError(t, receive(t, done).err)
+		assert.True(t, strings.HasSuffix(rig.h.forge.pullBody, "Refs #"+testItem), rig.h.forge.pullBody)
+	})
 }
 
 func TestExamplePrivateNames_ATitleThatChangedBeforeTheMergeHoldsTheMember(t *testing.T) {
