@@ -157,7 +157,7 @@ func (a agents) gitIn(ctx context.Context, name string, runner model.Runner, dir
 	box := a.readPlan(name, home, login, dir)
 	enforcer, unconfined := a.enforcerOf(name, adapter, &box)
 
-	if note := cmp.Or(unknown, login.readNote(a.projects, box.Read, home, box.Deny), folderNote(box, a.writePlaces()), unconfined); note != "" {
+	if note := cmp.Or(unknown, login.readNote(a.projects, name, box.Read, home, box.Deny), folderNote(box, a.writePlaces()), unconfined); note != "" {
 		return fmt.Errorf("%w: %s", readiness.ErrNotChecked, note)
 	}
 

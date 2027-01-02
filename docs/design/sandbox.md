@@ -165,7 +165,14 @@ A `sandbox_read` path is refused, when the project loads and when the step start
 - is a link that leads through such a path, when the step starts;
 - lies below a `gate_allow_write` path of any project, or leads through a path below one, when the step starts.
 
-For the last rule, list the `gate_allow_write` folder itself in `sandbox_read`. For example, a project with `gate_allow_write = ["~/go/pkg"]` and `sandbox_read = ["~/go/pkg/mod"]` does not start a step. Write `sandbox_read = ["~/go/pkg"]`. The same path in both lists is allowed. The rule holds for an agent step, a gate and a sandboxed `command` step.
+For a path below a `gate_allow_write` path, list the `gate_allow_write` folder itself in `sandbox_read`. For example, a project with `gate_allow_write = ["~/go/pkg"]` and `sandbox_read = ["~/go/pkg/mod"]` does not start a step. Write `sandbox_read = ["~/go/pkg"]`. The same path in both lists is allowed when it is a folder that exists. If it does not exist, make the folder first.
+
+A `gate_allow_write` path that is not a folder on this machine is refused when a step of its project starts, if:
+
+- it does not exist, and a `sandbox_read` path of any project is missing in the same folder. The names can differ, because a disk can read two spellings as one name. Make the `gate_allow_write` folder;
+- it is a file, and a `sandbox_read` path of any project is that file or leads through it. Remove the path from one of the lists.
+
+These rules hold for an agent step, a gate and a sandboxed `command` step.
 
 An agent step also does not start when a `sandbox_read` folder:
 
@@ -451,7 +458,7 @@ The project file keeps three lists for the gate, and `beehest` records them. The
 | Key | Default | Meaning |
 |---|---|---|
 | `gate_network` | empty list | The domains that the gate command can reach. |
-| `gate_allow_write` | none | Extra paths that the gate command can write. A relative path starts at the work folder. No `sandbox_read` path can lie below one (see [Refused paths](#refused-paths)). |
+| `gate_allow_write` | none | Extra paths that the gate command can write. A relative path starts at the work folder. No `sandbox_read` path can lie below one, and a path in both lists must be a folder that exists (see [Refused paths](#refused-paths)). |
 | `gate_env` | empty list | The names of the extra variables of beehest that the gate command gets. |
 
 ### Choice of the enforcer

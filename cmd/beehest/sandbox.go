@@ -39,7 +39,7 @@ func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, logi
 	closed, err := worktree.ClosedPaths(ctx, git, dir, home)
 	identity := a.identity(ctx, git)
 
-	if note := cmp.Or(refusedNote(err), login.readNote(a.projects, plan.Read, home, plan.Deny), folderNote(plan, a.stepWrites(request, dir)), workLinkNote(plan.ReadFolders, dir), stateNote(home, plan.Deny, login, request.DataFile), workNote(dir, request.NoEdits), login.workNote(home, dir), identityNote(identity, dir, git.ConfigFile())); note != "" {
+	if note := cmp.Or(refusedNote(err), login.readNote(a.projects, request.Project, plan.Read, home, plan.Deny), folderNote(plan, a.stepWrites(request, dir)), workLinkNote(plan.ReadFolders, dir), stateNote(home, plan.Deny, login, request.DataFile), workNote(dir, request.NoEdits), login.workNote(home, dir), identityNote(identity, dir, git.ConfigFile())); note != "" {
 		return agent.SandboxPlan{}, note
 	}
 
@@ -229,8 +229,8 @@ func envPatterns(dir string) []string {
 
 // readNote says why a sandbox_read path cannot start the step, or returns "". A path that is the home folder, holds it, or overlaps a credential path
 // would put the credentials back in the read base; a .env file is refused for the same reason. The note names the link of a login that made the path a credential path.
-// A path that leads through a gate_allow_write path of one of the projects is refused too (gateWriteNote).
-func (l loginPlaces) readNote(projects map[string]config.Project, read []string, home string, deny []string) string {
+// The sandbox_read and the gate_allow_write paths of the projects are compared too (gateWriteNote). name is the project of the step, and read holds its paths.
+func (l loginPlaces) readNote(projects map[string]config.Project, name string, read []string, home string, deny []string) string {
 	deny = slices.Concat(deny, l.folders(home))
 
 	for _, path := range read {
@@ -239,7 +239,7 @@ func (l loginPlaces) readNote(projects map[string]config.Project, read []string,
 		}
 	}
 
-	return gateWriteNote(projects, read, home)
+	return gateWriteNote(projects, name, read, home)
 }
 
 // listedFault says why no sandbox may read the path or a path that its links lead through, or returns "" when one may.

@@ -38,8 +38,8 @@ type Policy struct {
 	SocketOf func(env []string) string
 	// ExpandAll expands the home folder in each path.
 	ExpandAll func(paths []string, home string) []string
-	// ReadNote returns the reason that a sandbox_read path is refused, or "". projects are all projects of the config.
-	ReadNote func(projects map[string]config.Project, read []string, home string, deny []string) string
+	// ReadNote returns the reason that a sandbox_read path stops a gate of the project name, or "". projects are all projects of the config.
+	ReadNote func(projects map[string]config.Project, name string, read []string, home string, deny []string) string
 	// WritablePaths returns the gate_allow_write paths that may be written, or the reason that one is refused.
 	WritablePaths func(paths []string, home, dir string, closed []string) ([]string, string)
 	// CommonOf returns the common git folder of a work folder.

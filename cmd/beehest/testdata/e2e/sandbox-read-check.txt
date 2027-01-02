@@ -45,6 +45,17 @@ replace conf/projects/p.star '~/cache/cur' '~/cache'
 exec beehestreal check config
 ! stderr 'gate_allow_write'
 
+# A gate_allow_write path that is missing beside a missing sandbox_read path is refused until its folder exists.
+replace conf/projects/p.star 'gate_allow_write = ["~/cache"], sandbox_read = ["~/cache", ' 'gate_allow_write = ["~/fresh"], sandbox_read = ["~/fresh", '
+exitcode 2 beehestreal check config
+stderr 'project p: The project p lists the gate_allow_write path '$WORK'/home/fresh, which is not a folder on this machine and .* the sandbox_read path '$WORK'/home/fresh of the project p\.'
+stderr 'Make the folder .*/home/fresh\.'
+exec sh -c 'beehestreal doctor || true'
+stdout 'Make the folder .*/home/fresh\.'
+mkdir home/fresh
+exec beehestreal check config
+! stderr 'gate_allow_write'
+
 -- home/cache/cur/a.txt --
 a
 -- home/my sdk/a.txt --

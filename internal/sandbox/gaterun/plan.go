@@ -326,7 +326,7 @@ func (g Sandbox) plan(ctx context.Context, project config.Project, dir string, c
 	deny := g.Policy.WithSocket(g.Policy.CredentialPaths(home, "", project.SandboxDeny), g.Policy.SocketOf(g.Environ))
 	read := g.Policy.ExpandAll(project.SandboxRead, home)
 
-	if note := g.Policy.ReadNote(g.Projects, read, home, deny); note != "" {
+	if note := g.Policy.ReadNote(g.Projects, project.Name, read, home, deny); note != "" {
 		return sandbox.Plan{}, note
 	}
 
