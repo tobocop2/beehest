@@ -181,7 +181,7 @@ func (c *Client) cancelAndReopenHeld(item string, last run, pin []workflow.Pinne
 	}
 
 	// The run is open again, so no mark may stay on it or on the runs below it.
-	return openWithMark(last, c.clearMarks(last.Status.ID))
+	return c.openWithMark(last, c.clearMarks(last.Status.ID))
 }
 
 // moveSpan is the hold of move.lock and the marks of a move.
@@ -282,13 +282,13 @@ func (c *Client) clearMark(id string) error {
 	return nil
 }
 
-// openWithMark says that the move reopened the run and only could not clear its marks, so no second resume is needed. It is nil when err is nil.
-func openWithMark(last run, err error) error {
+// openWithMark says that the move reopened the run and only could not clear its marks, so the run needs no second resume, and names the command that continues it. It is nil when err is nil.
+func (c *Client) openWithMark(last run, err error) error {
 	if err == nil {
 		return nil
 	}
 
-	return fmt.Errorf("run %s is open again and ends with no second resume, but a mark of the move can stay on it: %w", last.Status.ID, err)
+	return fmt.Errorf("run %s is open again and needs no second resume, but a mark of the move can stay on it: %w. Run %s to continue it", last.Status.ID, err, c.RunCommand(last.Status.ID))
 }
 
 // canceledNotMoved names a run that a move canceled and could not reopen, and the command that tries again. file is true for a move onto the new workflow file.
@@ -528,7 +528,7 @@ func (c *Client) reopenHere(item string, last run, pin []workflow.PinnedFile) er
 		}
 
 		// A mover that died after its cancel left its marks, and the reopen clears them.
-		return openWithMark(last, c.clearMarks(last.Status.ID))
+		return c.openWithMark(last, c.clearMarks(last.Status.ID))
 	})
 }
 
