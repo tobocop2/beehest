@@ -90,3 +90,27 @@ func TestHoldProbe_AWaitInThisProcessEndsWhenTheHolderUnlocks(t *testing.T) {
 	require.NoError(t, held.Unlock())
 	require.NoError(t, <-taken)
 }
+
+func TestHoldProbe_AShortWaitInAProcessThatLivesOnPrintsNothing(t *testing.T) {
+	t.Parallel()
+
+	const after = 150 * time.Millisecond
+
+	dir := t.TempDir()
+	held := lockFile(dir, probeLockName)
+	require.NoError(t, held.Lock())
+
+	go func() {
+		time.Sleep(after / 5)
+		_ = held.Unlock()
+	}()
+
+	out := &syncText{}
+	probe, err := holdProbeAfter(dir, out, after)
+	require.NoError(t, err)
+
+	time.Sleep(2 * after)
+	require.NoError(t, probe.Unlock())
+
+	assert.Empty(t, out.String(), "a wait that ended before the delay says nothing, even when the process lives on")
+}

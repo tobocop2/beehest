@@ -190,6 +190,11 @@ func removeEngineFiles(dir string) error {
 // holdProbe takes probe.lock and waits for it, with no limit: every holder keeps it for a short time, and a crash frees it.
 // A wait that lasts longer than waitNotice says once on out what it waits for. A nil out prints nothing.
 func holdProbe(dir string, out io.Writer) (*flock.Flock, error) {
+	return holdProbeAfter(dir, out, waitNotice)
+}
+
+// holdProbeAfter is holdProbe with the delay of the line as a parameter, so that a test need not wait for waitNotice.
+func holdProbeAfter(dir string, out io.Writer, after time.Duration) (*flock.Flock, error) {
 	probe := lockFile(dir, probeLockName)
 
 	taken, err := probe.TryLock()
@@ -201,7 +206,7 @@ func holdProbe(dir string, out io.Writer) (*flock.Flock, error) {
 		return probe, nil
 	}
 
-	notice := newLockNotice(out, waitNotice, fmt.Sprintf("waiting for %s: another beehest command on the state folder %s holds it", probeLockName, dir))
+	notice := newLockNotice(out, after, fmt.Sprintf("waiting for %s: another beehest command on the state folder %s holds it", probeLockName, dir))
 	defer notice.end()
 
 	if err := probe.Lock(); err != nil {
