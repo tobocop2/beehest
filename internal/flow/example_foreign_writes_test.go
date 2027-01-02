@@ -371,6 +371,8 @@ func auditedWriteSites() []auditedWrite {
 		{"file_parked.item_create(file-)", "scenario: an uncaused red, and the parked findings of the settle step"},
 		{"file_older.item_create(older-)", "scenario: an older fault. A foreign item files none"},
 		{"file_older.pr_comment(older-faults)", "scenario: an older fault. A foreign item gets the fixed sentence with the count"},
+		{"parent_closed_stop.item_comment(parent-closed)", "no agent text: the reason that names the parent and the merged pull request"},
+		{"parent_closed_stop.item_status(hold-parent)", "no text: a status of the item"},
 		{"land.item_comment(stop-)", "no agent text: the reason of the engine for a skipped item"},
 		{"land.item_status(stop-hold-)", "no text: a status of the item"},
 		{"land.item_comment(scope-no-)", "no agent text: the reason of the scope check"},
