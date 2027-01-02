@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"os"
 
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
@@ -15,9 +18,16 @@ func pushing(p pulls) pulls {
 	clones.Project = p.projectOf
 	clones.Forge = p.forge
 
-	p.Pusher = worktree.Pusher{Clones: clones, Writer: pushWriterOf(p), Enforcer: pushEnforcerOf(p, gitreads.ChooseEnforcer), Program: pushProgramOf(os.Executable), Lane: worktree.LaneOf}
+	p.Pusher = worktree.Pusher{Clones: clones, Writer: pushWriterOf(p), Enforcer: pushEnforcerOf(p, gitreads.ChooseEnforcer), Program: pushProgramOf(os.Executable), Lane: worktree.LaneOf, Signers: pushSignersOf(p.trees)}
 
 	return p
+}
+
+// pushSignersOf returns the identities that the commits of a run in the folder lane have: the one of the lane, and the one of the engine.
+func pushSignersOf(trees worktrees) func(ctx context.Context, lane string) []agent.GitIdentity {
+	return func(ctx context.Context, lane string) []agent.GitIdentity {
+		return []agent.GitIdentity{trees.Identity(ctx, lane), {Name: flow.EngineName, Email: flow.EngineEmail}}
+	}
 }
 
 // pushWriterOf returns the runner of p that pushes from the push repository dir to the address remote.

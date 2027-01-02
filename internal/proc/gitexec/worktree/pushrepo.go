@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -30,13 +31,14 @@ const (
 // NoPromptEnv is the git setting that fails a call that would ask for a password.
 const NoPromptEnv = "GIT_TERMINAL_PROMPT=0"
 
-// Pusher pushes a head from the lane of an item to a branch on the remote of a project, from the engine process. Clones holds the clone folders, the clone lock, the project and its forge. Writer returns the git runner that pushes from the push repository dir to the address remote. Enforcer returns the name of the enforcer that the sandbox_enforcer value of a project names. Program returns the upload-pack program that reads the folder under that enforcer. Lane returns the folder of the lane of an item in a clone.
+// Pusher pushes a head from the lane of an item to a branch on the remote of a project, from the engine process. Clones holds the clone folders, the clone lock, the project and its forge. Writer returns the git runner that pushes from the push repository dir to the address remote. Enforcer returns the name of the enforcer that the sandbox_enforcer value of a project names. Program returns the upload-pack program that reads the folder under that enforcer. Lane returns the folder of the lane of an item in a clone. Signers returns the identities that the commits of a run in that lane have.
 type Pusher struct {
 	Clones   Clones
 	Writer   func(project, dir, remote string) proc.Runner
 	Enforcer func(project string) (string, error)
 	Program  func(enforcer, folder string) (string, error)
 	Lane     func(clone, item string) string
+	Signers  func(ctx context.Context, lane string) []agent.GitIdentity
 }
 
 // Push pushes head to branch on the remote of the project, from the engine process. The head is first copied from the clone into the push repository of the project, which only the engine writes, by git upload-pack under the sandbox enforcer of the project with read on the clone folder and the system folders. The push then runs in that repository, with the hooks off, to the address that the engine read from the project file or the forge, never a remote name. With expect, the push carries a lease on the branch; with no expect, git takes only a new branch or a fast forward. Git checks no lease when the branch is already at head and exits 0, so a replay after the push landed passes. A project with no source and no forge is an error: such a project pushes nothing.

@@ -784,6 +784,11 @@ func (dryForge) Open(context.Context, string, string, OpenRequest) (OpenResult, 
 // Push shows the head as pushed and writes nothing to the remote.
 func (dryForge) Push(context.Context, string, string, string, string, string) error { return nil }
 
+// PushChange shows a branch that is not on the remote yet.
+func (dryForge) PushChange(context.Context, string, string, model.PushAsk) (model.PushChange, error) {
+	return model.PushChange{}, nil
+}
+
 // Runs shows a repository with no workflow, so a dry sweep reads and writes no run.
 func (dryForge) Runs(context.Context, string) (ciruns.Runs, error) { return dryActions{}, nil } //nolint:ireturn // the forge contract returns the runs side as its interface
 

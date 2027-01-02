@@ -69,6 +69,23 @@ func (r pushRig) remoteHead(t *testing.T) string {
 	return gitOut(t, r.remote, "rev-parse", "refs/heads/"+pushItem)
 }
 
+func TestPulls_ThePushListsTheCommitsOfTheLaneIdentityAndOfTheEngine(t *testing.T) {
+	t.Parallel()
+
+	rig := newPushRig(t)
+	lane := worktree.LaneOf(filepath.Join(rig.pulls.trees.repos, "p"), pushItem)
+	runGit(t, lane, "config", "user.name", "t")
+	runGit(t, lane, "config", "user.email", "t@example.com")
+	runGit(t, rig.tree, append(batchIdentity(), "commit", "-q", "--allow-empty", "-m", "engine")...)
+	engine := gitOut(t, rig.tree, "rev-parse", "HEAD")
+	runGit(t, rig.tree, "-c", "user.name=o", "-c", "user.email=o@example.com", "commit", "-q", "--allow-empty", "-m", "another person")
+
+	change, err := pushing(rig.pulls).PushChange(t.Context(), "p", pushItem, model.PushAsk{Branch: pushItem, Head: gitOut(t, rig.tree, "rev-parse", "HEAD"), Bases: []string{"main"}})
+
+	require.NoError(t, err)
+	assert.Equal(t, model.PushChange{Made: []string{engine, rig.head}}, change)
+}
+
 func TestPulls_PushRunsGitFromTheEngineWithTheLeaseAndNoHooks(t *testing.T) {
 	t.Parallel()
 
