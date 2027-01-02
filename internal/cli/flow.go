@@ -1733,7 +1733,7 @@ const forkLong = "Start a new run of an item from a step of a run that ended, wi
 	"Name the step as beehest status shows it, such as command:review#2. The old run does not change.\n" +
 	"--vars names a file that holds one JSON object. Each key replaces the same var of the source run. A key that names a fact of the project is refused.\n" +
 	"The run uses the workflow file that the source run pinned. A fork takes a fresh claim on the item, and refuses an item that has an open run: run beehest cancel first.\n" +
-	"A push of the new run can replace a commit that a run of the item pushed, and no other commit. The command warns when the branch on the remote holds another commit.\n" +
+	"A push of the new run can replace a commit that a run of the item made, and no other commit. The command warns when a commit that no run is recorded to have made is the tip of the branch on the remote.\n" +
 	"The new run waits in the queue. Run beehest run for the item next: it continues the new run. A beehest serve of this build that runs continues it by itself, and beehest status shows its result."
 
 // forkRun starts the fork that the flags ask for and prints the id of the new run, which it returns. varsFile is empty when the owner gave no --vars.

@@ -38,6 +38,9 @@ type stepResult struct {
 	// ForeignHost is the cluster that a read which found the item foreign pinned the run to. The run builds only there and on other credential-free clusters.
 	ForeignHost string `json:"foreign_host,omitempty"`
 
+	// Made are the commits of a push that its run made. A fork of an older run replaces no other commit.
+	Made []string `json:"made,omitempty"`
+
 	// run is the id of the agent run that the result of an agent call comes from. No record holds it.
 	run string
 }

@@ -115,6 +115,16 @@ func (w worktrees) Identity(ctx context.Context, dir string) agent.GitIdentity {
 	return worktree.GitIdentity(ctx, gitexec.NewRepositories(w.repos, w.guard).Runner(dir, proc.DefaultTimeout))
 }
 
+// Written returns the work of the commits that git wrote in the worktree of the item, or nothing when the item has none. The caller holds the lock of the clone.
+func (w worktrees) Written(ctx context.Context, project, item string) ([]worktree.Work, error) {
+	dir, err := finderOf(w).Lookup(ctx, project, item)
+	if err != nil || dir == "" {
+		return nil, err
+	}
+
+	return worktree.WrittenIn(ctx, gitexec.NewRepositories(w.repos, w.guard).Runner(dir, proc.DefaultTimeout))
+}
+
 // IdentityFile returns the config file of the clone of the folder dir, from the records of the engine, or "" when they name none.
 func (w worktrees) IdentityFile(dir string) string {
 	return gitexec.NewRepositories(w.repos, w.guard).Runner(dir, proc.DefaultTimeout).ConfigFile()

@@ -371,7 +371,7 @@ No pass waits for the owner. When no item can move, the pass sets `status = wait
 
 A fencing token works only when the resource checks it. Neither `bd` nor GitHub checks a token of ours. GitHub does check the expected old value of a ref, atomically. So the fence is the branch head.
 
-- `push` runs with `--force-with-lease=refs/heads/<branch>:<expect>`. `expect` is the head in `round_items`, or empty for a new branch. With an empty `expect`, git takes only a new branch or a fast forward, and refuses any other push. A run from `beehest fork` then tries a lease on a commit that a run of the item pushed (see [durable-loop.md](durable-loop.md)).
+- `push` runs with `--force-with-lease=refs/heads/<branch>:<expect>`. `expect` is the head in `round_items`, or empty for a new branch. With an empty `expect`, git takes only a new branch or a fast forward, and refuses any other push. A run from `beehest fork` then tries a lease on the tip of the branch, when a run of the item made each commit that the branch loses (see [durable-loop.md](durable-loop.md)).
 - `push_tag` runs with no `--force`, no `--force-with-lease` and no leading `+`. Git refuses a tag that holds another commit and takes a tag that holds the head, so a replay passes and a tag never moves.
 - `merge` pins with `--match-head-commit`.
 - A stale worker that lost its claim fails at its next push or merge, at the forge.

@@ -140,6 +140,9 @@ type pushes interface {
 	// clone. expect is the lease: the head the branch must hold, or empty for a new branch or a fast forward only. A branch already at head is no error, so a
 	// replay passes. A branch that moved is an error that names it. A project with no forge or no clone is an error.
 	Push(ctx context.Context, project, item, branch, head, expect string) error
+	// PushChange reads what the push of ask changes on the remote, and writes nothing there: the tip that the push replaces, the commits that the lane of the item made,
+	// and the commits that the branch loses. A caller that replaces the tip pushes with a lease on it. A project with no forge or no clone is an error.
+	PushChange(ctx context.Context, project, item string, ask model.PushAsk) (model.PushChange, error)
 	// PushTag pushes the commit head of the clone of the project to the lightweight tag on the remote that the engine read, with no force and no lease. A tag that
 	// is at head already is no error, so a replay passes. A tag at another commit is an error that names it, and the tag stays. A project with no forge or no clone is an error.
 	PushTag(ctx context.Context, project, item, tag, head string) error

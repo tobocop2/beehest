@@ -251,6 +251,7 @@ var rules = map[string]rule{
 	"internal/flow.forge.Review":                  {Proof: "TestPRReview_FailureReturnRecordsTheCause", Needle: "reviewErr"},
 	"internal/flow.pullReads.History":             {Proof: "TestPRHistory_AFailedReadStopsTheStep", Needle: "historyErr"},
 	"internal/flow.pushes.FetchPull":              {Proof: "TestPRFetch_AFetchThatFailsEndsTheStepWithAnErrorAndRunsNoCommand", Needle: "fetchErr"},
+	"internal/flow.pushes.PushChange":             {Proof: "TestForkPush_ARemoteThatCannotBeReadTakesNothing", Needle: "down"},
 	"internal/flow.pullEdits.Edit":                {Proof: "TestPREdit_AForgeThatRefusesTheAuthorStopsTheStepAndRecordsNoOldText", Needle: "editErr"},
 	"internal/flow.pullEdits.Tag":                 {Proof: "TestIssueEdit_FailureReturnKeepsTheRedactedCauseAndFailureRaiseEndsTheRun", Needle: "tagErr"},
 	"internal/forge.Tagger.Tags":                  {NotHeld: inAdapter},

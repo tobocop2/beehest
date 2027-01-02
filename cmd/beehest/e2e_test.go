@@ -333,6 +333,10 @@ func (f e2eFiles) Open(ctx context.Context, project, item string, request flow.O
 
 func (e2eFiles) Push(context.Context, string, string, string, string, string) error { return nil }
 
+func (e2eFiles) PushChange(context.Context, string, string, model.PushAsk) (model.PushChange, error) {
+	return model.PushChange{}, nil
+}
+
 func (e2eFiles) FetchPull(context.Context, string, string, int) (string, error) { return "", nil }
 
 func (e2eFiles) PushTag(context.Context, string, string, string, string) error { return nil }

@@ -58,6 +58,41 @@ stdout 'theirs'
 stdout 'add the second greeting'
 ! stdout 'add the third greeting'
 
+# A new run of another item takes the commit of somebody else in, and its push holds that commit under the head. A fork of the first run keeps the branch.
+exec beehestreal item add local other-greeting --title 'Add a greeting' --body-file body.txt
+exec beehestreal run other-greeting local --workflow local/workflow.star
+exec git -C origin checkout -q other-greeting
+exec git -C origin -c user.name=other -c user.email=other@example.com commit -q --allow-empty -m 'work of another person'
+exec git -C origin checkout -q main
+cp body.txt taken
+cp local/workflow.star local/takes.star
+# The start check stops a run that does not start with a commit of the branch. This run takes the commit after its plan step, when the item has its folder.
+replace local/takes.star 'if not branch_stop(name = "start").ok:' 'if False:'
+replace local/takes.star 'capped(plan, "plan", item)' 'capped(plan, "plan", item); take = command(name = "take", run = ["git", "pull", "-q", "--ff-only", "'$WORK'/origin", "other-greeting"]); take.rc == 0 or fail(take.stdout + take.stderr)'
+exec beehestreal run other-greeting local --workflow local/takes.star
+stdout 'item other-greeting finished'
+exec git -C origin log -1 --format=%s other-greeting
+stdout 'add the fourth greeting'
+cp body.txt later
+exec beehestreal fork item-other-greeting-r1 --from 'agent:implement#2'
+! exec beehestreal run other-greeting local --workflow local/workflow.star
+stderr 'is recorded as the maker of that commit'
+stderr 'git push <remote> --delete other-greeting. Run beehest resume other-greeting to continue it'
+exec git -C origin log --format=%s other-greeting
+stdout 'work of another person'
+
+# The user does what the error says: the commit stays on a branch with another name, and the run goes on and pushes its own commit.
+exec git -C origin branch kept other-greeting
+exec git -C origin push -q . --delete other-greeting
+exec beehestreal resume other-greeting
+exec beehestreal run other-greeting local --workflow local/workflow.star
+stdout 'item other-greeting finished'
+exec git -C origin log --format=%s other-greeting
+stdout 'add the fifth greeting'
+! stdout 'work of another person'
+exec git -C origin log --format=%s kept
+stdout 'work of another person'
+
 -- origin/readme.txt --
 The source repository.
 -- body.txt --
@@ -85,6 +120,8 @@ EOF
 word=first
 if [ -e "@WORK@/forked" ]; then word=second; fi
 if [ -e "@WORK@/again" ]; then word=third; fi
+if [ -e "@WORK@/taken" ]; then word=fourth; fi
+if [ -e "@WORK@/later" ]; then word=fifth; fi
 case $step in
   implement)
     echo "$word" > "greeting-$word.txt"

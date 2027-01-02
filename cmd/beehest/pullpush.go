@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
@@ -15,7 +17,10 @@ func pushing(p pulls) pulls {
 	clones.Project = p.projectOf
 	clones.Forge = p.forge
 
-	p.Pusher = worktree.Pusher{Clones: clones, Writer: pushWriterOf(p), Enforcer: pushEnforcerOf(p, gitreads.ChooseEnforcer), Program: pushProgramOf(os.Executable), Lane: worktree.LaneOf}
+	p.Pusher = worktree.Pusher{
+		Clones: clones, Writer: pushWriterOf(p), Enforcer: pushEnforcerOf(p, gitreads.ChooseEnforcer), Program: pushProgramOf(os.Executable), Lane: worktree.LaneOf,
+		Signer: p.trees.Identity, Engine: agent.GitIdentity{Name: flow.EngineName, Email: flow.EngineEmail}, Written: p.trees.Written,
+	}
 
 	return p
 }

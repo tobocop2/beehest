@@ -2270,6 +2270,11 @@ func (f *fakeForge) Push(_ context.Context, project, item, branch, head, expect 
 	return f.pushErr
 }
 
+// PushChange shows a branch that is not on the remote yet.
+func (f *fakeForge) PushChange(context.Context, string, string, model.PushAsk) (model.PushChange, error) {
+	return model.PushChange{}, nil
+}
+
 // FetchPull records the call and answers with fetchHead.
 func (f *fakeForge) FetchPull(_ context.Context, project, item string, pr int) (string, error) {
 	f.mu.Lock()
