@@ -102,7 +102,7 @@ func TestHoldProbe_AShortWaitInAProcessThatLivesOnPrintsNothing(t *testing.T) {
 
 	go func() {
 		time.Sleep(after / 5)
-		_ = held.Unlock()
+		assert.NoError(t, held.Unlock())
 	}()
 
 	out := &syncText{}
@@ -132,7 +132,7 @@ func TestEngineWatch_ALongWaitForProbeLockSaysSoOnProgress(t *testing.T) {
 
 	go func() {
 		time.Sleep(waitNotice + 500*time.Millisecond)
-		_ = held.Unlock()
+		assert.NoError(t, held.Unlock())
 	}()
 
 	watch := client.watchEngine(testItem, "run-1")
