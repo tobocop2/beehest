@@ -29,6 +29,9 @@ exec beehestreal item add local 13 --title 'The second item' --body-file body.tx
 
 ! exec beehestreal run 13 local --workflow flow/drop.star
 stderr 'outside allow_paths \[src/\*\*\]: docs/one.txt'
+# The folder of the item is older than the move of the base, so the merge dropped the new text.
+! grep again state/trees/local/13/docs/one.txt
+grep again origin/docs/one.txt
 
 exec beehestreal item add local 14 --title 'The third item' --body-file body.txt
 
@@ -61,6 +64,7 @@ def main(item):
     agent(name = "hide", prompt = "prompts/a.md", model = "m", allow_paths = ["src/**"])
 -- flow/drop.star --
 def main(item):
+    base_fetch(base = "main", name = "folder")
     command(name = "move", run = ["sh", "@WORK@/move.sh", "docs/one.txt", "again"])
     agent(name = "drop", prompt = "prompts/a.md", model = "m", allow_paths = ["src/**"])
 -- flow/conflict.star --
