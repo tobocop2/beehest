@@ -143,8 +143,8 @@ type folderLoop struct {
 
 // folderValue is the result of the flow of a folderLoop.
 type folderValue struct {
-	Approved    bool   `json:"approved"`
-	Exhausted   bool   `json:"exhausted"`
+	Approved    bool     `json:"approved"`
+	Exhausted   bool     `json:"exhausted"`
 	Uncommitted []string `json:"uncommitted"`
 	// Gated is true when the loop ends with the result of a gate.
 	Gated bool `json:"gated"`
