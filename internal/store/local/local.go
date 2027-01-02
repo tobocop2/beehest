@@ -225,15 +225,8 @@ func (s *Store) Edit(ctx context.Context, id string, title, body *string) error 
 
 // notEditable tells why Edit found no row: the project does not have the item, or the item is closed.
 func (s *Store) notEditable(ctx context.Context, id string) error {
-	var one int
-
-	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM items WHERE project = $1 AND id = $2`, s.project, id).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
-		return store.Refuse("no item %s in project %s. beehest item list %s shows the open items, and beehest item add adds one", id, s.project, s.project)
-	}
-
-	if err != nil {
-		return fmt.Errorf("local store: cannot read item %s: %w", id, err)
+	if _, err := s.Item(ctx, id); err != nil {
+		return err
 	}
 
 	return store.Refuse("item %s of project %s is closed. Add a new item with beehest item add", id, s.project)

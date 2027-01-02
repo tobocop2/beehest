@@ -38,7 +38,8 @@ grep -count=2 '^task: Paint the front door / Paint it blue.$' prompts.log
 grep '^main: Paint the front door / Paint it blue.$' checks.log
 grep '^read: Paint the front door / Paint it blue.$' checks.log
 
-# A run fails after its first agent step. After the edit, the resumed run keeps the text that it read at its start, and item_read, which it had not reached, reads the new one.
+# With the file red, the agent gate fails, so a run fails after its first agent step. After the edit, the resumed run keeps the text that it read at its start,
+# and item_read, which it had not reached, reads the new one.
 exec beehestreal item add local paint-wall --title 'Paint the wall' --body-file old.md
 rm prompts.log checks.log
 cp old.md red
@@ -51,27 +52,28 @@ rm prompts.log checks.log
 exec beehestreal resume paint-wall
 exec beehestreal run paint-wall local --workflow flow/wf.star
 stdout 'item paint-wall finished'
+grep '^gate: Paint the wall / Paint it red.$' prompts.log
 grep '^task: Paint the wall / Paint it red.$' prompts.log
-! grep '^task: .*blue' prompts.log
+! grep 'blue' prompts.log
 grep '^main: Paint the wall / Paint it red.$' checks.log
 grep '^read: Paint the wall / Paint it blue.$' checks.log
 
 # The way to give a failed run the new text: cancel it and run the item again.
-exec beehestreal item add local paint-gate --title 'Paint the gate' --body-file old.md
+exec beehestreal item add local paint-shed --title 'Paint the shed' --body-file old.md
 cp old.md red
-! exec beehestreal run paint-gate local --workflow flow/wf.star
-exec beehestreal item edit local paint-gate --body-file new.md
+! exec beehestreal run paint-shed local --workflow flow/wf.star
+exec beehestreal item edit local paint-shed --body-file new.md
 rm red
 rm prompts.log checks.log
-exec beehestreal cancel paint-gate
-exec beehestreal run paint-gate local --workflow flow/wf.star
-stdout 'item paint-gate finished'
-grep -count=2 '^task: Paint the gate / Paint it blue.$' prompts.log
+exec beehestreal cancel paint-shed
+exec beehestreal run paint-shed local --workflow flow/wf.star
+stdout 'item paint-shed finished'
+grep -count=2 '^task: Paint the shed / Paint it blue.$' prompts.log
 ! grep 'red' prompts.log
-grep '^main: Paint the gate / Paint it blue.$' checks.log
+grep '^main: Paint the shed / Paint it blue.$' checks.log
 
 ! exec beehestreal item edit local paint-roof --body-file new.md
-stderr 'no item paint-roof in project local. beehest item list local shows the open items'
+stderr 'no item paint-roof in project local. Add it: beehest item add'
 
 -- origin/readme.txt --
 The source repository.
@@ -82,20 +84,23 @@ Paint it blue.
 -- flow/wf.star --
 def main(item):
     agent(name = "first", prompt = "prompts/do.md", model = "m", inputs = {"item": item})
+    agent(name = "gate", prompt = "prompts/gate.md", model = "m", inputs = {"item": item})
     command(name = "check", run = ["sh", "@WORK@/fake/check", "main", item.title, item.body])
     read = item_read(name = "read")
     command(name = "checkread", run = ["sh", "@WORK@/fake/check", "read", read.fields["title"], read.fields["body"]])
     agent(name = "second", prompt = "prompts/do.md", model = "m", inputs = {"item": item})
 -- flow/prompts/do.md --
 task: {{ .item.title }} / {{ .item.body }}
+-- flow/prompts/gate.md --
+gate: {{ .item.title }} / {{ .item.body }}
 -- fake/check --
 printf '%s: %s / %s\n' "$1" "$2" "$3" >> "@WORK@/checks.log"
-# With the file red, the check of main fails.
-[ "$1" = main ] && [ -e "@WORK@/red" ] && exit 1
-exit 0
 -- fake/claude --
 #!/bin/sh
 if [ "$1" = --version ]; then echo '2.9.9 (Claude Code)'; exit 0; fi
-beehestprompt >> "@WORK@/prompts.log"
+prompt=$(beehestprompt)
+printf '%s\n' "$prompt" >> "@WORK@/prompts.log"
+# With the file red, the agent gate fails.
+case $prompt in *"gate: "*) [ -e "@WORK@/red" ] && exit 1 ;; esac
 echo '{"type":"system","subtype":"init","claude_code_version":"2.9.9","session_id":"s1"}'
 echo '{"type":"result","session_id":"s1","total_cost_usd":0,"result":"done"}'

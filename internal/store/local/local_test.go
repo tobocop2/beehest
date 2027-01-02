@@ -362,7 +362,7 @@ func runEdit_Refuses(t *testing.T, database config.Database) {
 	t.Helper()
 
 	tests := map[string]struct{ id, title, want string }{
-		"a_missing_item": {"9", "t", "no item 9 in project alpha. beehest item list alpha shows the open items, and beehest item add adds one"},
+		"a_missing_item": {"9", "t", "no item 9 in project alpha. Add it: beehest item add"},
 		"a_closed_item":  {"closed", "t", "item closed of project alpha is closed. Add a new item with beehest item add"},
 		"an_empty_title": {"open", "", "needs a title"},
 	}
