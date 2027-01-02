@@ -113,18 +113,22 @@ func checkRoleFolders(cfg config.Config, env map[string]string) error {
 	return nil
 }
 
-// checkRoleFolder refuses the folder dir when a run cannot make it, or cannot remove it first. It writes nothing.
-func checkRoleFolder(dir string) error {
-	// The nearest name above dir that is there decides. A run removes dir from its parent and makes each folder that is not there.
-	path := filepath.Dir(dir)
+// nearestName returns path, or the nearest name above it that is there.
+func nearestName(path string) string {
 	for {
 		// A name below a file is not there either.
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
-			break
+			return path
 		}
 
 		path = filepath.Dir(path)
 	}
+}
+
+// checkRoleFolder refuses the folder dir when a run cannot make it, or cannot remove it first. It writes nothing.
+func checkRoleFolder(dir string) error {
+	// The nearest name above dir that is there decides. A run removes dir from its parent and makes each folder that is not there.
+	path := nearestName(filepath.Dir(dir))
 
 	info, err := os.Stat(path)
 	if err == nil && !info.IsDir() {
