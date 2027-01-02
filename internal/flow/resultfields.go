@@ -2,13 +2,17 @@ package flow
 
 import (
 	"encoding/json"
+	"maps"
 	"strings"
+
+	"go.starlark.net/starlarkstruct"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/ciruns"
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // commitField is the result field of base_tip that holds the tip commit.
@@ -314,7 +318,7 @@ func itemStopOutputs(recorded bool) map[string]any { return map[string]any{"reco
 // committed is true when the commit the run ended on is not the commit it started on.
 // commit_subject and commit_body are the message of the commit that the engine made for the step. Both are empty when the step wrote no message.
 // uncommitted lists the paths with changes that no commit holds after an editing step. It is empty for a clean folder and for a step that may not edit.
-// The record holds violations and uncommitted each as one text with one entry on each line, and agentResult gives a workflow file a list.
+// The record holds violations and uncommitted each as one text with one entry on each line, and agentStruct gives a workflow file a list.
 func agentOutputs(text, session, transcript, head, violations, stop string, spend agent.Spend, rewrote, committed bool, skills []string) map[string]any {
 	out := spendOutputs(spend)
 	out[textKeyword], out["session"], out["transcript"], out["head_sha"], out["violations"], out["stop"] = text, session, transcript, head, violations, stop
@@ -328,9 +332,9 @@ func agentOutputs(text, session, transcript, head, violations, stop string, spen
 // agentZeros are the fields that the result of an agent call gained after the first records: no change without a commit is known.
 func agentZeros() map[string]any { return map[string]any{uncommittedField: ""} }
 
-// agentResult makes the struct that an agent call returns from the outputs it recorded. Each field of workflow.AgentLineFields is a list there,
+// agentStruct makes the struct that an agent call returns from the outputs it recorded. Each field of workflow.AgentLineFields is a list there,
 // one entry for each line of the recorded text, and an empty list for no text. The outputs stay as they are, because they are the record.
-func agentResult(outputs map[string]any) (*starlarkstruct.Struct, error) {
+func agentStruct(outputs map[string]any) (*starlarkstruct.Struct, error) {
 	shown := maps.Clone(withZeros(outputs, agentZeros()))
 
 	for _, field := range workflow.AgentLineFields() {

@@ -286,7 +286,7 @@ func (s *script) agent(b *starlark.Builtin, args starlark.Tuple, kwargs []starla
 		return nil, err
 	}
 
-	return agentResult(outputs)
+	return agentStruct(outputs)
 }
 
 // checkAt refuses the at keyword on a step that may edit, which works in the item folder, and with a commit that no pr_fetch of this run returned.

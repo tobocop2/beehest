@@ -21,7 +21,7 @@ func (s *script) judge(check starlark.Callable) func(map[string]any) (string, er
 
 // reasonOf is what check returns for a step with the outputs.
 func (s *script) reasonOf(check starlark.Callable, outputs map[string]any) (string, error) {
-	step, err := agentResult(outputs)
+	step, err := agentStruct(outputs)
 	if err != nil {
 		return "", err
 	}
