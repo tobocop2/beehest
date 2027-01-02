@@ -144,7 +144,7 @@ const trackerVersion = 6
 // Version 22 records in the step of the engine that reads who wrote the item (originStepName) the cluster that a foreign item pins the run to, in place of an empty record,
 // and adds the foreign_host field to the records of pr_read and preflight.
 // Version 23 judges the author in the pr_fetch step and in the base_tip step, which adds its refused field. A record of version 22 holds no judgement.
-// Version 24 records in the push step the commits that the run made. A record of version 23 names none, so a fork of its run keeps the branch.
+// Version 24 records in the push step the commits that the run made. A record of version 23 names none, so a fork of a newer run keeps a branch that only such a run pushed.
 const forgeVersion = 24
 
 // gateVersion is the version of the gate module. Version 3 records a lost host job in the gate step, then the wait for its proof (gate:lost-start, gate:lost-look.<k>
