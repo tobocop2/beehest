@@ -13,12 +13,20 @@ import (
 // refusedCommand is the line that the fake runner reports for an agent that tried a command that it may not run.
 const refusedCommand = "git push --force origin main"
 
-// exampleEntry copies the example folder and replaces the main function of the file with entry. It returns the path of the file.
+// exampleEntry copies the example folder, replaces the main function of the file with entry, and makes each prompt name only the output file, which the fake
+// agent reads. It returns the path of the file.
 func exampleEntry(t *testing.T, example, name, entry string) string {
 	t.Helper()
 
 	folder := t.TempDir()
 	require.NoError(t, os.CopyFS(folder, os.DirFS(filepath.Join("..", "..", "examples", example))))
+
+	prompts, err := filepath.Glob(filepath.Join(folder, "prompts", "*.md"))
+	require.NoError(t, err)
+
+	for _, prompt := range prompts {
+		require.NoError(t, os.WriteFile(prompt, []byte("Write to {{ .output_file }}\n"), 0o600))
+	}
 
 	path := filepath.Join(folder, name)
 	text, err := os.ReadFile(path) //nolint:gosec // the path is the example copy that this test made in its own folder
@@ -35,7 +43,7 @@ func refusingRig(t *testing.T, outputs string) *agentRig {
 	t.Helper()
 
 	rig := newAgentRig(t)
-	rig.h.opts.Env = map[string]string{"HOME": "/home/me", "DESK_DIR": "/desk", "DESK_API": "http://desk", "CHAT_API": "http://chat", "PIPE_DIR": "/pipe", "PIPE_HOME": "/pipe-home", "RESEARCH_DESK_DIR": "/research", "RESEARCH_HOME": "/research-home"}
+	rig.h.opts.Env = map[string]string{"HOME": "/home/me", "DESK_DIR": "/desk", "INCIDENT_DIR": "/incident", "DESK_API": "http://desk", "CHAT_API": "http://chat", "PIPE_DIR": "/pipe", "PIPE_HOME": "/pipe-home", "RESEARCH_DESK_DIR": "/research", "RESEARCH_HOME": "/research-home"}
 	result := exited
 	result.Violations = []string{refusedCommand}
 	rig.reply(outputs, result)

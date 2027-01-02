@@ -56,7 +56,7 @@ func TestAgentLists_EachListFieldOfTheStubsIsAList(t *testing.T) {
 	t.Parallel()
 
 	var shown string
-	for _, field := range workflow.ListFields(agentName) {
+	for _, field := range workflow.ListFields("agent") {
 		shown += "type(a." + field + "), "
 	}
 
