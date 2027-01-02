@@ -36,6 +36,13 @@ exec git -C origin log --format=%s add-greeting
 stdout 'add the second greeting'
 ! stdout 'add the first greeting'
 
+# The fork does not move the branch of the clone, so the next run of the item does not start with the commit of the fork. It stops before its first agent,
+# and the remote keeps that commit.
+exec beehestreal run add-greeting local --workflow local/workflow.star
+stdout 'the branch ''add-greeting'' in the repository that the run pushes to holds commits that a new run of this item does not start with'
+exec git -C origin log --format=%s add-greeting
+stdout 'add the second greeting'
+
 # Somebody else adds a commit to the branch. The next fork warns before it makes a run, and its push takes nothing away.
 exec git -C origin checkout -q add-greeting
 exec git -C origin -c user.name=other -c user.email=other@example.com commit -q --allow-empty -m theirs
@@ -49,11 +56,6 @@ exec git -C origin log --format=%s add-greeting
 stdout 'theirs'
 stdout 'add the second greeting'
 ! stdout 'add the third greeting'
-
-# The next run of the item starts at the branch of its clone, which holds none of the commits of the remote branch, so it stops.
-! exec beehestreal run add-greeting local --workflow local/workflow.star
-exec git -C origin log --format=%s add-greeting
-stdout 'theirs'
 
 -- origin/readme.txt --
 The source repository.
