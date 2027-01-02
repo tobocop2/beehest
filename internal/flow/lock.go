@@ -201,7 +201,7 @@ func holdProbe(dir string, out io.Writer) (*flock.Flock, error) {
 		return probe, nil
 	}
 
-	notice := newLockNotice(out, fmt.Sprintf("waiting for %s: another beehest command on the state folder %s holds it", probeLockName, dir))
+	notice := newLockNotice(out, waitNotice, fmt.Sprintf("waiting for %s: another beehest command on the state folder %s holds it", probeLockName, dir))
 	defer notice.end()
 
 	if err := probe.Lock(); err != nil {
@@ -211,14 +211,14 @@ func holdProbe(dir string, out io.Writer) (*flock.Flock, error) {
 	return probe, nil
 }
 
-// lockNotice says one line on out when a wait lasts longer than the waitNotice time. end stops it, and no line comes after end returns.
+// lockNotice says one line on out when a wait lasts longer than after. end stops it, and no line comes after end returns.
 type lockNotice struct {
 	mu    sync.Mutex
 	timer *time.Timer
 	done  bool
 }
 
-func newLockNotice(out io.Writer, line string) *lockNotice {
+func newLockNotice(out io.Writer, after time.Duration, line string) *lockNotice {
 	n := &lockNotice{}
 	if out == nil {
 		n.done = true
@@ -226,7 +226,7 @@ func newLockNotice(out io.Writer, line string) *lockNotice {
 		return n
 	}
 
-	n.timer = time.AfterFunc(waitNotice, func() {
+	n.timer = time.AfterFunc(after, func() {
 		n.mu.Lock()
 		defer n.mu.Unlock()
 
