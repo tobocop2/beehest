@@ -130,8 +130,33 @@ func TestLanes_RefreshThatCannotFetchNamesTheNextStepAndKeepsTheRef(t *testing.T
 	err := r.lanes.Refresh(t.Context(), "p", "bb-1", "")
 
 	require.ErrorContains(t, err, "fetch the base of item bb-1")
-	require.ErrorContains(t, err, "Repair the access to the remote, then run the item again")
+	require.ErrorContains(t, err, "Repair the access to the remote, then run beehest resume bb-1")
 	assert.Equal(t, old, out(t, dir, "rev-parse", "origin/main"))
+}
+
+func TestLanes_RefreshOfABaseThatTheRemoteLostNamesTheBranchAndTheNextStep(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct{ base, branch, want string }{
+		"the base branch of the project": {base: "", branch: "main", want: `The remote has no branch "main". Push that branch to the remote, then run beehest resume bb-1. If the project has a new base branch, set base_branch in the project file, then run beehest cancel bb-1 and beehest run bb-1 p`},
+		"the base that the run names":    {base: "feature", branch: "feature", want: `The remote has no branch "feature". Push that branch to the remote, then run beehest resume bb-1: `},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newLaneRig(t)
+			r.advance(t, "feature")
+			git(t, r.remote, "checkout", "-q", "main")
+			keptItem(t, r, "bb-1", c.base)
+			git(t, r.remote, "checkout", "-q", "-b", "left")
+			git(t, r.remote, "branch", "-q", "-D", c.branch)
+
+			err := r.lanes.Refresh(t.Context(), "p", "bb-1", c.base)
+
+			require.ErrorContains(t, err, c.want)
+			assert.NotContains(t, err.Error(), "Repair the access")
+		})
+	}
 }
 
 func TestLanes_RefreshIsAnErrorWhenAStepFails(t *testing.T) {
@@ -163,6 +188,16 @@ func TestLanes_RefreshIsAnErrorWhenAStepFails(t *testing.T) {
 				return local(dir)
 			}
 		}, "git fetch in "},
+		"the ref of the base cannot move while the remote lists the base": {func(_ *testing.T, r *laneRig) {
+			local, clone := r.clones.Local, r.clone
+			r.clones.Local = func(dir string) proc.Runner {
+				if dir == clone {
+					return failing{dir: dir, fails: []string{"update-ref"}}
+				}
+
+				return local(dir)
+			}
+		}, "Repair the access to the remote"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
