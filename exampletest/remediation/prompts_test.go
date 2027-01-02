@@ -931,3 +931,19 @@ func TestPrompts_EachPromptThatAsksForALaneReportHoldsTheFormatOfTheCheck(t *tes
 		assert.Contains(t, texts[name], "\n"+gate.ReportFormat()+"\n", "prompts/%s.md must hold the text of gate.ReportFormat as it is", name)
 	}
 }
+
+func TestPrompts_SayThatAnAnswerBindsAndWhenThePlanAsks(t *testing.T) {
+	t.Parallel()
+
+	const binds = "**An answer of a person binds the item too.** The key `answers` of the data file "
+
+	texts := readPromptTexts(t)
+
+	for name, sentence := range map[string]string{
+		implement: binds,
+		fix:       binds,
+		plan:      "**Write the output `hold` when the item leaves an answer open that changes the work.**",
+	} {
+		assert.Contains(t, texts[name], sentence, name)
+	}
+}

@@ -322,7 +322,7 @@ func (h platformHooks) stopFailed(unit string, cause error) error {
 		return nil
 	}
 
-	return fmt.Errorf("could not stop the systemd scope %s (%w); %s", unit, cause, hardKill(folder, lost))
+	return fmt.Errorf("%w %s (%w); %s", ErrScopeNotStopped, unit, cause, hardKill(folder, lost))
 }
 
 // scopeFolder returns the folder of the cgroup of the scope of unit, in any slice below the user manager, or "" when the scope has none: the kernel removes

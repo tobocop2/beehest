@@ -375,6 +375,8 @@ func auditedWriteSites() []auditedWrite {
 		{"file_parked.item_create(file-)", "scenario: an uncaused red, and the parked findings of the settle step"},
 		{"file_older.item_create(older-)", "scenario: an older fault. A foreign item files none"},
 		{"file_older.pr_comment(older-faults)", "scenario: an older fault. A foreign item gets the fixed sentence with the count"},
+		{"parent_closed_stop.item_comment(parent-closed)", "no agent text: the reason that names the parent and the merged pull request"},
+		{"parent_closed_stop.item_status(hold-parent)", "no text: a status of the item"},
 		{"land.item_comment(stop-)", "no agent text: the reason of the engine for a skipped item"},
 		{"land.item_status(stop-hold-)", "no text: a status of the item"},
 		{"land.item_comment(scope-no-)", "no agent text: the reason of the scope check"},
@@ -391,6 +393,9 @@ func auditedWriteSites() []auditedWrite {
 		{"foreign_followup.item_create(foreign-followup)", "no agent text: a count"},
 		{"record_merge.item_comment(merged-)", "no agent text: the base and the head"},
 		{"record_merge.item_status(closed-)", "no text: a status of the item"},
+		{"record_merge.item_comment(part-)", "no agent text: the fixed sentence that a part of the item is fixed"},
+		{"set_closing_line.pr_edit(closing-line)", "no agent text: the closing line of the run in the body that the run wrote last, and a foreign item has no words of a lane there"},
+		{"set_closing_line.pr_edit(closing-line-kept)", "no agent text: the body that the forge holds with the closing line changed, checked by forbid_text"},
 		{"sync_check.round_sync()", "no agent text: a fixed title and body with the names of the trunk and the round branch, and a fixed comment on each sync pull request that it replaces"},
 		{"sync_land.round_land(sync-land-%d)", "no agent text: it merges the sync pull request and posts the gate and review statuses with fixed text"},
 		{"sync_trunk.push(push-sync-%d)", "a round item has no author and is never foreign: the agent's merge commit of the trunk into the round branch"},
@@ -420,6 +425,8 @@ func auditedWriteSites() []auditedWrite {
 		{"_reviewed.item_comment(design)", "scenario: a design decision"},
 		{"_reviewed.item_status(hold-design)", "no text: a status of the item"},
 		{"_reviewed.push(push-settle)", "the commit messages of the settle agent reach the branch, also for a foreign item: docs/design/trust.md states that the push of the lane is not covered"},
+		{"claim_left.hold_item(claim-unread)", "no agent text: a fixed question with the numbers of the comments"},
+		{"claim_left.item_status(hold-unread)", "no text: a status of the item"},
 		{"hold_claimed.item_comment(claimed)", "scenario: a foreign item gets a fixed sentence and no agent text (TestExampleClaimComment_AForeignItemGetsAFixedSentenceAndNoTextOfTheAgent)"},
 		{"hold_claimed.item_status(hold-claimed)", "no text: a status of the item"},
 		{"_reviewed.pr_comment(approved)", "scenario: an approval with the plan, and with wontfix findings"},
@@ -841,7 +848,7 @@ func holdNotesOf(writes []string) []string {
 	notes := []string{}
 
 	for _, write := range writes {
-		if strings.Contains(write, ":hold-note|") {
+		if strings.Contains(write, "-hold-note-") {
 			notes = append(notes, write)
 		}
 	}

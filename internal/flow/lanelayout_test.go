@@ -237,7 +237,13 @@ func TestLaneLayout_ARiseAtTheCapHoldsTheItemBeforeTheOwnerIsAskedAndNoSettleLan
 		require.NoError(t, err, review)
 		assert.Equal(t, []string{testProject + "|" + testItem + "|hold"}, writer.statuses, review)
 		assert.Equal(t, 5, countFix(rig), review)
-		assert.Equal(t, append([]string{"opus", "sonnet"}, capModels(2)...), rig.models(), "plan, implement, the two candidates, and no settle lane for %q", review)
+		models := append([]string{"opus", "sonnet"}, capModels(2)...)
+		if review == "unknown" {
+			// A count that is no number gives the last review its second try.
+			models = append(models, "opus")
+		}
+
+		assert.Equal(t, models, rig.models(), "plan, implement, the two candidates, and no settle lane for %q", review)
 	}
 }
 

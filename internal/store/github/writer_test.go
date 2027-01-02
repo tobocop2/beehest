@@ -653,6 +653,20 @@ func TestSetStatus_AHoldThatCannotReadOrCreateTheLabelRefusesAndDoesNotEdit(t *t
 	}
 }
 
+func TestSetStatus_ARefusedLabelNamesTheCommandThatMakesIt(t *testing.T) {
+	t.Parallel()
+
+	run := &proctest.Scripted{}
+	run.Plan(`{"state":"OPEN","labels":[]}`, "issue", "view")
+	run.Plan("", "label", "list")
+	run.PlanFail("denied", "label", "create")
+
+	gh, err := github.New(ghRepo, strict(run))
+	require.NoError(t, err)
+
+	require.ErrorContains(t, gh.SetStatus(t.Context(), "1", store.StatusHold), "Run `gh label create --repo "+ghRepo+" -- hold` with a login that can make labels")
+}
+
 func TestSetStatus_AHoldThatCannotReadTheLabelsDoesNotCreateTheLabel(t *testing.T) {
 	t.Parallel()
 

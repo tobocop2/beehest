@@ -346,22 +346,23 @@ func TestFork_ACanceledRunForksLikeAnyEndedRun(t *testing.T) {
 	assert.Equal(t, "item-12-r3", id)
 }
 
-func TestFork_OnlyAFinishedStarStepGivesItsOutputsToTheOverlay(t *testing.T) {
+func TestFork_OnlyAFinishedPushStepGivesItsHead(t *testing.T) {
 	t.Parallel()
 
-	finished := `{"outputs":{"branch":"b1"}}`
+	finished := `{"outputs":{"branch":"b1","head":"` + headA + `"}}`
+	pushed := []recordedPush{{"r1", "b1", headA}}
 
 	for name, tc := range map[string]struct {
 		step dbos.StepInfo
-		want []string
+		want []recordedPush
 	}{
-		"a step that finished":              {dbos.StepInfo{StepName: "push#1", Output: finished}, []string{"b1"}},
+		"a step that finished":              {dbos.StepInfo{StepName: "push#1", Output: finished}, pushed},
 		"a step that failed":                {dbos.StepInfo{StepName: "push#1", Output: finished, Error: errors.New("failed")}, nil},
 		"a step that is still waiting":      {dbos.StepInfo{StepName: "wait:ask#2"}, nil},
 		"an output that is not stored text": {dbos.StepInfo{StepName: "push#1", Output: 7}, nil},
 		"an output that is not json":        {dbos.StepInfo{StepName: "push#1", Output: "not json"}, nil},
 	} {
-		assert.Equal(t, tc.want, pushedBranches([]dbos.StepInfo{tc.step}, nil), name)
+		assert.Equal(t, tc.want, recordedPushes("r1", []dbos.StepInfo{tc.step}), name)
 	}
 }
 
@@ -445,8 +446,7 @@ func TestFork_AReadThatFailsRefusesTheForkWithTheCauseAtEachPoint(t *testing.T) 
 		"the item":                 {&forkFault{failList: 2}, "list the runs of item 12"},
 		"the steps":                {&forkFault{steps: storeFailed}, "the store failed"},
 		"the overlay":              {&forkFault{failList: 3}, "read the vars of run item-12-r1"},
-		"the pushed branches":      {&forkFault{failList: 4}, "read the vars of run item-12-r1"},
-		"the cleanup read":         {&forkFault{fork: storeFailed, failList: 5}, "read the attributes of run item-12-r1"},
+		"the cleanup read":         {&forkFault{fork: storeFailed, failList: 4}, "read the attributes of run item-12-r1"},
 		"the cleanup write":        {&forkFault{fork: storeFailed, setLate: storeFailed}, "remove the vars of run item-12-r2 from run item-12-r1"},
 		"the store of the overlay": {&forkFault{set: storeFailed}, "store the vars of run item-12-r2"},
 		"the fork":                 {&forkFault{fork: storeFailed}, "fork run item-12-r1 as item-12-r2"},

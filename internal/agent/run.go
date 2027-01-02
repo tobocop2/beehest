@@ -123,6 +123,8 @@ type Spec struct {
 	// OnReplaced, when set, receives the pid of each server that OnStart got and that the run stopped because its port was in use.
 	// A server whose scope did not stop is not reported.
 	OnReplaced func(pid int)
+	// OnStop, when set, is called once when the CLI is told to stop: at a limit, at a cap or at the end of the context of the caller. A run that ends on its own never calls it.
+	OnStop func()
 	// BeforeStart, when set, runs after every check that can refuse the run and just before the CLI starts. A refused run never calls it.
 	// The note it returns is added to the result of the run. Its time does not count against Timeout: the total limit starts again after it.
 	BeforeStart func(ctx context.Context) string
@@ -236,8 +238,8 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 
 	owner := ctx.Err // non-nil once the caller ends the run: a cancel, a stop of the engine or the end of a claim
 
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
+	ctx, cancel, end := stoppable(ctx, spec.OnStop)
+	defer end()
 
 	after := r.after()
 
@@ -250,6 +252,21 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 	result := execute(ctx, spec, p, timers{idle, total, newAnswerWatch(spec, after, cancel), owner}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders})
 
 	return result.AddNote(timeLimitNote(result.Outcome, context.Cause(ctx), total.limit, spec.IdleTimeout))
+}
+
+// stoppable returns a context with its cancel, which calls onStop when it ends before end. end ends the context of a run that is over.
+func stoppable(ctx context.Context, onStop func()) (stopped context.Context, cancel context.CancelCauseFunc, end func()) {
+	stopped, cancel = context.WithCancelCause(ctx)
+	if onStop == nil {
+		return stopped, cancel, func() { cancel(nil) }
+	}
+
+	forget := context.AfterFunc(stopped, onStop)
+
+	return stopped, cancel, func() {
+		forget()
+		cancel(nil)
+	}
 }
 
 // totalLimit returns the total limit of the run, or 0 for none. The default of the profile ends a CLI that hangs. The idle limit of a spec does that too, and

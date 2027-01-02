@@ -121,7 +121,7 @@ func checkControlFolder(dir string, info fs.FileInfo, uid int) error {
 	case hasOwner && int(stat.Uid) != uid:
 		return fmt.Errorf("the folder %s for the shared ssh connections belongs to another user", dir)
 	case info.Mode().Perm() != controlFolderMode:
-		return fmt.Errorf("the folder %s for the shared ssh connections has mode %04o, and beehest needs 0700 (run: chmod 700 %s)", dir, info.Mode().Perm(), dir)
+		return fmt.Errorf("the folder %s for the shared ssh connections has mode %04o, and beehest needs 0700 (run: chmod 700 %s)", dir, info.Mode().Perm(), model.ShellQuote(dir))
 	}
 
 	return nil

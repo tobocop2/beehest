@@ -209,7 +209,7 @@ func (rig *agentRig) answerLikeTheExample(skill string, verdicts, findings, mech
 
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		if strings.Contains(request.Prompt, reviewMarker) {
-			rig.answerReview(promptOutput(request.Prompt), int(count.Add(1)), verdicts, findings, mechanisms, limit)
+			rig.answerReview(request.Item, promptOutput(request.Prompt), int(count.Add(1)), verdicts, findings, mechanisms, limit)
 		}
 
 		if !strings.Contains(request.Prompt, reviewMarker) {
@@ -228,13 +228,16 @@ func (rig *agentRig) answerLikeTheExample(skill string, verdicts, findings, mech
 // answerReview writes the outputs of the review with the given number to the file `path`.
 // A loop that does not stop where the test expects would run to the rounds cap and then wait for a person. Past the limit the
 // review writes no output, so the run fails at once and the test reports it as an assertion, not as a timeout.
-func (rig *agentRig) answerReview(path string, reviews int, verdicts, findings, mechanisms func(review int) string, limit int) {
+func (rig *agentRig) answerReview(item, path string, reviews int, verdicts, findings, mechanisms func(review int) string, limit int) {
 	verdict := verdicts(reviews)
 	if verdict == "" || reviews > limit {
 		return
 	}
 
-	outputs := map[string]string{"verdict": verdict, "regressions": "0", "open": openOf(findings(reviews)), "findings": findings(reviews)}
+	outputs := map[string]string{"verdict": verdict, "regressions": "0", "open": openOf(findings(reviews)), "findings": findings(reviews), "fixes": "full"}
+	if slices.Contains(rig.partial, item) {
+		outputs["fixes"] = "part"
+	}
 
 	if mechanisms != nil {
 		outputs["mechanism"] = mechanisms(reviews)

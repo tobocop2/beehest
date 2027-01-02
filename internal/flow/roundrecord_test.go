@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -260,7 +261,7 @@ func TestRoundIntegration_AnItemThatIsNoRoundRecordsNoPullRequest(t *testing.T) 
 	_, err := engine.RunFile(testItem, testProject, writeFlow(t, roundIntegrationCall), modeOff())
 	require.NoError(t, err)
 
-	assert.Equal(t, []roundintegration.Request{{Base: "integration/s1", Into: "main"}}, writes.requests(), "the search takes a merged pull request as before")
+	assert.Equal(t, []roundintegration.Request{{Base: "integration/s1", Into: "main", Forbid: []*regexp.Regexp{}}}, writes.requests(), "the search takes a merged pull request as before")
 
 	_, err = engine.ledger.OpenRound(t.Context(), testRoundBase)
 	require.ErrorIs(t, err, ledger.ErrNoRound, "the item opened no round")

@@ -274,18 +274,15 @@ func (f flowCommands) stateOptions(cfg config.Config, stderr io.Writer) (flow.Op
 	return opts, err
 }
 
-// stateFolder returns the state folder. It refuses a state folder, or else a temporary folder, that lies inside the source folder of a project.
+// stateFolder returns the state folder. It refuses what folderChecks refuses.
 func (f flowCommands) stateFolder(cfg config.Config) (string, error) {
-	state, err := config.StateDir(f.env)
-	if err != nil {
-		return "", err
+	for _, item := range folderChecks(cfg.Projects, f.env) {
+		if err := item.run(); err != nil {
+			return "", err
+		}
 	}
 
-	if err = checkStateOutsideSource(cfg.Projects, state, f.env); err != nil {
-		return "", err
-	}
-
-	return state, checkTempOutsideSource(cfg.Projects, f.env)
+	return config.StateDir(f.env)
 }
 
 // digestedOptions builds the options of the engine and adds the digest of the config and the database of the state. The engine writes the digest at its start, and a client compares its own with it.
@@ -1286,7 +1283,7 @@ func statusLine(info flow.RunInfo, now time.Time) string {
 	return line + notesTail(info, now) + contextTail(info) + itemTail(info)
 }
 
-// contextTail names the other orchestrators of a run and the folder of the worktree that the run kept. It is empty when the run has neither.
+// contextTail names the other orchestrators of a run, the folder of the worktree that the run kept and the agent process that holds its item. It is empty when the run has none.
 func contextTail(info flow.RunInfo) string {
 	tail := ""
 	if len(info.Others) > 0 {
@@ -1297,7 +1294,19 @@ func contextTail(info flow.RunInfo) string {
 		tail += "\tkept worktree: " + info.Kept
 	}
 
-	return tail
+	return tail + heldTail(info.Held)
+}
+
+// heldTail names the process that keeps the worktree and the claim of a run, or is empty for none.
+func heldTail(held *flow.HeldAgent) string {
+	switch {
+	case held == nil:
+		return ""
+	case held.Unproved:
+		return fmt.Sprintf("\tholds its item until process %d ends, which can be its agent", held.Process)
+	}
+
+	return fmt.Sprintf("\tholds its item until its agent ends (process %d)", held.Process)
 }
 
 // itemTail is the tab and text that names the item of a run and its project. It is empty when the stored input does not read.
@@ -1638,6 +1647,7 @@ func (f flowCommands) answerCommand() *cobra.Command {
 }
 
 const resumeLong = "Reopen the cancelled or failed run of an item. The run restarts from its last finished step.\n" + //nolint:misspell // user-facing state word, same as the cancelled run state
+	"A gate that ended with an error and no result runs again, for example after the build host did not answer. If its job still runs on the host, the gate waits for that job. A gate that gave a result, green or red, does not run again.\n" +
 	"Resume takes a fresh claim on the item first, and refuses if another holder has it.\n" +
 	"A canceled run that left its claim gives it back at the next beehest run.\n" +
 	"Run beehest run for the item next: it continues the reopened run and renews the claim. A beehest serve of this build that runs continues it by itself, and beehest status shows its result.\n" +
@@ -1723,16 +1733,19 @@ const forkLong = "Start a new run of an item from a step of a run that ended, wi
 	"Name the step as beehest status shows it, such as command:review#2. The old run does not change.\n" +
 	"--vars names a file that holds one JSON object. Each key replaces the same var of the source run. A key that names a fact of the project is refused.\n" +
 	"The run uses the workflow file that the source run pinned. A fork takes a fresh claim on the item, and refuses an item that has an open run: run beehest cancel first.\n" +
+	"A push of the new run can replace a commit that a run of the item pushed, and no other commit. The command warns when the branch on the remote holds another commit.\n" +
 	"The new run waits in the queue. Run beehest run for the item next: it continues the new run. A beehest serve of this build that runs continues it by itself, and beehest status shows its result."
 
 // forkRun starts the fork that the flags ask for and prints the id of the new run, which it returns. varsFile is empty when the owner gave no --vars.
-func forkRun(out io.Writer, client Steering, run, step, varsFile string) (string, error) {
+func forkRun(out, errOut io.Writer, client Steering, run, step, varsFile string) (string, error) {
 	vars, err := readForkVars(varsFile)
 	if err != nil {
 		return "", err
 	}
 
-	id, err := client.Fork(flow.ForkRequest{Run: run, Step: step, Vars: vars})
+	warn := func(line string) { fmt.Fprintf(errOut, "warning: %s\n", line) }
+
+	id, err := client.Fork(flow.ForkRequest{Run: run, Step: step, Vars: vars, Warn: warn})
 	if err != nil {
 		return "", err
 	}
@@ -1764,7 +1777,7 @@ func readForkVars(path string) (map[string]any, error) {
 // fork forks the run. A new run of a round item gets the login warnings.
 func (f flowCommands) fork(cmd *cobra.Command, flag, run, step, varsFile string) error {
 	return f.withConfig(cmd, flag, func(client Steering, cfg config.Config, opts flow.Options) error {
-		id, err := forkRun(cmd.OutOrStdout(), client, run, step, varsFile)
+		id, err := forkRun(cmd.OutOrStdout(), cmd.ErrOrStderr(), client, run, step, varsFile)
 		if flow.IsRoundRun(id) {
 			f.sayStartLimits(f.ctx, cmd.ErrOrStderr(), cfg, opts)
 		}

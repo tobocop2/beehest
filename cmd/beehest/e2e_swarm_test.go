@@ -18,6 +18,7 @@ import (
 	"github.com/rogpeppe/go-internal/testscript"
 
 	"github.com/tobocop2/beehest/internal/cli"
+	"github.com/tobocop2/beehest/internal/closing"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
@@ -531,9 +532,22 @@ func (swarmForgeAt) Association(context.Context, int) (model.Authored, error) {
 	return model.Authored{Association: model.AssociationOwner}, nil
 }
 
-// ClosingRefs reports that no pull request closes an issue, and that the base is the base of the forge.
-func (f swarmForgeAt) ClosingRefs(context.Context, int) (model.ClosingRefs, error) {
-	return model.ClosingRefs{BaseBranch: f.base(), DefaultBranch: "main"}, nil
+// ClosingRefs reports the issues that the body of the pull request closes by keyword, as the adapter of GitHub reads them on a base that is not the default one, and that the base is the base of the forge.
+// On main it reports none: no script reads the list of the forge there.
+func (f swarmForgeAt) ClosingRefs(_ context.Context, pr int) (model.ClosingRefs, error) {
+	refs := model.ClosingRefs{BaseBranch: f.base(), DefaultBranch: "main"}
+	if refs.BaseBranch == refs.DefaultBranch {
+		return refs, nil
+	}
+
+	body, err := f.text("body", pr)
+	for _, ref := range closing.References(body) {
+		if number, notOwn := strconv.Atoi(strings.TrimPrefix(ref, "#")); notOwn == nil {
+			refs.Issues = append(refs.Issues, number)
+		}
+	}
+
+	return refs, err
 }
 
 func (f swarmForgeAt) BranchRef(ctx context.Context, branch string) (string, bool, error) {

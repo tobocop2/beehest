@@ -295,11 +295,11 @@ func TestExampleBatch_AnItemWithNoChangelogEntryIsHeldWhenTheProjectDeclaresOneA
 	previous := rig.h.commands.reply
 	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
 		if request.Run[1] == "diff" && rig.landing("1") && strings.HasSuffix(request.Run[len(request.Run)-1], rig.heads["1"]) {
-			return CommandOutput{Stdout: "one.txt\n"}, nil
+			return CommandOutput{Stdout: "one.txt\x00"}, nil
 		}
 
 		if request.Run[1] == "diff" {
-			return CommandOutput{Stdout: "three.txt\nCHANGELOG.md\n"}, nil
+			return CommandOutput{Stdout: "three.txt\x00CHANGELOG.md\x00"}, nil
 		}
 
 		return previous(request)
@@ -317,7 +317,7 @@ func TestExampleBatch_AnItemWithNoChangelogEntryIsHeldWhenTheProjectDeclaresOneA
 		head := rig.heads[item]
 		own := slices.DeleteFunc(gitLines(rig), func(line string) bool { return !strings.HasSuffix(line, head) })
 		require.GreaterOrEqual(t, len(own), 2, "item %s", item)
-		assert.Equal(t, []string{"git fetch origin " + head, "git diff --name-only origin/main..." + head}, own[len(own)-2:], "after the check of its child, the member is fetched, then read from the base to its own head")
+		assert.Equal(t, []string{"git fetch origin " + head, "git diff --name-only -z origin/main..." + head}, own[len(own)-2:], "after the check of its child, the member is fetched, then read from the base to its own head")
 	}
 }
 
@@ -330,7 +330,7 @@ func TestExampleBatch_TheChangelogChecksOfTwoItemsRecordTheirOwnSteps(t *testing
 	previous := rig.h.commands.reply
 	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
 		if request.Run[0] == "git" && (request.Run[1] == "fetch" || request.Run[1] == "diff") {
-			return CommandOutput{Stdout: "CHANGELOG.md\n"}, nil
+			return CommandOutput{Stdout: "CHANGELOG.md\x00"}, nil
 		}
 
 		return previous(request)
@@ -359,7 +359,7 @@ func TestExampleBatch_AnItemWhoseHeadCannotBeFetchedIsHeldWithTheReasonAndTheOth
 		}
 
 		if request.Run[0] == "git" && (request.Run[1] == "fetch" || request.Run[1] == "diff") {
-			return CommandOutput{Stdout: "CHANGELOG.md\n"}, nil
+			return CommandOutput{Stdout: "CHANGELOG.md\x00"}, nil
 		}
 
 		return previous(request)
@@ -373,7 +373,7 @@ func TestExampleBatch_AnItemWhoseHeadCannotBeFetchedIsHeldWithTheReasonAndTheOth
 	require.Len(t, notesWithKey(rig.writer, "rejected"), 1)
 	assert.Contains(t, notesWithKey(rig.writer, "rejected")[0], "could not be fetched")
 	assert.Contains(t, notesWithKey(rig.writer, "rejected")[0], "fatal: no such ref")
-	diff := "git diff --name-only origin/main..." + rig.heads["1"]
+	diff := "git diff --name-only -z origin/main..." + rig.heads["1"]
 	diffs := slices.DeleteFunc(gitLines(rig), func(line string) bool { return line != diff })
 	assert.Len(t, diffs, 1, "the one diff of item 1 is the check of its child, before the batch: no diff runs after the failed fetch")
 }
@@ -391,7 +391,7 @@ func TestExampleBatch_AnItemWhoseChangedPathsCannotBeReadIsHeldWithTheReasonAndT
 		}
 
 		if request.Run[0] == "git" && (request.Run[1] == "fetch" || request.Run[1] == "diff") {
-			return CommandOutput{Stdout: "CHANGELOG.md\n"}, nil
+			return CommandOutput{Stdout: "CHANGELOG.md\x00"}, nil
 		}
 
 		return previous(request)

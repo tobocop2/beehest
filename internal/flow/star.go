@@ -38,11 +38,9 @@ func (e *Engine) runStar(ctx dbos.Context, in ItemInput, opened opening, treeSta
 
 	e.progress.say("run %s workflow %s item %s", workflowID(ctx), in.File, in.Item)
 
-	fields, err := runStep(e, ctx, itemName, func(c context.Context) (map[string]string, error) {
-		return e.itemFields(c, in.Project, in.Item)
-	})
+	fields, err := runStep(e, ctx, itemName, func(c context.Context) (map[string]string, error) { return e.startItem(c, in) })
 	if err != nil {
-		return ItemResult{}, fmt.Errorf("read the fields of item %s: %w", in.Item, err)
+		return ItemResult{}, fmt.Errorf("start item %s: %w", in.Item, err)
 	}
 
 	return e.playScript(&script{e: e, ctx: ctx, in: in, keptAgents: from.ended, children: e.childOpener(from), login: opened.login, foreignHost: opened.foreignHost, treeStart: treeStart, severity: severityOfItem(fields), counts: map[string]int{}, places: map[callPlace]int{}, fileChanged: !slices.Equal(started, in.Files)}, sources, fields)
@@ -70,6 +68,21 @@ func (e *Engine) openPinned(ctx dbos.Context, in *ItemInput) (*workflow.Sources,
 // childOpener returns the opener of the children of a run, from what the row of the run holds.
 func (e *Engine) childOpener(from resumed) *childOpener {
 	return &childOpener{client: e.asClient(), clock: e.deps.Clock, note: from.note, files: from.files, started: map[string]bool{}}
+}
+
+// startItem is the body of the first step of a run. It refreshes the base of a kept worktree, then reads the fields of the item.
+// The step is recorded, so a resumed run keeps the base that its finished steps read.
+func (e *Engine) startItem(ctx context.Context, in ItemInput) (map[string]string, error) {
+	if err := e.deps.Trees.Refresh(ctx, in.Project, in.Item, in.Base); err != nil {
+		return nil, err
+	}
+
+	fields, err := e.itemFields(ctx, in.Project, in.Item)
+	if err != nil {
+		return nil, fmt.Errorf("read the fields of item %s: %w", in.Item, err)
+	}
+
+	return fields, nil
 }
 
 // itemFields reads the fields of an item from the tracker. A round item has no tracker issue, so it gets its id and its stream, empty for a round with no streams, and no read.

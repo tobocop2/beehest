@@ -177,11 +177,11 @@ func (c *Client) cancelAndReopenHeld(item string, last run, pin []workflow.Pinne
 	}
 
 	if err := c.reopenCanceled(item, last); err != nil {
-		return canceledNotMoved(item, last, err)
+		return c.canceledNotMoved(item, last, pin != nil, err)
 	}
 
 	// The run is open again, so no mark may stay on it or on the runs below it.
-	return c.clearMarks(last.Status.ID)
+	return c.openWithMark(last, c.clearMarks(last.Status.ID))
 }
 
 // moveSpan is the hold of move.lock and the marks of a move.
@@ -282,9 +282,18 @@ func (c *Client) clearMark(id string) error {
 	return nil
 }
 
-// canceledNotMoved names a run that a move canceled and could not reopen, and how to try again.
-func canceledNotMoved(item string, last run, err error) error {
-	return fmt.Errorf("run %s is now canceled and still stored under version %s: %w. Run beehest resume %s --on-this-build again", last.Status.ID, last.Status.ApplicationVersion, err, item)
+// openWithMark says that the move reopened the run and only could not clear its marks, so the run needs no second resume, and names the command that continues it. It is nil when err is nil.
+func (c *Client) openWithMark(last run, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("run %s is open again and needs no second resume, but a mark of the move can stay on it: %w. Run %s to continue it", last.Status.ID, err, c.RunCommand(last.Status.ID))
+}
+
+// canceledNotMoved names a run that a move canceled and could not reopen, and the command that tries again. file is true for a move onto the new workflow file.
+func (c *Client) canceledNotMoved(item string, last run, file bool, err error) error {
+	return fmt.Errorf("run %s is now canceled and did not move: %w. Run %s again", last.Status.ID, err, moveCommand(item, last, c.version, file))
 }
 
 // requireMovable refuses a run that cannot move to this build: one recorded under another step list, a finished one, one whose holder is alive, and one whose files changed.
@@ -446,7 +455,7 @@ func (c *Client) requireNoLiveHolder(ctx context.Context, item string, last run,
 
 	stop, kind := c.holderOf(last)
 
-	return fmt.Errorf("%w: %s still runs on version %s. The claim lease of %s ends at %s. Stop %s first, or wait for the lease to end, then run %s",
+	return fmt.Errorf("%w: %s still runs on version %s. The claim lease of %s ends at %s. Stop %s first. A stop does not end the lease, so wait until that time, then run %s",
 		kind, last.Status.ID, last.Status.ApplicationVersion, holder, ends.UTC().Format(time.RFC3339), stop, moveCommand(item, last, c.version, file))
 }
 
@@ -519,7 +528,7 @@ func (c *Client) reopenHere(item string, last run, pin []workflow.PinnedFile) er
 		}
 
 		// A mover that died after its cancel left its marks, and the reopen clears them.
-		return c.clearMarks(last.Status.ID)
+		return c.openWithMark(last, c.clearMarks(last.Status.ID))
 	})
 }
 

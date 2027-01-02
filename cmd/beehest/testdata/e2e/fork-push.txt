@@ -1,0 +1,94 @@
+# A run pushes the branch of its item. A fork from the implement step makes another commit and pushes the same branch.
+# The remote holds exactly the commit that the first run pushed, so the fork replaces it. The source repository is a local folder.
+isolate
+exec git --version
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+example local/workflow.star
+example local/prompts/plan.md
+example local/prompts/implement.md
+example local/prompts/review.md
+example local/prompts/fix.md
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "on", sandbox_read = ["'$TOOLS'"],'
+claudemodel fake/claude
+subst fake/claude
+chmod 755 fake/claude
+
+exec beehestreal item add local add-greeting --title 'Add a greeting' --body-file body.txt
+exec beehestreal run add-greeting local --workflow local/workflow.star
+stdout 'item add-greeting finished'
+exec git -C origin log --format=%s add-greeting
+stdout 'add the first greeting'
+
+# The fork starts at the implement step, so it makes another commit on the head that the plan step saw.
+cp body.txt forked
+exec beehestreal fork item-add-greeting-r1 --from 'agent:implement#2'
+exec beehestreal run add-greeting local --workflow local/workflow.star
+stdout 'item add-greeting finished'
+
+# The branch holds the commit of the fork in place of the commit of the first run.
+exec git -C origin log --format=%s add-greeting
+stdout 'add the second greeting'
+! stdout 'add the first greeting'
+
+# The fork does not move the branch of the clone, so the next run of the item does not start with the commit of the fork. It stops before its first agent,
+# and the remote keeps that commit.
+! exec beehestreal run add-greeting local --workflow local/workflow.star
+stdout 'item add-greeting stopped at step claim_stop:start with exit code 13'
+stdout 'the branch ''add-greeting'' in the repository that the run pushes to holds commits that a new run of this item does not start with'
+exec git -C origin log --format=%s add-greeting
+stdout 'add the second greeting'
+
+# Somebody else adds a commit to the branch. The next fork warns before it makes a run, and its push takes nothing away.
+exec git -C origin checkout -q add-greeting
+exec git -C origin -c user.name=other -c user.email=other@example.com commit -q --allow-empty -m theirs
+exec git -C origin checkout -q main
+cp body.txt again
+exec beehestreal fork item-add-greeting-r1 --from 'agent:implement#2'
+stderr 'warning: branch add-greeting holds commit'
+stderr 'git push <remote> --delete add-greeting'
+! exec beehestreal run add-greeting local --workflow local/workflow.star
+exec git -C origin log --format=%s add-greeting
+stdout 'theirs'
+stdout 'add the second greeting'
+! stdout 'add the third greeting'
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Add a file with a greeting.
+-- origin/Makefile --
+check: ; @mkdir -p reports && echo '<testsuite tests="1"/>' > reports/r.xml
+-- origin/.gitignore --
+reports/
+-- fake/claude --
+#!/bin/sh
+# The fake claude. Each implement call writes a commit of its own: the one after the fork has another subject.
+step=
+write=
+while IFS= read -r line; do
+  case $line in
+    'Read the task below'*) step=plan ;;
+    'Make the change that'*) step=implement ;;
+    'Review the whole change'*) step=review ;;
+    'Write the verdict to '*) write=${line#Write the verdict to }; write=${write%% as JSON*} ;;
+    'Write the commit message to '*) write=${line#Write the commit message to }; write=${write%% as JSON*} ;;
+  esac
+done <<EOF
+$(beehestprompt)
+EOF
+word=first
+if [ -e "@WORK@/forked" ]; then word=second; fi
+if [ -e "@WORK@/again" ]; then word=third; fi
+case $step in
+  implement)
+    echo "$word" > "greeting-$word.txt"
+    printf '{"commit_subject":"add the %s greeting"}\n' "$word" > "$write" ;;
+  review) printf '{"verdict":"approve","mechanism":"","dependency":""}\n' > "$write" ;;
+esac
+echo '{"type":"result","session_id":"s1","result":"done"}'

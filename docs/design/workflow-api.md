@@ -108,13 +108,13 @@ The Change column says how the pair differs from the contract that the five piec
 | `closing_references` | `text` | #586: new | 2: `examples/remediation/review_fix.star`, `examples/remediation/workflow.star` |
 | `command` | `-` | unchanged | 24: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 22 more |
 | `command` | `at` | #1814: new, the head that `pr_fetch` returned. The program runs in a checkout of the pull request at that commit | 4: `examples/remediation/review_fix.star`, `examples/remediation/workflow.star` and 2 more |
-| `command` | `backoff` | #594: new, the wait before the first retry, which doubles before each later retry | 2: `examples/research-desk/workflow.star`, `examples/swarm/workflow.star` |
+| `command` | `backoff` | #594: new, the wait before the first retry, which doubles before each later retry | 3: `examples/local/workflow.star`, `examples/research-desk/workflow.star` and 1 more |
 | `command` | `env` | unchanged | 4: `examples/research-desk/workflow.star`, `examples/research/workflow.star` and 2 more |
 | `command` | `failure` | #753: new, `"return"` gives an error of the step as the field `error` of the result, with `rc` -1 | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/survival.star` |
 | `command` | `host` | unchanged | 1: `examples/remediation/workflow.star` |
 | `command` | `max_new_processes` | unchanged | 1: `examples/maintenance/bump.star` |
 | `command` | `name` | unchanged | 24: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 22 more |
-| `command` | `retries` | #594: new, a try that fails starts again, up to 10 times; the result has `attempts` | 2: `examples/research-desk/workflow.star`, `examples/swarm/workflow.star` |
+| `command` | `retries` | #594: new, a try that fails starts again, up to 10 times; the result has `attempts` | 3: `examples/local/workflow.star`, `examples/research-desk/workflow.star` and 1 more |
 | `command` | `run` | unchanged | 24: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 22 more |
 | `command` | `sandbox` | #381: new, runs the program under the enforcer of the gate | 1: `examples/planner/workflow.star` |
 | `command` | `slots` | unchanged | 1: `examples/remediation/workflow.star` |
@@ -173,6 +173,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `integration_pull` | `-` | #381: new, the engine finds or opens the integration pull request and writes its body, as the writer; #1182: a round branch with no commit that the trunk lacks opens none and returns number 0 with state `EMPTY` | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `base` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `failure` | #1703: new, `"return"` gives a write that the forge refuses as the field `error` of the result, with `number` 0 | 1: `examples/remediation/workflow.star` |
+| `integration_pull` | `forbid_text` | #1981: new, the patterns that no title in the body may match | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `into` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `pr` | #381: new; #383: 0 in a round item takes the pull request that the round recorded | 1: `examples/remediation/workflow.star` |
@@ -347,7 +348,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `preflight` | `head` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/guards.star` |
 | `preflight` | `id` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/guards.star` |
 | `preflight` | `name` | unchanged | 3: `examples/queue/workflow.star`, `examples/remediation/workflow.star` and 1 more |
-| `preflight` | `stacked_on` | #2105: new, the branch of the open parent of a stacked pull request, which the pull request may target too | 1: `internal/workflow/lib/guards.star` |
+| `preflight` | `stacked_on` | #2105: new, the branch of the open parent of a stacked pull request, which the pull request may target too | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/guards.star` |
 | `progress` | `-` | #589: new, reads what each child run published under a key, and does not wait | 1: `examples/planner/workflow.star` |
 | `progress` | `key` | #589: new | 1: `examples/planner/workflow.star` |
 | `progress` | `name` | #589: new | 1: `examples/planner/workflow.star` |
@@ -474,8 +475,8 @@ The second table lists the public functions. Parameters is the signature as the 
 <!-- contract:library -->
 | Library | Function | Parameters | Returns | Builtins |
 |---|---|---|---|---|
-| `batch.star` | `issue_audit` | `landed, integration = 0, name = ""` | A struct with `findings`, a list of texts, and `note`, a text. | `facts`, `issue_state`, `pr_closing`, `struct` |
-| `batch.star` | `batch_merge` | `name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0, land = True` | A struct with the fields merged, rejected, deferred, tip, tree, gates, findings, flaky, note, unproven, moved, host_loss and host_losses. | `base_tip`, `command`, `facts`, `forbidden_patterns`, `gate`, `issue_state`, `landing_proof`, `merge`, `pr_closing`, `struct` |
+| `batch.star` | `issue_audit` | `landed, integration = 0, name = "", parts = []` | A struct with `findings`, a list of texts, and `note`, a text. | `facts`, `issue_state`, `pr_closing`, `struct` |
+| `batch.star` | `batch_merge` | `name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0, land = True, parts = []` | A struct with the fields merged, rejected, deferred, tip, tree, gates, findings, flaky, note, unproven, moved, host_loss and host_losses. | `base_tip`, `command`, `facts`, `forbidden_patterns`, `gate`, `issue_state`, `landing_proof`, `merge`, `pr_closing`, `struct` |
 | `claims.star` | `branch_stop` | `name, pulls = False` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `item_stop`, `pr_read`, `remote_branch`, `struct` |
 | `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `pr_read`, `remote_branch`, `struct` |
 | `gate.star` | `is_void` | `check` | True for a gate with no failed step and at least one unknown step. | `-` |

@@ -247,11 +247,30 @@ func (p Programs) locally(ctx context.Context, request Request) (Output, error) 
 		return Output{}, fmt.Errorf("find the folder of item %s: %w", request.Item, err)
 	}
 
+	run := p.start
 	if request.At != "" {
-		return p.atCommit(ctx, request, dir)
+		run = p.atCommit
 	}
 
-	return p.start(ctx, request, dir)
+	out, err := run(ctx, request, dir)
+
+	return keptRed(ctx, request, out, err)
+}
+
+// keptRed keeps the result of a gate whose program ended red before err, and err ends its report: a refusal would drop the red result, and a later run could hide it.
+// For any other output, and for a run that was stopped, it gives err alone.
+func keptRed(ctx context.Context, request Request, out Output, err error) (Output, error) {
+	if err == nil {
+		return out, nil
+	}
+
+	if !request.Gate || out.RC == 0 || ctx.Err() != nil {
+		return Output{}, err
+	}
+
+	out.Stdout = joined(out.Stdout, "beehest: the gate failed, and after it: "+err.Error()+"\n")
+
+	return out, nil
 }
 
 // errNoCheckout is the error of a request with a commit in a build that makes no checkout, or for an item with no worktree.
@@ -298,7 +317,7 @@ func (p Programs) unchanged(ctx context.Context, request Request, work string) e
 	}
 
 	if state.Head != request.At || !state.Clean {
-		return fmt.Errorf("%w: item %s, commit %s. Run the gate again", errCheckoutChanged, request.Item, request.At)
+		return fmt.Errorf("%w: item %s, commit %s. A gate must leave its checkout as it is", errCheckoutChanged, request.Item, request.At)
 	}
 
 	return nil
@@ -386,15 +405,16 @@ func (p Programs) inFolder(ctx context.Context, request Request, dir string) (Ou
 
 	result := p.Exec(spec).Run(gateEnd(ctx, request.Gate), request.Run[1:])
 
-	if result.SetupErr != nil {
+	// The program ran when only its scope could not be stopped, so its output goes with the error.
+	if result.SetupErr != nil && !errors.Is(result.SetupErr, proc.ErrScopeNotStopped) {
 		return Output{}, result.SetupErr
 	}
 
 	if result.ExitCode == model.ExitOutputTooLong {
-		return Output{}, tooLong(result.TimedOut)
+		return Output{}, errors.Join(tooLong(result.TimedOut), result.SetupErr)
 	}
 
-	return commandOutput(ctx, request, result), nil
+	return commandOutput(ctx, request, result), result.SetupErr
 }
 
 // commandOutput is the output of a program that ran. It gives ctx what the program printed: the one stream of a host job, else stdout, which is the report of a gate.
