@@ -536,6 +536,30 @@ def main(item):
 	assert.Equal(t, []int{70}, q.closingAsked)
 }
 
+func TestBatchLibrary_ThePartOfAnItemStaysOpenAndNoPullRequestMayCloseIt(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	q := &fakeQueue{issueStates: map[int]string{4: issueOpen, 9: issueOpen}, pullClosing: map[int][]model.IssueRef{70: {"#9"}}}
+	h.queue = q
+
+	body := `load("@beehest//batch.star", "issue_audit")
+
+def main(item):
+    out = issue_audit(landed = ["4", "9"], integration = 70, name = "a", parts = ["9"])
+    for line in out.findings:
+        command(name = "seen", run = ["seen", line])
+`
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, body), modeOff())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		`seen issue #4 of item 4 is not closed after the batch landed (the forge says "OPEN")`,
+		"seen pull request #70 closes issue #9, and item 9 fixed only a part of it",
+	}, h.commands.ran(), "a full fix that stays open is still a finding, and a part may stay open")
+	assert.Equal(t, []int{4}, q.issueAsked, "the state of the issue of a part is not read")
+}
+
 func TestBatchLibrary_AnIssueReadThatFailsIsAFindingAndTheAuditGoesOn(t *testing.T) {
 	t.Parallel()
 

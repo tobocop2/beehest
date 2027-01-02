@@ -59,6 +59,8 @@ func TestExample_ARoundOfAFullFixAndAPartWritesClosesAndRefsInTheIntegrationBody
 			rig := newRoundRig(t, "1 3")
 			rig.project.BaseBranch = trunk
 			rig.agents.partial = []string{"3"}
+			// The closing line of the part says Refs, so the forge leaves its issue open.
+			rig.q.issueStates[3] = issueOpen
 
 			_, err := rig.run(t)
 
