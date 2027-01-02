@@ -102,14 +102,19 @@ func (s *script) pushHead(ctx context.Context, branch, head, expect string) erro
 		return err
 	}
 
-	if !isFork {
+	switch {
+	case !isFork:
 		return write(expect)
-	}
-
-	if expect != "" {
+	case expect != "":
 		return s.forkLease(id, branch, expect, write)
+	default:
+		return s.forkReplace(id, branch, write)
 	}
+}
 
+// forkReplace is the push of a fork for a step that names no lease: a plain push, and after a refusal a push with a lease on each head that a run of the
+// item pushed to the branch.
+func (s *script) forkReplace(id, branch string, write func(string) error) error {
 	refused := write("")
 	if refused == nil {
 		return nil
@@ -169,7 +174,14 @@ func (c *Client) warnOfBranches(req ForkRequest) {
 		return
 	}
 
-	var seen []string
+	for _, line := range branchWarnings(in.Item, heads, pushes) {
+		req.Warn(line)
+	}
+}
+
+// branchWarnings gives one line for each branch of pushes whose tip in heads is a commit that no push of pushes left there.
+func branchWarnings(item, heads string, pushes []recordedPush) []string {
+	var seen, lines []string
 
 	for _, push := range pushes {
 		if slices.ContainsFunc(seen, func(branch string) bool { return strings.EqualFold(branch, push.branch) }) {
@@ -180,11 +192,13 @@ func (c *Client) warnOfBranches(req ForkRequest) {
 		_, all := headsOn(pushes, push.branch, "")
 
 		if tip, found := branchTip(heads, push.branch); found && !slices.Contains(all, tip) {
-			req.Warn(fmt.Sprintf("branch %s holds commit %s, which no run of item %s pushed, so the new run cannot push it unless its own commits hold that commit. "+
+			lines = append(lines, fmt.Sprintf("branch %s holds commit %s, which no run of item %s pushed, so the new run cannot push it unless its own commits hold that commit. "+
 				"To let the new run push, first keep that commit on a branch with another name, then run git push <remote> --delete %s, then run beehest run %s",
-				push.branch, tip, in.Item, push.branch, in.Item))
+				push.branch, tip, item, push.branch, item))
 		}
 	}
+
+	return lines
 }
 
 // remoteHeads returns the git ls-remote --heads lines of the remote of the project of the run, under the lock of the clone.

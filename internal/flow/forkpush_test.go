@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
@@ -134,7 +135,12 @@ func forkHeadVars(t *testing.T, w *forkWorld, source, head, lease string, more .
 
 	id, err := w.client.Fork(req)
 	require.NoError(t, err)
-	w.settled(t, id)
+
+	require.Eventually(t, func() bool {
+		rows, err := dbos.ListWorkflows(w.client.flow, dbos.WithFilterWorkflowIDs(id))
+
+		return err == nil && len(rows) == 1 && (rows[0].Status == dbos.WorkflowStatusSuccess || rows[0].Status == dbos.WorkflowStatusError)
+	}, forkSettle, 25*time.Millisecond)
 
 	return id, w.row(t, id).Error
 }
@@ -177,6 +183,31 @@ func TestForkPush_AForkKeepsACommitOfSomebodyElse(t *testing.T) {
 	assert.Contains(t, errorText(err), "Run "+id+" is a fork: it replaces a commit on branch fix-7 only when a run of item 12 pushed that commit")
 	assert.Equal(t, headC, remote.at("fix-7"), "the commit of somebody else stays")
 	assert.Equal(t, []string{"", headA}, remote.leases())
+}
+
+func TestForkPush_ABranchThatNoRunPushedRefusesAForkAsItRefusesARun(t *testing.T) {
+	t.Parallel()
+
+	w, remote := leaseWorld(t)
+	remote.set("other", headC)
+
+	_, err := forkHeadVars(t, w, testRun, headB, "", func(req *ForkRequest) { req.Vars["branch"] = "other" })
+
+	assert.Contains(t, errorText(err), "rejected: non-fast-forward")
+	assert.NotContains(t, errorText(err), "is a fork", "no record of the item is about this branch")
+	assert.Equal(t, headC, remote.at("other"))
+}
+
+func TestForkPush_ABranchThatTwoRunsPushedIsWarnedOfOnce(t *testing.T) {
+	t.Parallel()
+
+	pushes := []recordedPush{{"r2", "Fix-7", headB}, {"r1", "fix-7", headA}}
+
+	lines := branchWarnings("12", headC+"\trefs/heads/fix-7\n", pushes)
+
+	require.Len(t, lines, 1)
+	assert.Contains(t, lines[0], "holds commit "+headC)
+	assert.Empty(t, branchWarnings("12", headA+"\trefs/heads/fix-7\n", pushes), "a head of any run of the item is no warning")
 }
 
 func TestForkPush_AForkWhoseCommitsHoldTheCommitOfSomebodyElsePushesIt(t *testing.T) {
