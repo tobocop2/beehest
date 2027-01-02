@@ -53,6 +53,24 @@ func TestSignatures_OnlyTheListedKeywordsTakeAPosition(t *testing.T) {
 	assert.Equal(t, positionalKeywords, found)
 }
 
+func TestUnpack_ARunGivesTheTextOfTheCheckForAnOldAndAMissingArgument(t *testing.T) {
+	t.Parallel()
+
+	params, _ := Signature("gather")
+	into := map[string]any{}
+
+	for _, param := range params {
+		into[param.Name] = destinationOf(param)
+	}
+
+	args := starlark.Tuple{starlark.NewList(nil)}
+	advice := "Use failure = \"raise\" to stop this run when a run failed, or failure = \"return\" to read each outcome."
+	old := []starlark.Tuple{{starlark.String("fail"), starlark.String("return")}}
+
+	require.EqualError(t, Unpack(params, "gather", args, old, into), "gather takes no argument fail. It is failure now. "+advice)
+	require.EqualError(t, Unpack(params, "gather", args, nil, into), "gather needs the `failure` keyword. Add failure = ... to the call. "+advice)
+}
+
 func TestUnpack_EveryBuiltinRefusesAValueAtThePositionOfAKeywordThatTakesANameOnly(t *testing.T) {
 	t.Parallel()
 
