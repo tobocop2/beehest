@@ -48,6 +48,17 @@ func TestForkCommand_AsksTheClientForTheForkAndPrintsTheNewRun(t *testing.T) {
 	assert.Contains(t, stdout, "as item-12-r2. Run beehest run item-12-r2 p to continue it.")
 }
 
+func TestForkCommand_TheHelpSaysWhichCommitAPushOfTheNewRunReplaces(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+
+	code, stdout, stderr := rig.execute(t.Context(), "fork", "--help")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, "A push of the new run can replace a commit that a run of the item pushed, and no other commit.")
+}
+
 func TestForkCommand_PrintsTheWarningOfTheForkOnStandardError(t *testing.T) {
 	t.Parallel()
 

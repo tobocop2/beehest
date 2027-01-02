@@ -485,9 +485,19 @@ type remoteListing struct {
 
 	heads string
 	err   error
+	// locked, when set, is why the clone cannot be locked.
+	locked error
 }
 
 func (r remoteListing) Heads(context.Context, string) (string, error) { return r.heads, r.err }
+
+func (r remoteListing) WithTree(ctx context.Context, project, item string, fn func(string)) error {
+	if r.locked != nil {
+		return r.locked
+	}
+
+	return r.fakeTrees.WithTree(ctx, project, item, fn)
+}
 
 func TestForkPush_TheForkWarnsBeforeItMakesARunWhenItCannotPush(t *testing.T) {
 	t.Parallel()
@@ -495,9 +505,10 @@ func TestForkPush_TheForkWarnsBeforeItMakesARunWhenItCannotPush(t *testing.T) {
 	line := func(sha, branch string) string { return sha + "\trefs/heads/" + branch + "\n" }
 
 	for name, tc := range map[string]struct {
-		heads string
-		err   error
-		want  []string
+		heads  string
+		err    error
+		locked error
+		want   []string
 	}{
 		"the_branch_holds_what_the_run_pushed": {heads: line(headA, "fix-7")},
 		"the_branch_is_not_there":              {heads: line(headC, "other")},
@@ -505,13 +516,14 @@ func TestForkPush_TheForkWarnsBeforeItMakesARunWhenItCannotPush(t *testing.T) {
 			"branch fix-7 holds commit " + headC + ", which no run of item 12 pushed",
 			"git push <remote> --delete fix-7, then run beehest run 12",
 		}},
-		"the_remote_cannot_be_read": {err: errors.New("no route"), want: []string{"cannot tell whether the new run can push the branches of item 12: no route"}},
+		"the_remote_cannot_be_read":  {err: errors.New("no route"), want: []string{"cannot tell whether the new run can push the branches of item 12: no route"}},
+		"the_clone_cannot_be_locked": {locked: errors.New("held by another"), want: []string{"cannot tell whether the new run can push the branches of item 12: held by another"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			w, _ := leaseWorld(t)
-			w.client.give.Trees = remoteListing{fakeTrees: w.h.trees, heads: tc.heads, err: tc.err}
+			w.client.give.Trees = remoteListing{fakeTrees: w.h.trees, heads: tc.heads, err: tc.err, locked: tc.locked}
 
 			var (
 				warned []string
@@ -560,6 +572,11 @@ func TestForkPush_AForkOfARunThatPushedNothingOrOfAProjectWithNoRepositoryWarnsO
 	w.client.give.Trees = remoteListing{fakeTrees: w.h.trees, err: errors.New("no route")}
 	w.client.warnOfBranches(ForkRequest{Run: "item-99-r1", Warn: warn})
 	w.client.give.Repository = func(string) bool { return false }
+	w.client.warnOfBranches(ForkRequest{Run: testRun, Warn: warn})
+
+	// A client with no working trees cannot read a remote.
+	w.client.give.Repository = nil
+	w.client.give.Trees = nil
 	w.client.warnOfBranches(ForkRequest{Run: testRun, Warn: warn})
 
 	assert.Zero(t, warned)
