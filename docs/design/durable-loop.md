@@ -602,7 +602,7 @@ A finding on another mechanism, and a finding with an empty mechanism, keep the 
 
 #### The `review_problem` argument
 
-The argument `review_problem` of `review_fix` is a function of two arguments: a review whose findings have the right form, and whether this is the first answer of that review. The loop calls it for each scoped review and each full review. A text that it returns is what is wrong, and the review gets its second try. When the second try is also wrong, the run stops. So a function that does not want to stop the run returns an empty text for a second answer.
+The argument `review_problem` of `review_fix` is a function of two arguments: a review whose findings have the right form, and whether this is the first answer of that review. The loop calls it for each scoped review and each full review. A text that it returns is what is wrong, and the review gets its second try. When the second try is also wrong, the run stops. So a function that does not want to stop the run returns an empty text for a second answer. The current example passes this argument. A workflow folder that holds its own copy of `review_fix.star` from before the argument cannot load that example, so take the new copy of the library or keep the older example.
 
 #### The `review_outputs` argument
 
