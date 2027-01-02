@@ -460,7 +460,7 @@ func TestExampleDraft_ADraftThatWasOpenGetsTheWordsOfThisRun(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NotEmpty(t, counts())
-	assert.Equal(t, 1, counts()[0], "the first review judges the words of this run on the pull request")
+	assert.Equal(t, 2, counts()[0], "the title and the body of this run are on the pull request before the first review")
 	assert.Equal(t, "Add both forms", rig.h.forge.pullTitle)
 	assert.Equal(t, addsBothForms+"\n\nCloses #12", rig.h.forge.pullBody)
 }
