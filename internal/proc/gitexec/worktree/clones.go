@@ -19,7 +19,12 @@ import (
 const (
 	RemoteRefs = "refs/remotes/origin/*"
 	RemoteHead = "refs/remotes/origin/HEAD"
+
+	remoteRefPrefix = "refs/remotes/origin/"
 )
+
+// ErrTimeLimit is the error of a git call that its time limit ended.
+var ErrTimeLimit = errors.New("git reached its time limit")
 
 // Push is the push repository of a project. Dir is its folder. Run runs git in it and returns what git printed.
 type Push struct {
@@ -94,7 +99,7 @@ func (c Clones) FetchBranch(ctx context.Context, project config.Project, clone, 
 		return err
 	}
 
-	ref := "refs/remotes/origin/" + branch
+	ref := remoteRefPrefix + branch
 
 	dir, tip, err := c.fetchRemote(ctx, project.Name, remote, branch, ref)
 	if err != nil {
@@ -106,6 +111,18 @@ func (c Clones) FetchBranch(ctx context.Context, project config.Project, clone, 
 	}
 
 	return c.Run(ctx, clone, "update-ref", ref, tip)
+}
+
+// fetchKnown sets the ref of branch in the push repository to the tip of the remote of the project. It changes no clone and no lane. The caller holds the lock of the clone.
+func (c Clones) fetchKnown(ctx context.Context, project config.Project, branch string) error {
+	remote, err := CloneSource(project.Project, c.Forge)
+	if err != nil {
+		return err
+	}
+
+	_, _, err = c.fetchRemote(ctx, project.Name, remote, branch, remoteRefPrefix+branch)
+
+	return err
 }
 
 // fetchRemote fetches branch from remote onto ref of the push repository of the project, and returns the repository and the commit that ref then names.
@@ -226,8 +243,12 @@ func (c Clones) Run(ctx context.Context, dir string, args ...string) error {
 	return GitExit(args[0], dir, out)
 }
 
-// GitExit returns nil when git exited with code 0, and an error that carries what git printed when it did not.
+// GitExit returns nil when git exited with code 0, and an error that carries what git printed when it did not. The error of a call that its time limit ended matches ErrTimeLimit.
 func GitExit(name, dir string, out model.CommandResult) error {
+	if out.TimedOut {
+		return fmt.Errorf("git %s in %s: %w: %s", name, dir, ErrTimeLimit, strings.TrimSpace(out.Stderr))
+	}
+
 	if out.ExitCode != 0 {
 		return fmt.Errorf("git %s in %s exited with code %d: %s", name, dir, out.ExitCode, strings.TrimSpace(out.Stderr))
 	}

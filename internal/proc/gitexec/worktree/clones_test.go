@@ -445,6 +445,16 @@ func TestGitExit_IsNilForExitCodeZeroAndCarriesTheTextOtherwise(t *testing.T) {
 	require.EqualError(t, worktree.GitExit("status", "/d", model.CommandResult{ExitCode: 3, Stderr: " bad \n"}), "git status in /d exited with code 3: bad")
 }
 
+func TestGitExit_ACallThatReachedItsTimeLimitIsAnErrorOfItsOwn(t *testing.T) {
+	t.Parallel()
+
+	err := worktree.GitExit("fetch", "/d", model.CommandResult{ExitCode: 124, TimedOut: true, Stderr: "git: timed out\n"})
+
+	require.ErrorIs(t, err, worktree.ErrTimeLimit)
+	require.EqualError(t, err, "git fetch in /d: git reached its time limit: git: timed out")
+	require.NotErrorIs(t, worktree.GitExit("fetch", "/d", model.CommandResult{ExitCode: 124}), worktree.ErrTimeLimit, "a git that exits with 124 on its own")
+}
+
 func TestClones_GitIsTheLocalRunnerOfTheFolder(t *testing.T) {
 	t.Parallel()
 

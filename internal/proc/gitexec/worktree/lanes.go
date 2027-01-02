@@ -18,10 +18,11 @@ import (
 var ErrNotListed = errors.New("the folder of the item exists and git does not list it as a worktree")
 
 const (
-	gitWorktree = "worktree"
-	gitAdd      = "add"
-	gitRevParse = "rev-parse"
-	forceFlag   = "--force"
+	gitWorktree  = "worktree"
+	gitAdd       = "add"
+	gitRevParse  = "rev-parse"
+	gitMergeBase = "merge-base"
+	forceFlag    = "--force"
 )
 
 // Lanes lays out the worktrees of the items under Root, in the folder <Root>/<project>/<item>, and adds a missing one from the lane of its item.
@@ -94,7 +95,7 @@ func (l Lanes) refreshLocked(ctx context.Context, project config.Project, clone,
 
 	revision, err := l.Clones.refresh(ctx, project, clone, item, "", base)
 	if err != nil {
-		return fmt.Errorf("fetch the base of item %s, so that its checks read no old base. %s: %w", item, l.baseRepair(ctx, project, item, base), err)
+		return fmt.Errorf("fetch the base of item %s, so that its checks read no old base. %s: %w", item, l.baseRepair(ctx, project, item, base, err), err)
 	}
 
 	ref := "refs/remotes/" + revision
@@ -102,9 +103,14 @@ func (l Lanes) refreshLocked(ctx context.Context, project config.Project, clone,
 	return l.Clones.Run(ctx, LaneOf(clone, item), "fetch", "-q", "--no-tags", "--no-write-fetch-head", clone, "+"+ref+":"+ref)
 }
 
-// baseRepair says what to do after a fetch of the base failed. The run that failed takes a resume, and a second run is refused until then.
+// baseRepair says what to do after a fetch of the base failed with cause. The run that failed takes a resume, and a second run is refused until then.
+// A fetch that reached its time limit says nothing about the branch, and a second call to the same remote can take as long, so that repair reads no list.
 // A remote that lists its branches and not the base has lost the base, so its access is good.
-func (l Lanes) baseRepair(ctx context.Context, project config.Project, item, base string) string {
+func (l Lanes) baseRepair(ctx context.Context, project config.Project, item, base string, cause error) string {
+	if errors.Is(cause, ErrTimeLimit) {
+		return "The fetch did not end within its time limit. Check that the remote answers, then run beehest resume " + item
+	}
+
 	branch := cmp.Or(base, project.BaseBranch)
 
 	heads, err := l.Clones.Heads(ctx, project.Name)
@@ -314,7 +320,7 @@ func (l Lanes) holdsLocked(ctx context.Context, project config.Project, clone, i
 		return false, err
 	}
 
-	return l.says(ctx, dir, "merge-base", "--is-ancestor", tip, start)
+	return l.says(ctx, dir, gitMergeBase, "--is-ancestor", tip, start)
 }
 
 // startOf returns the repository and the revision that the next worktree of the item starts at: the branch of the item in its lane when the lane has it, and
@@ -338,9 +344,14 @@ func (l Lanes) startOf(ctx context.Context, clone, item, revision string) (dir, 
 	return lane, branch, nil
 }
 
-// says runs a read of git in dir that answers yes with the exit code 0 and no with the exit code 1. Each other end, also of a context that ended, is an error.
+// says is saysIn with the local runner of the clones.
 func (l Lanes) says(ctx context.Context, dir string, args ...string) (bool, error) {
-	out := l.Clones.Local(dir).Run(proc.WithReadOnly(ctx), args)
+	return saysIn(ctx, l.Clones.Local(dir), dir, args...)
+}
+
+// saysIn runs a read of git in dir that answers yes with the exit code 0 and no with the exit code 1. Each other end, also of a context that ended, is an error.
+func saysIn(ctx context.Context, git proc.Runner, dir string, args ...string) (bool, error) {
+	out := git.Run(proc.WithReadOnly(ctx), args)
 	if out.ExitCode == 1 {
 		return false, nil
 	}

@@ -134,6 +134,50 @@ func TestLanes_RefreshThatCannotFetchNamesTheNextStepAndKeepsTheRef(t *testing.T
 	assert.Equal(t, old, out(t, dir, "rev-parse", "origin/main"))
 }
 
+// slowFetch ends each fetch at its time limit and runs every other git command for real. It records the command of each call.
+type slowFetch struct {
+	proc.Runner
+
+	asked *[]string
+}
+
+func (s slowFetch) Run(ctx context.Context, args []string) model.CommandResult {
+	// The first argument names the push repository.
+	*s.asked = append(*s.asked, args[1])
+	if args[1] == "fetch" {
+		return model.CommandResult{ExitCode: 124, TimedOut: true, Stderr: "git: timed out\n"}
+	}
+
+	return s.Runner.Run(ctx, args)
+}
+
+func TestLanes_RefreshWhoseFetchReachesItsTimeLimitSaysSoAndListsNoBranches(t *testing.T) {
+	t.Parallel()
+
+	r := newLaneRig(t)
+	dir, _, _ := keptItem(t, r, "bb-1", "")
+	old := out(t, dir, "rev-parse", "origin/main")
+
+	// The remote has lost the base too. A list of its branches would answer that the base is gone, and that is not what the run knows.
+	git(t, r.remote, "checkout", "-q", "-b", "left")
+	git(t, r.remote, "branch", "-q", "-D", "main")
+
+	asked := &[]string{}
+	reach := r.clones.Reach
+	r.clones.Reach = func(project, dir, remote string) proc.Runner {
+		return slowFetch{Runner: reach(project, dir, remote), asked: asked}
+	}
+
+	err := r.build().Refresh(t.Context(), "p", "bb-1", "")
+
+	require.ErrorIs(t, err, worktree.ErrTimeLimit)
+	require.ErrorContains(t, err, "The fetch did not end within its time limit. Check that the remote answers, then run beehest resume bb-1")
+	assert.NotContains(t, err.Error(), "has no branch")
+	assert.Contains(t, *asked, "fetch", "control: the fetch reached the remote")
+	assert.NotContains(t, *asked, "ls-remote", "no second call waits on a remote that does not answer")
+	assert.Equal(t, old, out(t, dir, "rev-parse", "origin/main"))
+}
+
 func TestLanes_RefreshOfABaseThatTheRemoteLostNamesTheBranchAndTheNextStep(t *testing.T) {
 	t.Parallel()
 
