@@ -104,7 +104,7 @@ func checkEachDelete(t *testing.T, folder, now string, ended <-chan error) int {
 func TestHostCommand_AJobFolderStaysMarkedAndLockedUntilItsCloneIsGone(t *testing.T) {
 	t.Parallel()
 
-	gate.RequireFlock(t)
+	exectest.RequireFlock(t)
 
 	// Each case plants what the job finds and returns the folder whose delete the test watches. own is the folder of the job.
 	for name, plant := range map[string]func(t *testing.T, root, own string) string{

@@ -66,7 +66,7 @@ func (r recordingRunner) Run(ctx context.Context, args []string) model.CommandRe
 func TestCleanup_ItWaitsForARunningJobAndHoldsBackANewOne(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	h := tools.host(t, holdingCommand(tools.root))
@@ -107,7 +107,7 @@ func TestCleanup_ItWaitsForARunningJobAndHoldsBackANewOne(t *testing.T) {
 func TestCleanup_TwoEnginesRunOneCommand(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	command := "echo ran >> " + filepath.Join(tools.root, "ran") + "; " + holdingCommand(tools.root)
@@ -132,7 +132,7 @@ func TestCleanup_TwoEnginesRunOneCommand(t *testing.T) {
 func TestCleanup_ItsOutputStaysOnTheHost(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	const token = "token-5f1c"
 
@@ -159,7 +159,7 @@ func TestCleanup_ItsOutputStaysOnTheHost(t *testing.T) {
 func TestCleanup_ACommandThatSystemdStopsLeavesItsLogAndNoEnd(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	done := cleanInBackground(t, tools.host(t, "echo before the stop; "+holdingCommand(tools.root)))
@@ -186,7 +186,7 @@ func TestCleanup_ACommandThatSystemdStopsLeavesItsLogAndNoEnd(t *testing.T) {
 func TestCleanup_TheCommandGetsNoLockFileAndItsTextUnchanged(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	h := tools.host(t, `test -e /proc/self/fd/7 && exit 7; test -e /proc/self/fd/3 && exit 4; echo 'it''s "quoted"' $((1 + 1)) %s`)

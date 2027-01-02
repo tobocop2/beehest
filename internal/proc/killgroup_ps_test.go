@@ -19,6 +19,9 @@ import (
 
 // The kill ends the job whatever ps prints: a line that is no process, no process at all, a job that never stands still, or nothing for a long time. It
 // returns a LeftError when ps did not show the end of the job.
+//
+// A ps that gives no answer can be killed before it records its call, so the count of calls is an upper bound there. The time proves the last
+// look: its deadline is 3.9 seconds after the start of the kill, and a kill with no last look ends after 2 or 3 seconds.
 func TestKillGroupID_EndsTheJobWhateverPsPrints(t *testing.T) {
 	for _, c := range []struct {
 		name, look string
@@ -29,8 +32,8 @@ func TestKillGroupID_EndsTheJobWhateverPsPrints(t *testing.T) {
 		{"a line that is no process", "echo no process", 0, 2, false},
 		{"no process", "exit 0", 0, 1, true},
 		{"a job that never stands still", `echo "$job 1 $job R"`, 2 * time.Second, 0, false},
-		{"no answer", "exec /bin/sleep 60", 2 * time.Second, 2, false},
-		{"no answer from a child of ps", "/bin/sleep 40; exit 0", 3 * time.Second, 2, false},
+		{"no answer", "exec /bin/sleep 60", 3800 * time.Millisecond, 2, false},
+		{"no answer from a child of ps", "/bin/sleep 40; exit 0", 3800 * time.Millisecond, 2, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cmd := startSleep(t)
@@ -47,9 +50,12 @@ func TestKillGroupID_EndsTheJobWhateverPsPrints(t *testing.T) {
 			requireEnds(t, cmd)
 			assert.False(t, proc.GroupLives(cmd.Process.Pid))
 
-			if looks := idsIn(t, filepath.Join(dir, "looks"))[0]; c.looks > 0 {
+			switch looks := looksIn(t, dir); {
+			case c.least >= 3*time.Second:
+				assert.LessOrEqual(t, looks, c.looks, "a look started after the last one")
+			case c.looks > 0:
 				assert.Equal(t, c.looks, looks)
-			} else {
+			default:
 				assert.Greater(t, looks, 2, "a job that never stands still is looked at until the time is used up")
 			}
 		})
@@ -89,7 +95,7 @@ func TestKillGroupID_ASlowKillEndsWithinItsLimit(t *testing.T) {
 			assert.GreaterOrEqual(t, took, c.least)
 			assert.Less(t, took, proc.KillLimit)
 			requireEnds(t, cmd)
-			assert.LessOrEqual(t, idsIn(t, filepath.Join(dir, "looks"))[0], c.most, "a look started too late")
+			assert.LessOrEqual(t, looksIn(t, dir), c.most, "a look started too late")
 		})
 	}
 }
@@ -222,7 +228,7 @@ func startSleep(t *testing.T) *exec.Cmd {
 }
 
 // fakePs makes a folder that holds only a ps, and returns it for the PATH of the test. Each call of ps runs the next look, a shell text that knows the ids as
-// $job and $other, and the last look repeats. The file looks holds the count of the calls.
+// $job and $other, and the last look repeats. The file looks holds one line for each call.
 func fakePs(t *testing.T, job, other int, looks ...string) string {
 	t.Helper()
 
@@ -231,7 +237,7 @@ func fakePs(t *testing.T, job, other int, looks ...string) string {
 
 	var script strings.Builder
 
-	fmt.Fprintf(&script, "#!/bin/sh\njob=%d other=%d\nread -r n < \"${0%%/*}/looks\"; echo $((n + 1)) > \"${0%%/*}/looks\"\ncase $n in\n", job, other)
+	fmt.Fprintf(&script, "#!/bin/sh\njob=%d other=%d\nn=0; while read -r _; do n=$((n+1)); done < \"${0%%/*}/looks\"; echo 1 >> \"${0%%/*}/looks\"\ncase $n in\n", job, other)
 
 	for i, look := range looks[:last] {
 		fmt.Fprintf(&script, "%d) %s ;;\n", i, look)
@@ -239,8 +245,16 @@ func fakePs(t *testing.T, job, other int, looks ...string) string {
 
 	fmt.Fprintf(&script, "*) %s ;;\nesac\n", looks[last])
 
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "looks"), []byte("0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "looks"), nil, 0o600))
 	require.NoError(t, exectest.Write(filepath.Join(dir, "ps"), script.String()))
 
 	return dir
+}
+
+// looksIn is the number of calls of the ps that fakePs wrote into dir. Each call appends its line: a call that the kill ends cannot take away the lines of
+// the calls before it, as it can when it writes the file again.
+func looksIn(t *testing.T, dir string) int {
+	t.Helper()
+
+	return len(idsIn(t, filepath.Join(dir, "looks")))
 }
