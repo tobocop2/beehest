@@ -271,7 +271,21 @@ After the run, the step names each path that the item folder changed since then:
 
 A file that was already there and is unchanged does not fail the step. The diff runs with no rename detection, so a rename lists the old path as well as the new path. Every path is relative to the root of the repository, also when the item folder is a subdirectory.
 
-A path that no glob matches fails the step, and the message names each such path.
+A path that no glob matches fails the step, and the message names each such path. A file that came from the base is the one exception.
+
+#### Files that came from the base
+
+An agent can merge the base into its branch, or rebase on it. The files of the base then differ from the start of the step, but the agent did not change them. For each committed path that no glob matches, the engine compares the file at the start, at the head and in the base:
+
+- The path passes when the file at the head is the file of the base, and the file at the start is the file of an older commit of the same base.
+- The path fails when the file at the head has any other content or mode. This holds also for a change inside a merge commit, and for a commit that copies the message and the author of a commit of the base.
+- An uncommitted change never passes.
+- A file that the agent put back to an older state of the base fails.
+- A file that both sides changed and git merged fails, and so does a file of a base whose history was rewritten. The engine cannot tell these from a change of the agent.
+
+The bases are the base of the item and each base that the run fetched with `base_fetch`.
+
+The comparison runs in the push repository `<state>/push/<project>.git`, which no agent can write. The engine fetches the base into it from the remote, and copies the commits of the item into it. A branch, a graft or a configuration in the clone of the item decides nothing. When the fetch or the copy fails, the step keeps the refusal, and the message says why the engine could not compare. The comparison runs only when a committed path is outside the globs.
 
 The globs use the `github.com/bmatcuk/doublestar/v4` dialect: `*` and `?` stop at a slash, `**` crosses it and also matches zero folders, and a leading `./` is dropped. A glob that does not parse is refused. An empty list is refused: leave the keyword out to turn the check off.
 
