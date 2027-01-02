@@ -901,3 +901,63 @@ func TestEngineLock_AnAddressWithABadSettingOfThePoolIsNamedByItsHostAndNotThePa
 	require.ErrorContains(t, err, "pool_max_conns")
 	assert.NotContains(t, err.Error(), deadWord)
 }
+
+// goneSession is a lock of a database that needs no server. release calls release first, which is its first act.
+func goneSession(t *testing.T, release func()) *engineLock {
+	t.Helper()
+
+	near, far := net.Pipe()
+	require.NoError(t, far.Close())
+
+	done := make(chan struct{})
+	close(done)
+
+	return &engineLock{lost: make(chan struct{}), done: done, stop: release, hold: watched(near)}
+}
+
+// An engine that got the state folder while the database was still locked would be refused for the database.
+func TestShutdown_TheDatabaseIsFreedWhileTheStateFolderIsStillLocked(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	folder, err := holdEngine(dir)
+	require.NoError(t, err)
+
+	released, locked := false, false
+	engine := &Engine{lock: folder, holder: goneSession(t, func() {
+		released = true
+		locked, err = engineRuns(dir)
+		require.NoError(t, err)
+	})}
+	quiet := make(chan struct{})
+	close(quiet)
+
+	require.NoError(t, engine.freeLocks(quiet))
+	assert.True(t, released)
+	assert.True(t, locked, "the state folder was free before the database")
+
+	running, err := engineRuns(dir)
+	require.NoError(t, err)
+	assert.False(t, running)
+}
+
+// A signal can end the stop after a failed launch, so the error of the launch names why the database was lost. The stop does not say it a second time.
+func TestLaunch_TheErrorOfALaunchThatLostItsDatabaseNamesTheReason(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.fresh(t)
+
+	engine, err := NewEngine(t.Context(), h.opts, h.deps())
+	require.NoError(t, err)
+
+	engine.holder = goneSession(t, func() {})
+	engine.holder.why = errFake
+	close(engine.holder.lost)
+	engine.openAtLaunch = map[string]bool{"run": true}
+
+	err = engine.launchAndSchedule()
+	require.ErrorIs(t, err, errLostAtLaunch)
+	require.ErrorIs(t, err, errFake)
+	require.NoError(t, engine.Shutdown(t.Context()))
+}

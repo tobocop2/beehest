@@ -128,6 +128,8 @@ type Resuming interface {
 	// FailedRuns lists the runs that beehest resume can reopen because they failed, and changes nothing.
 	// It returns apart the failed runs of the range whose input cannot be read.
 	FailedRuns(filter flow.FailedFilter) ([]flow.FailedRun, []flow.UnreadableRun, error)
+	// ServeContinues reports whether a beehest serve that runs now takes up a resumed run by itself.
+	ServeContinues() bool
 }
 
 // Forking starts a new run from a step of a run that ended.
@@ -187,7 +189,7 @@ type flowCommands struct {
 	console Console
 	// interruptIgnored says that SIGINT does not stop run or serve.
 	interruptIgnored bool
-	// hangupStops says that SIGHUP stops serve.
+	// hangupStops says that SIGHUP stops run and serve.
 	hangupStops bool
 }
 
@@ -797,10 +799,24 @@ func (f flowCommands) launchToRun(stderr io.Writer, engine Runner, signals <-cha
 	}
 
 	if err != nil {
-		return errors.Join(err, engine.Shutdown(f.ctx))
+		return f.endFailedLaunch(stderr, engine, err)
 	}
 
 	return nil
+}
+
+// endFailedLaunch stops the engine after a launch that failed for another reason than a stop. The next signal ends that stop at once, and the failure is printed then too.
+func (f flowCommands) endFailedLaunch(stderr io.Writer, engine Runner, failure error) error {
+	down := f.stopListening(engine)
+
+	var exit *ExitError
+	if errors.As(down, &exit) && exit.Code == exitSecondSignal {
+		sayStoppedAtOnce(stderr, "the launch failed: "+failure.Error())
+
+		return down
+	}
+
+	return errors.Join(failure, down)
 }
 
 // takeover returns the options of the start that continues the run with this id, which a join waited for: it joins that run, cancels nothing and holds nothing back.
@@ -1624,7 +1640,7 @@ func (f flowCommands) answerCommand() *cobra.Command {
 const resumeLong = "Reopen the cancelled or failed run of an item. The run restarts from its last finished step.\n" + //nolint:misspell // user-facing state word, same as the cancelled run state
 	"Resume takes a fresh claim on the item first, and refuses if another holder has it.\n" +
 	"A canceled run that left its claim gives it back at the next beehest run.\n" +
-	"Run beehest run for the item next: it continues the reopened run and renews the claim.\n" +
+	"Run beehest run for the item next: it continues the reopened run and renews the claim. A beehest serve of this build that runs continues it by itself, and beehest status shows its result.\n" +
 	"A run that another build of beehest started is refused. Add --on-this-build to move it to this build, from its last finished step.\n" +
 	"The move is refused when the workflow file or a file the run pinned changed since the run started. A script that a command call names by a path is pinned, in the repository or outside it. A run that an older build started did not pin scripts outside the repository.\n" +
 	"A run replays the workflow file that it pinned when it started, and a changed file refuses the run. Add --on-this-file to run the file as it is now: the run keeps its finished steps and replays them over the new file, but an agent call whose line or column moved runs again and costs again. A child that failed runs again on the new file. A run that ended is refused while a run below it still runs.\n" +
@@ -1649,6 +1665,15 @@ func resumeItem(client Steering, item string, onThisBuild, onThisFile bool) erro
 	}
 
 	return client.Resume(item)
+}
+
+// queuedLine says that the resumed run of item is queued, and what continues it.
+func queuedLine(client Steering, item string) string {
+	if client.ServeContinues() {
+		return fmt.Sprintf("The run of item %s is queued and beehest serve continues it. Run beehest status to see its result.", item)
+	}
+
+	return fmt.Sprintf("The run of item %s is queued. Run %s to continue it.", item, client.RunCommand(item))
 }
 
 func (f flowCommands) resumeCommand() *cobra.Command {
@@ -1679,7 +1704,7 @@ func (f flowCommands) resume(cmd *cobra.Command, flag string, many *manyResume, 
 
 			f.sayRoundLimits(cmd.ErrOrStderr(), cfg, opts, args[0])
 
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "The run of item %s is queued. Run %s to continue it.\n", args[0], client.RunCommand(args[0]))
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), queuedLine(client, args[0]))
 
 			return err
 		})
@@ -1698,7 +1723,7 @@ const forkLong = "Start a new run of an item from a step of a run that ended, wi
 	"Name the step as beehest status shows it, such as command:review#2. The old run does not change.\n" +
 	"--vars names a file that holds one JSON object. Each key replaces the same var of the source run. A key that names a fact of the project is refused.\n" +
 	"The run uses the workflow file that the source run pinned. A fork takes a fresh claim on the item, and refuses an item that has an open run: run beehest cancel first.\n" +
-	"The new run waits in the queue. Run beehest run for the item next: it continues the new run."
+	"The new run waits in the queue. Run beehest run for the item next: it continues the new run. A beehest serve of this build that runs continues it by itself, and beehest status shows its result."
 
 // forkRun starts the fork that the flags ask for and prints the id of the new run, which it returns. varsFile is empty when the owner gave no --vars.
 func forkRun(out io.Writer, client Steering, run, step, varsFile string) (string, error) {
@@ -1712,7 +1737,12 @@ func forkRun(out io.Writer, client Steering, run, step, varsFile string) (string
 		return "", err
 	}
 
-	_, err = fmt.Fprintf(out, "Forked %s from %s as %s. Run %s to continue it.\n", run, step, id, client.RunCommand(id))
+	next := fmt.Sprintf("Run %s to continue it.", client.RunCommand(id))
+	if client.ServeContinues() {
+		next = "beehest serve continues it. Run beehest status to see its result."
+	}
+
+	_, err = fmt.Fprintf(out, "Forked %s from %s as %s. %s\n", run, step, id, next)
 
 	return id, err
 }

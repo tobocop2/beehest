@@ -170,7 +170,7 @@ func e2eScriptEnd(start, now, deadline time.Time) time.Time {
 }
 
 // e2eSetEnd keeps, for the waits of a script, a time before the end of the test, so a wait that hangs fails with its state.
-func e2eSetEnd(env *testscript.Env) {
+func e2eSetEnd(env *testscript.Env, start time.Time) {
 	// The T of a script of testscript.Run is its *testing.T in a wrapper, which has the deadline of the test.
 	test, ok := env.T().(interface{ Deadline() (time.Time, bool) })
 	if !ok {
@@ -178,7 +178,7 @@ func e2eSetEnd(env *testscript.Env) {
 	}
 
 	if end, limited := test.Deadline(); limited {
-		env.Values[e2eEndKey{}] = e2eScriptEnd(e2eStart, time.Now(), end)
+		env.Values[e2eEndKey{}] = e2eScriptEnd(start, time.Now(), end)
 	}
 }
 

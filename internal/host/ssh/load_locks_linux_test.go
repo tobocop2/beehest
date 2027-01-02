@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -34,7 +35,7 @@ func readUntilHeld(t *testing.T, h *ssh.Host, want int) model.HostLoad {
 func TestReadLoad_APosixLockOnASlotFileIsNotAHeldSlot(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	class := filepath.Join(root, ".beehest", "slots", "default")

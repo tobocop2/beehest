@@ -546,6 +546,8 @@ func TestRunAgent_TheAgentStepWaitsForTheWriteOfTheLastSessionIdBeforeItReturns(
 
 		close(held.release)
 		receive(t, returned)
+		// The stop of the engine runs outside the bubble. A wait here takes the count of the calls out of it; a wait outside it panics.
+		engine.outliving.ended.Wait()
 	})
 }
 

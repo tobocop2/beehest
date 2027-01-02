@@ -75,7 +75,7 @@ func TestStepModuleTable_HoldsTheNineModulesOnceEach(t *testing.T) {
 func TestApplicationVersion_HoldsOneVersionForEachModule(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "v1+core23.agent22.tracker6.forge23.land18.gate11.host1.round10.inbox1", applicationVersion("v1"))
+	assert.Equal(t, "v1+core23.agent22.tracker6.forge23.land18.gate12.host1.round10.inbox1", applicationVersion("v1"))
 	assert.Equal(t, "v1+core23.agent22.tracker6.forge23.land18.gate7.host1.round10.inbox1", versionWithModule("v1", moduleGate, 7))
 }
 
@@ -134,14 +134,15 @@ func TestStepModules_TheLandModuleIsAtVersionEighteen(t *testing.T) {
 		"and a merge that marks a draft ready records merge:<call>.checks#<item>@<round>, then merge:<call>.again#<item> or merge:<call>.redraft#<item>, at land18")
 }
 
-func TestStepModules_TheGateModuleIsAtVersionEleven(t *testing.T) {
+func TestStepModules_TheGateModuleIsAtVersionTwelve(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, strings.Split(moduleVersions(), "."), "gate11", "the gate step records the step field, the name of its own step, so a run that recorded a gate before this version does not replay it, "+
+	assert.Contains(t, strings.Split(moduleVersions(), "."), "gate12", "the gate step records the step field, the name of its own step, so a run that recorded a gate before this version does not replay it, "+
 		"records a lost job and host_losses, the wait for its proof records gate:lost-start and gate:lost-look.<k>, "+
 		"the owner wait records <call>/lost-ask.<n>, the item run records a lost job with a proof as <call>/host-loss, gate records the revert field, and the kind before_review is retired, "+
 		"a gate with a program records the head and the tree of the worktree that it read, and each step of steps records its code and output while the fields new_tests and revert are retired, and the checks field is retired, at gate10, "+
-		"and a gate opens its canceled job with a rewind that takes the build of the run, at gate11")
+		"a gate opens its canceled job with a rewind that takes the build of the run, at gate11, "+
+		"and the result of gate holds the failure field, at gate12")
 }
 
 func TestStepModules_TheRoundModuleIsAtVersionTen(t *testing.T) {

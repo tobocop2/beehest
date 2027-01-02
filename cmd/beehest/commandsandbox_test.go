@@ -102,7 +102,7 @@ func TestGateSandbox_AskedGivesACommandItsOwnNetworkListAndLeavesTheListsOfThePr
 	assert.Equal(t, []string{"proxy.golang.org"}, fake.plan.Domains, "a gate keeps the list of the project")
 }
 
-func TestGateSandbox_ACommandGetsNoConfigFileOfTheOwnerAndAGateIsLeftAsItWas(t *testing.T) {
+func TestGateSandbox_ACommandAndAGateGetNoConfigFileOfTheOwner(t *testing.T) {
 	t.Parallel()
 
 	fake := &fakeEnforcer{}
@@ -111,7 +111,7 @@ func TestGateSandbox_ACommandGetsNoConfigFileOfTheOwnerAndAGateIsLeftAsItWas(t *
 	_, code := box.Asked("p", &model.Sandbox{}).Run(t.Context(), "p", t.TempDir(), []string{"true"}, []string{"HOME=/home/me"}, 0)
 
 	require.Zero(t, code)
-	assert.Contains(t, fake.env, "GIT_CONFIG_GLOBAL=/dev/null", "the plan closes ~/.gitconfig")
+	assert.Contains(t, strings.Join(fake.env, "\n"), "beehest-gitconfig", "the plan closes ~/.gitconfig")
 	assert.Contains(t, fake.env, "GIT_CONFIG_NOSYSTEM=1")
 	assert.Contains(t, fake.env, "HOME=/home/me", "go and bd keep the home folder that they start from")
 
@@ -121,5 +121,5 @@ func TestGateSandbox_ACommandGetsNoConfigFileOfTheOwnerAndAGateIsLeftAsItWas(t *
 	_, code = box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, []string{"HOME=/home/me"}, 0)
 
 	require.Zero(t, code)
-	assert.NotContains(t, strings.Join(fake.env, "\n"), "GIT_CONFIG", "the gate environment is not changed")
+	assert.Contains(t, strings.Join(fake.env, "\n"), "beehest-gitconfig", "a gate gets the same git variables")
 }

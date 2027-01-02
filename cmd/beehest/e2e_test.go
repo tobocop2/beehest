@@ -952,10 +952,21 @@ func takeStopSignals() {
 	}
 }
 
-// e2eSetup writes the config folder and the fake claude into the work folder of a script.
-func e2eSetup(env *testscript.Env) error {
-	takeStopSignals()
-	e2eSetEnd(env)
+// e2eSetup is the setup of the scripts of this test binary.
+var e2eSetup = e2eSetupSince(e2eStart)
+
+// e2eSetupSince is the setup of the scripts of a run that started no sooner than start. The waits of a script that starts late end by that time.
+func e2eSetupSince(start time.Time) func(*testscript.Env) error {
+	return func(env *testscript.Env) error {
+		takeStopSignals()
+		e2eSetEnd(env, start)
+
+		return e2eWriteWork(env)
+	}
+}
+
+// e2eWriteWork writes the config folder and the fake claude into the work folder of a script.
+func e2eWriteWork(env *testscript.Env) error {
 	env.Values[e2eInboxKey{}] = &e2eInbox{}
 
 	work := env.WorkDir

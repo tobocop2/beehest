@@ -25,15 +25,6 @@ import (
 // Two engines are two ssh.Host values with their own fake machine and their own nonces, over one real folder: the work root of the shared build host.
 // The fake machine records the decoded job command. These tests run that command with a real sh and a real flock, so only systemd is faked.
 
-// requireFlock skips a test on a machine with no flock command, such as a Mac without util-linux.
-func requireFlock(t *testing.T) {
-	t.Helper()
-
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
-}
-
 type engine struct {
 	t    *testing.T
 	root string
@@ -165,7 +156,7 @@ func still(t *testing.T, what string, ok func() bool) {
 func TestSlots_AJobWithNoSlotRunsBesideAnotherAndTakesNoSlot(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b := newEngine(t, root, "a"), newEngine(t, root, "b")
@@ -179,7 +170,7 @@ func TestSlots_AJobWithNoSlotRunsBesideAnotherAndTakesNoSlot(t *testing.T) {
 func TestSlots_TheSecondEngineWaitsUntilTheFirstJobEnds(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b := newEngine(t, root, "a"), newEngine(t, root, "b")
@@ -197,7 +188,7 @@ func TestSlots_TheSecondEngineWaitsUntilTheFirstJobEnds(t *testing.T) {
 func TestSlots_TwoSlotsLetTwoEnginesRunAndHoldTheThirdJob(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b, c := newEngine(t, root, "a"), newEngine(t, root, "b"), newEngine(t, root, "c")
@@ -215,7 +206,7 @@ func TestSlots_TwoSlotsLetTwoEnginesRunAndHoldTheThirdJob(t *testing.T) {
 func TestSlots_AKilledJobFreesItsSlot(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b := newEngine(t, root, "a"), newEngine(t, root, "b")
@@ -233,7 +224,7 @@ func TestSlots_AKilledJobFreesItsSlot(t *testing.T) {
 func TestSlots_AJobOfAnotherClassNeverWaitsForAFullClass(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b := newEngine(t, root, "a"), newEngine(t, root, "b")
@@ -249,7 +240,7 @@ func TestSlots_AJobOfAnotherClassNeverWaitsForAFullClass(t *testing.T) {
 func TestSlots_AWaitingJobShowsAMarkerUntilItHoldsASlot(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b := newEngine(t, root, "a"), newEngine(t, root, "b")
@@ -269,7 +260,7 @@ func TestSlots_AWaitingJobShowsAMarkerUntilItHoldsASlot(t *testing.T) {
 func TestSlots_CancelingAWaitingJobTakesNoSlotAndFreesNone(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b, c := newEngine(t, root, "a"), newEngine(t, root, "b"), newEngine(t, root, "c")

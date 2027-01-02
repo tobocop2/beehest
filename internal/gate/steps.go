@@ -135,7 +135,8 @@ func StepNames(project model.Project) []string {
 }
 
 // Step is one step of a gate and its result. RC is the exit code of the step, or NoCode. Output is the last bytes of what the step printed, at most
-// OutputLimit of the gate, after cutNote when the start is missing. A host gate keeps the output of a step only when its job failed.
+// OutputLimit of the gate, after cutNote when the start is missing. A host gate reads it from the log of the job, which drops the line ends at
+// the end of the output.
 type Step struct {
 	Name   string
 	Status Status

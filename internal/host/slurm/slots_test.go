@@ -107,9 +107,7 @@ func startWrapped(t *testing.T, dir, number, text string) *exec.Cmd {
 func TestWait_TheMarkerThatTheWrapperWritesIsTheOneThatTheObserveReads(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
+	exectest.RequireFlock(t)
 
 	h, f, _ := newClockedHost(t)
 	dir := t.TempDir()
