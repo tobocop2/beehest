@@ -75,8 +75,8 @@ func TestStepModuleTable_HoldsTheNineModulesOnceEach(t *testing.T) {
 func TestApplicationVersion_HoldsOneVersionForEachModule(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "v1+core23.agent22.tracker6.forge23.land18.gate12.host1.round10.inbox1", applicationVersion("v1"))
-	assert.Equal(t, "v1+core23.agent22.tracker6.forge23.land18.gate7.host1.round10.inbox1", versionWithModule("v1", moduleGate, 7))
+	assert.Equal(t, "v1+core23.agent22.tracker6.forge23.land18.gate12.host1.round11.inbox1", applicationVersion("v1"))
+	assert.Equal(t, "v1+core23.agent22.tracker6.forge23.land18.gate7.host1.round11.inbox1", versionWithModule("v1", moduleGate, 7))
 }
 
 func TestStepModules_TheCoreModuleIsAtVersionTwentyThree(t *testing.T) {
@@ -145,10 +145,10 @@ func TestStepModules_TheGateModuleIsAtVersionTwelve(t *testing.T) {
 		"and the result of gate holds the failure field, at gate12")
 }
 
-func TestStepModules_TheRoundModuleIsAtVersionTen(t *testing.T) {
+func TestStepModules_TheRoundModuleIsAtVersionEleven(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, strings.Split(moduleVersions(), "."), "round10", "the kind queue is retired at round6, the kind scope is retired at round7, round8 adds the steps round_pass, next_pass and pass:end, round9 records the slot of the next pass in the step next_pass:<name>#<n>.number, and round10 adds the field stop_code to each run of run_read")
+	assert.Contains(t, strings.Split(moduleVersions(), "."), "round11", "the kind queue is retired at round6, the kind scope is retired at round7, round8 adds the steps round_pass, next_pass and pass:end, round9 records the slot of the next pass in the step next_pass:<name>#<n>.number, round10 adds the field stop_code to each run of run_read, and round11 adds the fields waiting and gave_place")
 
 	for _, kind := range []string{roundPassKind, nextPassKind, passStepKind} {
 		module, found := moduleOfKind(kind)

@@ -656,7 +656,8 @@ def _fix_until_candidate(loop, pending, fixes, decided, outer, lane, before):
     # The last scoped review asked for changes, or the last fix left changes with no commit. The findings go to the full checks, and the violations of the review keep the full review from a clean approve.
     return struct(end = None, lane = lane, open = pending.findings, breach = breach, before = before)
 
-def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_check_first = False, gate_when_ready = False, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = ""):
+# review_problem is taken and not used, so that the current example loads this copy.
+def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_check_first = False, gate_when_ready = False, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = "", review_problem = None):
     """Runs the loop and returns a struct with head, stopped, exhausted, rejected, design, held, uncommitted, gate, review, verdict, host_losses, host_lost, lanes and ledger. docs/design/durable-loop.md describes the loop.
     A lane that leaves changes with no commit goes back to a fix with the paths before any review or gate. uncommitted lists the paths that are still there when the rounds end.
 

@@ -11,8 +11,8 @@ A project on GitHub also needs [`gh`](https://cli.github.com) 2.94.0 or newer. `
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
 curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh   # macOS and Linux, no package manager
-docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.19 --version   # any platform with Docker
-nix --extra-experimental-features 'nix-command flakes' profile install github:tobocop2/beehest/v0.1.0-alpha.19   # Linux and macOS with Nix
+docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.20 --version   # any platform with Docker
+nix --extra-experimental-features 'nix-command flakes' profile install github:tobocop2/beehest/v0.1.0-alpha.20   # Linux and macOS with Nix
 go install github.com/tobocop2/beehest/cmd/beehest@latest   # Linux and macOS with Go 1.27 or later
 ```
 
@@ -47,6 +47,7 @@ The result is a branch named `fix-login` in your repository. `beehest status` li
 - If the run is interrupted, run the same command again.
 - If it fails, run `beehest resume fix-login` and then `beehest run fix-login`. The run goes on from its last finished step.
 - To start a new run instead, run `beehest cancel fix-login` and then `beehest run fix-login`.
+- To change the task, run `beehest item edit myrepo fix-login --body-file task.md`, or give `--title`. The next run reads the new text. A run that already read the task keeps the old text: run `beehest cancel fix-login` and then `beehest run fix-login`.
 - The commands in the messages of beehest do not name the config folder. If you gave `--config <folder>`, add it to them too, or set `BEEHEST_CONFIG`.
 
 After the setup, you can also do this from the chat of your agent: see the commands for [Claude Code](claude-code-plugin.md), [Codex](codex-commands.md) and [OpenCode](opencode-commands.md).

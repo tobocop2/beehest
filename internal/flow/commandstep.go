@@ -558,13 +558,16 @@ func (e *Engine) programOnTree(ctx context.Context, request CommandRequest) (gat
 
 // settleProgram reads the worktree again after the program and returns the state and the output to record.
 func (e *Engine) settleProgram(ctx context.Context, request CommandRequest, dir string, before gatepkg.State, out CommandOutput) (gatepkg.State, CommandOutput, error) {
+	result := gatepkg.Result{Passed: out.RC == 0, Report: out.Stdout}
+
 	_, after, err := e.stateOf(ctx, request)
 	if err != nil {
-		return before, out, err
+		result, err = gatepkg.SettleUnread(ctx, dir, result, err)
+	} else {
+		result, err = gatepkg.Settle(dir, result, before, after)
 	}
 
-	settled, err := gatepkg.Settle(dir, gatepkg.Result{Passed: out.RC == 0, Report: out.Stdout}, before, after)
-	out.Stdout = settled.Report
+	out.Stdout = result.Report
 
 	return before, out, err
 }

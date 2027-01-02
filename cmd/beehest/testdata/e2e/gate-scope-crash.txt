@@ -27,6 +27,9 @@ subst flow/step.star sb/launch.sh
 exec beehestreal item add local fix-leftover --title 'Leftover child' --body-file body.txt
 ! exec beehestreal run fix-leftover local --workflow flow/step.star &
 waitfile pids/cmd.pid
+# The engine writes the record of the command after it starts the command, so the child can run before the record is there.
+# This script tests a command whose record is written: a kill before the record leaves the next run nothing to stop (#1210).
+waitline $BEEHEST_STATE_DIR/agents.pgid beehest-
 kill -KILL
 wait
 # No engine is alive to stop the child.

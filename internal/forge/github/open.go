@@ -83,7 +83,7 @@ func (f *Forge) ensureLabel(ctx context.Context, name string) error {
 		return nil
 	}
 
-	return refused(done, "cannot create the label %q in %s", name, f.repo)
+	return refused(done, "cannot create the label %q in %s. Run `gh label create --repo %s -- %s` with a login that can make labels", name, f.repo, model.ShellQuote(f.repo), model.ShellQuote(name))
 }
 
 // hasLabel reports whether the repository has a label of that name. GitHub compares label names without case.

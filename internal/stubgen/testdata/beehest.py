@@ -373,7 +373,7 @@ class IntegrationPullResult:
     error = None
 
 
-def integration_pull(*, base: str, into: str, pr: int = None, title: str = None, failure: str = None, name: str = None) -> IntegrationPullResult:
+def integration_pull(*, base: str, into: str, pr: int = None, title: str = None, failure: str = None, forbid_text: list = None, name: str = None) -> IntegrationPullResult:
     """Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number, state and error.
 
     Args:
@@ -382,6 +382,7 @@ def integration_pull(*, base: str, into: str, pr: int = None, title: str = None,
         pr: the number of the integration pull request. No value finds it, and a round item uses the number that its round recorded.
         title: the title text, where {count} stands for the number of item pull requests merged into the round branch. No value leaves the title as it is.
         failure: "raise" stops the item when the forge refuses a write. "return" gives the cause in the field error.
+        forbid_text: the list of RE2 patterns that no title in the body may match. A title that matches is left out.
         name: the suffix of the name of the step in the record.
     """
     pass

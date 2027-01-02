@@ -399,6 +399,11 @@ func repositoryOf(projects map[string]config.Project) func(string) bool {
 	}
 }
 
+// baseBranchOf gives the base branch of a project of the config, or "" for a project that the config does not hold.
+func baseBranchOf(projects map[string]config.Project) func(string) string {
+	return func(project string) string { return projects[project].BaseBranch }
+}
+
 // releaseDeps builds what the client needs: the claim to take and give back, the lease reader of a move to this build, and the worktrees.
 // The projects tell the worktrees and the release which projects have no repository, so a release never reads git in a plain folder. The forge of the
 // table gives the address at which the release reads the branches of the remote.
@@ -406,7 +411,7 @@ func releaseDeps(cfg config.Config, opts flow.Options, table adapters) flow.Rele
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers, table.guard(cfg.Projects))
 	life := newLife(cfg, table, trees)
 
-	return flow.ReleaseDeps{Lifecycle: life, Beats: life, Trees: treesOf(trees), Place: treesOf(trees), Repository: repositoryOf(cfg.Projects), GitFolders: trees, Merge: life}
+	return flow.ReleaseDeps{Lifecycle: life, Beats: life, Trees: treesOf(trees), Place: treesOf(trees), Repository: repositoryOf(cfg.Projects), BaseBranch: baseBranchOf(cfg.Projects), GitFolders: trees, Merge: life}
 }
 
 // newLife builds the claim, the renewal and the forge calls of the merge step. The pull request of an item is on the branch named for the item.

@@ -101,11 +101,14 @@ func TestStream_ARunCanceledBeforeTheDeadlineIsRecordedFailsTheCall(t *testing.T
 	rig.reply("", exited)
 	rig.h.agents.gate = make(chan struct{})
 
+	engine := rig.h.engine(t)
 	parked, release := make(chan struct{}), make(chan struct{})
-	deps := rig.h.deps()
+
 	var once sync.Once
 
-	deps.Clock.Reading = func() time.Time {
+	// Launch gave the follower of the inbox its own copy of the clock, so the follower never comes here. No run exists yet, and the
+	// record of the deadline of stream is the first thing in this run that reads the clock.
+	engine.deps.Clock.Reading = func() time.Time {
 		once.Do(func() {
 			close(parked)
 			<-release
@@ -113,10 +116,6 @@ func TestStream_ARunCanceledBeforeTheDeadlineIsRecordedFailsTheCall(t *testing.T
 
 		return time.Now()
 	}
-
-	engine, err := NewEngine(t.Context(), rig.h.opts, deps)
-	require.NoError(t, err)
-	require.NoError(t, engine.Launch())
 
 	done := startRun(t, engine, flowFile(t, a853Parent(`stream(w, timeout = "8s", name = "peek")`), "Work.\n"))
 
@@ -139,30 +138,15 @@ func TestStream_AChildThatTheStoreLosesFailsTheReadAndNoLaterStepRuns(t *testing
 	rig.reply("", exited)
 	rig.h.agents.gate = make(chan struct{})
 
-	parked, release := make(chan struct{}), make(chan struct{})
-	deps := rig.h.deps()
-
-	var once sync.Once
-
-	deps.Clock.Reading = func() time.Time {
-		once.Do(func() {
-			close(parked)
-			<-release
-		})
-
-		return time.Now()
-	}
-
-	engine, err := NewEngine(t.Context(), rig.h.opts, deps)
+	engine, err := NewEngine(t.Context(), rig.h.opts, rig.h.deps())
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
 
-	done := startRun(t, engine, flowFile(t, a853Parent("stream(w, timeout = \"8s\", name = \"peek\")\ncommand(name = \"after\", run = [\"after\"])"), "Work.\n"))
+	// The store loses the child in the write of the record of the deadline, so before the read step looks for it.
+	storeExec(t, rig.h, `CREATE TRIGGER lose_child AFTER INSERT ON operation_outputs WHEN NEW.function_name = 'stream:peek#1.deadline' `+
+		`BEGIN DELETE FROM workflow_status WHERE workflow_uuid = 'item-21-r1'; END`)
 
-	// The parent is inside the record of the deadline. The store loses the child before the read step looks for it.
-	receive(t, parked)
-	storeExec(t, rig.h, `DELETE FROM workflow_status WHERE workflow_uuid = 'item-21-r1'`)
-	close(release)
+	done := startRun(t, engine, flowFile(t, a853Parent("stream(w, timeout = \"8s\", name = \"peek\")\ncommand(name = \"after\", run = [\"after\"])"), "Work.\n"))
 
 	err = receive(t, done).err
 	close(rig.h.agents.gate)

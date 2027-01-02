@@ -1162,6 +1162,7 @@ integration_pull(base = base, into = into)
 | `pr` | int |  |  | the number of the integration pull request. No value finds it, and a round item uses the number that its round recorded. |
 | `title` | text |  |  | the title text, where {count} stands for the number of item pull requests merged into the round branch. No value leaves the title as it is. |
 | `failure` | text |  |  | "raise" stops the item when the forge refuses a write. "return" gives the cause in the field error. |
+| `forbid_text` | list |  |  | the list of RE2 patterns that no title in the body may match. A title that matches is left out. |
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 
 Returns: `number`, `state`, `error`.

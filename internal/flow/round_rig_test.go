@@ -297,6 +297,7 @@ type roundRig struct {
 	*batchRig
 
 	file    string
+	agents  *agentRig
 	kids    *children
 	writer  *fakeWriter
 	remote  *remoteBranches
@@ -573,7 +574,7 @@ func newRoundRigOf(t *testing.T, items string) *roundRig {
 	rig.h.agents.result = kids.afterReview(rig.h.agents.result)
 
 	// A round over items selects them by the item list, so the queue rows need no label. A round over no item keeps the label of the example rig and reads an empty queue.
-	r := &roundRig{batchRig: rig, file: file, kids: kids, project: exampleProject()}
+	r := &roundRig{batchRig: rig, file: file, agents: agents, kids: kids, project: exampleProject()}
 	r.folder = &roundFolder{head: r.folderHead, jobs: map[string]bool{}}
 	r.setRound("base", "main")
 	r.setRound("owner", shipOwner)
