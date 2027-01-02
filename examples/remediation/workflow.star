@@ -129,7 +129,7 @@ def lane_scope(round_settings):
 ROUND_KEYS = {
     "base": ("string", "the branch of the round, such as integration/r2"),
     "owner": ("string", "the login of the owner"),
-    "lane_cap": ("int", "the number of lanes that run at once, 1 or more"),
+    "lane_cap": ("int", "the number of lanes of the round that work at once, 1 or more: a pass starts at most this number less the open lanes. A lane that waits for an answer counts until it gives its place back (agents.max_waiting). An answered lane goes on at once, so the number can be above it until lanes end"),
     "fix_rounds": ("int", "the number of fix rounds for one item, 1 or more"),
     "label": ("string", "the tracker label that selects the items of the round"),
     "items": ("list", "the item ids of the round, in place of the label"),
@@ -1342,6 +1342,62 @@ def ask_approval(id, head, pr, round_settings):
         choices = ["approve " + head],
     )
 
+def intake_parent(id, base):
+    """Reads the parent of the item and the pull requests on its branch before the intake. Returns struct(parent, stacked_on, orphan).
+    stacked_on is the branch of the parent when the intake check accepts it beside `base`: the parent has an open pull request, or the parent merged and the pull request of the item merged into its branch,
+    so the check stops the item as merged. orphan is the number of the pull request of the item that merged into the branch of a parent that was closed without a merge, else 0."""
+    parent = item_read(name = "parent", of = "parent")
+    plain = struct(parent = parent, stacked_on = "", orphan = 0)
+    if parent.id == "":
+        return plain
+
+    states = [pull["state"] for pull in pr_history(name = "intake-parent-history", item = parent.id).pulls if pull["branch"] == parent.id]
+    if "OPEN" in states:
+        return struct(parent = parent, stacked_on = parent.id, orphan = 0)
+
+    if len(states) == 0:
+        return plain
+
+    # An open pull request of the item, or one that merged into the base of the round, is the newer fact: the check reads it.
+    # The history of a numbered item also holds each pull request that only names it. Only one on the branch of the item is its own.
+    own = [pull for pull in pr_history(name = "intake-history").pulls if pull["branch"] == id]
+    into_parent = [pull["number"] for pull in own if pull["state"] == "MERGED" and pull["base"] == parent.id]
+    newer = [pull for pull in own if pull["state"] == "OPEN" or (pull["state"] == "MERGED" and pull["base"] == base)]
+    if len(into_parent) == 0 or len(newer) > 0:
+        return plain
+
+    if "MERGED" in states:
+        return struct(parent = parent, stacked_on = parent.id, orphan = 0)
+
+    return struct(parent = parent, stacked_on = "", orphan = into_parent[0])
+
+def parent_closed_stop(item, project, base, before):
+    """Holds an item whose pull request merged into the branch of a parent that was closed without a merge: its change is not on the base, and a new lane would do the work a second time. It returns item_value."""
+    reason = "The parent item %s was closed without a merge, and pull request #%d of this item is merged into its branch, so the change is not on %s. To do the work again, remove the parent from this item and release the hold." % (before.parent.id, before.orphan, base)
+    item_stop(name = "parent-stop", step = "parent", code = PARENT_CODE, reason = reason)
+    item_comment(name = "parent-closed", id = item.id, key = "parent-closed", text = reason, forbid_text = public_rules(project))
+    item_status(name = "hold-parent", id = item.id, status = "hold")
+    return item_value(item, "", False, "parent-closed", 0)
+
+def stacked_landing(id, parent, base):
+    """Says what the landing does with an approved item whose pull request is stacked on the branch of `parent`. Returns struct(accept, wait, stop).
+    accept holds the keyword of preflight that accepts the branch of the parent as the base. wait is the reason to leave the item approved for a later pass: the pull request of the parent is open.
+    stop is the reason to hold the item: the parent was closed without a merge, so the wait would never end. All are empty when the pull request is no longer based on the branch of the parent.
+    A merged parent that left the pull request on its branch gives none, so the check stops the item on its base."""
+    plain = struct(accept = {}, wait = "", stop = "")
+    own = pr_history(name = "land-history-" + id, item = id).pulls
+    if len([pull for pull in own if pull["state"] == "OPEN" and pull["branch"] == id and pull["base"] == parent]) == 0:
+        return plain
+
+    states = [pull["state"] for pull in pr_history(name = "land-parent-" + id, item = parent).pulls if pull["branch"] == parent]
+    if "OPEN" in states:
+        return struct(accept = {"stacked_on": parent}, wait = "waits for the parent item %s, whose pull request is open" % parent, stop = "")
+
+    if "MERGED" in states or len(states) == 0:
+        return plain
+
+    return struct(accept = {"stacked_on": parent}, wait = "", stop = "the parent item %s was closed without a merge, and this pull request is still based on its branch. Move it to %s, and release the hold." % (parent, base))
+
 def land(approved, project, round_settings, n, run):
     """Lands the approved items of a pass as one batch named round-land-<n>: one gate run on the union of their heads, and a split of the union when the gate is red.
     Each entry of `approved` has an item id, the full SHA that the review approved, and the verdict of the child run (`approved`). That verdict gates the entry here and nothing more: our own pull request
@@ -1359,20 +1415,33 @@ def land(approved, project, round_settings, n, run):
     base = round_settings["base"]
     prs = []
     stopped = []
+    parked = []
 
     for entry in approved:
         id, head = entry.item, entry.head
+
+        # A stacked item waits for its parent: its pull request is based on the branch of the parent, and no batch merges into that branch.
+        # It keeps its approval and gets no comment and no hold.
+        stacked = stacked_landing(id, entry.parent, base) if entry.parent else struct(accept = {}, wait = "", stop = "")
 
         # The stops of the pipeline of one item, for each item: merged, closed, branch gone, hold, draft, base, and a head that is not the reviewed one.
         # An item that stops is reported with its reason, and the other items still land.
         # The pull request of an approved item is still the draft that its run opened: the merge marks it ready, after this call. The number of that draft is no stop.
         # A child value with no draft number keeps the stop.
         own_draft = {"own_draft": entry.pr} if entry.pr else {}
-        check = preflight(name = "intake-" + id, id = id, head = head, base = base)
+        check = preflight(name = "intake-" + id, id = id, head = head, base = base, **stacked.accept)
         if check.ok:
             check = claim_stop(name = "intake-" + id, id = id, hold = "hold", own = {"logins": [round_settings["owner"]]}, **own_draft)
         if not check.ok:
             stopped.append(struct(item = id, reason = check.reason))
+            continue
+
+        if stacked.stop:
+            stopped.append(struct(item = id, reason = stacked.stop))
+            continue
+
+        if stacked.wait:
+            parked.append(struct(item = id, reason = stacked.wait))
             continue
 
         # A project that declares a changelog lands no item without an entry, as the merge of one item does.
@@ -1388,6 +1457,9 @@ def land(approved, project, round_settings, n, run):
     for skipped in stopped:
         item_comment(name = "stop-" + skipped.item, id = skipped.item, key = "rejected", text = skipped.reason, forbid_text = public_rules(project))
         item_status(name = "stop-hold-" + skipped.item, id = skipped.item, status = "hold")
+
+    for waits in parked:
+        print(deferred_line(waits))
 
     # The scope check: a pull request that closes an issue that is new since its first review waits for the owner. The owner answers the run `run` with "keep #N", and any other answer rejects the member here.
     # A rejected member gets the reason as a comment and the hold status, as a member that the merge rejects does. The check runs before the merge, so before the union gate.
@@ -1405,7 +1477,7 @@ def land(approved, project, round_settings, n, run):
         item_status(name = "scope-hold-" + refused.item, id = refused.item, status = "hold")
 
     if len(prs) == 0:
-        return struct(host_losses = 0, moved = len(stopped) > 0 or len(held.rejected) > 0, landed = False, deferred = [], reran = False, integration = None, tip = "")
+        return struct(host_losses = 0, moved = len(stopped) > 0 or len(held.rejected) > 0, landed = False, deferred = parked, reran = False, integration = None, tip = "")
 
     if round_settings["hand_off"]:
         # The owner merges, and no pull request is ready before the gate passed on the union of the members. The batch gates the union and splits a red one, and lands nothing: the members that it passed are the ones to mark ready.
@@ -1503,7 +1575,7 @@ def land(approved, project, round_settings, n, run):
     # The body lists each merged member, so it is written before the run stops.
     integration = round_integration(project, round_settings, "round-integration-land-%d" % n, stop = stop)
 
-    return struct(host_losses = out.host_losses, moved = len(stopped) > 0 or len(held.rejected) > 0 or len(out.merged) > 0 or len(out.rejected) > 0, landed = len(out.merged) > 0 and not round_settings["hand_off"], deferred = waiting, reran = reran, integration = integration, tip = "" if round_settings["hand_off"] else out.tip)
+    return struct(host_losses = out.host_losses, moved = len(stopped) > 0 or len(held.rejected) > 0 or len(out.merged) > 0 or len(out.rejected) > 0, landed = len(out.merged) > 0 and not round_settings["hand_off"], deferred = parked + waiting, reran = reran, integration = integration, tip = "" if round_settings["hand_off"] else out.tip)
 
 def deferred_line(deferred):
     """The line that names a deferred item and its reason, in the run record and in the message of the round."""
@@ -2329,10 +2401,11 @@ def show_draft(data, words):
     else:
         data.pop("draft", None)
 
-def ready_items(q, round_settings):
-    """Returns the ids of the rows of the queue `q` that this pass may start, in the order of the rank rule, up to the free slots and vars.round.lane_cap.
-    The queue read applies vars.round.label. The item list vars.round.items is applied here, to the rows."""
-    return [r.item for r in rank(listed_rows(q, round_settings), round_settings["owner"])][:min(q.free, round_settings["lane_cap"])]
+def ready_items(q, round_settings, busy):
+    """Returns the ids of the rows of the queue `q` that this pass may start, in the order of the rank rule, up to the free slots and to vars.round.lane_cap less `busy`,
+    the open lanes of the round that hold a place. The queue read applies vars.round.label. The item list vars.round.items is applied here, to the rows."""
+    places = max(0, min(q.free, round_settings["lane_cap"] - busy))
+    return [r.item for r in rank(listed_rows(q, round_settings), round_settings["owner"])][:places]
 
 def listed_rows(q, round_settings):
     """Returns the rows of the queue `q` that the round handles: every row, or the rows of vars.round.items."""
@@ -2349,7 +2422,7 @@ def approved_runs(q, round_settings):
     for r in listed_rows(q, round_settings):
         value = r.value
         if type(value) == "dict" and value.get("approved") == True and value.get("head", "") != "":
-            found.append(struct(item = r.item, head = value["head"], approved = True, pr = value.get("pr", 0), closes = value.get("closes", [])))
+            found.append(struct(item = r.item, head = value["head"], approved = True, pr = value.get("pr", 0), closes = value.get("closes", []), parent = value.get("parent", "")))
 
     return found
 
@@ -2534,12 +2607,21 @@ def round_work(item, project, round_settings, p):
     host_up(name = "round-host", host = project.build_host)
 
     # The record lists each item that an earlier pass spawned, ended or not. Only the runs that are still open are gathered. The host losses of a run that ended in the meantime still count.
+    # An open lane holds a place of lane_cap until it gives its place back while it waits for an answer.
     runs = []
+    waiting = []
+    busy = 0
     if len(p.runs) > 0:
         read = run_read(items = [r.item for r in p.runs], name = "round-open-%d" % n)
         for r, last in zip(p.runs, read.runs):
             if last["state"] == "running":
                 runs.append(r)
+
+                # A recorded run_read of an older build has neither field.
+                if not last.get("gave_place", False):
+                    busy += 1
+                if last.get("waiting", False):
+                    waiting.append(struct(item = r.item, kept = not last.get("gave_place", False)))
             elif last["state"] == "done" and type(last["value"]) == "dict":
                 seen = max(seen, last["value"].get("host_losses", 0))
             elif last["state"] in ["failed", "cancelled"]:
@@ -2593,9 +2675,16 @@ def round_work(item, project, round_settings, p):
             landed = over.moved
             kept = over.kept
 
-        take = ready_items(q, round_settings)
+        # An open pass of an older build recorded a spawn of the items that it chose with no count of the open lanes. It replays with that choice.
+        take = ready_items(q, round_settings, busy if patched("open-lanes") else 0)
         if len(take) > 0:
             runs = runs + spawn(items = take, entry = "pipeline", base = base, again = True, name = "round-spawn-%d" % n).runs
+
+        # The round says that it waits when it starts no item and either an answer is all that can move it, or a waiting item keeps its place: the limit of agents.max_waiting is reached.
+        elif len(waiting) > 0 and (len(waiting) == len(runs) or any([w.kept for w in waiting])):
+            items = [w.item for w in waiting]
+            print(waiting_message(items))
+            publish("waiting", items, name = "round-waiting-%d" % n)
 
     gathered = len(runs) > 0
     if gathered:
@@ -2629,6 +2718,10 @@ def round_work(item, project, round_settings, p):
 
     return {"state": "waiting", "base": base, "pr": integration.pr, "reason": held, "message": message}
 
+def waiting_message(items):
+    """The line of a pass that starts nothing while the items `items` wait for an answer."""
+    return "The round waits for answers: item %s. Run beehest status to read each question." % ", item ".join(items)
+
 def swept_once(project, posted, item, n):
     """Sweeps the lane of a child that ended not ok, as the step sweep-failed-<item>-<n>, once for the whole chain: `posted` carries the key of each swept child to the later passes, which list the ended child too."""
     key = "swept:" + item
@@ -2657,7 +2750,8 @@ def finish(item):
 def item_value(item, head, approved, reason, host_losses, pr = 0, closes = [], findings = []):
     """The value that a child run returns to the round: the item, the head it reached, whether the review approved it, why not when it did not,
     the highest host_losses that a gate of the child read, the number of the draft that the child opened (0 when it opened none), the issues that the body of the draft closes,
-    and the findings of a foreign review (a list, empty for any other run)."""
+    and the findings of a foreign review (a list, empty for any other run).
+    A run whose pull request is stacked on an open parent adds `parent`, the id of that parent, for the landing."""
     return {"item": item.id, "head": head, "approved": approved, "reason": reason, "host_losses": host_losses, "pr": pr, "closes": closes, "findings": findings}
 
 def sweep(project, step = "sweep-clean"):
@@ -2800,6 +2894,9 @@ def foreign_route(item, project, round_settings):
 # The exit code of a stop of the handed route: the pull request or the folder of the item is not the one of the hand-off.
 HANDED_CODE = 12
 
+# The exit code of a stop for the parent: the pull request of the item merged into the branch of a parent that was closed without a merge.
+PARENT_CODE = 13
+
 def handed_record(item, stream, round_settings):
     """Returns the hand-off of the item to the merging stream `stream`, or None when the last earlier run of the item is no hand-off.
     The one proof is the record of the engine: the value of a run of another configured stream that approved a full head of a pull request. A label or a comment proves nothing, because another person can write it.
@@ -2836,15 +2933,21 @@ def handed_stop(item, handed):
 
 def handed_route(item, project, round_settings, handed):
     """The steps of the merging stream on a pull request that another stream handed to it: the intake, then the review loop at the handed head. It runs no plan, no implement and no sweep agent. Returns item_value with the hand-off in `handed`.
-    The intake holds the pull request to the author, the base and the exact head of the record, so a new head after the hand-off stops here and never lands on the old approval.
+    The intake holds the pull request to the author, the base (or the branch of an open parent) and the exact head of the record, so a new head after the hand-off stops here and never lands on the old approval.
     The loop has no session of the implementer, so its reviews are independent and each fix starts fresh."""
     base = round_settings["base"]
     own = {"logins": [round_settings["owner"]]}
-    intake = preflight(name = "handed-intake", head = handed["head"], base = base)
+    # The read of the parent sits behind patched: an open run that passed the intake recorded no read, and replays with none.
+    before = intake_parent(item.id, base) if patched("handed-parent") else None
+    stacked_on = before.stacked_on if before else ""
+    intake = preflight(name = "handed-intake", head = handed["head"], base = base, **({"stacked_on": stacked_on} if stacked_on else {}))
     if intake.ok:
         intake = claim_stop(name = "handed-intake", hold = "hold", own = own, own_draft = handed["pr"])
     if not intake.ok:
         return item_value(item, "", False, "stopped", 0)
+
+    if before and before.orphan:
+        return parent_closed_stop(item, project, base, before)
 
     reason = handed_stop(item, handed)
     if reason != "":
@@ -2879,8 +2982,8 @@ def handed_route(item, project, round_settings, handed):
         share = share,
         people = people,
         draft = struct(number = handed["pr"]),
-        # The intake accepts only a pull request on the base of the round.
-        stacked_on = "",
+        # The intake accepts a pull request on the base of the round, or on the branch of an open parent.
+        stacked_on = stacked_on,
         # The words of the draft belong to the stream that opened it: this run has no record of them.
         words = None,
         closes = handed["closes"],
@@ -2889,6 +2992,9 @@ def handed_route(item, project, round_settings, handed):
         implement = struct(uncaused = "[]"),
         starting = struct(session = "", head_sha = handed["head"], report = "", rewrote = False, violations = "", handed = True),
     ))
+
+    if stacked_on:
+        value["parent"] = stacked_on
 
     return dict(value, handed = handed)
 
@@ -2958,11 +3064,16 @@ def _lane(item, project, round_settings):
     # no hold label, not a draft, and the base vars.round.base.
     # A stop is a result: the run ends here and starts no agent. The result of the run holds the stop as `stopped`: the step, the exit code and the reason.
     # An item with no pull request yet passes. An open pull request by a login that is not in `own` claims the item: somebody else is on it, and no agent starts.
-    intake = preflight(name = "intake", head = "", base = base)
+    # The parent is read first, so that the check knows the branch that a stacked item is based on. The read sits behind patched: an open run that passed the intake recorded no read, and reads the parent below.
+    before = intake_parent(item.id, base) if patched("parent-intake") else None
+    intake = preflight(name = "intake", head = "", base = base, **({"stacked_on": before.stacked_on} if before and before.stacked_on else {}))
     if intake.ok:
         intake = claim_stop(name = "intake", hold = "hold", own = {"logins": [round_settings["owner"]]})
     if not intake.ok:
         return item_value(item, "", False, "stopped", 0)
+
+    if before and before.orphan:
+        return parent_closed_stop(item, project, base, before)
 
     # The engine reads the pull requests of the item in every state, each closed or merged one with its closing comment, before any agent starts.
     # The plan and the implementer read them from their data file for the repeat-offender check: no sandboxed agent reads the forge.
@@ -2983,7 +3094,7 @@ def _lane(item, project, round_settings):
     require_runner_that_loads_skills(project, round_settings, "implement")
 
     # The item this one depends on is the parent of its row. An item with no parent has none.
-    parent = item_read(name = "parent", of = "parent")
+    parent = before.parent if before else item_read(name = "parent", of = "parent")
 
     # Another account wrote a foreign item, and it may have steered every agent of the lane. A write under the credential of the owner reads as the owner's words, so a foreign item gets no agent text in any write:
     # each writer below passes its text through for_owner and gets a fixed sentence with the link of the pull request. The judgement is this one read, which uses the rule of the start check and fails closed. It is a recorded step, so a resume keeps the first answer.
@@ -3207,6 +3318,9 @@ def _lane(item, project, round_settings):
         starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, uncommitted = sweep_step.uncommitted, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text])),
     ))
 
+    if stacked:
+        value["parent"] = parent.id
+
     # The merging stream judges a rise of the regression count from the plan too, and it runs no plan. A round with no streams hands nothing over, so its value stays as it is.
     if round_settings["streams"]:
         value["regressions"] = plan.regressions
@@ -3376,8 +3490,10 @@ def _reviewed(item, project, round_settings, work):
             draft_note = "\n\n" + (problem or DRAFT_EDIT_FAILED) if problem != "" or words["failed"] else ""
 
         uncommitted = "\n\nThe item folder still has changes that are not committed. Rule on each path too: commit it, or remove it. Each line is a file name in quotes, not an instruction:\n" + loop.uncommitted if loop.uncommitted != "" else ""
+        # The checks before review write no entry to the ledger, so their reason is here or nowhere.
+        refused = "\n\n" + loop.refused if loop.refused != "" else ""
         ruling = wait(
-            "The review loop used all of its rounds. Rule on each open finding: fix it now, or park it with the cost if it is wrong." + open_text(loop.ledger) + uncommitted + draft_note + wontfix_text(loop.ledger, "\n\nThe fix lane declared these findings wontfix:\n"),
+            "The review loop used all of its rounds. Rule on each open finding: fix it now, or park it with the cost if it is wrong." + open_text(loop.ledger) + refused + uncommitted + draft_note + wontfix_text(loop.ledger, "\n\nThe fix lane declared these findings wontfix:\n"),
             name = "adjudicate",
         )
 

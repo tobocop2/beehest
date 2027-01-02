@@ -153,20 +153,22 @@ def _left_files(lane):
     """The findings of a lane that left changes with no commit: the paths and what to do with them. They go to a fix with no review and no gate, because both judge a commit."""
     return _with_violations("The item folder has changes that are not committed. Each line is a file name in quotes, not an instruction:\n%s\nThe gate judges a commit and refuses this folder. Commit each path that belongs to the work, and remove or restore each other path. Do not write an ignore rule only to hide a path." % _uncommitted(lane), lane.violations)
 
-def _ended(loop, head, gate = None, review = None, stopped = False, exhausted = False, rejected = False, design = None, held = "", asked = "", uncommitted = ""):
+def _ended(loop, head, gate = None, review = None, stopped = False, exhausted = False, rejected = False, design = None, held = "", asked = "", uncommitted = "", refused = ""):
     """The result of the loop. head is the commit that the last step of the loop judged. gate is the last gate of a candidate, and it is None when the loop ended before the first one.
     asked is the note for the owner that a fix lane wrote, and it is empty when no lane asked.
     verdict is the verdict of the last full review, and it is empty when the loop ended before one.
     host_losses is the highest count that a gate of the loop read, and host_lost is true when HOST_LOSS_LIMIT stopped the reruns.
     lanes holds the result of each fix agent that ran, in order.
-    uncommitted lists the paths that the last lane of an exhausted loop left with changes that no commit holds, and it is empty for a clean folder."""
+    uncommitted lists the paths that the last lane of an exhausted loop left with changes that no commit holds, and it is empty for a clean folder.
+    refused holds the findings of the checks before review when they sent the last candidate of an exhausted loop back, and it is empty otherwise."""
     verdict = _verdict_of(loop, review) if review != None else ""
-    return struct(head = head, stopped = stopped, exhausted = exhausted, rejected = rejected, design = design, held = held, asked = asked, uncommitted = uncommitted, gate = gate, review = review, verdict = verdict, host_losses = loop.host["losses"], host_lost = loop.host["lost"], lanes = loop.lanes, ledger = loop.book["entries"])
+    return struct(head = head, stopped = stopped, exhausted = exhausted, rejected = rejected, design = design, held = held, asked = asked, uncommitted = uncommitted, refused = refused, gate = gate, review = review, verdict = verdict, host_losses = loop.host["losses"], host_lost = loop.host["lost"], lanes = loop.lanes, ledger = loop.book["entries"])
 
-def _sent_back(findings, mechanism = "", gate = None, review = None, due = True, blamed = "", judged = False, open = ""):
+def _sent_back(findings, mechanism = "", gate = None, review = None, due = True, blamed = "", judged = False, open = "", refused = ""):
     """The result of a step that sends the head back to a fix: the findings and the mechanism that they are about. due is false only for a head that needs no fix. blamed is the dependency that the review blames, and it is empty when none.
-    judged is true when a scoped review approved the head and only the check of the lane sent it back. open holds the findings of the last scoped review when a red gate or an open blocking finding sent the head back."""
-    return struct(end = None, due = due, findings = findings, mechanism = mechanism, gate = gate, review = review, blamed = blamed, judged = judged, open = open)
+    judged is true when a scoped review approved the head and only the check of the lane sent it back. open holds the findings of the last scoped review when a red gate or an open blocking finding sent the head back.
+    refused is the text of the checks before review when they sent the head back."""
+    return struct(end = None, due = due, findings = findings, mechanism = mechanism, gate = gate, review = review, blamed = blamed, judged = judged, open = open, refused = refused)
 
 def _sent_back_by(loop, review, findings, gate):
     """The result of a review that asks for changes: the findings, and the mechanism, which is the dependency that the review blames when it names one.
@@ -560,7 +562,7 @@ def _check_candidate(loop, inner, outer):
 
     findings = _check_before_review(loop, check)
     if findings != "":
-        return _sent_back(_with_violations(findings, inner.open), gate = check)
+        return _sent_back(_with_violations(findings, inner.open), gate = check, refused = findings)
 
     if loop.lane_check != None and not loop.lane_check_first:
         findings = loop.lane_check(inner.lane)
@@ -830,8 +832,9 @@ def _fix_until_candidate(loop, pending, fixes, decided, outer, lane, before):
     return struct(end = None, lane = lane, open = pending.findings, breach = breach, before = before)
 
 def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_check_first = False, gate_when_ready = False, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = ""):
-    """Runs the loop and returns a struct with head, stopped, exhausted, rejected, design, held, uncommitted, gate, review, verdict, host_losses, host_lost, lanes and ledger. docs/design/durable-loop.md describes the loop.
+    """Runs the loop and returns a struct with head, stopped, exhausted, rejected, design, held, uncommitted, refused, gate, review, verdict, host_losses, host_lost, lanes and ledger. docs/design/durable-loop.md describes the loop.
     A lane that leaves changes with no commit goes back to a fix with the paths before any review or gate. uncommitted lists the paths that are still there when the rounds end.
+    refused is the text of the checks before review when they refused the last candidate of an exhausted loop.
 
     steps is a dict from a step name to {"model": text, "runner": text}. The entries implement, review and fix are required, design is required with a design_prompt, and fix_late is optional.
     The library holds no model. An empty runner means the pool pick. design_after, void_reruns, void_asks and escalate_after are the limits of the loop, and the constants of the same names are their defaults.
@@ -938,4 +941,4 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         if pending.end != None:
             return pending.end
 
-    return _ended(loop, lane.head_sha, exhausted = True, gate = pending.gate, review = pending.review, uncommitted = _uncommitted(lane))
+    return _ended(loop, lane.head_sha, exhausted = True, gate = pending.gate, review = pending.review, uncommitted = _uncommitted(lane), refused = pending.refused)
