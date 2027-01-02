@@ -91,10 +91,10 @@ func TestGateRedKept_AJobThatEndedRedRunsOnceWhateverTheHostDoesAfterIt(t *testi
 		cutStop, badBank, restart bool
 		want                      string
 	}{
-		"no fault":                               {want: "RED"},
-		"the bank fails and the unit is held":    {badBank: true, want: "the gate failed, and after it: "},
+		"no fault":                                {want: "RED"},
+		"the bank fails and the unit is held":     {badBank: true, want: "the gate failed, and after it: "},
 		"the bank fails and the machine restarts": {badBank: true, restart: true, want: "the host holds work that is not banked"},
-		"the release loses its link":             {cutStop: true, want: "the slot of the job cannot end"},
+		"the release loses its link":              {cutStop: true, want: "the slot of the job cannot end"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

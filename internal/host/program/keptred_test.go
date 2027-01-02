@@ -25,8 +25,8 @@ func TestKeptRed_AHostJobThatEndedRedKeepsItsResultWhenTheHostRefusesItsEnd(t *t
 		want    Output
 		wantErr string
 	}{
-		"a red gate":                 {hosted: &fakeHost{state: model.JobFailed, log: "boom\n"}, want: Output{RC: 1, Stdout: "boom\nbeehest: the gate failed, and after it: " + wait + "\n", Printed: "boom\n"}},
-		"a red gate with no log":     {hosted: &fakeHost{state: model.JobFailed}, want: Output{RC: 1, Stdout: "beehest: the gate failed, and after it: " + wait + "\n", Stderr: "beehest: the log of the host job could not be read: fake failure"}},
+		"a red gate":                  {hosted: &fakeHost{state: model.JobFailed, log: "boom\n"}, want: Output{RC: 1, Stdout: "boom\nbeehest: the gate failed, and after it: " + wait + "\n", Printed: "boom\n"}},
+		"a red gate with no log":      {hosted: &fakeHost{state: model.JobFailed}, want: Output{RC: 1, Stdout: "beehest: the gate failed, and after it: " + wait + "\n", Stderr: "beehest: the log of the host job could not be read: fake failure"}},
 		"a red gate of a stopped run": {hosted: &fakeHost{state: model.JobFailed, log: "boom\n"}, stopped: true, want: Output{Printed: "boom\n"}, wantErr: wait},
 		"a green gate":                {hosted: &fakeHost{state: model.JobSucceeded, log: "ok\n"}, wantErr: "the command ended as succeeded. The end of its log:\nok\n" + wait},
 		"a gate that did not end":     {hosted: &fakeHost{state: model.JobLost}, wantErr: wait},
