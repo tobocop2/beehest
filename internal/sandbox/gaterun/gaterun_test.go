@@ -109,7 +109,7 @@ func testPolicy() Policy {
 	policy.WithSocket = func(deny []string, socket string) []string { return append(deny, socket) }
 	policy.SocketOf = func([]string) string { return "/sock" }
 	policy.ExpandAll = func(paths []string, _ string) []string { return paths }
-	policy.ReadNote = func([]string, string, []string) string { return "" }
+	policy.ReadNote = func(map[string]config.Project, string, []string, string, []string) string { return "" }
 	policy.WritablePaths = func(paths []string, _, _ string, _ []string) ([]string, string) { return paths, "" }
 	policy.CommonOf = func(gitexec.Repository) []string { return []string{"/common"} }
 	policy.ClosedPaths = func(context.Context, gitexec.Runner, string, string) ([]string, error) {
@@ -427,7 +427,9 @@ func TestSandbox_APlanThatCannotBeMadeRunsNoCommandAndSaysTheGateDidNotRun(t *te
 		},
 		"a read path that the rules refuse": {
 			func(box *Sandbox) {
-				box.Policy.ReadNote = func([]string, string, []string) string { return "sandbox_read holds ~/.ssh." }
+				box.Policy.ReadNote = func(map[string]config.Project, string, []string, string, []string) string {
+					return "sandbox_read holds ~/.ssh."
+				}
 			},
 			"sandbox_read holds ~/.ssh.",
 		},

@@ -14,14 +14,13 @@ import (
 )
 
 // These tests move an open run of the example from the library files before the change onto the files as they are now. The two old files are the ones of alpha.11.
-// The library is part of the binary, so the example loads copies of the two files from its own folder, and the test swaps the copies.
+// The handoff library is part of the binary, so the example loads a copy of it from its own folder, and the test swaps the copies of the two files.
 
 // installHandoffLibrary writes handoff.star and review_fix.star into the folder of the workflow file: the texts before the change, or the texts as they are now.
 func installHandoffLibrary(t *testing.T, folder string, before bool) {
 	t.Helper()
 
-	library := filepath.Join("..", "workflow", "lib")
-	handoff, loop := filepath.Join(library, "handoff.star"), filepath.Join(library, "review_fix.star")
+	handoff, loop := filepath.Join("..", "workflow", "lib", "handoff.star"), loopFile("review_fix.star")
 
 	if before {
 		handoff, loop = filepath.Join("testdata", "handoff_before_resumed.star"), filepath.Join("testdata", "review_fix_before_unmoved.star")
@@ -31,18 +30,15 @@ func installHandoffLibrary(t *testing.T, folder string, before bool) {
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "review_fix.star"), mustRead(t, loop), 0o600))
 }
 
-// loadHandoffLibrary makes the workflow file load the two library files from its own folder.
+// loadHandoffLibrary makes the workflow file load the handoff library from its own folder, beside the review loop that it loads already.
 func loadHandoffLibrary(t *testing.T, file string) {
 	t.Helper()
 
 	text := string(mustRead(t, file))
+	require.Contains(t, text, `"@beehest//handoff.star"`)
+	require.Contains(t, text, `"//review_fix.star"`)
 
-	for _, name := range []string{"handoff.star", "review_fix.star"} {
-		require.Contains(t, text, `"@beehest//`+name+`"`)
-		text = strings.ReplaceAll(text, `"@beehest//`+name+`"`, `"//`+name+`"`)
-	}
-
-	require.NoError(t, os.WriteFile(file, []byte(text), 0o600))
+	require.NoError(t, os.WriteFile(file, []byte(strings.ReplaceAll(text, `"@beehest//handoff.star"`, `"//handoff.star"`)), 0o600))
 }
 
 // openHandoffRun runs the example with the library files before the change and stops the engine while the agent call hold runs, or while the item is on hold when hold is empty.

@@ -13,14 +13,14 @@ import (
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
-// The tests of this file run the library scope.star on the merge rig: the closing sets come from the fake forge, the owner answers through the client, and the fake merger records what it gets.
+// The tests of this file run scope.star of the remediation example on the merge rig: the closing sets come from the fake forge, the owner answers through the client, and the fake merger records what it gets.
 
 // scopeOffNote is the note that the status of a run shows when the project has no forge.
 const scopeOffNote = "scope check off: the project has no forge"
 
 const (
 	fixFirstReview = `own = fix_scope(name = "scope")`
-	scopeLoad      = "load(\"@beehest//scope.star\", \"fix_scope\", \"hold_scope\")\n\n"
+	scopeLoad      = "load(\"//scope.star\", \"fix_scope\", \"hold_scope\")\n\n"
 	otherIssue     = model.IssueRef("other-org/other-repo#5")
 )
 

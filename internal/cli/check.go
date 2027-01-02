@@ -57,12 +57,12 @@ func (f GateRefusal) reason(project config.Project, program bool) string {
 	return ""
 }
 
-func newCheckCommand(ctx context.Context, env map[string]string, modules []step.Module, adapters func(context.Context, model.Project) error, runnerSkills RunnerSkills, runnerSandbox RunnerSandbox, registry config.Adapters, refusal GateRefusal, gateList ci.Reader) *cobra.Command {
+func newCheckCommand(ctx context.Context, env map[string]string, modules []step.Module, adapters func(context.Context, model.Project) error, runnerSkills RunnerSkills, runnerSandbox RunnerSandbox, read SandboxRead, registry config.Adapters, refusal GateRefusal, gateList ci.Reader) *cobra.Command {
 	check := &cobra.Command{
 		Use:   "check",
 		Short: "Check files and settings before a round uses them",
 	}
-	check.AddCommand(newCheckConfigCommand(ctx, env, adapters, registry, refusal), newCheckWorkflowCommand(ctx, env, modules, runnerSkills, runnerSandbox, registry, refusal))
+	check.AddCommand(newCheckConfigCommand(ctx, env, adapters, read, registry, refusal), newCheckWorkflowCommand(ctx, env, modules, runnerSkills, runnerSandbox, registry, refusal))
 
 	if gateList != nil {
 		check.AddCommand(newCheckGateListCommand(gateList))
@@ -114,6 +114,27 @@ type RunnerSkills func(runner model.Runner, names []string) string
 
 // RunnerSandbox says why a step of the project does not start on the runner for its sandbox, or returns "". boxed says whether the step has a sandbox.
 type RunnerSandbox func(project config.Project, runner model.Runner, boxed bool) string
+
+// SandboxRead judges the sandbox_read paths of each project as an agent step does at its start. It returns why a step does not start, and a text for each path
+// that the agent cannot read.
+type SandboxRead func(cfg config.Config) (refused config.Problems, unread []string)
+
+// judge calls the check, or finds nothing when the build gives none.
+func (f SandboxRead) judge(cfg config.Config) (config.Problems, []string) {
+	if f == nil {
+		return nil, nil
+	}
+
+	return f(cfg)
+}
+
+// printWarnings prints one line for each text. A warning is no problem and changes no exit code.
+func printWarnings(stderr io.Writer, texts []string) {
+	for _, text := range texts {
+		// A failed write to stderr has no recovery.
+		_, _ = fmt.Fprintf(stderr, "warning: %s\n", text)
+	}
+}
 
 // runCheckedWorkflow refuses the calls that the named project cannot make, then checks the file and runs it as runDryWorkflow does.
 func runCheckedWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]string, named projectCheck, args []string, item string, dry dryFlags) error {
@@ -518,16 +539,17 @@ func runCheckWorkflow(stderr io.Writer, checker workflow.Checker, file string) e
 	return &ExitError{Code: exitWorkflowProblems}
 }
 
-func newCheckConfigCommand(ctx context.Context, env map[string]string, adapters func(context.Context, model.Project) error, registry config.Adapters, refusal GateRefusal) *cobra.Command {
+func newCheckConfigCommand(ctx context.Context, env map[string]string, adapters func(context.Context, model.Project) error, read SandboxRead, registry config.Adapters, refusal GateRefusal) *cobra.Command {
 	var flag string
 
 	command := &cobra.Command{
 		Use:   "config",
 		Short: "Check the config folder and print one line for each problem",
-		Long:  "Check runners.star and projects/*.star. Exit 0 when the folder is valid, 2 when it has problems.",
-		Args:  cobra.NoArgs,
+		Long: "Check runners.star and projects/*.star, and the sandbox_read paths of each project on this machine. Exit 0 when the folder is valid, 2 when it has problems. " +
+			"A line that starts with warning: names a sandbox_read path that the agent cannot read. It changes no exit code.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runCheckConfig(ctx, cmd.ErrOrStderr(), env, adapters, registry, refusal, flag)
+			return runCheckConfig(ctx, cmd.ErrOrStderr(), env, adapters, read, registry, refusal, flag)
 		},
 	}
 	addConfigFlag(command, &flag)
@@ -535,20 +557,31 @@ func newCheckConfigCommand(ctx context.Context, env map[string]string, adapters 
 	return command
 }
 
-func runCheckConfig(ctx context.Context, stderr io.Writer, env map[string]string, adapters func(context.Context, model.Project) error, registry config.Adapters, refusal GateRefusal, flag string) error {
+func runCheckConfig(ctx context.Context, stderr io.Writer, env map[string]string, adapters func(context.Context, model.Project) error, read SandboxRead, registry config.Adapters, refusal GateRefusal, flag string) error {
 	dir, err := config.FolderPath(env, flag)
 	if err != nil {
 		return err
 	}
 
 	cfg, problems := configProblems(ctx, dir, env, adapters, registry)
-	if len(problems) == 0 {
-		printDefaultNotes(stderr, cfg)
-		printHostNotes(stderr, cfg, refusal)
-
-		return nil
+	if len(problems) != 0 {
+		return refuseConfig(stderr, problems)
 	}
 
+	refused, unread := read.judge(cfg)
+	if len(refused) != 0 {
+		return refuseConfig(stderr, refused)
+	}
+
+	printDefaultNotes(stderr, cfg)
+	printHostNotes(stderr, cfg, refusal)
+	printWarnings(stderr, unread)
+
+	return nil
+}
+
+// refuseConfig prints the problems of the config folder and returns the exit for them.
+func refuseConfig(stderr io.Writer, problems config.Problems) error {
 	printLines(stderr, problems)
 
 	return &ExitError{Code: exitProblems}

@@ -235,6 +235,10 @@ This check runs for a project with the sandbox on. It takes the sandbox plan fro
 
 The shell is `SHELL` when that is `bash`, `zsh` or `sh`, else `sh`. Gemini always starts `bash`.
 
+### The `sandbox_read` paths of an agent
+
+This check runs for a project with the sandbox on and a runner of Claude. `beehest doctor` prints one `WARN` line for each `sandbox_read` path that the agent cannot read: a single file, a folder below a link of the home folder, or a path that is not on this machine. The line names the path and the step to take. A warning does not change the exit code. A path that stops a step fails the git check of the same agent, because that check takes the plan of the step (see [Refused paths](sandbox.md#refused-paths)).
+
 ### In a run
 
 A run does both checks before the CLI of an agent step starts. It looks at the first host of `build_host` only.
@@ -338,7 +342,7 @@ A failed read stops the poll with an `UnreadError` that names the read and its c
 
 ## Closing issues
 
-The library `scope.star`, which a workflow calls before `batch_merge` of `lib/batch.star`, keeps the scope of the first review of an item. The remediation example has no tool for it. The first review row of the ledger records the issues that its pull request closes, as `remedy ledger add --pr` reads them.
+The file `scope.star` of the remediation example, which a workflow calls before `batch_merge` of `lib/batch.star`, keeps the scope of the first review of an item. The remediation example has no tool for it. The first review row of the ledger records the issues that its pull request closes, as `remedy ledger add --pr` reads them.
 
 ### How the closed issues are read
 

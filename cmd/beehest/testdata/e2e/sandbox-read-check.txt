@@ -1,0 +1,75 @@
+# beehest check config and doctor judge the sandbox_read paths of a project on this machine. A path that the agent cannot read is a warning that names the
+# path and the next step, and a path that stops each step is a problem.
+isolate
+env HOME=$WORK/home
+env BEEHEST_CONFIG=$WORK/conf
+
+exec beehestreal check config
+stderr -count=2 '^warning: project p: sandbox_read lists '
+stderr 'lists the file '$WORK'/home/single/one\.txt\. .* list its folder '$WORK'/home/single\.'
+stderr 'lists '$WORK'/home/absent, which beehest cannot find on this machine'
+! stderr 'home/my sdk'
+
+exec sh -c 'beehestreal doctor || true'
+stdout -count=2 '^WARN sandbox_read of p for the agent claude$'
+stdout 'lists the file '$WORK'/home/single/one\.txt\.'
+
+# The work folders are a place where a step writes, also before the first step makes them.
+mkdir state
+chmod 700 state
+! exists state/trees
+replace conf/projects/p.star '~/absent' $WORK/state/trees
+exitcode 2 beehestreal check config
+stderr 'project p: The project lists the sandbox_read path '$WORK'/state/trees, which is or holds .*, where a step writes'
+! stderr 'warning:'
+replace conf/projects/p.star $WORK/state/trees '~/absent'
+
+# The folder of the clones is a place where a step writes.
+mkdir state/repos
+replace conf/projects/p.star '~/absent' $WORK/state
+exitcode 2 beehestreal check config
+stderr 'project p: The project lists the sandbox_read path '$WORK'/state, which is or holds .*, where a step writes'
+! stderr 'warning:'
+exec sh -c 'beehestreal doctor || true'
+stdout 'sandbox_read path '$WORK'/state, which is or holds .*, where a step writes'
+
+# A path below a gate_allow_write folder is refused, and the folder itself is not.
+replace conf/projects/p.star 'sandbox_read = [' 'gate_allow_write = ["~/cache"], sandbox_read = ["~/cache/cur", '
+replace conf/projects/p.star $WORK/state '~/absent'
+exitcode 2 beehestreal check config
+stderr 'project p: The project lists the sandbox_read path '$WORK'/home/cache/cur, which lies below the gate_allow_write path '$WORK'/home/cache of the project p'
+stderr 'List the gate_allow_write folder itself\.'
+exec sh -c 'beehestreal doctor || true'
+stdout 'which lies below the gate_allow_write path '$WORK'/home/cache of the project p'
+replace conf/projects/p.star '~/cache/cur' '~/cache'
+exec beehestreal check config
+! stderr 'gate_allow_write'
+
+# A gate_allow_write path that is missing beside a missing sandbox_read path is refused until its folder exists.
+replace conf/projects/p.star 'gate_allow_write = ["~/cache"], sandbox_read = ["~/cache", ' 'gate_allow_write = ["~/fresh"], sandbox_read = ["~/fresh", '
+exitcode 2 beehestreal check config
+stderr 'project p: The project p lists the gate_allow_write path '$WORK'/home/fresh, which is not a folder on this machine and .* the sandbox_read path '$WORK'/home/fresh of the project p\.'
+stderr 'Make the folder .*/home/fresh\.'
+exec sh -c 'beehestreal doctor || true'
+stdout 'Make the folder .*/home/fresh\.'
+mkdir home/fresh
+exec beehestreal check config
+! stderr 'gate_allow_write'
+
+-- home/cache/cur/a.txt --
+a
+-- home/my sdk/a.txt --
+a
+-- home/single/one.txt --
+one
+-- conf/runners.star --
+runner(name = "c", agent = "claude")
+-- conf/projects/p.star --
+project(
+    repo         = "o/r",
+    base_branch  = "main",
+    gate         = "true",
+    test_report  = "r/*.xml",
+    sandbox      = "on",
+    sandbox_read = ["~/my sdk", "~/single/one.txt", "~/absent"],
+)
