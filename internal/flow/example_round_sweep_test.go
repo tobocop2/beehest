@@ -250,7 +250,7 @@ func TestRound_AChildThatFailsOnAMissingChangelogEntryIsSweptByItsLaneAndByTheRo
 		previous := r.h.commands.reply
 		r.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
 			if len(request.Run) > 1 && request.Run[1] == "diff" {
-				return CommandOutput{Stdout: "one.txt\n"}, nil
+				return CommandOutput{Stdout: "one.txt\x00"}, nil
 			}
 
 			return previous(request)

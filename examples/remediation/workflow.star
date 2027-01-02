@@ -1170,11 +1170,12 @@ def changelog_missing(changelog, base, head, id, fetch = False):
         if got.rc != 0:
             return "REFUSE: the head %s of item %s could not be fetched, so the changelog %s could not be checked: %s" % (head, id, changelog, got.stderr.strip())
 
-    paths = command(name = "changed-paths-" + id, run = ["git", "diff", "--name-only", "origin/" + base + "..." + head], stop_on_rc = [2])
+    # With -z git writes each path as it is. Without it, git writes a path with a letter outside ASCII between quotes and with escapes.
+    paths = command(name = "changed-paths-" + id, run = ["git", "diff", "--name-only", "-z", "origin/" + base + "..." + head], stop_on_rc = [2])
     if paths.rc != 0:
         return "REFUSE: the changed paths of item %s could not be read, so the changelog %s could not be checked: %s" % (id, changelog, paths.stderr.strip())
 
-    if changelog not in paths.stdout.split("\n"):
+    if changelog not in paths.stdout.split("\x00"):
         return "REFUSE: the project declares the changelog %s and this change does not touch it. Add the entry for the change to the file." % changelog
 
     return ""
