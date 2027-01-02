@@ -67,3 +67,9 @@ func IsRepoPart(text string) bool {
 func notRepoRune(r rune) bool {
 	return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '.' && r != '_' && r != '-'
 }
+
+// ExitDiskFull is the code of a gate command on this machine that has no result because the temporary folder is under the disk floor.
+const ExitDiskFull = 1000
+
+// TempExpr is the shell word for the temporary folder of a job: TMPDIR, or /tmp when it is empty or unset.
+const TempExpr = `"${TMPDIR:-/tmp}"`

@@ -497,7 +497,10 @@ func (h *Host) queueProof(ctx context.Context, id model.JobID, number string) mo
 	case ended(state):
 		return model.LostProof{Kind: model.LostEnded, Note: fmt.Sprintf("job %s: the sky queue reads the state %s", id, state)}
 	case state == model.JobDied:
-		return h.unproven(id, "the sky queue holds no record of the job", nil)
+		proof := h.unproven(id, "the sky queue holds no record of the job", nil)
+		proof.NoRecord = true
+
+		return proof
 	}
 
 	return h.unproven(id, "the sky queue reads the state "+string(state), nil)
@@ -636,7 +639,7 @@ func (h *Host) readings(ctx context.Context) (model.HostStatus, error) {
 		return model.HostStatus{}, err
 	}
 
-	free, err := h.freeBytes(ctx)
+	disk, err := h.disk(ctx)
 	if err != nil {
 		return model.HostStatus{}, err
 	}
@@ -646,17 +649,17 @@ func (h *Host) readings(ctx context.Context) (model.HostStatus, error) {
 		state = model.HostDraining
 	}
 
-	return model.HostStatus{State: state, Disk: model.DiskReading{FreeBytes: free, Readable: true}}, nil
+	return model.HostStatus{State: state, Disk: disk}, nil
 }
 
-// freeBytes reads the free space of the login folder of the head node.
-func (h *Host) freeBytes(ctx context.Context) (uint64, error) {
-	out, err := h.link.Remote(ctx, "df", "df", "-P", "-k", ".")
+// disk reads the free space of the login folder and of the temporary folder of the head node.
+func (h *Host) disk(ctx context.Context) (model.DiskReading, error) {
+	out, err := h.link.Remote(ctx, "df", "sh", "-c", host.DiskScript, "sh", ".")
 	if err != nil {
-		return 0, err
+		return model.DiskReading{}, err
 	}
 
-	return host.ParseFreeBytes(out)
+	return host.ParseDisk(out)
 }
 
 // unproven is the proof of a read that proves nothing: the note says why and that the job may still run.

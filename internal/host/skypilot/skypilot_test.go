@@ -156,19 +156,14 @@ func TestStatus_RefusesAnAnswerItDoesNotRecognise(t *testing.T) {
 		"list_then_a_cut_off_object":         upCluster + "\n{\"a\":",
 		"list_then_a_cut_off_list":           upCluster + "\n[",
 		"list_then_a_bracketed_warning":      upCluster + "\n[W 1215] warning",
-		"a_bracketed_warning_then_a_list":    "[W 1215] warning\n" + upCluster,
 		"list_then_a_blank_line_then_text":   upCluster + "\n\n" + mallocLine,
 		"list_then_a_quoted_string":          upCluster + "\n\"x\"",
 		"list_then_a_number":                 upCluster + "\n123",
 		"list_then_null":                     upCluster + "\nnull",
 		"list_then_two_runtime_lines":        upCluster + "\n" + mallocLine + "\n" + mallocLine,
-		"two_runtime_lines_then_a_list":      mallocLine + "\n" + mallocLine + "\n" + upCluster,
 		"runtime_line_then_an_indented_list": mallocLine + "\n  " + upCluster,
-		"runtime_line_ending_in_a_return":    mallocLine + "\r\n" + upCluster,
 		"list_then_a_return_and_a_line":      upCluster + "\r\n" + mallocLine,
 		"pretty_list_then_a_runtime_line":    prettyCluster + "\n" + mallocLine,
-		"a_runtime_line_then_a_pretty_list":  mallocLine + "\n" + prettyCluster,
-		"runtime_line_then_a_bare_value":     "null\n" + upCluster,
 	}
 
 	for name, answer := range tests {
@@ -290,7 +285,7 @@ func TestStatus_AcceptsThePrefixedStatusAndReadsTheDiskAndTheDrainOfTheHeadNode(
 	h, sky, ssh := newHost(t, hostConfig(nil))
 	sky.Plan(`[{"name": "lane-host", "status": "ClusterStatus.UP"}]`, "status")
 	ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
-	ssh.Plan(hosttest.DF, "df")
+	ssh.PlanContaining(hosttest.DFBoth, "df -P")
 
 	got, err := h.Status(context.Background())
 
@@ -304,7 +299,7 @@ func TestStatus_AMarkerOnTheHeadNodeReadsAsDraining(t *testing.T) {
 	h, sky, ssh := newHost(t, hostConfig(nil))
 	sky.Plan(upCluster, "status")
 	ssh.Plan("", "sh", ".beehest/draining")
-	ssh.Plan(hosttest.DF, "df")
+	ssh.PlanContaining(hosttest.DFBoth, "df -P")
 
 	got, err := h.Status(context.Background())
 
@@ -330,11 +325,11 @@ func TestStatus_ReportsTheFailureOfSkyStatusAndOfEachReadOfTheHeadNode(t *testin
 		},
 		"the disk read fails": func(ssh *proctest.Scripted) {
 			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
-			ssh.PlanFail("df: boom", "df")
+			ssh.PlanContainingFail("df -P")
 		},
 		"the disk answer is no table": func(ssh *proctest.Scripted) {
 			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "sh", ".beehest/draining")
-			ssh.Plan("no disk", "df")
+			ssh.PlanContaining("no disk", "df -P")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -1041,8 +1041,11 @@ func TestResumeAgain_AnAdoptedFileKeepsAFinishedCallThatAsksTheSame(t *testing.T
 // againAll makes the random test run each of its seeds, the kill test stop before each store write, and the two large tables of a call with a fallback run each row. They take minutes, so the suite runs a part of them.
 var againAll = flag.Bool("again-all", false, "run every seed of the random resume test, every kill of the kill test and every row of the fallback tables")
 
-// randomRuns is the number of random runs of TestResumeAgainRandom_NoFinishedAgentRunsAgainAndNoResultMixesTwoRuns on each store, and randomRunsOfSuite is the number without the flag. Seed 9 moves refused tries.
+// randomRuns is the number of random runs of TestResumeAgainRandom_NoFinishedAgentRunsAgainAndNoResultMixesTwoRuns on each store, and randomRunsOfSuite is the number without the flag.
 const randomRuns, randomRunsOfSuite = 80, 10
+
+// movingSeed is a seed after those, which each run of the test adds. Its main handles the failure of a child, reuses a later child that succeeded and then walks refused tries, so the resume moves them.
+const movingSeed = 123
 
 // TestResumeAgainRandom_NoFinishedAgentRunsAgainAndNoResultMixesTwoRuns walks random workflows with random ends of each agent start, failures and changes, and resumes each until it passes.
 // The rule holds after each resume, and some walks take refused and limited tries at other step numbers. A run that passes has started each agent as often as its ends say, so no finished agent ran twice and none was left out.
@@ -1061,7 +1064,12 @@ func TestResumeAgainRandom_NoFinishedAgentRunsAgainAndNoResultMixesTwoRuns(t *te
 		seeds = randomRuns
 	}
 
-	for seed := range seeds {
+	for n := range seeds + 1 {
+		seed := n
+		if n == seeds {
+			seed = movingSeed
+		}
+
 		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
 			t.Parallel()
 			eachStore(t, func(t *testing.T, base *agentRig) {

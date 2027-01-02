@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/model"
@@ -22,7 +23,7 @@ func TestReadLoad_AWorkRootWithLettersIsReadInEachShell(t *testing.T) {
 		t.Skip("the read script reads /proc")
 	}
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	for _, shell := range hostShells {
 		t.Run(shell, func(t *testing.T) {
@@ -86,7 +87,7 @@ func TestCleanup_ADrainedWorkRootWithLettersStartsNoCommandInEachShell(t *testin
 func TestCleanup_AWorkRootWithLettersRunsItsCommandInEachShell(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	for _, shell := range hostShells {
 		t.Run(shell, func(t *testing.T) {

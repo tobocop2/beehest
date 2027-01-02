@@ -199,6 +199,7 @@ func listedAs(from []string, login string) (string, bool) {
 func (s *script) askForge(plan waitPlan, mark int64, count *tally) (bool, error) {
 	asked := plan.asked
 	asked.Question, asked.Wait, asked.Via = s.e.redact(plan.question), plan.id, plan.via
+	asked.Codes = choiceCodes(plan.question, asked.Choices)
 
 	var times schedule
 

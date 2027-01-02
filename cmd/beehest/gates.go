@@ -54,6 +54,8 @@ type projectGate struct {
 	fetch func(ctx context.Context, project, remote, sha string) error
 	// at is the head of a fetched pull request that the gate judges in a checkout. It is empty for the worktree of the item.
 	at string
+	// tempFull is nil unless the temporary folder of this machine is too full for the result of a gate to count. A nil tempFull checks nothing.
+	tempFull func(ctx context.Context, project string) error
 }
 
 // atCommit returns the gate that judges the commit in a checkout of its own.
@@ -199,15 +201,48 @@ func (g projectGate) programShellFor(project string) gate.ProgramShell {
 		}
 
 		if !g.sandbox.Applies(project, false) {
-			return g.programs.Shell(ctx, project, root, command, g.limit(project))
+			out, code := g.programs.Shell(ctx, project, root, command, g.limit(project))
+
+			return g.judge(ctx, project, out, code)
 		}
 
 		if err := g.programs.CheckDisk(ctx, project); err != nil {
-			return err.Error() + "\n", 1
+			return err.Error() + "\n", refusalCode(err)
 		}
 
-		return g.sandbox.RunJob(ctx, project, from, root, []string{"sh", "-c", command}, nil, g.limit(project))
+		return g.judged(project).RunJob(ctx, project, from, root, []string{"sh", "-c", command}, nil, g.limit(project))
 	}
+}
+
+// judged is the sandbox of a gate of the project, which judges the temporary folder before the sandbox deletes the folder of the gate.
+func (g projectGate) judged(project string) gaterun.Sandbox {
+	box := g.sandbox
+	box.Judge = func(ctx context.Context, out string, code int) (string, int) { return g.judge(ctx, project, out, code) }
+
+	return box
+}
+
+// judge makes a failed gate command one with no result when the temporary folder alone is under the disk floor.
+func (g projectGate) judge(ctx context.Context, project, out string, code int) (string, int) {
+	if code == 0 || g.tempFull == nil {
+		return out, code
+	}
+
+	err := g.tempFull(ctx, project)
+	if err == nil {
+		return out, code
+	}
+
+	return out + "\nthe gate has no result, because this is a problem of the machine and not a failed gate: " + err.Error() + "\n", model.ExitDiskFull
+}
+
+// refusalCode is the code of a gate that did not start on a machine under its disk floor. A low temporary folder alone gives no result, not a failed gate.
+func refusalCode(err error) int {
+	if errors.Is(err, host.ErrTempLow) {
+		return model.ExitDiskFull
+	}
+
+	return 1
 }
 
 // limit is the time that a gate command of the project may run on this machine.
@@ -221,13 +256,15 @@ func (g projectGate) shellFor(project string) func(context.Context, string, stri
 	return func(ctx context.Context, dir, command string) (string, int) {
 		if g.sandbox.Applies(project, false) {
 			if err := g.programs.CheckDisk(ctx, project); err != nil {
-				return err.Error() + "\n", 1
+				return err.Error() + "\n", refusalCode(err)
 			}
 
-			return g.sandbox.RunGate(ctx, project, dir, []string{"sh", "-c", command}, nil, g.limit(project))
+			return g.judged(project).RunGate(ctx, project, dir, []string{"sh", "-c", command}, nil, g.limit(project))
 		}
 
-		return g.programs.Shell(ctx, project, dir, command, g.limit(project))
+		out, code := g.programs.Shell(ctx, project, dir, command, g.limit(project))
+
+		return g.judge(ctx, project, out, code)
 	}
 }
 

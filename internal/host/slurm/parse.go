@@ -25,7 +25,9 @@ var (
 var (
 	jobIDPattern  = regexp.MustCompile(`^([0-9]+)(;[A-Za-z0-9_.-]+)?$`)
 	handlePattern = regexp.MustCompile(`^([0-9]+)-([A-Za-z0-9]+)$`)
-	nodePattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+	// keyedNonce matches the nonce of a keyed Submit (jobwait.KeyDigest). The nonce of a Submit with no key has capital letters.
+	keyedNonce  = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	nodePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 )
 
 const nodeSuffixes = "*~#!%$@^-"

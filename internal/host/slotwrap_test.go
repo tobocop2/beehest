@@ -40,7 +40,7 @@ func TestSlotWrap_PutsTheCountTheClassAndTheCommandInTheScript(t *testing.T) {
 
 	assert.Contains(t, script, `-le 4`)
 	assert.Contains(t, script, `class bench on this host`)
-	assert.Contains(t, script, `exec 9>/x/slots/bench/"$bh_i".lock`)
+	assert.Contains(t, script, `exec 9>>/x/slots/bench/"$bh_i".lock`)
 	assert.Contains(t, script, `bh_m=/x/u.waiting;`)
 	assert.Contains(t, script, "sleep 2;")
 	assert.True(t, strings.HasSuffix(script, "echo hi") && len(script) > len("echo hi"), "the command ends the script")
@@ -49,9 +49,7 @@ func TestSlotWrap_PutsTheCountTheClassAndTheCommandInTheScript(t *testing.T) {
 func TestSlotWrap_AStopSignalWhileTheJobWaitsRemovesTheMarkerAndEndsTheJob(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
+	exectest.RequireFlock(t)
 
 	dir := t.TempDir()
 	slot := model.Slot{Class: "bench", Count: 1}
@@ -84,9 +82,7 @@ func TestSlotWrap_AStopSignalWhileTheJobWaitsRemovesTheMarkerAndEndsTheJob(t *te
 func TestSlotWrap_AStopSignalWhileTheCommandRunsEndsTheJobAtOnce(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
+	exectest.RequireFlock(t)
 
 	dir := t.TempDir()
 	started := filepath.Join(dir, "started")
@@ -123,9 +119,7 @@ func TestSlotWrap_AStopSignalWhileTheCommandRunsEndsTheJobAtOnce(t *testing.T) {
 func TestSlotWrap_TheScriptRunsTheCommandAndKeepsItsExitStatusWhenASlotIsFree(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("flock"); err != nil {
-		t.Skip("flock is not on PATH")
-	}
+	exectest.RequireFlock(t)
 
 	dir := t.TempDir()
 	script := host.SlotWrap(model.Slot{Class: "bench", Count: 1}, model.ShellQuote(filepath.Join(dir, "slots", "bench")), model.ShellQuote(filepath.Join(dir, "m")), "echo ran > "+model.ShellQuote(filepath.Join(dir, "out"))+"; exit 7")
@@ -151,7 +145,7 @@ flock -n "$1"; bh_rc=$?
 case $bh_rc in 0 | 1) return "$bh_rc" ;; 126 | 127) echo "cannot run flock, which the limit of slot class bench needs. Install util-linux (flock) on the host" >&2 ;; *) echo "cannot take a slot of class bench: flock ended with exit $bh_rc" >&2 ;; esac
 rm -f "$bh_m"; exit "$bh_rc"
 }
-until bh_i=1; while [ "$bh_i" -le 2 ]; do exec 9>/x/slots/bench/"$bh_i".lock; bh_lock 9 && break; exec 9>&-; bh_i=$((bh_i+1)); done; [ "$bh_i" -le 2 ]; do
+until bh_i=1; while [ "$bh_i" -le 2 ]; do exec 9>>/x/slots/bench/"$bh_i".lock; bh_lock 9 && { true >/x/slots/bench/"$bh_i".lock; break; }; exec 9>&-; bh_i=$((bh_i+1)); done; [ "$bh_i" -le 2 ]; do
 [ "$bh_w" = 1 ] || { echo "waiting for a slot of class bench on this host"; bh_w=1; }; : > /x/u.waiting; sleep 2; done
 trap - HUP INT TERM; rm -f "$bh_m"
 echo hi`
@@ -195,8 +189,9 @@ const (
 
 func newAdmitRun(t *testing.T, admission host.Admission) *admitRun {
 	t.Helper()
+	exectest.RequireFlock(t)
 
-	for _, tool := range []string{"flock", "nproc", "awk"} {
+	for _, tool := range []string{"nproc", "awk"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skip(tool + " is not on PATH")
 		}

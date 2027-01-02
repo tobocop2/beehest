@@ -28,7 +28,7 @@ func between(t *testing.T, tools cleanupTools, step string) {
 func TestCleanup_ADrainBetweenTheCheckAndTheLockStopsTheCommand(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	between(t, tools, "touch "+tools.root+"/.beehest/drain")
@@ -44,7 +44,7 @@ func TestCleanup_ADrainBetweenTheCheckAndTheLockStopsTheCommand(t *testing.T) {
 func TestReadLoad_ARunThatStartsOrEndsDuringTheProbeLeavesNoFalseRecord(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	flock, err := exec.LookPath("flock")
 	require.NoError(t, err)
@@ -79,7 +79,7 @@ func TestReadLoad_ARunThatStartsOrEndsDuringTheProbeLeavesNoFalseRecord(t *testi
 func TestCleanup_AMarkThatCannotBeChangedIsNoRunningJobInEachShell(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	if os.Geteuid() == 0 {
 		t.Skip("root writes every file")
@@ -118,7 +118,7 @@ func TestCleanup_AMarkThatCannotBeChangedIsNoRunningJobInEachShell(t *testing.T)
 func TestReadLoad_ARunDatedAfterTheClockOfTheHostSaysSo(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	later := time.Now().Unix() + 3600
 
@@ -128,7 +128,7 @@ func TestReadLoad_ARunDatedAfterTheClockOfTheHostSaysSo(t *testing.T) {
 	}{
 		"an end after now":  {fmt.Sprintf("%d %d 0", later-60, later), true},
 		"a start after now": {strconv.FormatInt(later, 10), true},
-		"an end before now": {"100 200 0", false},
+		"an end before now": {"1000000100 1000000200 0", false},
 	} {
 		tools := newCleanupTools(t)
 		tools.record(t, tc.record+"\n")
@@ -143,7 +143,7 @@ func TestReadLoad_ARunDatedAfterTheClockOfTheHostSaysSo(t *testing.T) {
 func TestCleanup_ARunOfAnotherEngineBetweenTheCheckAndTheLockIsTheAnswer(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	between(t, tools, `echo "$(date +%s) $(date +%s) 5" > `+tools.runtime+"/beehest-cleanup")
@@ -159,7 +159,7 @@ func TestCleanup_ARunOfAnotherEngineBetweenTheCheckAndTheLockIsTheAnswer(t *test
 func TestCleanup_ARecordThatCannotBeKeptRunsNoCommand(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	missing, blocked := newCleanupTools(t), newCleanupTools(t)
 	missing.runtime = filepath.Join(missing.runtime, "missing")
@@ -184,7 +184,7 @@ func TestCleanup_ARecordThatCannotBeKeptRunsNoCommand(t *testing.T) {
 func TestCleanup_AUnitWithNoRuntimeVariableKeepsItsRecordInTheFolderOfTheAsk(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	between(t, tools, "unset XDG_RUNTIME_DIR")
@@ -198,7 +198,7 @@ func TestCleanup_AUnitWithNoRuntimeVariableKeepsItsRecordInTheFolderOfTheAsk(t *
 func TestCleanup_AClockThatGoesBackDuringTheRunKeepsTheResult(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	clock, now := filepath.Join(tools.folder, "clock"), time.Now().Unix()
@@ -220,7 +220,7 @@ func TestCleanup_AClockThatGoesBackDuringTheRunKeepsTheResult(t *testing.T) {
 func TestCleanup_ACommandThatStartsWithADashReachesTheShell(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 
@@ -237,7 +237,7 @@ func TestCleanup_ACommandThatStartsWithADashReachesTheShell(t *testing.T) {
 func TestReadLoad_TheAgeOfTheCleanupIsThatOfTheClockOfTheHost(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	now := time.Now().Unix()
 
@@ -247,7 +247,7 @@ func TestReadLoad_TheAgeOfTheCleanupIsThatOfTheClockOfTheHost(t *testing.T) {
 	}{
 		"a minute ago":     {fmt.Sprintf("%d %d 3", now-90, now-60), model.Cleanup{State: model.CleanupEnded, Recent: true, Started: time.Unix(now-90, 0).UTC(), Ended: time.Unix(now-60, 0).UTC(), Exit: 3}},
 		"three days ago":   {fmt.Sprintf("%d %d 0", now-259260, now-259200), model.Cleanup{State: model.CleanupEnded, Started: time.Unix(now-259260, 0).UTC(), Ended: time.Unix(now-259200, 0).UTC()}},
-		"no plain numbers": {fmt.Sprintf(`%d \nbeehest-load 0`, now-259260), model.Cleanup{}},
+		"no plain numbers": {fmt.Sprintf(`%d \nbeehest-load 0`, now-259260), model.Cleanup{State: model.CleanupUnreadable}},
 	} {
 		tools := newCleanupTools(t)
 		tools.record(t, tc.record+"\n")
@@ -261,14 +261,14 @@ func TestReadLoad_TheAgeOfTheCleanupIsThatOfTheClockOfTheHost(t *testing.T) {
 func TestReadLoad_WithNoRuntimeVariableTheFolderIsThatOfTheUserID(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	if !exists("/run/user") {
 		t.Skip("this machine has no /run/user")
 	}
 
 	tools := newCleanupTools(t)
-	tools.record(t, "100 200 0\n")
+	tools.record(t, "1000000100 1000000200 0\n")
 	writeFake(t, tools.folder, "id", "echo ../.."+tools.runtime)
 
 	runner := tools.runner()
@@ -282,7 +282,7 @@ func TestReadLoad_WithNoRuntimeVariableTheFolderIsThatOfTheUserID(t *testing.T) 
 func TestCleanup_AMarkerThatIsALinkToNothingStartsNoCommand(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	tools := newCleanupTools(t)
 	between(t, tools, "ln -s "+tools.root+"/nowhere "+tools.root+"/.beehest/drain")

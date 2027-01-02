@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -61,7 +62,9 @@ func slotScripts(t *testing.T, state, command string) map[string]string {
 func TestJobScripts_ASlotJobUnderAFolderWithLettersRunsInEachShell(t *testing.T) {
 	t.Parallel()
 
-	for _, tool := range []string{"flock", "nproc", "awk"} {
+	exectest.RequireFlock(t)
+
+	for _, tool := range []string{"nproc", "awk"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skip(tool + " is not on PATH")
 		}

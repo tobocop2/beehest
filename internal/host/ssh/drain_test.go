@@ -31,7 +31,7 @@ func (j *job) waitingFile() string {
 func TestHostDrain_ARunningJobFinishesAndAWaitingJobDoesNotStart(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	root := t.TempDir()
 	a, b := newEngine(t, root, "a"), newEngine(t, root, "b")

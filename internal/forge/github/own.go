@@ -52,6 +52,7 @@ type ownNode struct {
 // OwnPulls reads the reviews, change requests, threads and last push of every open pull request of an author in one call.
 // The pull requests come in pages of 100 up to 1000, sorted by number; more than 1000 is a refusal. A pull request with more reviews, change requests or threads than one page is read again
 // one list at a time; a list the per-pull-request read also refuses for length is marked unknown.
+// When the project names the merge holders, a pull request with a change request or an open thread is read again too: the batched answer does not say who wrote in a thread.
 func (f *Forge) OwnPulls(ctx context.Context, author string) ([]model.OwnPull, error) {
 	nodes, err := f.searchOwn(ctx, author)
 	if err != nil {
@@ -134,8 +135,9 @@ func (f *Forge) fillChanges(ctx context.Context, pull *model.OwnPull, latest *re
 		return nil
 	case latest.TotalCount <= len(latest.Nodes):
 		pull.ChangesKnown, pull.ChangeRequests = true, standing(latest.Nodes)
-
-		return nil
+		if f.holders != model.HoldersRelated || len(pull.ChangeRequests) == 0 {
+			return nil
+		}
 	}
 
 	found, err := f.OpenChangeRequests(ctx, pull.Number)
@@ -154,8 +156,9 @@ func (f *Forge) fillThreads(ctx context.Context, pull *model.OwnPull, threads *t
 		return nil
 	case threads.TotalCount <= len(threads.Nodes):
 		pull.ThreadsKnown, pull.OpenThreads = true, len(unresolved(threads.Nodes))
-
-		return nil
+		if f.holders != model.HoldersRelated || pull.OpenThreads == 0 {
+			return nil
+		}
 	}
 
 	open, err := f.UnresolvedThreads(ctx, pull.Number)

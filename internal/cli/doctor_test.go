@@ -41,7 +41,12 @@ func newMachine(t *testing.T) machine {
 	return m
 }
 
-func (m machine) env() map[string]string { return map[string]string{"PATH": m.bin} }
+func (m machine) env() map[string]string {
+	return map[string]string{"PATH": m.bin, "BEEHEST_STATE_DIR": m.state()}
+}
+
+// state is the state folder of the machine, which no run has made yet.
+func (m machine) state() string { return filepath.Join(m.login, "state") }
 
 func readableTokens(context.Context, string) bool { return true }
 
@@ -164,7 +169,7 @@ func TestDoctor_EveryCheckPassesOnAGoodMachine(t *testing.T) {
 	code, out := runDoctor(t, m, cli.Doctor{TokenReadable: readableTokens, ToolVersions: bdVersion(currentBd)}, m.env())
 
 	require.Equal(t, 0, code)
-	require.Equal(t, "ok   config readable\nok   temporary folder outside the sources\nok   git on the path\nok   bd on the path\nok   gh on the path\nok   bd version\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\n", out)
+	require.Equal(t, "ok   config readable\nok   state folder\nok   temporary folder outside the sources\nok   git on the path\nok   bd on the path\nok   gh on the path\nok   bd version\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\n", out)
 }
 
 func TestDoctor_NoUserScopeIsAWarningWithItsEffectAndNotAFailure(t *testing.T) {
@@ -201,7 +206,7 @@ func TestDoctor_AProjectWithNoBeadsAndNoGithubNeedsOnlyGit(t *testing.T) {
 	code, out := runDoctor(t, m, cli.Doctor{ToolVersions: bdVersion(func(context.Context) error { return errors.New("never asked") })}, m.env())
 
 	require.Equal(t, 0, code)
-	require.Equal(t, "ok   config readable\nok   temporary folder outside the sources\nok   git on the path\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\n", out)
+	require.Equal(t, "ok   config readable\nok   state folder\nok   temporary folder outside the sources\nok   git on the path\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\n", out)
 }
 
 func TestDoctor_GitIsRequiredEvenWhenTheConfigHasNoProject(t *testing.T) {
@@ -545,6 +550,55 @@ func TestDoctor_RefusesATempFolderInsideTheSourceFolder(t *testing.T) {
 	code, out := runDoctor(t, m, cli.Doctor{}, env)
 
 	require.Equal(t, 1, code)
-	require.Contains(t, out, "ok   config readable\nFAIL temporary folder outside the sources\n     fix: the temporary folder "+temp+" is inside the source folder "+source+" of project p. Set TMPDIR to a folder outside the source folder.\n")
+	require.Contains(t, out, "ok   config readable\nok   state folder\nFAIL temporary folder outside the sources\n     fix: the temporary folder "+temp+" is inside the source folder "+source+" of project p. Set TMPDIR to a folder outside the source folder.\n")
 	require.Contains(t, out, "ok   git on the path\n", "the other checks still run")
+}
+
+func TestDoctor_ReadsTheStateFolderAsARunDoesAndWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	m := newMachine(t)
+
+	code, out := runDoctor(t, m, cli.Doctor{}, m.env())
+	require.Equal(t, 0, code)
+	require.Contains(t, out, "ok   state folder\n")
+	require.NoDirExists(t, m.state(), "a run makes the folder, and doctor does not")
+
+	require.NoError(t, os.Mkdir(m.state(), 0o700))
+	require.NoError(t, exectest.ChmodFolder(m.state(), 0o755))
+
+	code, out = runDoctor(t, m, cli.Doctor{}, m.env())
+	require.Equal(t, 1, code)
+	require.Contains(t, out, "FAIL state folder\n     fix: ")
+	require.Contains(t, out, "chmod 700 "+m.state())
+	require.Contains(t, out, "0755")
+
+	info, err := os.Stat(m.state())
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o755), info.Mode().Perm())
+}
+
+func TestDoctor_RefusesAStateFolderThatNoRunTakes(t *testing.T) {
+	t.Parallel()
+
+	source := t.TempDir()
+	dangling := filepath.Join(t.TempDir(), "state")
+	require.NoError(t, os.Symlink(dangling+"-gone", dangling))
+
+	for name, tc := range map[string]struct{ state, want string }{
+		"a link to nothing":    {state: dangling, want: dangling + " is a link to nothing. Remove the link or create its target"},
+		"not an absolute path": {state: "state", want: "BEEHEST_STATE_DIR=state is not an absolute path"},
+		"inside a source":      {state: filepath.Join(source, "state"), want: "inside the source folder"},
+	} {
+		m := newMachine(t)
+		writeConfig(t, m.config, "projects/p.star", localSourceProject(source))
+		env := m.env()
+		env["BEEHEST_STATE_DIR"] = tc.state
+
+		code, out := runDoctor(t, m, cli.Doctor{}, env)
+
+		require.Equal(t, 1, code, name)
+		require.Contains(t, out, "FAIL state folder\n     fix: ", name)
+		require.Contains(t, out, tc.want, name)
+	}
 }

@@ -32,6 +32,8 @@ type upHosts struct {
 	teardowns int
 	proofs    []model.LostProof
 	proofErr  error
+	// gone is a project that the config no longer holds: a LostProof call for it fails.
+	gone string
 	// proved holds the cluster and the job of each LostProof call, as "cluster/job".
 	proved []string
 	// afterProof runs after each LostProof call, outside the lock, when a test sets it.
@@ -85,7 +87,7 @@ func (*upHosts) StartCleanup(context.Context, string, string) error { return nil
 // CheckCredentials passes every host.
 func (*upHosts) CheckCredentials(context.Context, string) error { return nil }
 
-func (u *upHosts) LostProof(_ context.Context, _, cluster, job string) (model.LostProof, error) {
+func (u *upHosts) LostProof(_ context.Context, project, cluster, job string) (model.LostProof, error) {
 	u.mu.Lock()
 
 	var proof model.LostProof
@@ -95,6 +97,11 @@ func (u *upHosts) LostProof(_ context.Context, _, cluster, job string) (model.Lo
 
 	u.proved = append(u.proved, cluster+"/"+job)
 	after, err := u.afterProof, u.proofErr
+
+	if u.gone != "" && project == u.gone {
+		err = errors.New("no project " + project)
+	}
+
 	u.mu.Unlock()
 
 	if after != nil {

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
 	"github.com/tobocop2/beehest/internal/host/ssh"
@@ -36,7 +37,7 @@ func cannedPIDRows() map[string]slotRow {
 
 	for name, pid := range map[string]string{"zero": "0", "negative": "-1", "not_a_number": "abc", "overflow": "99999999999999999999"} {
 		row := slotRow{kind: kindCanned, wantVerdict: host.VerdictBusy}
-		row.answer = loadHead + "beehest-held default 1 " + pid + "\nbeehest-held default 2 4243\nbeehest-df\n" + hosttest.DF
+		row.answer = loadHead + "beehest-held default 1 " + pid + "\nbeehest-held default 2 4243\nbeehest-df\n" + hosttest.DFBoth
 		row.wantHeld = []model.SlotHolder{{Class: model.DefaultClass, Lock: 1}, {Class: model.DefaultClass, Lock: 2, PID: 4243}}
 
 		rows["a_held_slot_with_a_pid_that_is_"+name+"_names_pid_0"] = row
@@ -171,7 +172,9 @@ func holderRows() map[string]slotRow {
 
 		"a_holder_that_opens_the_slot_file_is_named": {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: map[string]string{"3": "SLOT1"}, info: other.info}}, wantPID: 4242},
 
-		"a_program_with_the_number_of_an_ended_holder_is_not_named": {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: other.opens, info: map[string]string{"3": "pos:\t0\n"}}}},
+		"a_program_of_another_user_that_started_after_the_take_is_not_named": {locks: flockOne, holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "900000000000"}}},
+		"a_holder_of_another_user_that_started_before_the_take_is_named":     {locks: flockOne, holders: map[int]*plannedHolder{4242: {hidden: true, ticks: "100"}}, wantPID: 4242},
+		"a_program_with_the_number_of_an_ended_holder_is_not_named":          {locks: flockOne, holders: map[int]*plannedHolder{4242: {opens: other.opens, info: map[string]string{"3": "pos:\t0\n"}}}},
 
 		"the_first_holder_that_is_not_refuted_is_named": {locks: flockOne + "2: FLOCK  ADVISORY  WRITE 4243 KEY1 0 EOF\n", holders: map[int]*plannedHolder{4242: other}, wantPID: 4243},
 
@@ -346,7 +349,7 @@ func readRow(t *testing.T, row slotRow) model.HostLoad {
 		t.Skip("the read script reads /proc")
 	}
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	if _, err := exec.LookPath("findmnt"); err != nil {
 		t.Skip("findmnt is not on PATH")

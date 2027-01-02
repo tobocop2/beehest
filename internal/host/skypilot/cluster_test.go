@@ -262,12 +262,6 @@ func (c *fakeCluster) runHead(words []string) model.CommandResult {
 	switch words[0] {
 	case "test":
 		return ok("")
-	case "df":
-		if c.mode == hosttest.UnreadableDisk {
-			return ok("no disk")
-		}
-
-		return ok(hosttest.DF)
 	case "pwd":
 		return ok(loginFolder + "\n")
 	case "sh":
@@ -283,6 +277,14 @@ func (c *fakeCluster) runHead(words []string) model.CommandResult {
 
 // runShell is the head node running a shell script: the drain marker, the log tail, or any other script.
 func (c *fakeCluster) runShell(words []string) model.CommandResult {
+	if strings.Contains(words[2], "df -P") {
+		if c.mode == hosttest.UnreadableDisk {
+			return ok("no disk")
+		}
+
+		return ok(hosttest.DFBoth)
+	}
+
 	if strings.Contains(words[2], "touch") {
 		c.draining = true
 

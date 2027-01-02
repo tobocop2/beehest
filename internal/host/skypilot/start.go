@@ -81,7 +81,7 @@ func (h *Host) claim(records []clusterRecord) (bool, error) {
 }
 
 // allClusters runs `sky status -o json -u`: the clusters that SkyPilot records on this machine, of each user.
-// With `-r`, SkyPilot writes a note on each cluster that it refreshes before the list, and the list is then not readable.
+// With `-r`, SkyPilot reads each cluster of each user from its cloud, which this list does not need.
 func (h *Host) allClusters(ctx context.Context) ([]clusterRecord, error) {
 	out, err := link.Run(ctx, h.sky, "sky status", []string{"status", "-o", jsonFormat, "-u"})
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
 	"github.com/tobocop2/beehest/internal/host/ssh"
@@ -79,7 +80,7 @@ func (w *heldWait) say(waitsFor, holders string, polls int) {
 	unit := w.m.Units[string(w.id)]
 	unit.Live = unit.Polls + polls
 	w.m.Files[w.marker], w.m.Texts[w.marker] = true, waitsFor
-	w.m.Say = map[string]string{loadCall: loadHead + holders + "beehest-df\n" + hosttest.DF}
+	w.m.Say = map[string]string{loadCall: loadHead + holders + "beehest-df\n" + hosttest.DFBoth}
 }
 
 func (w *heldWait) unmark() {
@@ -249,7 +250,7 @@ func TestReadLoad_SaysWhoWasCanceledWhoSharesTheHostAndWhoWaits(t *testing.T) {
 
 	load, err := readAnswer(t, loadHead+"beehest-held gate 1 41 beehest-a.service canceled\nbeehest-held gate 2 42 beehest-b.service\nbeehest-whole held beehest-a canceled\n"+
 		"beehest-shared beehest-a.service canceled\nbeehest-shared beehest-b.service\nbeehest-shared session-3.scope\n"+
-		"beehest-waits beehest-c run-1:2 slot gate 1\nbeehest-waits beehest-d - jobs\nbeehest-waits beehest-e\nbeehest-waits beehest-e run-1:2\nbeehest-waits note - jobs\nbeehest-df\n"+hosttest.DF)
+		"beehest-waits beehest-c run-1:2 slot gate 1\nbeehest-waits beehest-d - jobs\nbeehest-waits beehest-e\nbeehest-waits beehest-e run-1:2\nbeehest-waits note - jobs\nbeehest-df\n"+hosttest.DFBoth)
 
 	require.NoError(t, err)
 	assert.Equal(t, []bool{true, false}, []bool{load.Held[0].Canceled, load.Held[1].Canceled})
@@ -265,7 +266,7 @@ func TestReadLoad_SaysWhoWasCanceledWhoSharesTheHostAndWhoWaits(t *testing.T) {
 		"beehest-whole held beehest-a x\n", "beehest-whole held beehest-a canceled 8\n",
 		"beehest-shared\n", "beehest-shared beehest-a.service x\n",
 	} {
-		_, err := readAnswer(t, loadHead+bad+"beehest-df\n"+hosttest.DF)
+		_, err := readAnswer(t, loadHead+bad+"beehest-df\n"+hosttest.DFBoth)
 		require.ErrorIs(t, err, ssh.ErrLoadText, bad)
 	}
 }
@@ -273,7 +274,7 @@ func TestReadLoad_SaysWhoWasCanceledWhoSharesTheHostAndWhoWaits(t *testing.T) {
 func TestHeldPlace_TheMarkerOfAWaitingJobSaysWhatItWaitsForAndTheReadListsIt(t *testing.T) {
 	t.Parallel()
 
-	requireFlock(t)
+	exectest.RequireFlock(t)
 
 	gate := model.Slot{Class: "gate", Count: 1}
 

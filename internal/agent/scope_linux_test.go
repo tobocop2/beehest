@@ -22,8 +22,8 @@ import (
 	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
 
-// scopeUnit is the scope name that the tests give to a run.
-const scopeUnit = "p2e-agent-scope"
+// scopeUnit is the scope name that the tests give to a run. It names a folder of the cgroup tree of the user, so each test process has its own.
+var scopeUnit = fmt.Sprintf("p2e-agent-scope-%d", os.Getpid())
 
 // installScope puts a fake systemd-run and a fake systemctl in the folder of the fake agent, which install put first on PATH. systemd-run logs its arguments
 // to run.log and runs the command after "--"; systemctl logs its arguments to ctl.log.

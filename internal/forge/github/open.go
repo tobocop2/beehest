@@ -66,27 +66,39 @@ type labelRow struct {
 	Name string `json:"name"`
 }
 
-// ensureLabel creates the label when the repository has none of that name. GitHub compares label names without case.
+// ensureLabel creates the label when the repository has none of that name.
 func (f *Forge) ensureLabel(ctx context.Context, name string) error {
-	done := f.run.Run(ctx, []string{"label", argList, argRepo, f.repo, "--search", name, argJSON, "name", argLimit, strconv.Itoa(labelPage)})
-	if done.ExitCode != 0 {
-		return refused(done, "cannot list the labels of %s", f.repo)
+	found, err := f.hasLabel(ctx, name)
+	if err != nil || found {
+		return err
 	}
 
-	rows, err := model.Decode[[]labelRow]("gh label list", done.Stdout)
-	if err != nil {
-		return forge.Refusal("cannot list the labels of "+f.repo, err)
-	}
-
-	if slices.ContainsFunc(rows, func(row labelRow) bool { return strings.EqualFold(row.Name, name) }) {
+	done := f.run.Run(ctx, []string{"label", "create", name, argRepo, f.repo})
+	if done.ExitCode == 0 {
 		return nil
 	}
 
-	if done = f.run.Run(ctx, []string{"label", "create", name, argRepo, f.repo}); done.ExitCode != 0 {
-		return refused(done, "cannot create the label %q in %s", name, f.repo)
+	// gh refuses a label that exists, and another run can create it between the list and the create.
+	if found, err = f.hasLabel(ctx, name); err == nil && found {
+		return nil
 	}
 
-	return nil
+	return refused(done, "cannot create the label %q in %s", name, f.repo)
+}
+
+// hasLabel reports whether the repository has a label of that name. GitHub compares label names without case.
+func (f *Forge) hasLabel(ctx context.Context, name string) (bool, error) {
+	done := f.run.Run(ctx, []string{"label", argList, argRepo, f.repo, "--search", name, argJSON, "name", argLimit, strconv.Itoa(labelPage)})
+	if done.ExitCode != 0 {
+		return false, refused(done, "cannot list the labels of %s", f.repo)
+	}
+
+	rows, err := model.DecodeList[labelRow]("gh label list", done.Stdout)
+	if err != nil {
+		return false, forge.Refusal("cannot list the labels of "+f.repo, err)
+	}
+
+	return slices.ContainsFunc(rows, func(row labelRow) bool { return strings.EqualFold(row.Name, name) }), nil
 }
 
 // LinkStack puts the child pull request on top of the parent in a native stack. gh takes the pull requests by address, because the command has no repository flag.

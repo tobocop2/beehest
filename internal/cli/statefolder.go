@@ -16,6 +16,20 @@ import (
 // defaultTempFolder is the temporary folder when TMPDIR is unset or empty, as os.TempDir has it.
 const defaultTempFolder = "/tmp"
 
+// checkStateFolder refuses a state folder that a run refuses, and changes nothing on the disk.
+func checkStateFolder(projects map[string]config.Project, env map[string]string) error {
+	state, err := config.StateDir(env)
+	if err != nil {
+		return err
+	}
+
+	if err = config.CheckStateDir(state); err != nil {
+		return err
+	}
+
+	return checkStateOutsideSource(projects, state, env)
+}
+
 // checkStateOutsideSource refuses a state folder that lies inside the source folder of a project, after it resolves the links of both paths.
 func checkStateOutsideSource(projects map[string]config.Project, state string, env map[string]string) error {
 	return refuseStateInside(projects, state, env, shell.FoldsCase)

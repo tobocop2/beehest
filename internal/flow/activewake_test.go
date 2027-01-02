@@ -152,14 +152,19 @@ func TestActive_AFirstOfThatReturnsAMessageLeavesNoMark(t *testing.T) {
 }
 
 // sleepingEngine leaves one open run that waits on the clock, and starts an engine whose next list of runs runs hook.run after the read.
-func sleepingEngine(t *testing.T) (*harness, *Engine, *listHook) {
+func sleepingEngine(t *testing.T, changes ...func(*Engine)) (*harness, *Engine, *listHook) {
 	t.Helper()
 
 	h := newHarness(t)
 	interruptedAfterTheDeadlineIsRecorded(t, h, writeFlow(t, hourNap))
 
 	hook := &listHook{run: func() {}}
+	// The run of the engine reads its fields from the launch on, so a test changes them here and not later.
 	engine := h.engineWith(t, func(e *Engine) {
+		for _, change := range changes {
+			change(e)
+		}
+
 		hook.Context = e.ctx
 		e.ctx = hook
 	})
@@ -216,7 +221,7 @@ func TestActive_AWatchedChildUnderAMoveDidNotEnd(t *testing.T) {
 	require.True(t, taken)
 	require.NoError(t, dbos.CancelWorkflow(engine.ctx, testRun))
 
-	open, err := engine.allOpen([]string{testRun, testRun})
+	open, err := engine.allMoving([]string{testRun, testRun})
 	require.NoError(t, err)
 	assert.True(t, open, "the mover lives, and a call can name a run twice")
 
@@ -224,12 +229,12 @@ func TestActive_AWatchedChildUnderAMoveDidNotEnd(t *testing.T) {
 
 	// A read of the engine holds the lock for a moment, and the run reads as moving then.
 	waitOn(t, condition(func() bool {
-		open, err := engine.allOpen([]string{testRun})
+		open, err := engine.allMoving([]string{testRun})
 
 		return err == nil && !open
 	}))
 
-	open, err = engine.allOpen([]string{"run-gone"})
+	open, err = engine.allMoving([]string{"run-gone"})
 	require.NoError(t, err)
 	assert.False(t, open, "the store has no such run")
 }
@@ -245,7 +250,7 @@ func TestActive_AWatchedRunThatCannotBeReadIsAnError(t *testing.T) {
 	require.NoError(t, os.Mkdir(lock, 0o700))
 	t.Cleanup(func() { assert.NoError(t, os.Remove(lock)) })
 
-	_, err := engine.allOpen([]string{testRun})
+	_, err := engine.allMoving([]string{testRun})
 
 	require.ErrorContains(t, err, "read the child runs that a run waits for")
 }
