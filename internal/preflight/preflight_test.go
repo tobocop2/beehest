@@ -219,6 +219,21 @@ func TestCheck_AMatchingHeadAndBasePass(t *testing.T) {
 	assert.True(t, check(t, open().fake(t), preflight.Request{PR: 1, ExpectHead: head, ExpectBase: "main"}).OK())
 }
 
+func TestLate_IsAStopThatNamesBothHeadsAndDoesNotSayThatTheHeadMoved(t *testing.T) {
+	t.Parallel()
+
+	moved := check(t, open().fake(t), preflight.Request{PR: 1, ExpectHead: other})
+	require.Equal(t, head, moved.Head)
+
+	late := moved.Late(other)
+
+	assert.Equal(t, preflight.HeadLate, late.Stop)
+	assert.False(t, late.OK())
+	assert.Equal(t, moved.Summary, late.Summary)
+	assert.Equal(t, "STOP: the forge still gives "+head+", the head from before the push of "+other+".", late.Lines[0])
+	assert.NotContains(t, strings.Join(late.Lines, "\n"), "moved")
+}
+
 func TestCheck_AShortOrLongSHAIsRefusedRatherThanCompared(t *testing.T) {
 	t.Parallel()
 

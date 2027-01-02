@@ -71,7 +71,7 @@ func (s *script) prReview(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 
 	return s.durableWith("pr_review", call.label, map[string]any{errorField: ""}, func(ctx context.Context, _ string) (stepResult, error) {
 		number, err := s.postReview(ctx, call)
-		if err != nil && ctx.Err() == nil && call.failure == string(workflow.FailureReturn) {
+		if err != nil && call.failure == string(workflow.FailureReturn) {
 			return stepResult{Outputs: prReviewOutputs(0, s.e.redact(err.Error()))}, nil
 		}
 
