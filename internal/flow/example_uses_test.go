@@ -119,7 +119,7 @@ func TestExampleUses_ARunWithNoWordsForTheDraftRefusesAClosingKeywordOfTheItemOf
 
 	text := string(mustRead(t, file))
 	require.Equal(t, 1, strings.Count(text, draftTextRule), "the workflow turns the rule on once")
-	require.NoError(t, os.WriteFile(file, []byte(strings.Replace(text, draftTextRule, noDraftRule, 1)), 0o600)) //nolint:gosec // the file lies in the temp folder of this test
+	require.NoError(t, os.WriteFile(file, []byte(strings.Replace(text, draftTextRule, noDraftRule, 1)), 0o600))
 
 	_, err := runPipeline(rig.h.engine(t), file)
 
