@@ -56,7 +56,7 @@ func TestForkCommand_TheHelpSaysWhichCommitAPushOfTheNewRunReplaces(t *testing.T
 	code, stdout, stderr := rig.execute(t.Context(), "fork", "--help")
 
 	require.Equal(t, 0, code, stderr)
-	assert.Contains(t, stdout, "A push of the new run can replace a commit that a run of the item pushed, and no other commit.")
+	assert.Contains(t, stdout, "A push of the new run can replace a commit that a run of the item made, and no other commit.")
 }
 
 func TestForkCommand_PrintsTheWarningOfTheForkOnStandardError(t *testing.T) {
