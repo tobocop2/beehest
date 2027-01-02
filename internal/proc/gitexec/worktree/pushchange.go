@@ -14,8 +14,8 @@ import (
 // seenRefs are the refs of the push repository that hold the branches of the remote as the last PushChange read them. They are apart from RemoteRefs, which keep a branch that left the remote.
 const seenRefs = "refs/beehest/seen/"
 
-// authorship prints a commit, then the name and the email of its author and of its committer, each after a NUL.
-const authorship = "--format=%H%x00%an%x00%ae%x00%cn%x00%ce"
+// authorship prints a commit, the name and the email of its committer, and then the name, the email and the time of its author, each after a NUL.
+const authorship = "--format=%H%x00%cn%x00%ce%x00%an%x00%ae%x00%at"
 
 // PushChange reads what the push of ask changes on the remote of the project, and writes nothing there. Under the lock of the clone it fetches each branch of the remote into refs of their own in the push repository, and compares them there with the head, which it copies from the lane of the item.
 // The caller pushes with a lease on Old, so git refuses the push when another commit reaches the branch after this read.
@@ -52,7 +52,7 @@ func (p Pusher) compared(ctx context.Context, repo Push, remote, lane string, as
 		change.Old = ask.Expect
 	}
 
-	if change.Made, err = p.made(ctx, repo, lane, ask.Head); err != nil || change.Old == "" {
+	if change.Made, err = p.made(ctx, repo, lane, ask.Head); err != nil || change.Old == "" || tipOf(tips, ask.Branch) == ask.Head {
 		return change, err
 	}
 
@@ -94,7 +94,12 @@ func tipOf(tips map[string]string, branch string) string {
 }
 
 // lost lists the commits of old, the newest first, that neither the head of ask nor a base branch of ask holds. The branch that the push writes is no base here.
+// A lease on a commit that the push repository does not hold is the whole list: git gives the verdict on such a push.
 func lost(ctx context.Context, repo Push, old string, tips map[string]string, ask model.PushAsk) ([]string, error) {
+	if !holds(ctx, repo, old) {
+		return []string{old}, nil
+	}
+
 	args := []string{"rev-list", "--end-of-options", old, "^" + ask.Head}
 
 	for _, base := range ask.Bases {
@@ -111,9 +116,17 @@ func lost(ctx context.Context, repo Push, old string, tips map[string]string, as
 	return strings.Fields(out), nil
 }
 
-// made lists the commits of head, the newest first, that no branch of the remote holds and whose author and committer are one of Signers. A commit that the lane fetched from a pull request, and a commit of another person that the lane wrote again, keep their author, so they are not in the list.
+// holds reports whether the push repository has the commit.
+func holds(ctx context.Context, repo Push, commit string) bool {
+	_, err := repo.Run(proc.WithReadOnly(ctx), gitRevParse, "--verify", "-q", "--end-of-options", commit+"^{commit}")
+
+	return err == nil
+}
+
+// made lists the commits of head, the newest first, that no branch of the remote holds and that a run made in the lane. The identity of the engine is that of no person.
+// A person can sign as the lane does, so a commit with the identity of the lane also needs an author and an author time that the lane wrote: a rebase keeps both.
 func (p Pusher) made(ctx context.Context, repo Push, lane, head string) ([]string, error) {
-	signers, err := p.signed(ctx, repo, lane)
+	own, err := p.ownCommits(ctx, repo, lane)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +137,7 @@ func (p Pusher) made(ctx context.Context, repo Push, lane, head string) ([]strin
 
 	for line := range strings.Lines(out) {
 		id, by, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\x00")
-		if slices.Contains(signers, by) {
+		if own(by) {
 			made = append(made, id)
 		}
 	}
@@ -132,28 +145,35 @@ func (p Pusher) made(ctx context.Context, repo Push, lane, head string) ([]strin
 	return made, err
 }
 
-// signed returns the authorship of a commit for each of the Signers of the lane. An identity with no name or no email signs no commit.
-func (p Pusher) signed(ctx context.Context, repo Push, lane string) ([]string, error) {
-	var signed []string
-
-	for _, one := range p.Signers(ctx, lane) {
-		if one.Err != nil {
-			return nil, one.Err
-		}
-
-		if one.Name == "" || one.Email == "" {
-			continue
-		}
-
-		by, err := asWritten(ctx, repo, one)
-		if err != nil {
-			return nil, err
-		}
-
-		signed = append(signed, by+"\x00"+by)
+// ownCommits returns the test of made on the committer, the author and the author time of a commit.
+func (p Pusher) ownCommits(ctx context.Context, repo Push, lane string) (func(by string) bool, error) {
+	engine, err := asWritten(ctx, repo, p.Engine)
+	if err != nil {
+		return nil, err
 	}
 
-	return signed, nil
+	signer, err := p.signer(ctx, repo, lane)
+	if err != nil {
+		return nil, err
+	}
+
+	written, err := p.Written(ctx, lane)
+
+	return func(by string) bool {
+		authored, signed := strings.CutPrefix(by, signer+"\x00")
+
+		return strings.HasPrefix(by, engine+"\x00"+engine+"\x00") || signed && strings.HasPrefix(authored, signer+"\x00") && slices.Contains(written, authored)
+	}, err
+}
+
+// signer returns the identity of the lane as its commits hold it, or "" for one with no name or no email, which signs no commit.
+func (p Pusher) signer(ctx context.Context, repo Push, lane string) (string, error) {
+	one := p.Signer(ctx, lane)
+	if one.Err != nil || one.Name == "" || one.Email == "" {
+		return "", one.Err
+	}
+
+	return asWritten(ctx, repo, one)
 }
 
 // asWritten returns the name and the email of the identity as git writes them in a commit: git trims some characters of both.

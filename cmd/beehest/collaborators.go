@@ -115,6 +115,11 @@ func (w worktrees) Identity(ctx context.Context, dir string) agent.GitIdentity {
 	return worktree.GitIdentity(ctx, gitexec.NewRepositories(w.repos, w.guard).Runner(dir, proc.DefaultTimeout))
 }
 
+// Written returns the authors and the author times of the commits that git first wrote in the folder dir.
+func (w worktrees) Written(ctx context.Context, dir string) ([]string, error) {
+	return worktree.WrittenIn(ctx, gitexec.NewRepositories(w.repos, w.guard).Runner(dir, proc.DefaultTimeout))
+}
+
 // IdentityFile returns the config file of the clone of the folder dir, from the records of the engine, or "" when they name none.
 func (w worktrees) IdentityFile(dir string) string {
 	return gitexec.NewRepositories(w.repos, w.guard).Runner(dir, proc.DefaultTimeout).ConfigFile()

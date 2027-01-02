@@ -3,6 +3,8 @@ package worktree_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +14,8 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // newChangeRig is the push rig whose lane starts at the base of the remote and signs its commits as the git helper does.
@@ -26,8 +30,13 @@ func newChangeRig(t *testing.T) *pushRig {
 	return r
 }
 
-func (r *pushRig) signedBy(by ...agent.GitIdentity) {
-	r.pusher.Signers = func(context.Context, string) []agent.GitIdentity { return by }
+// signedBy sets the identity of the lane. The lane also takes the commits of the engine and reads its own reflog.
+func (r *pushRig) signedBy(by agent.GitIdentity) {
+	r.pusher.Signer = func(context.Context, string) agent.GitIdentity { return by }
+	r.pusher.Engine = agent.GitIdentity{Name: "engine", Email: "engine@example.test"}
+	r.pusher.Written = func(ctx context.Context, lane string) ([]string, error) {
+		return worktree.WrittenIn(ctx, gitexec.New(lane, 0))
+	}
 }
 
 // commitAs makes an empty commit in dir with the git arguments as, which name another identity than that of the lane, and returns its id.
@@ -73,7 +82,6 @@ func TestPusher_PushChangeListsNoCommitOfAnotherPerson(t *testing.T) {
 	t.Parallel()
 
 	r := newChangeRig(t)
-	r.signedBy(agent.GitIdentity{Name: "t", Email: "t@example.test"}, agent.GitIdentity{Name: "engine", Email: "engine@example.test"})
 
 	commitAs(t, r.lane, "another person", theirs()...)
 	commitAs(t, r.lane, "written again by the lane", "-c", "author.name=o", "-c", "author.email=o@example.test")
@@ -97,9 +105,12 @@ func TestPusher_PushChangeListsNoCommitForAnIdentityWithNoNameOrEmail(t *testing
 	t.Parallel()
 
 	r := newChangeRig(t)
-	r.signedBy(agent.GitIdentity{Name: "t"}, agent.GitIdentity{Email: "t@example.test"})
+	own := commitAs(t, r.lane, "own")
 
-	assert.Empty(t, r.change(t, commitAs(t, r.lane, "own"), "").Made)
+	for _, by := range []agent.GitIdentity{{Name: "t"}, {Email: "t@example.test"}} {
+		r.signedBy(by)
+		assert.Empty(t, r.change(t, own, "").Made)
+	}
 }
 
 func TestPusher_PushChangeNamesTheTipAndEachCommitThatTheBranchLoses(t *testing.T) {
@@ -170,7 +181,6 @@ func TestPusher_PushChangeThatCannotBeReadIsAnError(t *testing.T) {
 
 	for name, tc := range map[string]struct {
 		item   string
-		expect string
 		broken func(r *pushRig)
 		want   string
 	}{
@@ -179,8 +189,9 @@ func TestPusher_PushChangeThatCannotBeReadIsAnError(t *testing.T) {
 		"no remote":                      {broken: func(r *pushRig) { r.project.Source += "-gone" }, want: "git fetch in"},
 		"no identity":                    {broken: func(r *pushRig) { r.signedBy(agent.GitIdentity{Err: unread}) }, want: unread.Error()},
 		"a name that git does not write": {broken: func(r *pushRig) { r.signedBy(agent.GitIdentity{Name: ".", Email: "t@example.test"}) }, want: "exited with code"},
-		"an unknown lease":               {expect: strings.Repeat("e", 40), want: "list the commits that the branch fix-7 loses"},
-		"a lease that is an option":      {expect: "--all", want: "list the commits that the branch fix-7 loses"},
+		"no reflog that can be read": {broken: func(r *pushRig) {
+			r.pusher.Written = func(context.Context, string) ([]string, error) { return nil, unread }
+		}, want: unread.Error()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -195,7 +206,7 @@ func TestPusher_PushChangeThatCannotBeReadIsAnError(t *testing.T) {
 				item = tc.item
 			}
 
-			_, err := r.pusher.PushChange(t.Context(), "p", item, model.PushAsk{Branch: "fix-7", Head: out(t, r.lane, "rev-parse", "HEAD"), Expect: tc.expect})
+			_, err := r.pusher.PushChange(t.Context(), "p", item, model.PushAsk{Branch: "fix-7", Head: out(t, r.lane, "rev-parse", "HEAD")})
 
 			require.ErrorContains(t, err, tc.want)
 		})
@@ -220,11 +231,14 @@ func (f failingGit) Run(ctx context.Context, args []string) model.CommandResult 
 func TestPusher_PushChangeWhoseReadOfThePushRepositoryFailsListsNothing(t *testing.T) {
 	t.Parallel()
 
-	for _, word := range []string{"for-each-ref", "log", "var"} {
+	for _, word := range []string{"for-each-ref", "log", "var", "rev-list"} {
 		t.Run(word, func(t *testing.T) {
 			t.Parallel()
 
 			r := newChangeRig(t)
+			commitAs(t, r.lane, "other")
+			r.lands(t, "fix-7")
+			git(t, r.lane, "reset", "-q", "--hard", "HEAD~1")
 			reach := r.pusher.Clones.Reach
 			r.pusher.Clones.Reach = func(project, dir, remote string) proc.Runner {
 				return failingGit{Runner: reach(project, dir, remote), word: word}
@@ -236,4 +250,164 @@ func TestPusher_PushChangeWhoseReadOfThePushRepositoryFailsListsNothing(t *testi
 			assert.Empty(t, change.Made)
 		})
 	}
+}
+
+func TestPusher_PushChangeLeavesTheVerdictOnALeaseThatItCannotReadToGit(t *testing.T) {
+	t.Parallel()
+
+	r := newChangeRig(t)
+	start := out(t, r.lane, "rev-parse", "HEAD")
+	other := commitAs(t, r.lane, "other")
+	r.lands(t, "fix-7")
+	unknown := strings.Repeat("e", 40)
+
+	assert.Equal(t, model.PushChange{Old: unknown}, r.change(t, other, unknown), "a push that landed and runs again loses nothing")
+
+	for _, lease := range []string{unknown, "--all"} {
+		assert.Equal(t, model.PushChange{Old: lease, Lost: []string{lease}}, r.change(t, start, lease))
+		require.ErrorContains(t, r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", start, lease), "a branch that moved since the last push of the run stops the item")
+	}
+}
+
+// person is a clone of another person who signs as the lane does.
+func (r *pushRig) person(t *testing.T) string {
+	t.Helper()
+
+	dir := filepath.Join(t.TempDir(), "person")
+	git(t, r.lane, "clone", "-q", r.remote, dir)
+
+	return dir
+}
+
+// takes puts a commit of the person on top of the branch fix-7 on ref of the remote.
+func (r *pushRig) takes(t *testing.T, ref string) string {
+	t.Helper()
+
+	dir := r.person(t)
+	git(t, dir, "checkout", "-q", "fix-7")
+	git(t, dir, "commit", "-q", "--allow-empty", "--date=2020-01-02T03:04:05Z", "-m", "a person with the login of the lane")
+	git(t, dir, "push", "-q", "origin", "HEAD:"+ref)
+
+	return out(t, dir, "rev-parse", "HEAD")
+}
+
+func TestPusher_PushChangeListsNoCommitThatALaneTookInFromAPersonWithItsIdentity(t *testing.T) {
+	t.Parallel()
+
+	for name, take := range map[string]func(t *testing.T, r *pushRig) string{
+		"the head of a pull request": func(t *testing.T, r *pushRig) string {
+			t.Helper()
+
+			taken := r.takes(t, "refs/pull/9/head")
+			head, err := r.pusher.FetchPull(t.Context(), "p", "fix-7", 9)
+			require.NoError(t, err)
+			git(t, r.lane, "checkout", "-q", "--detach", head)
+
+			return taken
+		},
+		"a branch that left the remote": func(t *testing.T, r *pushRig) string {
+			t.Helper()
+
+			taken := r.takes(t, "refs/heads/side")
+			git(t, r.lane, "fetch", "-q", r.remote, "side")
+			git(t, r.lane, "checkout", "-q", "--detach", "FETCH_HEAD")
+			git(t, r.remote, "update-ref", "-d", "refs/heads/side")
+
+			return taken
+		},
+		"a pull":           fetched("pull", "-q", "--ff-only", "REMOTE", "refs/pull/9/head"),
+		"a pull --rebase":  fetched("pull", "-q", "--rebase", "REMOTE", "refs/pull/9/head"),
+		"a merge":          fetched("merge", "-q", "FETCH_HEAD"),
+		"a reset":          fetched("reset", "-q", "--hard", "FETCH_HEAD"),
+		"a rebase":         fetched("rebase", "-q", "FETCH_HEAD"),
+		"a cherry-pick":    fetched("cherry-pick", "--ff", "FETCH_HEAD"),
+		"a cherry-pick -x": fetched("cherry-pick", "-x", "--allow-empty", "FETCH_HEAD"),
+		"a rebase that is forced": func(t *testing.T, r *pushRig) string {
+			t.Helper()
+
+			taken := fetched("merge", "-q", "FETCH_HEAD")(t, r)
+			git(t, r.lane, "rebase", "-q", "--force-rebase", "HEAD~1")
+
+			return taken
+		},
+		"an amend": func(t *testing.T, r *pushRig) string {
+			t.Helper()
+
+			taken := fetched("merge", "-q", "FETCH_HEAD")(t, r)
+			git(t, r.lane, "commit", "-q", "--amend", "--allow-empty", "-m", "amended")
+
+			return taken
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newChangeRig(t)
+			commitAs(t, r.lane, "run 1")
+			r.lands(t, "fix-7")
+			taken := take(t, r)
+			own := commitAs(t, r.lane, "run 2")
+
+			made := r.change(t, own, "").Made
+
+			assert.Equal(t, []string{own}, made)
+			assert.NotContains(t, made, taken)
+		})
+	}
+}
+
+// fetched fetches the commit of a person from a pull request and runs git with args in the lane. REMOTE in args is the address of the remote.
+func fetched(args ...string) func(t *testing.T, r *pushRig) string {
+	return func(t *testing.T, r *pushRig) string {
+		t.Helper()
+
+		taken := r.takes(t, "refs/pull/9/head")
+		git(t, r.lane, "fetch", "-q", r.remote, "refs/pull/9/head")
+
+		run := slices.Clone(args)
+		for i := range run {
+			run[i] = strings.Replace(run[i], "REMOTE", r.remote, 1)
+		}
+
+		git(t, r.lane, run...)
+
+		return taken
+	}
+}
+
+func TestPusher_PushChangeListsACommitThatTheLaneWroteAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, again := range map[string][]string{
+		"a rebase":        {"rebase", "-q", "--force-rebase", "HEAD~2"},
+		"an amend":        {"commit", "-q", "--amend", "--allow-empty", "-m", "amended"},
+		"a merge of both": {"merge", "-q", "--no-ff", "-m", "union", "side"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newChangeRig(t)
+			git(t, r.lane, "checkout", "-q", "-b", "side")
+			commitAs(t, r.lane, "side")
+			git(t, r.lane, "checkout", "-q", "--detach", "HEAD~1")
+			commitAs(t, r.lane, "one")
+			commitAs(t, r.lane, "two")
+			git(t, r.lane, again...)
+
+			head := out(t, r.lane, "rev-parse", "HEAD")
+			all := strings.Fields(out(t, r.lane, "log", "--format=%H", head, "^"+out(t, r.remote, "rev-parse", "main")))
+
+			assert.Equal(t, all, r.change(t, head, "").Made)
+		})
+	}
+}
+
+func TestPusher_PushChangeOfALaneWithNoReflogListsNone(t *testing.T) {
+	t.Parallel()
+
+	r := newChangeRig(t)
+	own := commitAs(t, r.lane, "own")
+	git(t, r.lane, "reflog", "expire", "--expire=now", "--all")
+
+	assert.Empty(t, r.change(t, own, "").Made)
 }
