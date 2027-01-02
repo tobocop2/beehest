@@ -283,7 +283,7 @@ func TestForkPush_AForkKeepsACommitOfAnotherPersonOnTopOfTheHeadOfARun(t *testin
 	assert.Contains(t, errorText(err), "Run "+id+" is a fork: it replaces a commit on branch fix-7 only when a run of item 12 is recorded as the maker of that commit, "+
 		"and none is for commit "+headC)
 	assert.Contains(t, errorText(err), "To let the run push, first keep that commit on a branch with another name, "+
-		"then run git push <remote> --delete fix-7, then run beehest run 12 "+testProject)
+		"then run git push <remote> --delete fix-7. Run beehest resume 12 to continue it from its last finished step")
 	assert.Equal(t, headC, remote.at("fix-7"), "the commit of the other person stays")
 	assert.Equal(t, []string{""}, remote.leases(), "one plain push and no lease")
 }
@@ -821,6 +821,42 @@ func TestForkPush_TheForkWarnsBeforeItMakesARunWhenItCannotPush(t *testing.T) {
 	}
 }
 
+func TestForkPush_AForkThatIsRefusedWarnsOfNoBranch(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		step    string
+		version string
+		refusal string
+	}{
+		"a_run_of_another_version": {step: "command:one#1", version: "another", refusal: errStranded.Error()},
+		"a_step_that_is_not_there": {step: "command:none#1", version: testVersion, refusal: `has no step "command:none#1"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w, _ := leaseWorld(t)
+			w.client.give.Trees = remoteListing{fakeTrees: w.h.trees, heads: headC + "\trefs/heads/fix-7\n"}
+
+			var warned []string
+
+			req := ForkRequest{Run: testRun, Step: "command:one#1", Warn: func(text string) { warned = append(warned, text) }}
+			w.client.warnOfBranches(req)
+			require.Len(t, warned, 1, "control: the branch holds a commit of another person")
+
+			if tc.version != testVersion {
+				w.client.version = tc.version
+			}
+
+			warned, req.Step = nil, tc.step
+			_, err := w.client.Fork(req)
+
+			require.ErrorContains(t, err, tc.refusal)
+			assert.Empty(t, warned, "the user must not free a branch for a fork that cannot be made")
+		})
+	}
+}
+
 func TestForkPush_AForkOfARunThatPushedNothingOrOfAProjectWithNoRepositoryWarnsOfNothing(t *testing.T) {
 	t.Parallel()
 
@@ -829,18 +865,18 @@ func TestForkPush_AForkOfARunThatPushedNothingOrOfAProjectWithNoRepositoryWarnsO
 
 	seed := forkSeed(t)
 	seed.client.give.Trees = remoteListing{fakeTrees: seed.h.trees, err: errors.New("no route")}
-	seed.client.warnOfBranches(ForkRequest{Run: testRun, Warn: warn})
+	seed.client.warnOfBranches(ForkRequest{Run: testRun, Step: "command:two#2", Warn: warn})
 
 	w, _ := leaseWorld(t)
 	w.client.give.Trees = remoteListing{fakeTrees: w.h.trees, err: errors.New("no route")}
-	w.client.warnOfBranches(ForkRequest{Run: "item-99-r1", Warn: warn})
+	w.client.warnOfBranches(ForkRequest{Run: "item-99-r1", Step: "command:one#1", Warn: warn})
 	w.client.give.Repository = func(string) bool { return false }
-	w.client.warnOfBranches(ForkRequest{Run: testRun, Warn: warn})
+	w.client.warnOfBranches(ForkRequest{Run: testRun, Step: "command:one#1", Warn: warn})
 
 	// A client with no working trees cannot read a remote.
 	w.client.give.Repository = nil
 	w.client.give.Trees = nil
-	w.client.warnOfBranches(ForkRequest{Run: testRun, Warn: warn})
+	w.client.warnOfBranches(ForkRequest{Run: testRun, Step: "command:one#1", Warn: warn})
 
 	assert.Zero(t, warned)
 }

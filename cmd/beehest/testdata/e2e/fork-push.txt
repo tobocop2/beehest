@@ -74,8 +74,21 @@ stdout 'add the fourth greeting'
 cp body.txt later
 exec beehestreal fork item-other-greeting-r1 --from 'agent:implement#2'
 ! exec beehestreal run other-greeting local --workflow local/workflow.star
-stdout 'is recorded as the maker of that commit'
+stderr 'is recorded as the maker of that commit'
+stderr 'git push <remote> --delete other-greeting. Run beehest resume other-greeting to continue it'
 exec git -C origin log --format=%s other-greeting
+stdout 'work of another person'
+
+# The user does what the error says: the commit stays on a branch with another name, and the run goes on and pushes its own commit.
+exec git -C origin branch kept other-greeting
+exec git -C origin push -q . --delete other-greeting
+exec beehestreal resume other-greeting
+exec beehestreal run other-greeting local --workflow local/workflow.star
+stdout 'item other-greeting finished'
+exec git -C origin log --format=%s other-greeting
+stdout 'add the fifth greeting'
+! stdout 'work of another person'
+exec git -C origin log --format=%s kept
 stdout 'work of another person'
 
 -- origin/readme.txt --

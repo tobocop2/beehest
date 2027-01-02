@@ -207,7 +207,7 @@ func (s *script) forkReplace(p headPush) error {
 
 	if err := p.write(p.change.Old); err != nil {
 		return fmt.Errorf("%w. Run %s is a fork, and its push with a lease on commit %s failed: %w. If the branch holds a commit that you want, %s",
-			refused, p.run, p.change.Old, err, wayOn(p.branch, s.in.Item, s.in.Project))
+			refused, p.run, p.change.Old, err, wayOnAfterFailure(p.run, p.branch, s.in.Item, s.in.Project))
 	}
 
 	return nil
@@ -216,7 +216,7 @@ func (s *script) forkReplace(p headPush) error {
 // keeps says why the fork leaves the branch as it is, and how to free the branch.
 func (s *script) keeps(p headPush, stranger string) string {
 	return fmt.Sprintf("Run %s is a fork: it replaces a commit on branch %s only when a run of item %s is recorded as the maker of that commit, and none is for commit %s. To let the run push, %s",
-		p.run, p.branch, s.in.Item, stranger, wayOn(p.branch, s.in.Item, s.in.Project))
+		p.run, p.branch, s.in.Item, stranger, wayOnAfterFailure(p.run, p.branch, s.in.Item, s.in.Project))
 }
 
 // warnOfBranches tells req.Warn, before the fork makes a run, which branches that a run of the item pushed now have a tip that no run of it is recorded to have made:
@@ -227,7 +227,7 @@ func (c *Client) warnOfBranches(req ForkRequest) {
 		return
 	}
 
-	in, ok := c.pushingInput(req.Run)
+	in, ok := c.pushingInput(req)
 	if !ok {
 		return
 	}
@@ -262,14 +262,19 @@ func (c *Client) branchLines(in ItemInput) ([]string, error) {
 	return branchWarnings(in, heads, pushes, c.give.baseOf(in.Project), in.Base), nil
 }
 
-// pushingInput is the input of the run id. ok is false for a run that cannot be read and for a run of a project with no repository.
-func (c *Client) pushingInput(id string) (in ItemInput, ok bool) {
-	source, err := c.runWithID(id)
+// pushingInput is the input of the source run of req. ok is false for a request that the fork refuses and for a run of a project with no repository.
+func (c *Client) pushingInput(req ForkRequest) (in ItemInput, ok bool) {
+	in, _, err := c.forkSource(req.Run)
 	if err != nil {
 		return in, false
 	}
 
-	in, err = source.input()
+	records, err := c.records(req.Run)
+	if err != nil {
+		return in, false
+	}
+
+	_, err = forkStart(c.registry.Names(), records, req)
 
 	return in, err == nil && (c.give.Repository == nil || c.give.Repository(in.Project))
 }

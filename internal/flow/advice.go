@@ -39,9 +39,19 @@ func runCommand(item, project string) string {
 	return strings.TrimSpace("beehest run " + item + " " + project)
 }
 
-// wayOn says how the owner frees branch for the runs of the item.
+// freeBranch says how the owner frees branch for the runs of the item.
+func freeBranch(branch string) string {
+	return "first keep that commit on a branch with another name, then run git push <remote> --delete " + branch
+}
+
+// wayOn says how the owner frees branch before the next run of the item pushes it.
 func wayOn(branch, item, project string) string {
-	return fmt.Sprintf("first keep that commit on a branch with another name, then run git push <remote> --delete %s, then run %s", branch, runCommand(item, project))
+	return fmt.Sprintf("%s, then run %s", freeBranch(branch), runCommand(item, project))
+}
+
+// wayOnAfterFailure says how the owner frees branch after the push of the run with the id id failed, and goes on with that run.
+func wayOnAfterFailure(id, branch, item, project string) string {
+	return fmt.Sprintf("%s. %s", freeBranch(branch), afterFailure(id, item, project))
 }
 
 // resumeThenRun is the pair of commands that goes on with a round whose first pass was refused.
