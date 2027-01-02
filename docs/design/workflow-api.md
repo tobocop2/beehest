@@ -459,12 +459,12 @@ The first table lists the prose of each library. The cell `-` means that the lib
 |---|---|
 | `batch.star` | [The batch library](workflow-files.md#the-batch-library) |
 | `claims.star` | [`claim_stop`](workflow-files.md#claim_stop), [`branch_stop`](workflow-files.md#branch_stop) |
+| `gate.star` | - |
+| `guards.star` | - |
 | `handoff.star` | [`handoff_agent`](workflow-files.md#handoff_agent) |
 | `hold.star` | [`hold_item`](workflow-files.md#hold_item), [`hold_unmoved`](workflow-files.md#hold_unmoved) |
 | `pull.star` | [`pr_edit`](workflow-files.md#pr_edit), [`issue_edit`](workflow-files.md#issue_edit) |
 | `queue.star` | [The queue library and its reads](workflow-files.md#the-queue-library-and-its-reads) |
-| `review_fix.star` | [Loading files and pinning](workflow-files.md#loading-files-and-pinning), [`before_review`](workflow-files.md#before_review) |
-| `scope.star` | [The scope library](workflow-files.md#the-scope-library) |
 | `survival.star` | [The survival library](workflow-files.md#the-survival-library) |
 | `threads.star` | [`pr_thread_resolve`](workflow-files.md#pr_thread_resolve) |
 <!-- /contract:libraries -->
@@ -478,6 +478,13 @@ The second table lists the public functions. Parameters is the signature as the 
 | `batch.star` | `batch_merge` | `name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0, land = True` | A struct with the fields merged, rejected, deferred, tip, tree, gates, findings, flaky, note, unproven, moved, host_loss and host_losses. | `base_tip`, `command`, `facts`, `forbidden_patterns`, `gate`, `issue_state`, `landing_proof`, `merge`, `pr_closing`, `struct` |
 | `claims.star` | `branch_stop` | `name, pulls = False` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `item_stop`, `pr_read`, `remote_branch`, `struct` |
 | `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `pr_read`, `remote_branch`, `struct` |
+| `gate.star` | `is_void` | `check` | True for a gate with no failed step and at least one unknown step. | `-` |
+| `gate.star` | `void_names` | `check` | The names of the unknown steps, joined with commas, or the text unknown. | `-` |
+| `gate.star` | `is_host_void` | `check` | True for a void gate that lost a job on the build host. | `-` |
+| `guards.star` | `restart_steps` | `item` | The sentence that tells how to start the item again. | `-` |
+| `guards.star` | `capped` | `step, name, item` | Nothing. The call fails the run when a cap ended the step. | `-` |
+| `guards.star` | `kept_history` | `step, name, item` | Nothing. The call fails the run when the step rewrote history. | `-` |
+| `guards.star` | `stopped_before` | `item, name, head, guard` | The result of the failed check, or None when no check stops the agent. | `preflight` |
 | `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, the call waits for an answer, and `left["held"]` holds the result of `hold_item`. The key `people` of `left` is optional: it is the `people` of that hold. | `agent`, `json`, `patched` |
 | `hold.star` | `asked_people` | `people, id` | A dict with the keywords `to` and `via` of a `wait` that only `people` can answer on the issue `id`. An empty list gives an empty dict. | `-` |
 | `hold.star` | `hold_check` | `result` | An empty text for a result with no hold note or with a good one, else the reason why `hold_item` refuses the note. It is the `output_check` of the agent step that writes the note. | `json` |
@@ -488,18 +495,6 @@ The second table lists the public functions. Parameters is the signature as the 
 | `pull.star` | `pull_checks` | `name, pr = 0, require = []` | The result of `pr_checks`. | `pr_checks` |
 | `queue.star` | `queue` | `name, hold = "", label = "", base = "", own = {}, stream = ""` | A struct with `rows`, `free` and `pulls`. | `item_list`, `pr_list`, `pr_merged`, `pr_state`, `run_read`, `struct` |
 | `queue.star` | `rank` | `rows, me` | The ready rows in the order of work, as a list. | `-` |
-| `review_fix.star` | `candidates_spent` | `-` | The number of candidates that the other runs of the item started. | `earlier_calls` |
-| `review_fix.star` | `restart_steps` | `item` | The sentence that tells how to start the item again. | `-` |
-| `review_fix.star` | `capped` | `step, name, item` | Nothing. The call fails the run when a cap ended the step. | `-` |
-| `review_fix.star` | `kept_history` | `step, name, item` | Nothing. The call fails the run when the step rewrote history. | `-` |
-| `review_fix.star` | `stopped_before` | `item, name, head, guard` | The result of the failed check, or None when no check stops the agent. | `preflight` |
-| `review_fix.star` | `is_void` | `check` | True for a gate with no failed step and at least one unknown step. | `-` |
-| `review_fix.star` | `void_names` | `check` | The names of the unknown steps, joined with commas, or the text unknown. | `-` |
-| `review_fix.star` | `is_host_void` | `check` | True for a void gate that lost a job on the build host. | `-` |
-| `review_fix.star` | `before_review` | `check, base, allow = None, name = "before-review"` | A struct with `ok`, `findings` and `unrepairable`. | `closing_references`, `command`, `facts`, `paths_outside`, `struct` |
-| `review_fix.star` | `review_fix` | `item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_check_first = False, gate_when_ready = False, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = ""` | A struct with head, stopped, exhausted, rejected, design, held, uncommitted, gate, review, verdict, host_losses, host_lost, lanes and ledger. | `agent`, `closing_references`, `command`, `facts`, `gate`, `item_stop`, `json`, `patched`, `paths_outside`, `preflight`, `push`, `struct`, `wait` |
-| `scope.star` | `fix_scope` | `name, item = ""` | A struct with `found`, `issues` and `off`. | `earlier_reads`, `pr_closing`, `struct` |
-| `scope.star` | `hold_scope` | `name, prs, run = "", own = None` | A struct with `prs`, the members that may land, and `rejected`. | `earlier_reads`, `keep_issues`, `pr_closing`, `struct`, `wait` |
 | `survival.star` | `merge_survival` | `name, base, tip` | A struct with `merges`, a list of entries, and `error`, a text. | `command`, `struct` |
 | `threads.star` | `resolve_answered` | `name, answered, authors = [], pr = 0` | The ids of the threads that this call resolved, as a list. A thread that is no unresolved thread of the pull request is skipped. | `pr_feedback`, `pr_thread_resolve` |
 <!-- /contract:library -->

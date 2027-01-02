@@ -31,6 +31,20 @@ func mustRead(t *testing.T, path string) []byte {
 	return data
 }
 
+// loopFile is a file of the review loop, which the remediation example holds.
+func loopFile(name string) string { return filepath.Join("..", "..", "examples", "remediation", name) }
+
+// copyLoopFiles puts beside a flow each file of the review loop that the flow loads.
+func copyLoopFiles(t *testing.T, dir, text string) {
+	t.Helper()
+
+	for _, name := range []string{"review_fix.star", "scope.star"} {
+		if strings.Contains(text, `"//`+name+`"`) {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, name), mustRead(t, loopFile(name)), 0o600))
+		}
+	}
+}
+
 const reviewMarker = "What every review here must do"
 
 // fullReview is the phrase of the prompt of a review of the whole pull request: the full review of a candidate, not a scoped review.
@@ -413,9 +427,9 @@ func TestExample_AnApproveWithAnOpenFindingIsAChangesVerdictAndSendsTheRunToAFix
 	assert.True(t, childOf(t, result).Approved, "the child returns the approved head for the round to land")
 }
 
-// libraryLoop is a workflow that runs the review loop of the library on the base integration, with the implementer at head and the extra arguments.
+// libraryLoop is a workflow that runs the review loop of the example on the base integration, with the implementer at head and the extra arguments.
 func libraryLoop(head, extra string) string {
-	return "load(\"@beehest//review_fix.star\", \"review_fix\")\n" +
+	return "load(\"//review_fix.star\", \"review_fix\")\n" +
 		"def main(item):\n" +
 		"    impl = struct(violations = \"\", session = \"\", rewrote = False, head_sha = \"" + head + "\")\n" +
 		"    review_fix(item, impl, \"prompts/review.md\", \"prompts/fix.md\", base = \"integration\", facts = facts(), steps = facts().vars[\"round\"][\"steps\"]" + extra + ")\n"

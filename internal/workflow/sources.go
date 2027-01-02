@@ -4,6 +4,7 @@ package workflow
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -41,7 +42,7 @@ type PinnedFile struct {
 func resolveModule(module string) (string, error) {
 	if name, ok := strings.CutPrefix(module, embeddedPrefix); ok {
 		if _, err := library.ReadFile(path.Join(libraryFolder, name)); err != nil || path.Base(name) != name {
-			return "", fmt.Errorf("the binary has no library %q. Load a library such as %sreview_fix.star", module, embeddedPrefix)
+			return "", fmt.Errorf("the binary has no library %q. %s", module, cmp.Or(newPlace(name), "Load a library such as "+embeddedPrefix+"queue.star"))
 		}
 
 		return module, nil
@@ -49,10 +50,23 @@ func resolveModule(module string) (string, error) {
 
 	rel, local := strings.CutPrefix(module, localPrefix)
 	if !local || !fs.ValidPath(rel) || !strings.HasSuffix(rel, librarySuffix) {
-		return "", fmt.Errorf("cannot load %q. Load a file of the workflow folder such as \"%slib.star\", or a library such as \"%sreview_fix.star\"", module, localPrefix, embeddedPrefix)
+		return "", fmt.Errorf("cannot load %q. Load a file of the workflow folder such as \"%slib.star\", or a library such as \"%squeue.star\"", module, localPrefix, embeddedPrefix)
 	}
 
 	return rel, nil
+}
+
+// newPlace says where to load the functions of a library name that the binary does not hold. It returns an empty text for a name with no known place.
+func newPlace(name string) string {
+	switch name {
+	case "review_fix.star":
+		return `Load is_void, void_names and is_host_void from "@beehest//gate.star", and restart_steps, capped, kept_history and stopped_before from "@beehest//guards.star". ` +
+			`For each other name, copy examples/remediation/review_fix.star of the beehest repository into the folder of the workflow and load "//review_fix.star"`
+	case "scope.star":
+		return `Copy examples/remediation/scope.star of the beehest repository into the folder of the workflow and load "//scope.star"`
+	default:
+		return ""
+	}
 }
 
 // readFile reads a pinned file by its name: from the folder, or from the binary.
@@ -160,6 +174,13 @@ func readPinned(dir string, p PinnedFile) ([]byte, error) {
 
 	data, err := readFile(dir, p.Path)
 	if err != nil {
+		// A library is part of the binary, so no file can be restored.
+		if strings.HasPrefix(p.Path, embeddedPrefix) {
+			if _, gone := resolveModule(p.Path); gone != nil {
+				return nil, fmt.Errorf("read %s: %w", shown, gone)
+			}
+		}
+
 		return nil, fmt.Errorf("read %s: %w. Restore the file, or cancel the run and start again", shown, err)
 	}
 

@@ -214,12 +214,12 @@ func receivedNames(parsed *syntax.File) map[string]bool {
 func TestRestartText_ACallOfTheSharedHelperThroughALoadAliasGivesTheSharedSentence(t *testing.T) {
 	t.Parallel()
 
-	aliased := "load(\"../workflow/lib/review_fix.star\", steps = \"restart_steps\")\ndef main(item):\n    fail(\"REFUSE: x. %s\" % steps(item))\n"
+	aliased := "load(\"../workflow/lib/guards.star\", steps = \"restart_steps\")\ndef main(item):\n    fail(\"REFUSE: x. %s\" % steps(item))\n"
 	stops := stopTextsOf(t, "alias.star", aliased)
 	require.Len(t, stops, 1)
 	assert.Contains(t, stops[0].text, restartSentence, "a call through a load alias is a call of the shared helper")
 
-	other := "load(\"../workflow/lib/review_fix.star\", steps = \"other_steps\")\ndef main(item):\n    fail(\"REFUSE: x. Run beehest resume. %s\" % steps(item))\n"
+	other := "load(\"../workflow/lib/guards.star\", steps = \"other_steps\")\ndef main(item):\n    fail(\"REFUSE: x. Run beehest resume. %s\" % steps(item))\n"
 	stops = stopTextsOf(t, "other.star", other)
 	require.Len(t, stops, 1)
 	assert.NotContains(t, stops[0].text, restartSentence, "a load alias of another function is not the shared helper")
@@ -228,7 +228,7 @@ func TestRestartText_ACallOfTheSharedHelperThroughALoadAliasGivesTheSharedSenten
 func TestRestartText_OnlyTheNameThatALoadBindsToTheSharedHelperIsTheHelper(t *testing.T) {
 	t.Parallel()
 
-	rebound := "load(\"@beehest//review_fix.star\", restart_steps = \"other_steps\")\ndef main(item):\n    fail(\"REFUSE: x. Run beehest resume. %s\" % restart_steps(item))\n"
+	rebound := "load(\"@beehest//guards.star\", restart_steps = \"other_steps\")\ndef main(item):\n    fail(\"REFUSE: x. Run beehest resume. %s\" % restart_steps(item))\n"
 	stops := stopTextsOf(t, "rebound.star", rebound)
 	require.Len(t, stops, 1)
 	assert.NotContains(t, stops[0].text, restartSentence, "a load that binds restart_steps to another function does not give the helper")
@@ -247,7 +247,7 @@ func TestRestartText_OnlyTheNameThatALoadBindsToTheSharedHelperIsTheHelper(t *te
 func TestRestartText_ALoadInsideAFunctionBindsNoHelperName(t *testing.T) {
 	t.Parallel()
 
-	nested := "def main(item):\n    load(\"@beehest//review_fix.star\", steps = \"restart_steps\")\n    fail(\"REFUSE: x. Run beehest resume. %s\" % steps(item))\n"
+	nested := "def main(item):\n    load(\"@beehest//guards.star\", steps = \"restart_steps\")\n    fail(\"REFUSE: x. Run beehest resume. %s\" % steps(item))\n"
 
 	parsed, err := model.StarlarkFileOptions().Parse("nested.star", nested, 0)
 	require.NoError(t, err)
@@ -257,7 +257,7 @@ func TestRestartText_ALoadInsideAFunctionBindsNoHelperName(t *testing.T) {
 func TestRestartText_AnAliasedCallIsReadInEachOperandOfAnExpression(t *testing.T) {
 	t.Parallel()
 
-	const load = "load(\"@beehest//review_fix.star\", steps = \"restart_steps\")\n"
+	const load = "load(\"@beehest//guards.star\", steps = \"restart_steps\")\n"
 
 	for _, tc := range []struct{ name, call string }{
 		{"plus right operand", "\"REFUSE: x. Run beehest resume. \" + steps(item)"},
@@ -289,7 +289,7 @@ func TestRestartText_AStopTextInASourceFileIsReadFromTheSyntaxTreeNotFromItsLine
 	require.Len(t, stops, 1)
 	assert.Contains(t, stops[0].text, restartSentence, "the sentence is found across the split")
 
-	helper := "load(\"@beehest//review_fix.star\", \"restart_steps\")\ndef main(item):\n    fail(\"REFUSE: x. %s\" % restart_steps(item))\n"
+	helper := "load(\"@beehest//guards.star\", \"restart_steps\")\ndef main(item):\n    fail(\"REFUSE: x. %s\" % restart_steps(item))\n"
 	stops = stopTextsOf(t, "helper.star", helper)
 	require.Len(t, stops, 1)
 	assert.Contains(t, stops[0].text, restartSentence, "a call of the shared helper gives the sentence")
@@ -315,10 +315,10 @@ func TestRestartText_OnlyAStopRaisedOnTheTimedOutFieldOfAWaitResultIsLeftAlone(t
 func TestRestartText_TheLibraryHelperReturnsTheSharedSentence(t *testing.T) {
 	t.Parallel()
 
-	body, err := os.ReadFile("../internal/workflow/lib/review_fix.star")
+	body, err := os.ReadFile("../internal/workflow/lib/guards.star")
 	require.NoError(t, err)
 
-	parsed, err := model.StarlarkFileOptions().Parse("review_fix.star", body, 0)
+	parsed, err := model.StarlarkFileOptions().Parse("guards.star", body, 0)
 	require.NoError(t, err)
 
 	rendered := ""

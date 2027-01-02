@@ -135,7 +135,7 @@ func calls(t *testing.T) map[string]bool {
 	found := map[string]bool{}
 	lib := filepath.Join(repoRoot, "internal", "workflow", "lib")
 
-	for file, path := range map[string]string{"workflow.star": filepath.Join(exampleDir, "workflow.star"), "review_fix.star": filepath.Join(lib, "review_fix.star"), "batch.star": filepath.Join(lib, "batch.star")} {
+	for file, path := range map[string]string{"workflow.star": filepath.Join(exampleDir, "workflow.star"), "review_fix.star": filepath.Join(exampleDir, "review_fix.star"), "batch.star": filepath.Join(lib, "batch.star")} {
 		text, err := os.ReadFile(path) //nolint:gosec // the test names its own example files
 		require.NoError(t, err)
 

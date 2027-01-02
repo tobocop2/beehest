@@ -77,9 +77,9 @@ func TestUnmovedFix_AnOpenRunOfTheOldLoopGoesOnOnTheNewOne(t *testing.T) {
 
 			rig := newUnmovedRig(t, unmovedCase{red: 1, fixes: []unmovedFix{{}}})
 			own := filepath.Join(filepath.Dir(rig.file), "review_fix.star")
-			require.NoError(t, os.WriteFile(rig.file, []byte(strings.Replace(unmovedFlow, "@beehest//review_fix.star", "//review_fix.star", 1)), 0o600))
+			require.NoError(t, os.WriteFile(rig.file, []byte(unmovedFlow), 0o600))
 
-			resume := openThenAdopt(t, rig.h, own, repositoryText(t, "testdata", "review_fix_before_unmoved.star"), repositoryText(t, "..", "workflow", "lib", "review_fix.star"), tc.hang,
+			resume := openThenAdopt(t, rig.h, own, repositoryText(t, "testdata", "review_fix_before_unmoved.star"), string(mustRead(t, loopFile("review_fix.star"))), tc.hang,
 				func(engine *Engine) { _, _ = runPipelineOf(engine, testItem, rig.file) }) //nolint:errcheck // the stop of the engine ends the run, and the test reads the store
 
 			_, questions, err := answerInOrder(t, rig.h, tc.answers, resume)

@@ -166,9 +166,9 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `pr_merge
 
 ### Loading files and pinning
 
-A file loads another file with `load("//file.star", "name")` for a file in its own folder, or `load("@beehest//review_fix.star", "review_fix")` for a library in the binary. The library `review_fix.star` holds the review and fix loop of the remediation method as a function. A project that wants another policy copies it into its folder. The function names no model: the argument `steps` gives the model and the runner of each step, and the arguments `design_after`, `void_reruns`, `void_asks` and `escalate_after` give its limits. The remediation example reads them from `vars.round` (see "The steps and the limits" in `durable-loop.md`).
+A file loads another file with `load("//file.star", "name")` for a file in its own folder, or `load("@beehest//queue.star", "queue")` for a library in the binary. The file `examples/remediation/review_fix.star` holds the review and fix loop of the remediation method as the function `review_fix`. A project that wants the loop copies the file into its folder and loads it with `load("//review_fix.star", "review_fix")`. The function names no model: the argument `steps` gives the model and the runner of each step, and the arguments `design_after`, `void_reruns`, `void_asks` and `escalate_after` give its limits. The remediation example reads them from `vars.round` (see "The steps and the limits" in `durable-loop.md`).
 
-The function `review_fix` gives each finding of a review a stable id across the fix rounds. A review writes the output `findings` as a JSON list, a fix writes the outputs `resolved` and `wontfix`, and the result carries the field `ledger`. A caller that passes an argument `ledger` gets the refusal for an unknown argument. `beehest check workflow` needs no change, because `review_fix` is a library function and the check reads only literal `agent` calls. See "The ledger of the review loop" in `durable-loop.md`.
+The function `review_fix` gives each finding of a review a stable id across the fix rounds. A review writes the output `findings` as a JSON list, a fix writes the outputs `resolved` and `wontfix`, and the result carries the field `ledger`. A caller that passes an argument `ledger` gets the refusal for an unknown argument. `beehest check workflow` needs no change, because `review_fix` is a Starlark function and the check reads only literal `agent` calls. See "The ledger of the review loop" in `durable-loop.md`.
 
 At the start of a run, the engine pins the SHA-256 of the workflow file and of every file it loads.
 
@@ -405,7 +405,7 @@ The `parent` argument:
 
 #### The scope library
 
-The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_scope")`. It uses `pr_closing`, `earlier_reads` and `keep_issues`. A workflow that does not load it has no scope check.
+The scope check is a file of the remediation example. A workflow copies `examples/remediation/scope.star` into its folder and loads it with `load("//scope.star", "fix_scope", "hold_scope")`. It uses `pr_closing`, `earlier_reads` and `keep_issues`. A workflow that does not load it has no scope check.
 
 - `fix_scope(name, item)` fixes the scope of an item at its first review. It takes the first read of the run or of an earlier run of the item. If there is none, it makes one `pr_closing` read. It returns `found`, `issues` and `off`. `off` is true for a project with no forge, and `beehest status` then shows `scope check off: the project has no forge`.
 - `hold_scope(name, prs, run, own)` runs before `batch_merge`. For each member of `prs`, it reads the closing references and compares them with the first review of the item: `own`, the result of `fix_scope` in this run, for the item of the run, and the first review of an earlier run named `scope` for any other item. It returns `prs`, the members with the fields `kept` and `closing`, and `rejected`, the members that the owner did not allow.
@@ -781,7 +781,7 @@ At the start of a run, the engine lists the other orchestrators that hold items 
 
 ### `before_review`
 
-`before_review` is not a builtin. It is a function of the library: `load("@beehest//review_fix.star", "before_review")`. `gate` judges the code of a head. `before_review` judges the head against the base, with the result of `gate`.
+`before_review` is not a builtin. It is a function of `examples/remediation/review_fix.star`: `load("//review_fix.star", "before_review")` loads it from a copy in the workflow folder. `gate` judges the code of a head. `before_review` judges the head against the base, with the result of `gate`.
 
 `before_review(check, base, allow = None, name = "before-review")` returns `struct(ok, findings, unrepairable)`. `unrepairable` lists the findings that no new commit repairs: the closing keywords. `check` is the result of a `gate(base = ...)` call. The function reads `check.steps` (the exit code and the output of each step) from it. A step that did not pass is a finding, with the lines of its output. `base` is a git ref.
 
@@ -997,7 +997,7 @@ A `gate` result has two fields for a host job that was lost. See "The wait for a
 - The item run records each loss as the step `<call>/host-loss`, with the loss and the count. The step counts the `/host-loss` steps of every item run of the tree from its root, so a replay reads the recorded count. If two runs of the tree record a loss at the same time, each count can leave out the other loss. The status reads the count again and holds both.
 - `beehest status <run id> --json` shows `host_losses` for the tree of the run, and leaves it out at 0.
 - The engine sets no limit on the count. A workflow reads `host_losses` and decides when to ask the owner.
-- The library `review_fix.star` reruns a void gate with a host cause as `candidate-gate-host-<k>` at no cost to the item, and stops the loop at `HOST_LOSS_LIMIT` (5). Its result carries `host_losses` and `host_lost`. See "The host loss limit" in [durable-loop.md](durable-loop.md).
+- The review loop `review_fix.star` of the remediation example reruns a void gate with a host cause as `candidate-gate-host-<k>` at no cost to the item, and stops the loop at `HOST_LOSS_LIMIT` (5). Its result carries `host_losses` and `host_lost`. See "The host loss limit" in [durable-loop.md](durable-loop.md).
 
 
 #### `own` and the approval
@@ -1651,7 +1651,7 @@ The report:
 - `tools/report.sh` writes `<RESEARCH_OUT>/<item id>.md`, which starts with the summary.
 - When the third review still finds a problem, it writes `<RESEARCH_OUT>/<item id>-unreviewed.md` with the open findings on top, and exits with code 3. That code is in `stop_on_rc` of the step, so `beehest status` shows `stopped at command:report#<n> rc 3` and not a plain success.
 
-The library `review_fix.star` does not fit this workflow:
+The review loop `review_fix.star` of the remediation example does not fit this workflow:
 
 - Its fix step needs an implementer agent and goes on in the session of the last lane.
 - It needs a model for each of its steps, and it sets its own forbidden commands for code.

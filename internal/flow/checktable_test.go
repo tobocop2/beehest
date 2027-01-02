@@ -138,7 +138,7 @@ func checkTableNamed(field string, values ...string) []string {
 func checkTableOfTheLoop(t *testing.T) map[string]checkTableCheck {
 	t.Helper()
 
-	module := checkTableModule(t, checkTableLib+"review_fix.star")
+	module := checkTableModule(t, loopFile("review_fix.star"))
 	loop := checkTableLoop(t)
 	fix := func(resolved, wontfix string) (starlark.Value, starlark.Tuple) {
 		lists := checkTableRecord(starlark.StringDict{"resolved": starlark.String(resolved), "wontfix": starlark.String(wontfix)})

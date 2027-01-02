@@ -18,10 +18,10 @@
 #   The check cannot run (no network, no curl, a notes file that has no sub-question, the total time passed before a source failed): the item
 #     stops at the check with code 2.
 #
-# The library review loop of the engine (review_fix.star) does not fit this work. Its fix step needs an implementer agent and goes on in the session of the last lane
+# The review loop of the remediation example (review_fix.star) does not fit this work. Its fix step needs an implementer agent and goes on in the session of the last lane
 # (the notes come from one agent for each sub-question), it sets its own model tiers and its own list of forbidden commands for code,
 # and its loop goes back to one fix step, while here a failed check goes back to the research step of each file that failed.
-# This workflow uses the same review call as the library, with output_tries = 2.
+# This workflow uses the same review call as that loop, with output_tries = 2.
 
 PASSES = 3
 MAX_QUESTIONS = 5

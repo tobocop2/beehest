@@ -301,7 +301,7 @@ func TestExampleForeign_EveryBuiltinOfTheEngineIsSortedAsAWriterOrNot(t *testing
 	assert.ElementsMatch(t, moduleRegistry(t).Names(), sorted, "a new builtin belongs to writerBuiltins when it writes to the tracker or the forge, and else to one of the other lists, each name in one list")
 }
 
-// libraryFiles are the files of the library.
+// libraryFiles are the files of the library, and the files that the workflow of the remediation example loads from its own folder.
 func libraryFiles(t *testing.T) []string {
 	t.Helper()
 
@@ -309,7 +309,11 @@ func libraryFiles(t *testing.T) []string {
 	require.NoError(t, err)
 	require.NotEmpty(t, files)
 
-	return files
+	own, err := filepath.Glob(loopFile("*.star"))
+	require.NoError(t, err)
+	require.Contains(t, own, loopFile("review_fix.star"))
+
+	return append(files, slices.DeleteFunc(own, func(path string) bool { return filepath.Base(path) == "workflow.star" })...)
 }
 
 // writerCalls are the writer builtins and each public function of the library that ends in a call of one, directly or through other functions.

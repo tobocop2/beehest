@@ -87,7 +87,7 @@ func gitReply(t *testing.T, dir string) func(CommandRequest) (CommandOutput, err
 
 // libReviewFlow gates the head, judges it with the function of the library and shows ok and the findings.
 func libReviewFlow(base, extra string) string {
-	return "load(\"@beehest//review_fix.star\", \"before_review\")\n\n" + bodyFlow(
+	return "load(\"//review_fix.star\", \"before_review\")\n\n" + bodyFlow(
 		"g = gate(name = \"g\", base = \"main\")\n"+
 			"r = before_review(g, base = \""+base+"\", "+extra+"name = \"r\")\n"+
 			"command(run = [\"show\", str(r.ok), \"|\".join(r.findings)])\n")
@@ -277,7 +277,7 @@ func TestReviewFixBeforeReview_TheFunctionJudgesTheGateResultItGetsWhateverGateC
 	h.facts = func(string) model.Project { return model.Project{Source: tree.dir} }
 	h.commands.reply = gitReply(t, tree.dir)
 
-	_, err := walkText(t, h, "load(\"@beehest//review_fix.star\", \"before_review\")\n\n"+bodyFlow(
+	_, err := walkText(t, h, "load(\"//review_fix.star\", \"before_review\")\n\n"+bodyFlow(
 		"g1 = gate(name = \"g1\", base = \"main\")\n"+
 			"g2 = gate(name = \"g2\", base = \"main\")\n"+
 			"r = before_review(g1, base = \""+tree.base+"\", name = \"r\")\n"+

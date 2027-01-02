@@ -118,7 +118,7 @@ func TestExampleIdle_EveryAgentCallOfTheExampleAndItsLoopPassesTheLimit(t *testi
 
 	for name, path := range map[string]string{
 		"workflow": workflow,
-		"loop":     filepath.Join("..", "workflow", "lib", "review_fix.star"),
+		"loop":     loopFile("review_fix.star"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -78,7 +78,7 @@ An older build recorded the same refusal, "changed while the gate ran", for a gr
 
 If a run is canceled after its gate recorded a refusal and before the run read it, the first resume can give the old refusal once more. The next resume runs the gate.
 
-The engine deletes no file and commits none. The library `review_fix.star` sends an agent back with the paths before it starts a gate; see "The `uncommitted` output" in [the durable loop](durable-loop.md).
+The engine deletes no file and commits none. The review loop of the remediation example (`review_fix.star`) sends an agent back with the paths before it starts a gate; see "The `uncommitted` output" in [the durable loop](durable-loop.md).
 
 ### Queues
 

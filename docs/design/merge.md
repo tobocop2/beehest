@@ -362,7 +362,7 @@ Every git command runs through `command` in the worktree of the item, which `bas
 
 ### Scope check
 
-The scope check is the library `scope.star`, and the workflow calls it before `batch_merge`. The library reads the issues that the pull request of each member closes, with the recorded step `pr_closing`. It compares them with the issues of the first review of that item. For the item of the run, the first review is the result of `fix_scope` in the run, which the call takes as `own`. For another item, it is the first review of the newest earlier run of that item that is named `scope`, read with `earlier_reads`. A run that fixed its own scope gives no scope to a member of another item.
+The scope check is `scope.star` of the remediation example, and the workflow calls it before `batch_merge`. It reads the issues that the pull request of each member closes, with the recorded step `pr_closing`. It compares them with the issues of the first review of that item. For the item of the run, the first review is the result of `fix_scope` in the run, which the call takes as `own`. For another item, it is the first review of the newest earlier run of that item that is named `scope`, read with `earlier_reads`. A run that fixed its own scope gives no scope to a member of another item.
 
 The scope holds each issue as a reference: `#N` for an issue of the repository of the pull request, and `owner/repo#N` (in lower case) for an issue of another repository. An issue of another repository is new, and the run asks the owner about it, in the same way as for an own issue. The number of an own issue does not keep an issue of another repository with the same number.
 

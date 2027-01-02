@@ -65,7 +65,7 @@ func fullReviews(names []string) int {
 
 // refusalFlow runs the review loop of the library on the base main with two rounds, and one prompt file for each kind of agent step.
 // The text %s is the extra arguments of review_fix.
-const refusalFlow = "load(\"@beehest//review_fix.star\", \"review_fix\")\n\n" +
+const refusalFlow = "load(\"//review_fix.star\", \"review_fix\")\n\n" +
 	"def main(item):\n" +
 	"    return pipeline(item)\n\n" +
 	"def pipeline(item):\n" +

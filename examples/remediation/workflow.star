@@ -3,14 +3,16 @@
 
 load("@beehest//batch.star", "batch_merge")
 load("@beehest//claims.star", "claim_stop")
+load("@beehest//gate.star", "is_host_void")
+load("@beehest//guards.star", "capped", "kept_history", "restart_steps", "stopped_before")
 load("@beehest//handoff.star", "HANDOFF_CAP", "HANDOFF_ITEM_LIMIT", "HANDOFF_STEP_LIMIT", "handoff_agent")
 load("@beehest//hold.star", "HOLD_ASKS", "asked_people", "hold_check", "hold_item")
 load("@beehest//pull.star", "pull_checks", "tag_pull")
 load("@beehest//queue.star", "SEVERITIES", "queue", "rank")
-load("@beehest//scope.star", "fix_scope", "hold_scope")
 load("@beehest//survival.star", "merge_survival")
 load("@beehest//threads.star", "resolve_answered")
-load("@beehest//review_fix.star", "DESIGN_AFTER", "FIX_ESCALATE_AFTER", "HOST_LOSS_LIMIT", "VOID_ASKS", "VOID_RERUNS", "candidates_spent", "capped", "is_host_void", "kept_history", "restart_steps", "review_fix", "stopped_before")
+load("//review_fix.star", "DESIGN_AFTER", "FIX_ESCALATE_AFTER", "HOST_LOSS_LIMIT", "VOID_ASKS", "VOID_RERUNS", "candidates_spent", "review_fix")
+load("//scope.star", "fix_scope", "hold_scope")
 
 # The model of each step of the method. This table is the one place a model is named. A project overrides the model or the runner of a step with vars.round.steps.
 # fix runs the fix rounds up to vars.round.escalate_after, and fix_late runs the rounds after them.
