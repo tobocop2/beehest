@@ -14,9 +14,17 @@ exec sh -c 'beehestreal doctor || true'
 stdout -count=2 '^WARN sandbox_read of p for the agent claude$'
 stdout 'lists the file '$WORK'/home/single/one\.txt\.'
 
+# The work folders are a place where a step writes, also before the first step makes them.
+chmod 700 state
+! exists state/trees
+replace conf/projects/p.star '~/absent' $WORK/state/trees
+exitcode 2 beehestreal check config
+stderr 'project p: The project lists the sandbox_read path '$WORK'/state/trees, which is or holds .*, where a step writes'
+! stderr 'warning:'
+replace conf/projects/p.star $WORK/state/trees '~/absent'
+
 # The folder of the clones is a place where a step writes.
 mkdir state/repos
-chmod 700 state
 replace conf/projects/p.star '~/absent' $WORK/state
 exitcode 2 beehestreal check config
 stderr 'project p: The project lists the sandbox_read path '$WORK'/state, which is or holds .*, where a step writes'

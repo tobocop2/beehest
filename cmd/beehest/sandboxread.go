@@ -55,6 +55,11 @@ func linkNames(path string) []string {
 	return append(names, shell.RealPath(path))
 }
 
+// absentPaths returns the sandbox_read paths where nothing exists.
+func absentPaths(read []string) []string {
+	return slices.DeleteFunc(slices.Clone(read), func(path string) bool { return isFolder(path) || isFile(path) })
+}
+
 func isFolder(path string) bool {
 	info, err := os.Stat(path)
 
@@ -106,15 +111,19 @@ func (a agents) writePlaces(more ...string) []string {
 	return places
 }
 
-// folderNote says why a sandbox_read folder cannot be closed to writes, or returns "" when each can. places are the places where the step writes.
-func folderNote(folders, places []string) string {
-	for _, folder := range folders {
+// folderNote says why a sandbox_read folder of the plan cannot be closed to writes, or returns "" when each can. places are the places where the step writes.
+// A listed path that does not exist yet counts, because a step can make it.
+func folderNote(plan agent.SandboxPlan, places []string) string {
+	for _, folder := range plan.ReadFolders {
 		if note := globNote("The sandbox_read folder "+folder, folder, "Move the folder"); note != "" {
 			return note
 		}
+	}
 
+	for _, folder := range slices.Concat(plan.ReadFolders, absentPaths(plan.Read)) {
+		real := shell.RealPath(folder)
 		for _, place := range places {
-			if within(folder, place) {
+			if inside(folder, place) || inside(real, shell.RealPath(place)) {
 				return fmt.Sprintf("The project lists the sandbox_read path %s, which is or holds %s, where a step writes. No step may write to a sandbox_read path. The step did not start. "+
 					"List only the folders in it that the step reads.", folder, place)
 			}
@@ -248,7 +257,7 @@ func (a agents) readRefusal(name, home string, runner model.Runner) string {
 	login := a.loginsOf(runner.Name, adapter, folder)
 	box := a.readPlan(name, home, login, "")
 
-	return cmp.Or(unknown, login.readNote(a.projects, box.Read, home, box.Deny), folderNote(box.ReadFolders, a.writePlaces()))
+	return cmp.Or(unknown, login.readNote(a.projects, box.Read, home, box.Deny), folderNote(box, a.writePlaces()))
 }
 
 // stepsOf returns what judges the sandbox_read paths of the projects with the runners and the state folder of a run. It starts no step.

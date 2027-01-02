@@ -132,23 +132,36 @@ func TestSandboxRead_TheCheckRefusesThePathsThatStopAStep(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "link")
 	require.NoError(t, os.Symlink(filepath.Join(home, ".ssh"), link))
 
-	cases := map[string]string{state: "where a step writes", link: "overlaps the credential path", filepath.Join(home, "others"): "overlaps the credential path"}
+	ahead := filepath.Join(t.TempDir(), "ahead")
+	require.NoError(t, os.Symlink(filepath.Join(state, "trees"), ahead))
+
+	cases := map[string]string{state: "where a step writes", ahead: "where a step writes", link: "overlaps the credential path", filepath.Join(home, "others"): "overlaps the credential path"}
 	for _, name := range []string{"trees", "trees/p", "outputs", "repos", "repos/p", "repos/p/.git"} {
 		cases[filepath.Join(state, name)] = "where a step writes"
+	}
+
+	judge := func(when string) {
+		for bad, want := range cases {
+			listed, listedCfg := listing(steps, cfg, bad)
+
+			refused, unread := listed.readReport(listedCfg, home)
+
+			require.Len(t, refused, 1, "%s: %s", when, bad)
+			require.ErrorContains(t, refused[0], "project p: The project lists the sandbox_read path "+bad)
+			require.ErrorContains(t, refused[0], want)
+			assert.Empty(t, unread)
+			require.ErrorContains(t, listed.gitIn(t.Context(), "p", listedCfg.Runners[0], t.TempDir()), want, "the doctor says the same")
+			assert.Empty(t, listed.doctorRead("p", listedCfg.Runners[0]), "the doctor gives no second advice on a path that stops the step")
+		}
+	}
+
+	judge("before the first step makes the folders")
+
+	for _, name := range []string{"trees/p", "outputs", "repos/p/.git"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(state, name), 0o700))
 	}
 
-	for bad, want := range cases {
-		listed, listedCfg := listing(steps, cfg, bad)
-
-		refused, unread := listed.readReport(listedCfg, home)
-
-		require.Len(t, refused, 1, bad)
-		require.ErrorContains(t, refused[0], "project p: The project lists the sandbox_read path "+bad)
-		require.ErrorContains(t, refused[0], want)
-		assert.Empty(t, unread)
-		require.ErrorContains(t, listed.gitIn(t.Context(), "p", listedCfg.Runners[0], t.TempDir()), want, "the doctor says the same")
-	}
+	judge("after the first step")
 }
 
 func TestSandboxRead_TheCheckOfTheBuildReadsTheConfigAndNeedsAHomeFolder(t *testing.T) {

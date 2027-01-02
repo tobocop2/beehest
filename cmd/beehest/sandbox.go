@@ -39,7 +39,7 @@ func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, logi
 	closed, err := worktree.ClosedPaths(ctx, git, dir, home)
 	identity := a.identity(ctx, git)
 
-	if note := cmp.Or(refusedNote(err), login.readNote(a.projects, plan.Read, home, plan.Deny), folderNote(plan.ReadFolders, a.stepWrites(request, dir)), workLinkNote(plan.ReadFolders, dir), stateNote(home, plan.Deny, login, request.DataFile), workNote(dir, request.NoEdits), login.workNote(home, dir), identityNote(identity, dir, git.ConfigFile())); note != "" {
+	if note := cmp.Or(refusedNote(err), login.readNote(a.projects, plan.Read, home, plan.Deny), folderNote(plan, a.stepWrites(request, dir)), workLinkNote(plan.ReadFolders, dir), stateNote(home, plan.Deny, login, request.DataFile), workNote(dir, request.NoEdits), login.workNote(home, dir), identityNote(identity, dir, git.ConfigFile())); note != "" {
 		return agent.SandboxPlan{}, note
 	}
 

@@ -169,7 +169,7 @@ For the last rule, list the `gate_allow_write` folder itself in `sandbox_read`. 
 
 An agent step also does not start when a `sandbox_read` folder:
 
-- is or holds a place where a step writes: the work folder, the shared git directory, the folder of an output file, the folder of the work folders, of the clones or of the outputs in the state folder, or the folder of the temporary folders. The folder could not stay closed to writes;
+- is or holds a place where a step writes: the work folder, the shared git directory, the folder of an output file, the folder of the work folders, of the clones or of the outputs in the state folder, or the folder of the temporary folders. The folder could not stay closed to writes. The rule holds also for a path that does not exist yet;
 - goes through a link in the work folder to a place outside it, because a step can change that link;
 - has a character in its path that Claude Code reads as a pattern, such as `*` or `[`.
 

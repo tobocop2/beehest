@@ -127,10 +127,11 @@ func (a agents) doctorGit(ctx context.Context, name string, runner model.Runner)
 	return finding
 }
 
-// doctorRead returns one finding for each sandbox_read path that the agent of the runner cannot read. A home folder that is unknown is a finding of doctorGit.
+// doctorRead returns one finding for each sandbox_read path that the agent of the runner cannot read. A home folder that is unknown and a path that stops the
+// step are findings of doctorGit.
 func (a agents) doctorRead(name string, runner model.Runner) []readiness.Finding {
 	home, err := a.home()
-	if err != nil {
+	if err != nil || a.readRefusal(name, home, runner) != "" {
 		return nil
 	}
 
@@ -156,7 +157,7 @@ func (a agents) gitIn(ctx context.Context, name string, runner model.Runner, dir
 	box := a.readPlan(name, home, login, dir)
 	enforcer, unconfined := a.enforcerOf(name, adapter, &box)
 
-	if note := cmp.Or(unknown, login.readNote(a.projects, box.Read, home, box.Deny), folderNote(box.ReadFolders, a.writePlaces()), unconfined); note != "" {
+	if note := cmp.Or(unknown, login.readNote(a.projects, box.Read, home, box.Deny), folderNote(box, a.writePlaces()), unconfined); note != "" {
 		return fmt.Errorf("%w: %s", readiness.ErrNotChecked, note)
 	}
 
