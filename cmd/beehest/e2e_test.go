@@ -990,6 +990,16 @@ func e2eWriteWork(env *testscript.Env) error {
 
 	files["flow/workflow.star"] = e2eFile{copied, false}
 
+	// The workflow loads these files from its own folder.
+	for _, name := range []string{"review_fix.star", "scope.star"} {
+		loaded, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", name))
+		if err != nil {
+			return err
+		}
+
+		files["flow/"+name] = e2eFile{string(loaded), false}
+	}
+
 	prompts, err := examplePrompts()
 	if err != nil {
 		return err

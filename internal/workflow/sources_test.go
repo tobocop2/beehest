@@ -349,8 +349,8 @@ func TestStopCode(t *testing.T) {
 // removedLoads is each library name that the binary does not hold, with a function of it and the places that the refusal names.
 func removedLoads() map[string][]string {
 	return map[string][]string{
-		"review_fix.star": {`"@beehest//gate.star"`, `"@beehest//guards.star"`, "examples/remediation/review_fix.star", `"//review_fix.star"`},
-		"scope.star":      {"examples/remediation/scope.star", `"//scope.star"`},
+		"review_fix.star": {`"@beehest//gate.star"`, `"@beehest//guards.star"`, "remediation/review_fix.star of the beehest repository", `"//review_fix.star"`},
+		"scope.star":      {"remediation/scope.star of the beehest repository", `"//scope.star"`},
 	}
 }
 
