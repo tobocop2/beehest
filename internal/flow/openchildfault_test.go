@@ -10,6 +10,8 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // faultRig is a run whose child 21 failed, and an opener for the first resume of that run. The store shows the run as open, as it is while it opens a child.
@@ -97,6 +99,12 @@ func TestOpenChild_AStoreThatFailsLeavesTheChildAsItEnded(t *testing.T) {
 
 		_, err = (&Engine{ctx: &failingRead{Context: rig.engine.ctx, at: 1}, dir: rig.engine.dir}).owns(testRun, dbos.WorkflowStatus{ID: childOne})
 		require.ErrorContains(t, err, "read the run "+testRun)
+
+		for read, want := range map[int]string{1: "read the run " + testRun, 2: "read the children of " + testRun, 3: "list the runs of item 21"} {
+			failing := &Engine{ctx: &failingRead{Context: rig.engine.ctx, at: read}, dir: rig.engine.dir}
+			_, err := failing.planSpawn(t.Context(), ItemInput{Item: testItem, Project: testProject}, []string{"9"}, workflow.OnOpenJoin, false, spawner{run: testRun, children: rig.opener})
+			require.ErrorContains(t, err, want, "read %d", read)
+		}
 	})
 }
 

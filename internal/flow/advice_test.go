@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -193,6 +194,52 @@ var hintCommands = []struct {
 
 var namedCommand = regexp.MustCompile(`beehest (cancel --run|cancel|resume|run) ([A-Za-z0-9/_-]*[A-Za-z0-9])`)
 
+// hintProse holds the words that end a command in the text of a hint.
+var hintProse = map[string]bool{"to": true, "and": true, "again": true, "then": true, "or": true, "for": true, "first": true}
+
+// wholeCommands gives each beehest command of a text with every word of it, up to a mark or a word of prose.
+func wholeCommands(text string) []string {
+	var found []string
+
+	for _, rest := range strings.Split(text, "beehest ")[1:] {
+		var words []string
+
+		for _, word := range strings.Fields(rest) {
+			if hintProse[word] {
+				break
+			}
+
+			bare := strings.TrimRight(word, ".,;:)`")
+			words = append(words, bare)
+
+			if bare != word {
+				break
+			}
+		}
+
+		if len(words) > 0 {
+			found = append(found, strings.Join(words, " "))
+		}
+	}
+
+	return found
+}
+
+func TestWholeCommands_ReadEachWordUpToAMarkOrProse(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string][]string{
+		"Run beehest resume 12 to continue it":                {"resume 12"},
+		"Run beehest retry 12, or beehest resume 12.":         {"retry 12", "resume 12"},
+		"run `beehest resume 12` and then `beehest run 12 p`": {"resume 12", "run 12 p"},
+		"Run beehest run 12 p wrong to start again":           {"run 12 p wrong"},
+		"Run beehest cancel --run item-12-r1, then go on":     {"cancel --run item-12-r1"},
+		"no command, and this beehest and its store":          nil,
+	} {
+		assert.Equal(t, want, wholeCommands(text), text)
+	}
+}
+
 // openState is true for a state whose run is open: beehest run joins that run.
 func openState(name string) bool {
 	return strings.HasPrefix(name, "open")
@@ -204,26 +251,47 @@ func hintNamesStep(t *testing.T, s hintState, state string, err error) {
 
 	// A run that ended with no pass to end needs no next step after a cancel.
 	nothingLeft := state != "open pass" && state != "failed pass" && strings.HasSuffix(err.Error(), "has nothing to cancel")
-	guided := strings.Contains(err.Error(), "Give the item id "+s.item) || strings.Contains(err.Error(), "beehest status")
+	guided := strings.Contains(err.Error(), "Give the item id "+s.item)
 	assert.True(t, guided || nothingLeft, "the refusal names no next step: %v", err)
 }
 
-// acceptHint runs one command that a hint names, and answers its refusal.
-func acceptHint(t *testing.T, s hintState, state, hint, id string) error {
+// errHint is the answer to a command that is not one of this item, with each of its words.
+var errHint = errors.New("the hint names a command that does not fit the run")
+
+// acceptHint runs one whole command that a hint names, and answers its refusal. A wrong id, a word too many and a command that does not exist are refused too.
+func acceptHint(t *testing.T, s hintState, state, command string) error {
 	t.Helper()
 
-	switch {
-	case hint == "cancel --run":
-		return s.client.CancelRun(id)
-	case hint == "cancel":
-		return s.client.Cancel(id)
-	case hint == "resume":
-		return s.client.Resume(id)
-	case openState(state):
-		return nil // the run joins the open run
+	switch command {
+	case "status":
+		return nil
+	case "cancel --run " + s.run:
+		return s.client.CancelRun(s.run)
+	case "cancel " + s.item:
+		return s.client.Cancel(s.item)
+	case "resume " + s.item:
+		return s.client.Resume(s.item)
+	case "run " + s.item + " " + testProject:
+		if openState(state) {
+			return nil // the run joins the open run
+		}
+
+		return hintRun(t, s, s.item)
 	}
 
-	return hintRun(t, s, id)
+	return fmt.Errorf("%w: beehest %s", errHint, command)
+}
+
+func TestAcceptHint_RefusesACommandThatDoesNotFitTheRun(t *testing.T) {
+	t.Parallel()
+
+	s, _ := hintItem(t, bodyFlow(`fail("boom")`), 0)
+
+	for _, command := range []string{"resume 99", "retry 12", "resume 12 now", "run 12", "run 12 " + testProject + " now", "cancel --run item-99-r1"} {
+		require.ErrorIs(t, acceptHint(t, s, "failed", command), errHint, command)
+	}
+
+	require.NoError(t, acceptHint(t, s, "failed", "resume 12"))
 }
 
 // hintTexts holds the whole refusal of a run id, for an open run and for a failed run.
@@ -248,13 +316,13 @@ func checkHints(t *testing.T, state, command string, s hintState, err error) {
 		assert.NotContains(t, err.Error(), "to start again", "a run of the item joins an open run and starts nothing")
 	}
 
-	named := namedCommand.FindAllStringSubmatch(err.Error(), -1)
+	named := wholeCommands(err.Error())
 	if len(named) == 0 {
 		hintNamesStep(t, s, state, err)
 	}
 
-	for _, call := range named {
-		require.NoError(t, acceptHint(t, s, state, call[1], call[2]), "beehest %s %s", call[1], call[2])
+	for _, command := range named {
+		require.NoError(t, acceptHint(t, s, state, command), "beehest %s", command)
 	}
 }
 

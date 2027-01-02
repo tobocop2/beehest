@@ -153,6 +153,29 @@ func TestStartGate_AnItemBehindTheBaseMovesForwardAndTheGateRunsOnceMore(t *test
 	}
 }
 
+func TestStartGate_AFetchThatFailsOnceRunsAgainAndTheItemMovesForward(t *testing.T) {
+	t.Parallel()
+
+	rig := startGateRig(t, "approve", gitCounts{own: "0", behind: "1"})
+	rig.h.gate.results = []GateResult{redGate("old", "red"), {Passed: true, Head: rig.head}}
+	answers := rig.h.commands.reply
+	fetches := 0
+	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
+		if len(request.Run) > 1 && request.Run[1] == "fetch" {
+			fetches++
+			if fetches == 1 {
+				return CommandOutput{RC: 128}, nil
+			}
+		}
+
+		return answers(request)
+	}
+
+	require.NoError(t, runLocalExample(t, rig))
+	assert.Equal(t, 2, fetches, "the failed fetch runs again")
+	assert.Contains(t, commandsRun(rig), "origin/main", "git merge --ff-only origin/main")
+}
+
 func TestStartGate_AnItemOnAnOldTipOfAChangedBaseStopsBeforeAnyAgentAndNamesANewItem(t *testing.T) {
 	t.Parallel()
 

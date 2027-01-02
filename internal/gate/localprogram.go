@@ -59,9 +59,9 @@ func localVerdict(ctx context.Context, request Request, head, out string, code i
 		return timedOut(request, head, out), nil
 	case code == 0:
 		steps := hostSteps(project, StatusPass)
-		giveCounts(steps, out, project)
+		report := passedReport(out, project, steps)
 
-		return Result{Passed: true, Head: head, Steps: steps}, nil
+		return Result{Passed: true, Report: report, Head: head, Steps: steps}, nil
 	}
 
 	return failedJob(project, head, out), nil

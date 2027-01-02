@@ -107,7 +107,7 @@ func runDoctor(ctx context.Context, stdout io.Writer, env map[string]string, doc
 
 	failed := false
 
-	for _, item := range doctorChecks(ctx, env, doctor, registry, dir) {
+	for _, item := range doctorChecks(notingLeft(ctx, stdout, "WARN "), env, doctor, registry, dir) {
 		failed = report(stdout, item) || failed
 	}
 

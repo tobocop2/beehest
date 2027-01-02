@@ -242,18 +242,15 @@ func TestActive_AChildRunThatCannotBeListedIsAnError(t *testing.T) {
 func TestActive_AWatchedRunThatCannotBeListedIsAnError(t *testing.T) {
 	t.Parallel()
 
-	_, engine, _ := sleepingEngine(t)
-
 	var failing atomic.Bool
 
+	_, engine, _ := sleepingEngine(t, func(e *Engine) {
+		e.ctx = failingRunsRead{Context: e.ctx, from: "flow.(*Engine).allMoving", armed: &failing}
+	})
 	failing.Store(true)
-
-	store := engine.ctx
-	engine.ctx = failingRunsRead{Context: store, from: "flow.(*Engine).allMoving", armed: &failing}
 
 	_, err := engine.allMoving([]string{testRun})
 
 	require.ErrorContains(t, err, "read the child runs that a run waits for")
-
-	engine.ctx = store
+	require.ErrorContains(t, err, "the store failed")
 }

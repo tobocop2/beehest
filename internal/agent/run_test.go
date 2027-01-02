@@ -497,6 +497,32 @@ func TestRunner_ACancelKillsTheAgentAndItsChildren(t *testing.T) { //nolint:para
 	assertGone(t, f.records)
 }
 
+// The caller learns of a stop that it did not ask for while the CLI can still run, and a run that ends on its own tells it nothing.
+func TestRunner_AStopOfTheRunIsToldOnceAndANormalEndIsNot(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	t.Run("the total limit", func(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+		f := newFixture(t, "claude", claude.Name, "silent")
+		f.spec.Timeout = 300 * time.Millisecond
+		told := make(chan struct{}, 2)
+		f.spec.OnStop = func() { told <- struct{}{} }
+
+		got := agent.Runner{}.Run(context.Background(), f.spec)
+
+		assert.Equal(t, agent.OutcomeTimedOut, got.Outcome)
+		require.Eventually(t, func() bool { return len(told) == 1 }, 30*time.Second, time.Millisecond, "the caller learns of the stop")
+	})
+
+	t.Run("a normal end", func(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+		f := newFixture(t, "claude", claude.Name, "ok")
+		told := make(chan struct{}, 2)
+		f.spec.OnStop = func() { told <- struct{}{} }
+
+		got := agent.Runner{}.Run(context.Background(), f.spec)
+
+		assert.Equal(t, agent.OutcomeExited, got.Outcome)
+		assert.Empty(t, told)
+	})
+}
+
 func TestRunner_ACancelBeforeTheStartReadsAsCancelled(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f := newFixture(t, "claude", claude.Name, "")
 	ctx, cancel := context.WithCancel(context.Background())

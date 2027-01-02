@@ -17,6 +17,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
@@ -501,16 +502,28 @@ func TestSandbox_AnEnforcerThatCannotRunTheCommandGivesTheReasonAfterThePlan(t *
 	assert.Contains(t, out, "beehest sandbox: the helper did not start")
 }
 
+// markCopy writes a file into the copy of a gate and returns its path. The path of a copy is free again when the copy is gone, so a parallel test can have a copy at the
+// same path: the file, which no other test writes, tells this copy from that one.
+func markCopy(t *testing.T, dir string) string {
+	t.Helper()
+
+	mark := filepath.Join(dir, "mark-of-"+t.Name())
+	assert.NoError(t, os.WriteFile(mark, nil, 0o600))
+
+	return mark
+}
+
 func TestSandbox_ARepositoryRunsInADetachedCopyThatIsGoneAndForgottenWhenTheCommandEnds(t *testing.T) {
 	t.Parallel()
 
 	repo := repoWithCommit(t)
 
-	var copied, named, listed string
+	var copied, named, listed, mark string
 
 	rec := &recorder{during: func(dir string) {
 		copied, named = sandbox.RealPath(dir), realName(dir)
 		listed = gitIn(t, repo, "worktree", "list", "--porcelain")
+		mark = markCopy(t, dir)
 		assert.FileExists(t, filepath.Join(dir, "tracked.txt"), "the copy holds the tracked files of the head")
 	}}
 
@@ -521,7 +534,8 @@ func TestSandbox_ARepositoryRunsInADetachedCopyThatIsGoneAndForgottenWhenTheComm
 	assert.Contains(t, listed, named, "git knew the copy while the command ran")
 	assert.Contains(t, rec.plan.Write, copied, "the copy is writable whole")
 	assert.NotContains(t, rec.plan.Write, sandbox.RealPath(repo))
-	assert.NoDirExists(t, copied)
+	assert.NotContains(t, out, "stays at")
+	assert.NoFileExists(t, mark, "the copy is gone")
 	assert.NotContains(t, gitIn(t, repo, "worktree", "list", "--porcelain"), named, "the record of the copy is forgotten")
 }
 
@@ -550,10 +564,54 @@ func TestSandbox_CheckoutHoldsTheAskedCommitNotTheHeadAndTheDiscardRemovesItsFol
 	assert.Equal(t, head, strings.TrimSpace(gitIn(t, repo, "rev-parse", "HEAD")), "the item folder stays at its head")
 	assert.Contains(t, gitIn(t, repo, "worktree", "list", "--porcelain"), named)
 
+	mark := markCopy(t, copied)
+
 	discard()
 
-	assert.NoDirExists(t, copied)
+	assert.NoFileExists(t, mark, "the checkout is gone")
 	assert.NotContains(t, gitIn(t, repo, "worktree", "list", "--porcelain"), named, "the record of the checkout is forgotten")
+}
+
+func TestSandbox_ASecondDiscardOfACheckoutKeepsTheGateThatHasItsFolderNow(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+
+	repo := repoWithCommit(t)
+	head := strings.TrimSpace(gitIn(t, repo, "rev-parse", "HEAD"))
+
+	box := boxOver(t, &recorder{})
+	box.Folders = &fstree.Folders{}
+
+	checkout, discard, err := box.Checkout(t.Context(), "p", "item-1", repo, head)
+	require.NoError(t, err)
+	discard()
+
+	var during, beside string
+
+	second := box
+	second.Enforcer = func(string) (sandbox.Enforcer, error) {
+		return &recorder{during: func(dir string) { beside = dir }}, nil
+	}
+
+	box.Enforcer = func(string) (sandbox.Enforcer, error) {
+		return &recorder{during: func(dir string) {
+			during = dir
+
+			discard()
+			assert.FileExists(t, filepath.Join(dir, "tracked.txt"), "the gate still has its copy")
+			assert.Contains(t, gitIn(t, repo, "worktree", "list", "--porcelain"), realName(dir), "git still knows the copy")
+
+			out, code := second.Run(t.Context(), "p", repo, []string{"true"}, nil, 0)
+			assert.Zero(t, code, out)
+			assert.FileExists(t, filepath.Join(dir, "tracked.txt"), "the end of a gate beside it takes nothing away")
+		}}, nil
+	}
+
+	out, code := box.Run(t.Context(), "p", repo, []string{"true"}, nil, 0)
+
+	require.Zero(t, code, out)
+	assert.Equal(t, checkout, during, "the gate has the folder that the checkout had")
+	assert.NotEmpty(t, beside)
+	assert.NotEqual(t, during, beside, "two live gates have a folder each")
 }
 
 func TestSandbox_CheckoutRefusesACommitThatTheCloneDoesNotHold(t *testing.T) {
