@@ -1,0 +1,72 @@
+# A file that an agent brings in from the new base is no change of the agent, after a rebase and after a merge. A file that it changes inside the merge commit is refused.
+isolate
+env HOME=$WORK/home
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin commit -q -m start
+
+fixture project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+# The script tests the path check, not the sandbox, so its project keeps the sandbox off.
+replace config/projects/local.star 'sandbox = "on"' 'sandbox = "off"'
+subst flow/wf.star
+subst fake/claude
+subst move.sh
+chmod 755 fake/claude
+
+exec beehestreal item add local 12 --title 'The item' --body-file body.txt
+
+! exec beehestreal run 12 local --workflow flow/wf.star
+exists passed
+stderr 'outside allow_paths \[src/\*\*\]: docs/own.txt'
+! stderr 'docs/three.txt'
+
+-- body.txt --
+Add a file.
+-- home/.gitconfig --
+[user]
+	name = e2e
+	email = e2e@example.com
+-- origin/readme.txt --
+The source repository.
+-- move.sh --
+# The base gets a file outside the scope of the item.
+set -e
+mkdir -p @WORK@/origin/docs
+echo "$1" > @WORK@/origin/docs/$1.txt
+git -C @WORK@/origin add docs/$1.txt
+git -C @WORK@/origin commit -q -m "$1"
+-- flow/wf.star --
+def main(item):
+    agent(name = "implement", prompt = "prompts/a.md", model = "m")
+    command(name = "move-1", run = ["sh", "@WORK@/move.sh", "one"])
+    agent(name = "rebase", prompt = "prompts/a.md", model = "m", allow_paths = ["src/**"])
+    command(name = "move-2", run = ["sh", "@WORK@/move.sh", "two"])
+    agent(name = "merge", prompt = "prompts/a.md", model = "m", allow_paths = ["src/**"])
+    command(name = "passed", run = ["touch", "@WORK@/passed"])
+    command(name = "move-3", run = ["sh", "@WORK@/move.sh", "three"])
+    agent(name = "hide", prompt = "prompts/a.md", model = "m", allow_paths = ["src/**"])
+-- flow/prompts/a.md --
+Add a file below src.
+-- fake/claude --
+#!/bin/sh
+if [ "${1:-}" = "--version" ]; then echo 1.0.0; exit 0; fi
+set -e
+echo x >> @WORK@/turns
+turn=$(grep -c x @WORK@/turns)
+case $turn in
+2) git pull -q --rebase @WORK@/origin main >&2 ;;
+3) git pull -q --no-rebase --no-edit @WORK@/origin main >&2 ;;
+4)
+	git pull -q --no-rebase --no-commit --no-ff @WORK@/origin main >&2
+	echo own > docs/own.txt
+	git add docs/own.txt
+	git commit -q -m 'Merge the base' >&2
+	;;
+esac
+mkdir -p src
+echo "$turn" > src/$turn.txt
+git add src/$turn.txt
+git commit -q -m "Add $turn" >&2
+echo '{"type":"result","session_id":"s1","result":"done"}'

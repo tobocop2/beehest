@@ -62,6 +62,7 @@ ci_sweep: Cancel or rerun Actions runs, if the project sets vars.ci_once.
 push_tag: Push a tag. The push never moves a tag.
 hand_off forge: Mark pull requests ready and wait until each is merged or set aside.
 landing_proof forge: Check that each merged pull request is on the base.
+base_fetch: Fetch a base branch, so that the next steps read it as the remote holds it.
 base_tip forge: Fetch the base branch and return its newest commit.
 [Items and issues]
 item_read: Read the item of the run, or its parent.

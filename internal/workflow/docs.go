@@ -189,6 +189,8 @@ issue_edit.forbid_text: the list of RE2 patterns that no label to add and no mil
 issue_edit.name: the suffix of the name of the step in the record.
 issue_state.number: the number of the issue. It is 1 or more.
 issue_state.name: the suffix of the name of the step in the record.
+base_fetch.base: the name of the branch on the remote, such as main. The next steps read it as origin/<base>.
+base_fetch.name: the suffix of the name of the step in the record.
 base_tip.base: the name of the base branch to read.
 base_tip.members: the item ids of the pull requests that the run folds onto the tip, or an empty list when it folds none. A call with no members is refused. A member whose pull request another account wrote, that has no pull request, or whose author cannot be read is refused. A run pinned to a build host with credentials = "none" refuses none.
 base_tip.name: the suffix of the name of the step in the record.

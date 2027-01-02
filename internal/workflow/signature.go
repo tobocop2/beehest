@@ -515,6 +515,7 @@ func readSignatures() map[string][]Param {
 		prStateName:        {req("pr", KindInt), opt(nameKeyword, KindText)},
 		prFetchName:        {req("pr", KindInt), opt(nameKeyword, KindText)},
 		prClosingName:      {opt(itemKeyword, KindText), opt("pr", KindInt), opt(nameKeyword, KindText)},
+		baseFetchName:      {filled("base"), opt(nameKeyword, KindText)},
 		baseTipName:        {filled("base"), tipMembers(), opt(nameKeyword, KindText)},
 		landingProofName:   {filled("base"), req("start", KindAny), req("end", KindAny), req("landed", KindList), opt(nameKeyword, KindText)},
 		issueStateName:     {req("number", KindInt), opt(nameKeyword, KindText)},

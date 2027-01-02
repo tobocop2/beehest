@@ -46,6 +46,7 @@ const (
 	itemCreateName       = "item_create"
 	itemReadName         = "item_read"
 	itemStatusName       = "item_status"
+	baseFetchName        = "base_fetch"
 	baseTipName          = "base_tip"
 	landingProofName     = "landing_proof"
 	issueStateName       = "issue_state"
@@ -161,6 +162,7 @@ func factsResultFields() map[string][]string {
 // trackerResultFields holds the fields of the builtins that write the tracker, the pull request or its branch, and of pr_state and pr_history, which read pull requests.
 func trackerResultFields() map[string][]string {
 	return map[string][]string{
+		baseFetchName:      {"fetched"},
 		baseTipName:        {"commit", "refused", treeKeyword},
 		landingProofName:   {"unproven"},
 		issueStateName:     {stateField, foundField, errorField},

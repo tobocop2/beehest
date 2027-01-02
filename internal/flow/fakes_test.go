@@ -2458,6 +2458,16 @@ type fakeTrees struct {
 	// refreshed records "<item> <base>" of each Refresh call when a test sets it, and refreshErr fails Refresh.
 	refreshed  *ensureLog
 	refreshErr error
+	// fromBase, when set, answers FromBase. With none, no name came with a base.
+	fromBase func(base, start, head string, names []string) ([]string, error)
+}
+
+func (f fakeTrees) FromBase(_ context.Context, _, _, base, start, head string, names []string) ([]string, error) {
+	if f.fromBase == nil {
+		return nil, nil
+	}
+
+	return f.fromBase(base, start, head, names)
 }
 
 func (f fakeTrees) Refresh(_ context.Context, _, item, base string) error {

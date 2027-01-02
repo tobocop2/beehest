@@ -69,6 +69,8 @@ func TestCheck_ReportsEachBuiltinCallThatBreaksItsSignature(t *testing.T) {
 		{"pr_state text for pr", `pr_state(pr = "41")`, "pr must be an int, not a text."},
 		{"pr_closing unknown keyword", `pr_closing(number = 41)`, "pr_closing takes no argument number"},
 		{"pr_closing text for pr", `pr_closing(pr = "41")`, "pr must be an int, not a text."},
+		{"base_fetch missing base", `base_fetch(name = "t")`, "base_fetch needs the `base` keyword"},
+		{"base_fetch empty base", `base_fetch(base = "")`, "base_fetch"},
 		{"base_tip missing base", `base_tip(members = [], name = "t")`, "base_tip needs the `base` keyword"},
 		{"base_tip empty base", `base_tip(base = "", members = [])`, "base_tip"},
 		{"base_tip missing members", `base_tip(base = "main")`, "base_tip needs the `members` keyword. Add members = ... to the call. The members are the item ids of the pull requests that the run folds onto the tip, such as [m.item for m in members], so that the call can refuse the code of another account. Give members = [] when the run folds none."},

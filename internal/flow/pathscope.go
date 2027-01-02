@@ -190,20 +190,38 @@ func listOthers(ctx context.Context, tree proc.Runner, ignored bool) ([]string, 
 	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), nil
 }
 
-// changed lists the paths that the folder changed since the mark: every tracked change, committed or not, and every untracked or ignored
-// file that is new, gone or has another size or time. The diff runs with no rename detection, so a rename lists the old path as well as the new one. Every path is relative to the root of the repository.
-func changed(ctx context.Context, tree proc.Runner, mark startMark) ([]string, error) {
+// changes are the paths that differ since a start mark. Every path is relative to the root of the repository.
+// committed differ between the commit of the mark and the head. loose differ between the head and the folder, or are untracked or ignored files that are new, gone or have another size or time.
+type changes struct {
+	committed []string
+	loose     []string
+}
+
+// changed lists the changes of the folder, whose commit is head, since the mark.
+func changed(ctx context.Context, tree proc.Runner, mark startMark, head string) (changes, error) {
 	now, err := others(ctx, tree)
 	if err != nil {
-		return nil, err
+		return changes{}, err
 	}
 
-	out, err := gitRead(ctx, tree, "diff", "--name-only", "--no-renames", "-z", mark.Head)
+	committed, err := diffNames(ctx, tree, mark.Head, head)
+	if err != nil {
+		return changes{}, err
+	}
+
+	loose, err := diffNames(ctx, tree, head)
+
+	return changes{committed: committed, loose: append(loose, differ(mark.Seen, now)...)}, err
+}
+
+// diffNames lists the paths that differ between two commits, or between one commit and the folder. It runs with no rename detection, so a rename lists the old path as well as the new one.
+func diffNames(ctx context.Context, tree proc.Runner, commits ...string) ([]string, error) {
+	out, err := gitRead(ctx, tree, append([]string{"diff", "--name-only", "--no-renames", "-z"}, commits...)...)
 	if err != nil {
 		return nil, fmt.Errorf("list the changed paths of the item folder with git diff: %w", err)
 	}
 
-	return append(slices.Collect(strings.SplitSeq(out, "\x00")), differ(mark.Seen, now)...), nil
+	return slices.Collect(strings.SplitSeq(out, "\x00")), nil
 }
 
 // differ lists the entries that are new, gone or have another stamp between two snapshots.
@@ -225,14 +243,27 @@ func differ(before, now map[string]string) []string {
 	return names
 }
 
-// outside lists the changed paths that no glob allows.
-func (s scope) outside(ctx context.Context, tree proc.Runner, mark startMark) ([]string, error) {
-	names, err := changed(ctx, tree, mark)
+// baseNames returns those of names whose change between the commits start and head came with a base of the run and with nothing else. With an error it can still return names.
+type baseNames func(ctx context.Context, start, head string, names []string) ([]string, error)
+
+// outside lists the changed paths that no glob allows and that did not come with a base. unread says why a base could not be compared: the list can then hold files of that base.
+func (s scope) outside(ctx context.Context, tree proc.Runner, mark startMark, head string, from baseNames) (bad []string, unread, err error) {
+	all, err := changed(ctx, tree, mark, head)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return s.blocked(names), nil
+	loose := s.blocked(all.loose)
+	committed := slices.DeleteFunc(s.blocked(all.committed), func(name string) bool { return slices.Contains(loose, name) })
+
+	if len(committed) > 0 {
+		var came []string
+
+		came, unread = from(ctx, mark.Head, head, committed)
+		committed = slices.DeleteFunc(committed, func(name string) bool { return slices.Contains(came, name) })
+	}
+
+	return s.blocked(append(loose, committed...)), unread, nil
 }
 
 // blocked lists the names that no glob allows, sorted and with no repeat.
@@ -250,20 +281,21 @@ func (s scope) blocked(names []string) []string {
 	return bad
 }
 
-// check fails when the folder changed a path that no glob allows. The message names each path.
-func (s scope) check(ctx context.Context, tree proc.Runner, mark startMark) error {
+// check fails when the folder, whose commit is head, changed a path that no glob allows and that did not come with a base. The message names each path.
+func (s scope) check(ctx context.Context, tree proc.Runner, mark startMark, head string, from baseNames) error {
 	if !s.active() {
 		return nil
 	}
 
-	bad, err := s.outside(ctx, tree, mark)
-	if err != nil {
+	bad, unread, err := s.outside(ctx, tree, mark, head, from)
+	if err != nil || len(bad) == 0 {
 		return err
 	}
 
-	if len(bad) > 0 {
-		return fmt.Errorf("the agent changed %d path(s) outside allow_paths [%s]: %s", len(bad), strings.Join(s.patterns, ", "), strings.Join(bad, ", "))
+	refused := fmt.Errorf("the agent changed %d path(s) outside allow_paths [%s]: %s", len(bad), strings.Join(s.patterns, ", "), strings.Join(bad, ", "))
+	if unread != nil {
+		return fmt.Errorf("%w. beehest could not compare them with the base, so the list can hold files that came with the base: %w", refused, unread)
 	}
 
-	return nil
+	return refused
 }

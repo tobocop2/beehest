@@ -1,4 +1,5 @@
 builtin agent	98470bb2496e8bcd
+builtin base_fetch	903cc657b0db0e20
 builtin base_tip	600104516c55a59e
 builtin cancel	149873a53d71ef8c
 builtin ci_sweep	8e9788a192950d1e
@@ -94,6 +95,8 @@ keyword agent.sole_output	b2b401cb41f9fa7e
 keyword agent.subagents	80c3f2c624a6b6ff
 keyword agent.timeout	7e876f6e148db5d5
 keyword agent.timeout_as_stop	8b8865218cef1cc2
+keyword base_fetch.base	4ef865f23316b74f
+keyword base_fetch.name	f5bacb57f71de6ea
 keyword base_tip.base	357af17d2fd9f256
 keyword base_tip.members	929e4bedf84b0539
 keyword base_tip.name	f5bacb57f71de6ea

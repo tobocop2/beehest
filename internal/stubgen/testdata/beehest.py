@@ -55,6 +55,22 @@ def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outp
     pass
 
 
+class BaseFetchResult:
+    """The fields of the result of base_fetch."""
+
+    fetched = None
+
+
+def base_fetch(base: str, name: str = None) -> BaseFetchResult:
+    """Fetch a base branch into the worktree of the item, so that the next steps read it as the remote holds it, and return fetched. fetched is false for the base of the item, which the run fetched before this call.
+
+    Args:
+        base: the name of the branch on the remote, such as main. The next steps read it as origin/<base>.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
 class BaseTipResult:
     """The fields of the result of base_tip."""
 
