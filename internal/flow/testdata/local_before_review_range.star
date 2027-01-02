@@ -1,7 +1,7 @@
 # A workflow for a project with no tracker and no forge: the items are in local.db, and the result is a branch in the source repository.
 # Add an item with `beehest item add`, then run it with `beehest run <item> --workflow workflow.star`.
 
-load("@beehest//review_fix.star", "is_void", "void_names")
+load("@beehest//gate.star", "is_void", "void_names")
 
 # The gates in a row that may give no verdict before the item stops.
 VOID_LIMIT = 3

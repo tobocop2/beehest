@@ -23,7 +23,7 @@ func TestCheck_AcceptsAFileWithMainAndLoads(t *testing.T) {
 	t.Parallel()
 
 	file := folder(t, map[string]string{
-		"workflow.star": "load(\"@beehest//review_fix.star\", \"review_fix\")\ndef main(item):\n    return gate(name = \"check\")\n",
+		"workflow.star": "load(\"@beehest//guards.star\", \"capped\")\ndef main(item):\n    return gate(name = \"check\")\n",
 	}, "workflow.star")
 
 	found, unparsed := workflow.FixtureChecker().Check(file)

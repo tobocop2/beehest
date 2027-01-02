@@ -9,6 +9,7 @@ exec git -C origin add Makefile .gitignore
 exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
 
 example local/project.star config/projects/local.star
+example remediation/review_fix.star review_fix.star
 replace config/projects/local.star '~/work/your-repo' $WORK/origin
 replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
 subst origin/Makefile
@@ -83,7 +84,7 @@ grep -count=2 '^gemini correct ' calls.log
 grep -count=1 gate gates.log
 
 -- workflow.star --
-load("@beehest//review_fix.star", "review_fix")
+load("//review_fix.star", "review_fix")
 
 def main(item):
     cli = item.id.removeprefix("fix-")
