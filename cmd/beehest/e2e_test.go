@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"os/signal"
@@ -962,6 +963,22 @@ func e2eSetupSince(start time.Time) func(*testscript.Env) error {
 	}
 }
 
+// addLoopFiles adds the files that the copy of the remediation workflow loads from its own folder.
+func addLoopFiles(files map[string]e2eFile) error {
+	example := os.DirFS(filepath.Join("..", "..", "examples", "remediation"))
+
+	for _, name := range []string{"review_fix.star", "scope.star"} {
+		text, err := fs.ReadFile(example, name)
+		if err != nil {
+			return err
+		}
+
+		files["flow/"+name] = e2eFile{string(text), false}
+	}
+
+	return nil
+}
+
 // e2eWriteWork writes the config folder and the fake claude into the work folder of a script.
 func e2eWriteWork(env *testscript.Env) error {
 	env.Values[e2eInboxKey{}] = &e2eInbox{}
@@ -990,14 +1007,8 @@ func e2eWriteWork(env *testscript.Env) error {
 
 	files["flow/workflow.star"] = e2eFile{copied, false}
 
-	// The workflow loads these files from its own folder.
-	for _, name := range []string{"review_fix.star", "scope.star"} {
-		loaded, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", name))
-		if err != nil {
-			return err
-		}
-
-		files["flow/"+name] = e2eFile{string(loaded), false}
+	if err := addLoopFiles(files); err != nil {
+		return err
 	}
 
 	prompts, err := examplePrompts()

@@ -164,7 +164,7 @@ func TestLoopFiles_EachGateAndCommandCallSaysWhatItTests(t *testing.T) {
 	calls := 0
 
 	for _, file := range []string{"review_fix.star", "scope.star"} {
-		text, err := os.ReadFile(file)
+		text, err := fs.ReadFile(os.DirFS("."), file)
 		require.NoError(t, err)
 
 		listed, err := workflowtest.CallsTo(file, text, "gate", "command")
