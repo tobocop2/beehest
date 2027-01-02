@@ -10,6 +10,17 @@ import (
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
+func TestRoundRun_APassOfTheSameMillisecondAsItsRoundIsTheRunOfTheRound(t *testing.T) {
+	t.Parallel()
+
+	w := openWaitingPass(t)
+	storeExec(t, w.h, "UPDATE workflow_status SET created_at = (SELECT created_at FROM workflow_status WHERE workflow_uuid = '"+runID(testRound, 1)+"') WHERE workflow_uuid = '"+w.pass+"'")
+
+	found, err := w.client.roundRun(testRoundBase)
+	require.NoError(t, err)
+	assert.Equal(t, w.pass, found.Status.ID)
+}
+
 // endRound ends the open pass, as another engine does that closes the round.
 func endRound(t *testing.T, w waitingPass) {
 	t.Helper()
