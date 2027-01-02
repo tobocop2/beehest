@@ -70,6 +70,35 @@ func TestBuiltins_TheRunAndTheCheckRefuseACallWithOneText(t *testing.T) {
 	}
 }
 
+// The check does not read the arguments of a splat, so the run alone refuses these calls, before any step.
+func TestBuiltins_TheRunRefusesWhatTheCheckCannotSee(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ name, call, want string }{
+		{"position", `command(*[["x"]])`, "command takes the argument run by name only. Write run = ... in the call"},
+		{"command host", `command(**{"run": ["x"], "host": "bulid"})`, "command: host is \"bulid\""},
+		{"gate host", `gate(**{"run": ["x"], "host": "bulid"})`, "gate: host is \"bulid\""},
+		{"gate timeout with no run", `gate(**{"timeout": "30m"})`, "gate: timeout limits the program in run"},
+		{"preflight stacked_on with no base", `preflight(**{"stacked_on": "feat/parent"})`, "preflight: stacked_on is read with base only"},
+		{"gather with the old name", `gather(**{"runs": [], "fail": "return"})`, "gather takes no argument fail. It is failure now."},
+		{"gather with neither", `gather(**{"runs": []})`, "gather needs the `failure` keyword. Add failure = ... to the call. Use failure = \"raise\""},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			require.Empty(t, checkedTexts(t, c.call))
+
+			_, err := walkBody(t, h, c.call)
+
+			require.ErrorContains(t, err, c.want)
+			assert.Empty(t, h.commands.ran())
+		})
+	}
+}
+
 func TestBuiltins_ACallInTheNewFormPassesTheCheck(t *testing.T) {
 	t.Parallel()
 
