@@ -71,13 +71,14 @@ const refusalFlow = "load(\"@beehest//review_fix.star\", \"review_fix\")\n\n" +
 	"def pipeline(item):\n" +
 	"    impl = agent(name = \"implement\", prompt = \"prompts/impl.md\", model = \"sonnet\")\n" +
 	"    loop = review_fix(item, impl, \"prompts/review.md\", \"prompts/fix.md\", base = \"main\", rounds = 2%s, steps = " + loopSteps + ")\n" +
-	"    return {\"approved\": loop.review != None and loop.review.verdict == \"approve\", \"exhausted\": loop.exhausted, \"head\": loop.head}\n"
+	"    return {\"approved\": loop.review != None and loop.review.verdict == \"approve\", \"exhausted\": loop.exhausted, \"head\": loop.head, \"refused\": loop.refused}\n"
 
 // refusalValue is what refusalFlow returns.
 type refusalValue struct {
 	Approved  bool   `json:"approved"`
 	Exhausted bool   `json:"exhausted"`
 	Head      string `json:"head"`
+	Refused   string `json:"refused"`
 }
 
 // refusalRun is what the loop of a test of this file did: the result, the prompts of the fix agents, the heads that the review agents read, and the gate.
@@ -227,6 +228,7 @@ func TestReviewFixBeforeReview_ARefusalSendsTheLoopToAFixRoundAndTheFixedHeadGet
 	assert.EqualValues(t, 2, run.gate.runs.Load(), "the gate runs once for the refused head and once for the fixed head")
 	assert.Equal(t, 2, stepsNamed(run.names, "command:candidate-before-review-ancestor"), "the checks run once for each candidate")
 	assert.Equal(t, 1, fullReviews(run.names), "the one full review is counted by the helper that the keyword test uses")
+	assert.Empty(t, run.value.Refused, "a refusal of an earlier candidate is no reason of the end")
 }
 
 // TestReviewFixBeforeReview_TheLoopPassesItsAllowToTheChecksBeforeReview drives the loop with allow = ["src/**"] over a head that changes docs/stray.md.
@@ -247,6 +249,8 @@ func TestReviewFixBeforeReview_TheLoopPassesItsAllowToTheChecksBeforeReview(t *t
 	assert.Contains(t, run.fixes[0], "the head changed 1 path(s) outside allow [src/**]: docs/stray.md")
 	assert.True(t, run.value.Exhausted, "no fix agent can remove a path outside allow, so the rounds end")
 	assert.False(t, run.value.Approved, "no full review approves a head that holds the path")
+	assert.Equal(t, "The checks before review refused the head:\n- the head changed 1 path(s) outside allow [src/**]: docs/stray.md", run.value.Refused,
+		"the result names the reason of the last refusal, which the ledger does not hold")
 }
 
 // TestReviewFixBeforeReview_AClosingKeywordStopsTheLoopBeforeAnyFixAgentWithTheCommitAndTheRepair drives the loop over a head whose history holds "Fixes #12".

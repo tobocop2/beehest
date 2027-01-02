@@ -419,7 +419,8 @@ func TestResumeSecond_AMoveThatCannotReadTheCanceledRunSaysHowToGoOn(t *testing.
 	err := client.ResumeOnThisFile(testItem)
 	require.ErrorIs(t, err, errSpy)
 	require.ErrorContains(t, err, "run "+testRun+" is now canceled")
-	require.ErrorContains(t, err, "Run beehest resume "+testItem+" --on-this-build again")
+	require.ErrorContains(t, err, "Run beehest resume "+testItem+" --on-this-file again")
+	require.NotContains(t, err.Error(), "--on-this-build", "the run is of this build")
 
 	again := h.client(t, testVersion)
 	require.Equal(t, dbos.WorkflowStatusCancelled, storedRun(t, again, testRun).Status)
