@@ -462,6 +462,7 @@ func TestForkPush_ARemoteThatCannotBeReadTakesNothing(t *testing.T) {
 
 	assert.Contains(t, errorText(err), "could not read from remote repository")
 	assert.Equal(t, headA, remote.at("fix-7"))
+	assert.Empty(t, remote.leases(), "the read failed, so no push was tried")
 }
 
 // A push that reached the remote and left no record, as after a kill, is a push of the head that is there: the replay changes nothing and passes.

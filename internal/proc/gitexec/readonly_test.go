@@ -50,7 +50,7 @@ func TestRunner_TheReadOfTheSettingsBeforeAWriteIsRepeatedAndTheWriteRunsOnce(t 
 
 	assert.Zero(t, write.ExitCode, write.Stderr)
 	assert.Equal(t, 2, strings.Count(calls(t, log), "--list"))
-	assert.Equal(t, 1, strings.Count(calls(t, log), "commit"))
+	assert.Equal(t, 1, strings.Count(calls(t, log)+"\n", " commit\n"), "the path of the clone in the other calls can hold the word too")
 }
 
 func TestReadConfig_IsRepeatedWhenItsOutputStaysOpen(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

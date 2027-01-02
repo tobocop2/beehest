@@ -93,6 +93,7 @@ func TestPusher_PushChangeListsNoCommitOfAnotherPerson(t *testing.T) {
 
 	commitAs(t, r.tree, "another person", theirs()...)
 	commitAs(t, r.tree, "written again by the lane", "-c", "author.name=o", "-c", "author.email=o@example.test")
+	commitAs(t, r.tree, "of the engine, written again by another person", append(theirs(), "-c", "author.name=engine", "-c", "author.email=engine@example.test")...)
 	union := commitAs(t, r.tree, "union", "-c", "user.name=engine", "-c", "user.email=engine@example.test")
 	own := commitAs(t, r.tree, "own")
 
@@ -103,8 +104,9 @@ func TestPusher_PushChangeListsTheCommitsOfAnIdentityThatGitTrims(t *testing.T) 
 	t.Parallel()
 
 	r := newChangeRig(t)
-	r.signedBy(agent.GitIdentity{Name: "T Inc.", Email: "t@example.test"})
-	own := commitAs(t, r.tree, "own", "-c", "user.name=T Inc.")
+	r.signedBy(agent.GitIdentity{Name: "T Inc,", Email: "t@example.test"})
+	own := commitAs(t, r.tree, "own", "-c", "user.name=T Inc,")
+	require.Equal(t, "T Inc", out(t, r.tree, "log", "-1", "--format=%cn"), "git trims the comma")
 
 	assert.Equal(t, []string{own}, r.change(t, own, "").Made)
 }
@@ -320,6 +322,7 @@ func TestPusher_PushChangeListsNoCommitThatTheFolderTookInFromAPersonWithItsIden
 		"a reset":          fetched("reset", "-q", "--hard", "FETCH_HEAD"),
 		"a rebase":         fetched("rebase", "-q", "FETCH_HEAD"),
 		"a cherry-pick":    fetched("cherry-pick", "--ff", "FETCH_HEAD"),
+		"a commit -C":      fetched("commit", "-q", "--allow-empty", "-C", "FETCH_HEAD"),
 		"a cherry-pick -x": fetched("cherry-pick", "-x", "--allow-empty", "FETCH_HEAD"),
 		"a rebase that is forced": func(t *testing.T, r *changeRig) string {
 			t.Helper()
