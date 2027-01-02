@@ -501,7 +501,7 @@ A kept result is for the base that its gate read. The loop does not compare the 
 
 #### The steps and the limits
 
-The loop holds no model name. The argument `steps` of `review_fix` is a dict from a step name to `{"model": text, "runner": text}`. The entries `implement`, `review` and `fix` are required. `design` is required when the call has a `design_prompt`. `fix_late` is optional. A missing or blank model is a refusal that names the step. A runner that is empty or left out means the pool pick. An entry may also hold `fallback`, the fallback of its agent calls (see the `fallback` keyword of `agent`). The library drops a `family` in it. A step with a runner never reads the pool, so the usage caps of the pool do not apply to it, for a Claude runner too.
+The loop holds no model name. The argument `steps` of `review_fix` is a dict from a step name to `{"model": text, "runner": text}`. The entries `implement`, `review` and `fix` are required. `design` is required when the call has a `design_prompt`. `fix_late` is optional. A missing or blank model is a refusal that names the step. A runner that is empty or left out means the pool pick. An entry may also hold `fallback`, the fallback of its agent calls (see the `fallback` keyword of `agent`). The loop drops a `family` in it. A step with a runner never reads the pool, so the usage caps of the pool do not apply to it, for a Claude runner too.
 
 The four limits are arguments of `review_fix`. The constants of the same names in capitals are the defaults.
 
@@ -602,7 +602,7 @@ A finding on another mechanism, and a finding with an empty mechanism, keep the 
 
 #### The `review_problem` argument
 
-The argument `review_problem` of `review_fix` is a function of two arguments: a review whose findings have the right form, and whether this is the first answer of that review. The loop calls it for each scoped review and each full review. A text that it returns is what is wrong, and the review gets its second try. When the second try is also wrong, the run stops. So a function that does not want to stop the run returns an empty text for a second answer. The current example passes this argument. A workflow folder that holds its own copy of `review_fix.star` from before the argument loads that example, and the run stops at the first `review_fix` call with `unexpected keyword argument "review_problem"`. Take the new copy of the library or keep the older example. Finish or cancel each open run before you update the program: the batch audit has no patch step for a run of an older build.
+The argument `review_problem` of `review_fix` is a function of two arguments: a review whose findings have the right form, and whether this is the first answer of that review. The loop calls it for each scoped review and each full review. A text that it returns is what is wrong, and the review gets its second try. When the second try is also wrong, the run stops. So a function that does not want to stop the run returns an empty text for a second answer. The current example passes this argument. A workflow folder that holds its own copy of `review_fix.star` from before the argument loads that example, and the run stops at the first `review_fix` call with `unexpected keyword argument "review_problem"`. Take the new copy of the file or keep the older example. Finish or cancel each open run before you update the program: the batch audit has no patch step for a run of an older build.
 
 #### The `review_outputs` argument
 

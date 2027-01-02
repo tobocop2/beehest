@@ -404,7 +404,7 @@ The `parent` argument:
 - A step that failed is left out. A store that cannot be read ends the step with an error.
 - The call reads the same store as `run_read`. It is a recorded step, so a resumed run replays the first reads.
 
-#### The scope library
+#### The scope check
 
 The scope check is a file of the remediation example. A workflow copies `examples/remediation/scope.star` into its folder and loads it with `load("//scope.star", "fix_scope", "hold_scope")`. It uses `pr_closing`, `earlier_reads` and `keep_issues`. A workflow that does not load it has no scope check.
 
