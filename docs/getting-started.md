@@ -47,6 +47,7 @@ The result is a branch named `fix-login` in your repository. `beehest status` li
 - If the run is interrupted, run the same command again.
 - If it fails, run `beehest resume fix-login` and then `beehest run fix-login`. The run goes on from its last finished step.
 - To start a new run instead, run `beehest cancel fix-login` and then `beehest run fix-login`.
+- To change the task, run `beehest item edit myrepo fix-login --body-file task.md`, or give `--title`. The next run reads the new text. A run that is open or failed keeps the old text: start a new run.
 
 After the setup, you can also do this from the chat of your agent: see the commands for [Claude Code](claude-code-plugin.md), [Codex](codex-commands.md) and [OpenCode](opencode-commands.md).
 
