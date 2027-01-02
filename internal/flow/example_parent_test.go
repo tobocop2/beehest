@@ -195,3 +195,29 @@ func TestExampleParent_AnApprovedChildOfAParentThatIsClosedWithoutAMergeIsHeld(t
 	require.Len(t, notes, 1)
 	assert.Contains(t, notes[0], "the parent item bb-4 was closed without a merge")
 }
+
+func TestExampleParent_TheMergingStreamChecksAStackedPullRequestAgainstTheBranchOfTheOpenParent(t *testing.T) {
+	t.Parallel()
+
+	reader := &fakeReader{parents: map[string]string{}}
+	rig := newHandedRigWith(t, func(int) string { return "approve" }, func(rig *agentRig) { rig.h.reader = reader },
+		func(_ *agentRig, run func() (ItemResult, error)) (ItemResult, error) { return run() })
+
+	// The parent opens its pull request after the hand-off, and the pull request of the item moves onto its branch.
+	reader.parents[testItem] = parentBranch
+	rig.h.forge.mu.Lock()
+
+	if rig.h.forge.historyOf == nil {
+		rig.h.forge.historyOf = map[string][]model.PriorPull{}
+	}
+
+	rig.h.forge.historyOf[parentBranch] = parentPull("OPEN")
+	rig.h.forge.mu.Unlock()
+	rig.world.pull = preflightPull(t, rig.head, map[string]any{"isDraft": true, "baseRefName": parentBranch})
+
+	result, _ := rig.land(t)
+
+	require.Nil(t, result.Stopped, "the base of the pull request is the branch of the open parent")
+	assert.True(t, childOf(t, result).Approved)
+	assert.Contains(t, string(result.Value), `"parent":"bb-4"`)
+}
