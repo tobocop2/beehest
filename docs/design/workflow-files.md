@@ -1110,7 +1110,7 @@ A waiting lane is an open run. It holds a slot of the items queue and its login,
 
 A run that ended before the deadline keeps its own outcome. `on_timeout` with no `timeout` is refused, and so is any other value of `on_timeout`.
 
-The deadline is a recorded step, `gather:<name>#<n>.deadline`, before the step of the wait. A parent that restarts during the wait reads the first deadline and does not start a new one. With `"cancel"`, the step of the wait records the outcomes and cancels nothing, and the step `gather:<name>#<n>.cancel` after it cancels the runs that were open. So a crash between a cancel and a record cannot change a `"deadline"` outcome. A deadline is not a failure: `fail="raise"` does not raise for it.
+The deadline is a recorded step, `gather:<name>#<n>.deadline`, before the step of the wait. A parent that restarts during the wait reads the first deadline and does not start a new one. With `"cancel"`, the step of the wait records the outcomes and cancels nothing, and the step `gather:<name>#<n>.cancel` after it cancels the runs that were open. So a crash between a cancel and a record cannot change a `"deadline"` outcome. A deadline is not a failure: `failure = "raise"` does not raise for it.
 
 #### `cancel`
 

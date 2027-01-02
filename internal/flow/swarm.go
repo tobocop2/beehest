@@ -115,7 +115,7 @@ type childOutcome struct {
 	Open bool `json:"open,omitempty"`
 }
 
-// gathered is the output of the gather step: the outcome of each run in the order of the call. Failed holds the error that fail="raise" raises after the step.
+// gathered is the output of the gather step: the outcome of each run in the order of the call. Failed holds the error that failure="raise" raises after the step.
 type gathered struct {
 	Outcomes []childOutcome `json:"outcomes"`
 	Failed   string         `json:"failed,omitempty"`
@@ -913,7 +913,7 @@ func (e *Engine) cancelOnFailure(project string, looks []look) (raiseResult, err
 	return raiseResult{trigger: trigger, canceled: canceled}, err
 }
 
-// settled builds the output of the gather step from the reads of runs that all ended. fired.trigger is the index of the run that made fail="raise" cancel the others, or -1.
+// settled builds the output of the gather step from the reads of runs that all ended. fired.trigger is the index of the run that made failure="raise" cancel the others, or -1.
 func settled(parent parentRun, looks []look, fired raiseResult) gathered {
 	done := gathered{Outcomes: make([]childOutcome, len(looks)), Canceled: fired.canceled}
 
