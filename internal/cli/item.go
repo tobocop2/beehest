@@ -53,10 +53,9 @@ func addTextFlags(command *cobra.Command, text *itemText, note string) {
 }
 
 func (f flowCommands) itemAddCommand() *cobra.Command {
-	var (
-		flag string
-		text itemText
-	)
+	var flag string
+
+	var text itemText
 
 	command := &cobra.Command{
 		Use:   "add <project> <id> --title <title> --body-file <file>",
@@ -74,10 +73,9 @@ func (f flowCommands) itemAddCommand() *cobra.Command {
 }
 
 func (f flowCommands) itemEditCommand() *cobra.Command {
-	var (
-		flag string
-		text itemText
-	)
+	var flag string
+
+	var text itemText
 
 	command := &cobra.Command{
 		Use:   "edit <project> <id> [--title <title>] [--body-file <file>]",
@@ -105,14 +103,7 @@ type itemChange struct {
 
 // read checks the id and each flag that given names, and returns the title and the text of the body file. A flag that given does not name gives nil.
 func (n itemChange) read(given func(flag string) bool) (title, body *string, err error) {
-	switch {
-	case given(titleFlag) && n.title == "":
-		return nil, nil, fmt.Errorf("give the title of the item with --%s", titleFlag)
-	case given(bodyFileFlag) && n.bodyFile == "":
-		return nil, nil, fmt.Errorf("give the file that holds the body of the item with --%s", bodyFileFlag)
-	}
-
-	if err := itemID(n.id); err != nil {
+	if err := n.check(given); err != nil {
 		return nil, nil, err
 	}
 
@@ -121,16 +112,42 @@ func (n itemChange) read(given func(flag string) bool) (title, body *string, err
 	}
 
 	if given(bodyFileFlag) {
-		text, err := os.ReadFile(filepath.Clean(n.bodyFile))
-		if err != nil {
-			return nil, nil, fmt.Errorf("read the body file: %w. Name a file that exists with --%s", err, bodyFileFlag)
-		}
-
-		content := string(text)
-		body = &content
+		body, err = n.bodyText()
 	}
 
-	return title, body, nil
+	return title, body, err
+}
+
+// edited reads the flags of item edit. It refuses an edit that names none.
+func (n itemChange) edited(given func(flag string) bool) (title, body *string, err error) {
+	if !given(titleFlag) && !given(bodyFileFlag) {
+		return nil, nil, fmt.Errorf("give what to change with --%s, --%s or both", titleFlag, bodyFileFlag)
+	}
+
+	return n.read(given)
+}
+
+// check refuses a flag with no value and a bad item id.
+func (n itemChange) check(given func(flag string) bool) error {
+	switch {
+	case given(titleFlag) && n.title == "":
+		return fmt.Errorf("give the title of the item with --%s", titleFlag)
+	case given(bodyFileFlag) && n.bodyFile == "":
+		return fmt.Errorf("give the file that holds the body of the item with --%s", bodyFileFlag)
+	}
+
+	return itemID(n.id)
+}
+
+func (n itemChange) bodyText() (*string, error) {
+	text, err := os.ReadFile(filepath.Clean(n.bodyFile))
+	if err != nil {
+		return nil, fmt.Errorf("read the body file: %w. Name a file that exists with --%s", err, bodyFileFlag)
+	}
+
+	content := string(text)
+
+	return &content, nil
 }
 
 // everyFlag is the choice of item add, which needs each flag.
@@ -159,12 +176,7 @@ func (f flowCommands) itemAdd(cmd *cobra.Command, flag string, item itemChange) 
 }
 
 func (f flowCommands) itemEdit(cmd *cobra.Command, flag string, item itemChange) error {
-	given := cmd.Flags().Changed
-	if !given(titleFlag) && !given(bodyFileFlag) {
-		return fmt.Errorf("give what to change with --%s, --%s or both", titleFlag, bodyFileFlag)
-	}
-
-	title, body, err := item.read(given)
+	title, body, err := item.edited(cmd.Flags().Changed)
 	if err != nil {
 		return err
 	}
@@ -179,12 +191,17 @@ func (f flowCommands) itemEdit(cmd *cobra.Command, flag string, item itemChange)
 		return err
 	}
 
-	// A failed write to stdout has no recovery.
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "changed item %s of project %s\n"+
-		"The next run of the item reads the new text. A run that is open or failed keeps the text that it read, also after beehest resume. "+
-		"To give such a run the new text, run beehest cancel %s, then beehest run %s %s.\n", item.id, item.project, item.id, item.id, item.project)
+	item.printEdited(cmd.OutOrStdout())
 
 	return nil
+}
+
+// printEdited says that the item changed and which runs keep the old text.
+func (n itemChange) printEdited(out io.Writer) {
+	// A failed write to stdout has no recovery.
+	_, _ = fmt.Fprintf(out, "changed item %s of project %s\n"+
+		"The next run of the item reads the new text. A run that is open or failed keeps the text that it read, also after beehest resume. "+
+		"To give such a run the new text, run beehest cancel %s, then beehest run %s %s.\n", n.id, n.project, n.id, n.id, n.project)
 }
 
 func (f flowCommands) itemListCommand() *cobra.Command {

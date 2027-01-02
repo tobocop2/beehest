@@ -199,8 +199,10 @@ func (s *Store) Add(ctx context.Context, id, title, body string) error {
 	return nil
 }
 
+const updateItem = `UPDATE items SET title = COALESCE($1, title), body = COALESCE($2, body) WHERE project = $3 AND id = $4 AND state <> $5 RETURNING 1`
+
 // Edit changes the title, the body or both of an item that is not closed. A nil value stays as it is, and so does the rest of the item.
-// One statement writes the change, so two edits at the same moment keep both, and a read gets the text before an edit or after it.
+// One statement writes the change, so an edit of the title and an edit of the body at the same moment both stay, and a read gets the text before an edit or after it.
 func (s *Store) Edit(ctx context.Context, id string, title, body *string) error {
 	if title != nil && *title == "" {
 		return store.Refuse("an item needs a title")
@@ -208,7 +210,7 @@ func (s *Store) Edit(ctx context.Context, id string, title, body *string) error 
 
 	var one int
 
-	err := s.db.QueryRowContext(ctx, `UPDATE items SET title = COALESCE($1, title), body = COALESCE($2, body) WHERE project = $3 AND id = $4 AND state <> $5 RETURNING 1`,
+	err := s.db.QueryRowContext(ctx, updateItem,
 		title, body, s.project, id, string(store.StatusClosed)).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s.notEditable(ctx, id)
