@@ -65,7 +65,7 @@ def start_gate(item):
 
 def committed(step, name, item):
     """Stops the item when the step left changes and wrote no commit message: beehest made no commit, and the gate judges only commits."""
-    if step.uncommitted != "" and step.commit_subject == "":
+    if step.uncommitted and step.commit_subject == "":
         folder = command(name = "folder", run = ["git", "rev-parse", "--show-toplevel"]).stdout.strip()
         fail("REFUSE: the %s step left changes in %s and wrote no commit message. Commit them or discard them there. %s" % (name, folder, again(item)))
 

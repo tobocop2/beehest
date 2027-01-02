@@ -1,10 +1,9 @@
 package flow
 
 import (
-	"fmt"
+	"strings"
 	"testing"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -33,15 +32,7 @@ func TestAgentLists_TheViolationsAreOneEntryForEachLineAndTheRecordStaysOneText(
 
 	assert.Equal(t, []string{"show 2 git push --force rm -rf x"}, rig.h.commands.ran())
 
-	steps, err := dbos.GetWorkflowSteps(rig.h.engine(t).ctx, testRun)
-	require.NoError(t, err)
-
-	var records string
-	for _, step := range steps {
-		records += fmt.Sprint(step.Output)
-	}
-
-	assert.Contains(t, records, `"violations":"git push --force\nrm -rf x"`, "the record holds the one text that an older build wrote")
+	assert.Positive(t, stripRecords(t, rig.h, `"violations":"git push --force\nrm -rf x"`), "the record holds the one text that an older build wrote")
 }
 
 func TestAgentLists_AStepWithNoViolationAndNoLeftFileGivesEmptyLists(t *testing.T) {
@@ -55,10 +46,8 @@ func TestAgentLists_AStepWithNoViolationAndNoLeftFileGivesEmptyLists(t *testing.
 func TestAgentLists_EachListFieldOfTheStubsIsAList(t *testing.T) {
 	t.Parallel()
 
-	var shown string
-	for _, field := range workflow.ListFields("agent") {
-		shown += "type(a." + field + "), "
-	}
+	fields := workflow.ListFields("agent")
+	shown := "type(a." + strings.Join(fields, "), type(a.") + ")"
 
 	rig := listsRun(t, nil, `command(run = ["show", `+shown+`])`)
 
