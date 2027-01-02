@@ -571,9 +571,9 @@ func TestBatchLibrary_ALaterLandingPassesTheIssuesThatAnEarlierLandingClosed(t *
 	body := `load("@beehest//batch.star", "issue_audit")
 
 def main(item):
-    for name, landed in [("first", ["4"]), ("second", ["9"])]:
+    for label, name, landed in [("first", "round 1", ["4"]), ("second", "round/1", ["9"]), ("third", "", ["4"]), ("fourth", "", ["9"])]:
         for line in issue_audit(landed = landed, integration = 70, name = name).findings:
-            command(name = "seen-" + name, run = [name, line])
+            command(name = "seen-" + label, run = [label, line])
 `
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, body), modeOff())
 
@@ -581,6 +581,8 @@ def main(item):
 	assert.Equal(t, []string{
 		"first pull request #70 closes issue #8 and no landed item names it",
 		"second pull request #70 closes issue #8 and no landed item names it",
+		"third pull request #70 closes issue #8 and no landed item names it",
+		"fourth pull request #70 closes issue #8 and no landed item names it",
 	}, h.commands.ran(), "an issue that is closed already is no finding, and an open one stays one")
 }
 
