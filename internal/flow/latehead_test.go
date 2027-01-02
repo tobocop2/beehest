@@ -138,15 +138,25 @@ func TestLateHead_APreflightAfterAPushWaitsForTheForgeToGiveThePushedHead(t *tes
 	}
 }
 
-func TestLateHead_APushWithNoLeaseReplacedTheHeadOfThePushBeforeIt(t *testing.T) {
+func TestLateHead_TheReplacedHeadComesFromTheNewestPushThatChangedTheBranch(t *testing.T) {
 	t.Parallel()
 
-	h, late := newHarness(t), &lateForge{heads: []string{headA, headB}}
+	for name, body := range map[string]string{
+		"a push with no lease after another push":    pushLine(headA, "") + pushLine(headB, ""),
+		"the same push again with a lease on itself": pushLine(headB, headA) + pushLine(headB, headB),
+		"the same push again with no lease":          pushLine(headB, headA) + pushLine(headB, ""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := walkLate(t, h, late, pushLine(headA, "")+pushLine(headB, "")+readLine(headB))
+			h, late := newHarness(t), &lateForge{heads: []string{headA, headB}}
 
-	require.NoError(t, err)
-	assert.Equal(t, []string{"report UNCHANGED 0 "}, h.commands.ran())
+			_, err := walkLate(t, h, late, body+readLine(headB))
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{"report UNCHANGED 0 "}, h.commands.ran())
+		})
+	}
 }
 
 func TestLateHead_AnyOtherHeadStopsAtTheFirstReadThatGivesIt(t *testing.T) {

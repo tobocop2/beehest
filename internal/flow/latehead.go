@@ -83,10 +83,15 @@ func (e *Engine) replacedBy(want pushedHead) (string, error) {
 }
 
 // replacedIn is replacedBy over pushes, the newest first. A push that named no lease replaced the head that the push before it left on the branch.
+// A push to a branch that was already at head replaced nothing, so the push before it is the one that counts.
 func replacedIn(pushes []recordedPush, head string) string {
 	for at, push := range pushes {
-		if push.head == head {
-			return cmp.Or(push.replaced, headBefore(pushes[at+1:], push))
+		if push.head != head {
+			continue
+		}
+
+		if replaced := cmp.Or(push.replaced, headBefore(pushes[at+1:], push)); replaced != "" && replaced != head {
+			return replaced
 		}
 	}
 

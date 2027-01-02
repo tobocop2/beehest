@@ -195,7 +195,7 @@ type Poster interface {
 // Result is the verdict. A Done result merged the pull request, or marked it ready when HandOver built it. Lines are the lines to show, a refusal last.
 // Refusal holds the lines of the guard that stopped the run, and it is empty for a Done result. Lines end with Refusal.
 // Notes are what the owner must know before a merge by hand. Only HandOver sets them, and they are in Lines too.
-// Other is the head that the first read found in place of the gated one, and the run then wrote nothing. It is empty for any other verdict.
+// Other is the head that the first read found in place of the gated one, and the run then wrote nothing. It is empty for any other verdict, and no record holds it.
 // In a Result that this package builds, no line of Lines, Refusal or Notes matches a pattern of the ForbidText of the request, with each line split at its newlines.
 // This holds only for patterns that do not match the words of beehest itself, such as "left out" in the replacement line or the fixed header of a refusal.
 type Result struct {
@@ -204,7 +204,7 @@ type Result struct {
 	Lines   []string
 	Refusal []string
 	Notes   []string
-	Other   string `json:",omitempty"`
+	Other   string `json:"-"`
 }
 
 // Reason is why a refusal happened, for a caller that acts on the cause and not on the text of a line.
