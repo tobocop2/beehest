@@ -454,9 +454,13 @@ func TestExampleDraft_ADraftThatWasOpenGetsTheWordsOfThisRun(t *testing.T) {
 	rig.h.forge.pullTitle, rig.h.forge.pullBody = "old", "old words"
 	laneWords(rig, func(string) (string, string) { return "Add both forms", addsBothForms })
 
+	counts := editsAtEachReview(rig)
+
 	_, err := runPipeline(rig.h.engine(t), file)
 
 	require.NoError(t, err)
+	require.NotEmpty(t, counts())
+	assert.Equal(t, 1, counts()[0], "the first review judges the words of this run on the pull request")
 	assert.Equal(t, "Add both forms", rig.h.forge.pullTitle)
 	assert.Equal(t, addsBothForms+"\n\nCloses #12", rig.h.forge.pullBody)
 }
