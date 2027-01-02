@@ -47,11 +47,14 @@ func WrittenIn(ctx context.Context, git gitexec.Runner) ([]Work, error) {
 		return nil, err
 	}
 
+	return startedHere(out.Stdout), nil
+}
+
+// startedHere returns the work of each commit that the lines of a reflog say git wrote there, when one of the lines also starts that work.
+func startedHere(reflog string) (wrote []Work) {
 	started := map[string]bool{}
 
-	var wrote []Work
-
-	for line := range strings.Lines(out.Stdout) {
+	for line := range strings.Lines(reflog) {
 		message, work := workOf(line)
 		isNew := newWork.MatchString(message)
 
@@ -64,5 +67,5 @@ func WrittenIn(ctx context.Context, git gitexec.Runner) ([]Work, error) {
 		}
 	}
 
-	return slices.DeleteFunc(wrote, func(work Work) bool { return !started[work.Author+work.Authored] }), nil
+	return slices.DeleteFunc(wrote, func(work Work) bool { return !started[work.Author+work.Authored] })
 }
