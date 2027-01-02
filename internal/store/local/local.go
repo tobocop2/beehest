@@ -189,7 +189,7 @@ func (s *Store) Add(ctx context.Context, id, title, body string) error {
 
 	err := s.db.QueryRowContext(ctx, insertItem, s.project, id, title, body, stateOpen).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
-		return store.Refuse("item %s already exists in project %s", id, s.project)
+		return store.Refuse("item %s already exists in project %s. To change its title or body: beehest item edit %s %s", id, s.project, s.project, id)
 	}
 
 	if err != nil {
@@ -197,6 +197,39 @@ func (s *Store) Add(ctx context.Context, id, title, body string) error {
 	}
 
 	return nil
+}
+
+const updateItem = `UPDATE items SET title = COALESCE($1, title), body = COALESCE($2, body) WHERE project = $3 AND id = $4 AND state <> $5 RETURNING 1`
+
+// Edit changes the title, the body or both of an item that is not closed. A nil value stays as it is, and so does the rest of the item.
+// One statement writes the change, so an edit of the title and an edit of the body at the same moment both stay, and a read gets the text before an edit or after it.
+func (s *Store) Edit(ctx context.Context, id string, title, body *string) error {
+	if title != nil && *title == "" {
+		return store.Refuse("an item needs a title")
+	}
+
+	var one int
+
+	err := s.db.QueryRowContext(ctx, updateItem,
+		title, body, s.project, id, string(store.StatusClosed)).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s.notEditable(ctx, id)
+	}
+
+	if err != nil {
+		return fmt.Errorf("local store: cannot edit item %s: %w", id, err)
+	}
+
+	return nil
+}
+
+// notEditable tells why Edit found no row: the project does not have the item, or the item is closed.
+func (s *Store) notEditable(ctx context.Context, id string) error {
+	if _, err := s.Item(ctx, id); err != nil {
+		return err
+	}
+
+	return store.Refuse("item %s of project %s is closed. Add a new item with beehest item add", id, s.project)
 }
 
 // Item reads one item and returns its id, title and body. An id that the project does not have is a refusal that names the fix.
