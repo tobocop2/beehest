@@ -101,10 +101,21 @@ type ReleaseDeps struct {
 	// Repository says whether a project has a git repository, as Deps.Repository does. A nil value means every project has one.
 	// beehest keeps the plain item folder of a project with no repository: it has no remote branch to show that its work is safe.
 	Repository func(project string) bool
+	// BaseBranch gives the base branch of a project. A fork of a run that pushed to it is warned that it replaces no commit there. A nil value means that none is known.
+	BaseBranch func(project string) string
 	// GitFolders reads the git folder of an item that a start of the client keeps in the run. A nil value reads none.
 	GitFolders gitFolders
 	// Merge turns off the queued merges of a run that is canceled while no engine runs it. A nil value turns none off.
 	Merge merger
+}
+
+// baseOf is the base branch of project, or "" when BaseBranch is not set.
+func (d ReleaseDeps) baseOf(project string) string {
+	if d.BaseBranch == nil {
+		return ""
+	}
+
+	return d.BaseBranch(project)
 }
 
 func (d ReleaseDeps) removeTree(ctx context.Context, project, item string, user treeUser) (string, error) {

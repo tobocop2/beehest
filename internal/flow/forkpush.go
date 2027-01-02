@@ -3,7 +3,6 @@ package flow
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -18,12 +17,18 @@ type recordedPush struct {
 	run, branch, head string
 }
 
-// pushesOf lists the pushes that the runs of item recorded, the newest attempt and its newest push first. It is the proof of which commits a fork may replace,
+// pushesOf lists the pushes that the runs of the item of project recorded, the newest attempt and its newest push first. Two projects can each have an item
+// with the same id, and their runs share the numbers, so a run of another project is left out. It is the proof of which commits a fork may replace,
 // so a head that is not a full commit id is left out: git resolves any other name in the push repository, and the lease would name another commit.
-func pushesOf(v storeView, item string) ([]recordedPush, error) {
-	attempts, err := attemptsOf(v, item)
+func pushesOf(v storeView, project, item string) ([]recordedPush, error) {
+	attempts, err := attemptsOf(v, item, dbos.WithFilterLoadInput(true))
 	if err != nil {
 		return nil, fmt.Errorf("list the runs of item %s: %w", item, err)
+	}
+
+	attempts, err = ofProject(attempts, project)
+	if err != nil {
+		return nil, err
 	}
 
 	slices.SortFunc(attempts, func(a, b run) int { return cmp.Compare(b.Attempt, a.Attempt) })
@@ -40,6 +45,24 @@ func pushesOf(v storeView, item string) ([]recordedPush, error) {
 	}
 
 	return pushes, nil
+}
+
+// ofProject keeps the attempts of project. A run whose input cannot be read may be of any project, so it is an error.
+func ofProject(attempts []run, project string) ([]run, error) {
+	var kept []run
+
+	for _, attempt := range attempts {
+		of, err := attempt.project()
+		if err != nil {
+			return nil, fmt.Errorf("read the project of %s: %w", attempt.Status.ID, err)
+		}
+
+		if of == project {
+			kept = append(kept, attempt)
+		}
+	}
+
+	return kept, nil
 }
 
 // recordedPushes lists the finished push steps in records, the newest first. A push_tag step is no push here: git refuses to move a tag.
@@ -78,6 +101,14 @@ func headsOn(pushes []recordedPush, branch, id string) (older, all []string) {
 	return older, all
 }
 
+// isBase reports whether branch is one of the base branches bases. Other work builds on such a branch, so a fork replaces no commit on it. An empty base names none.
+func isBase(branch string, bases ...string) bool {
+	return slices.ContainsFunc(bases, func(base string) bool { return strings.EqualFold(base, branch) })
+}
+
+// bases are the base branches of the run: the one of its project, and the one of its item.
+func (s *script) bases() []string { return []string{s.Project().BaseBranch, s.in.Base} }
+
 // madeByFork reports whether beehest fork made the run id: the store records the run that it was forked from.
 func madeByFork(v storeView, id string) (bool, error) {
 	rows, err := v.List(dbos.WithFilterWorkflowIDs(id))
@@ -91,7 +122,7 @@ func madeByFork(v storeView, id string) (bool, error) {
 // pushHead is the write of a push step.
 //
 // A run that beehest fork made builds other commits than the runs before it, so a plain push to a branch that one of them pushed is refused. Such a run
-// replaces a commit that a run of its item pushed and recorded, and no other. Each try is one push that git checks against the remote: the plain push takes
+// replaces a commit that a run of its item pushed and recorded, and no other, and replaces none on a base branch. Each try is one push that git checks against the remote: the plain push takes
 // only a new branch or a fast forward, and a push with a lease takes only the commit that the lease names. So no read of the remote comes before a write.
 func (s *script) pushHead(ctx context.Context, branch, head, expect string) error {
 	id := workflowID(s.ctx)
@@ -113,28 +144,43 @@ func (s *script) pushHead(ctx context.Context, branch, head, expect string) erro
 }
 
 // forkReplace is the push of a fork for a step that names no lease: a plain push, and after a refusal a push with a lease on each head that a run of the
-// item pushed to the branch.
+// item pushed to the branch. A base branch takes the plain push only.
 func (s *script) forkReplace(id, branch string, write func(string) error) error {
 	refused := write("")
 	if refused == nil {
 		return nil
 	}
 
-	pushes, err := pushesOf(s.e.store(), s.in.Item)
-	if err != nil {
-		return fmt.Errorf("%w. Read the pushes of the item: %w", refused, err)
-	}
+	older, _, err := s.pushedTo(id, branch)
 
-	older, _ := headsOn(pushes, branch, id)
-	if len(older) == 0 {
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w. Read the pushes of the item: %w", refused, err)
+	case len(older) == 0:
 		return refused
+	case isBase(branch, s.bases()...):
+		return fmt.Errorf("%w. Run %s is a fork, and %s is a base branch: a fork replaces no commit on it", refused, id, branch)
 	}
 
 	if err := leasePush(older, write); err != nil {
-		return fmt.Errorf("%w. Run %s is a fork: it replaces a commit on branch %s only when a run of item %s pushed that commit. The push with a lease failed: %w", refused, id, branch, s.in.Item, err)
+		return fmt.Errorf("%w. Run %s is a fork: it replaces a commit on branch %s only when a run of item %s pushed that commit. The push with a lease failed: %w. "+
+			"If the branch holds a commit that you want, %s", refused, id, branch, s.in.Item, err, wayOn(branch, s.in.Item))
 	}
 
 	return nil
+}
+
+// pushedTo returns the heads that the runs of the item pushed to branch, as headsOn gives them for the run id.
+func (s *script) pushedTo(id, branch string) (older, all []string, err error) {
+	pushes, err := pushesOf(s.e.store(), s.in.Project, s.in.Item)
+	older, all = headsOn(pushes, branch, id)
+
+	return older, all, err
+}
+
+// wayOn says how the owner frees branch for the runs of item.
+func wayOn(branch, item string) string {
+	return fmt.Sprintf("first keep that commit on a branch with another name, then run git push <remote> --delete %s, then run beehest run %s", branch, item)
 }
 
 // leasePush pushes with each lease in turn until one passes. When none does, it returns the error of the first, which names the newest commit of the item
@@ -179,17 +225,20 @@ func (c *Client) warnOfBranches(req ForkRequest) {
 
 // branchLines reads the pushes of the item and, when it has one, the branches of the remote, and gives the warnings of branchWarnings.
 func (c *Client) branchLines(in ItemInput) ([]string, error) {
-	pushes, err := pushesOf(c.store(), in.Item)
+	pushes, err := pushesOf(c.store(), in.Project, in.Item)
 	if err != nil || len(pushes) == 0 {
 		return nil, err
 	}
 
-	heads, err := c.remoteHeads(in)
+	ctx, cancel := c.give.limit(context.Background())
+	defer cancel()
+
+	heads, err := c.give.Trees.RemoteHeads(ctx, in.Project)
 	if err != nil {
 		return nil, err
 	}
 
-	return branchWarnings(in.Item, heads, pushes), nil
+	return branchWarnings(in.Item, heads, pushes, c.give.baseOf(in.Project), in.Base), nil
 }
 
 // pushingInput is the input of the run id. ok is false for a run that cannot be read and for a run of a project with no repository.
@@ -204,8 +253,9 @@ func (c *Client) pushingInput(id string) (in ItemInput, ok bool) {
 	return in, err == nil && (c.give.Repository == nil || c.give.Repository(in.Project))
 }
 
-// branchWarnings gives one line for each branch of pushes whose tip in heads is a commit that no push of pushes left there.
-func branchWarnings(item, heads string, pushes []recordedPush) []string {
+// branchWarnings gives one line for each branch of pushes whose tip in heads is a commit that no push of pushes left there, and one for each of them that is a
+// base branch, since the new run replaces no commit there.
+func branchWarnings(item, heads string, pushes []recordedPush, bases ...string) []string {
 	var seen, lines []string
 
 	for _, push := range pushes {
@@ -216,36 +266,33 @@ func branchWarnings(item, heads string, pushes []recordedPush) []string {
 		seen = append(seen, push.branch)
 		_, all := headsOn(pushes, push.branch, "")
 
-		if tip, found := branchTip(heads, push.branch); found && !slices.Contains(all, tip) {
+		tip, found := branchTip(heads, push.branch)
+
+		switch {
+		case !found:
+		case isBase(push.branch, bases...):
+			lines = append(lines, fmt.Sprintf("branch %s is a base branch, and a fork replaces no commit on it: the new run can push it only when its own commits hold commit %s", push.branch, tip))
+		case !slices.Contains(all, tip):
 			lines = append(lines, fmt.Sprintf("branch %s holds commit %s, which no run of item %s pushed, so the new run cannot push it unless its own commits hold that commit. "+
-				"To let the new run push, first keep that commit on a branch with another name, then run git push <remote> --delete %s, then run beehest run %s",
-				push.branch, tip, item, push.branch, item))
+				"To let the new run push, %s", push.branch, tip, item, wayOn(push.branch, item)))
 		}
 	}
 
 	return lines
 }
 
-// remoteHeads returns the git ls-remote --heads lines of the remote of the project of the run, under the lock of the clone.
-func (c *Client) remoteHeads(in ItemInput) (heads string, err error) {
-	ctx, cancel := c.give.limit(context.Background())
-	defer cancel()
-
-	locked := c.give.Trees.WithTree(ctx, in.Project, in.Item, func(string) { heads, err = c.give.Trees.Heads(ctx, in.Project) })
-
-	return heads, errors.Join(locked, err)
-}
-
 // forkLease is the push of a fork for a step that names a lease. The lease of a fork names only a commit that a run of the item pushed to the branch,
-// when a run before this one pushed to it at all.
+// when a run before this one pushed to it at all, and then names none on a base branch.
 func (s *script) forkLease(id, branch, expect string, write func(string) error) error {
-	pushes, err := pushesOf(s.e.store(), s.in.Item)
-	if err != nil {
-		return err
-	}
+	older, all, err := s.pushedTo(id, branch)
 
-	older, all := headsOn(pushes, branch, id)
-	if len(older) > 0 && !slices.Contains(all, expect) {
+	switch {
+	case err != nil:
+		return err
+	case len(older) == 0:
+	case isBase(branch, s.bases()...):
+		return fmt.Errorf("%w: run %s is a fork, and %s is a base branch, so the fork replaces no commit on it", errBadFork, id, branch)
+	case !slices.Contains(all, expect):
 		return fmt.Errorf("%w: run %s is a fork, and no run of item %s pushed commit %s to branch %s, so the fork does not replace it", errBadFork, id, s.in.Item, expect, branch)
 	}
 
