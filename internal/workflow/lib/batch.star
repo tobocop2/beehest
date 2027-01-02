@@ -316,7 +316,7 @@ def issue_audit(landed, integration = 0, name = "", parts = []):
         for number in sorted([int(ref[1:]) for ref in closing.issues if ref.startswith("#")]):
             if str(number) in parts:
                 findings.append("pull request #%d closes issue #%d, and item %d fixed only a part of it" % (integration, number, number))
-            elif number not in claimed and not (patched("audit-closed-refs") and _is_closed(number, "%s.ref#%d" % (name, number))):
+            elif number not in claimed and not (patched("audit-closed-refs-%s.%d" % (name, number)) and _is_closed(number, "%s.ref#%d" % (name, number))):
                 findings.append("pull request #%d closes issue #%d and no landed item names it" % (integration, number))
     return struct(findings = findings, note = "")
 

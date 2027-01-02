@@ -466,7 +466,7 @@ func TestBatchLibrary_TheIssuesOfTheLandedItemsAreReadAfterTheBatch(t *testing.T
 	require.NoError(t, rig.libWalk(t, rig.libCall("1 3", `integration = 70, `)))
 
 	assert.Equal(t, `report 1,3   1 issue #1 of item 1 is not closed after the batch landed (the forge says "OPEN")|pull request #70 closes issue #9 and no landed item names it `, rig.libReport(t))
-	assert.Equal(t, []int{1, 3}, q.issueAsked)
+	assert.Equal(t, []int{1, 3, 9}, q.issueAsked, "issue 9 is read because no landed item names it")
 	assert.Equal(t, []int{70}, q.closingAsked)
 }
 
