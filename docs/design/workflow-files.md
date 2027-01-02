@@ -835,11 +835,12 @@ The four builtins match text. They run no command, record no step and need no re
 
 #### `run_read`
 
-`run_read(items, name)` reads the free slots, then the last run of each item in `items`. It returns `runs`, a list in the order of `items`, and `free`. Each run has `item`, `state`, `value`, `stop_step`, `stop_reason` and `stop_code`. `stop_code` is the code of the stop of a `stopped` run, and 0 for any other state.
+`run_read(items, name)` reads the free slots, then the last run of each item in `items`. It returns `runs`, a list in the order of `items`, and `free`. Each run has `item`, `state`, `value`, `stop_step`, `stop_reason`, `stop_code`, `waiting` and `gave_place`. `stop_code` is the code of the stop of a `stopped` run, and 0 for any other state.
 
 - The run that calls `run_read` is never the last run of an item that is not a round item. A run that lists its own item reads the run before it. The round item reads through the round, which ignores the caller.
 - `state` is `none`, `running`, `failed`, `stopped` or `done`. `none` is an item that never ran, or whose last run was canceled.
 - `value` is what the last run of a `done` item returned. It is None for any other state.
+- `waiting` is True for a `running` item that waits for a person now. `gave_place` is True when it also gave its place in the `items` queue back, which at most `agents.max_waiting` items do. Both are False for any other state, and for a read that an older build recorded.
 - `free` is the limit of the `items` queue, the queue of depth 1, less the runs that the library lists on it as pending or enqueued. The call reads the slots before the runs, so a run that ended a moment ago still holds its slot.
 - The call reads the result of a finished run as `beehest status` does. A result that cannot be read ends the step with an error that names the run and the command `beehest run <item>`.
 
@@ -857,7 +858,7 @@ The four builtins match text. They run no command, record no step and need no re
 
 `label` keeps the rows of the items that carry that tracker label. `base` keeps the pull requests on that base in `pulls`, and names the base whose merged pull requests deliver issues. `own` is `{"logins": [...]}`, the dict that `claim_stop` takes. `stream` is the name of the stream of the reader, for a round with streams: a `done` row whose last run value names another stream is `ready`, so the stream that did not run it sees it as work to do, and a held row stays `hold`. The default, an empty `stream`, reads every run as its own. The workflow passes them. The engine reads no project setting for the choice.
 
-Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_requested`, `labels`, the tracker labels of the item, `stop_step`, `stop_reason`, `stop_code`, `delivered` and `value`. `stop_code` is the code of the stop of a `stopped` row, 11 on a `hold` row that another person holds, else 0. `delivered` is the number of the lowest merged pull request that closes the issue of a `delivered` row, else 0. A `done` row carries in `value` what its last run returned, whoever started that run; it is None on any other row. The round of the remediation example reads it to land an approved run that the owner started with `beehest run`. A `stopped` row names the step that ended its run in `stop_step` and the start of what that step printed in `stop_reason`; `stop_reason` is also `assigned to <names>` on a `hold` row that another person holds. On any other row, both are empty. The state:
+Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_requested`, `labels`, the tracker labels of the item, `stop_step`, `stop_reason`, `stop_code`, `delivered`, `value`, `waiting` and `gave_place`. `waiting` and `gave_place` are the fields of `run_read`. `stop_code` is the code of the stop of a `stopped` row, 11 on a `hold` row that another person holds, else 0. `delivered` is the number of the lowest merged pull request that closes the issue of a `delivered` row, else 0. A `done` row carries in `value` what its last run returned, whoever started that run; it is None on any other row. The round of the remediation example reads it to land an approved run that the owner started with `beehest run`. A `stopped` row names the step that ended its run in `stop_step` and the start of what that step printed in `stop_reason`; `stop_reason` is also `assigned to <names>` on a `hold` row that another person holds. On any other row, both are empty. The state:
 
 | State | When |
 | --- | --- |
