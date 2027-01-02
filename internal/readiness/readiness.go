@@ -21,6 +21,8 @@ var (
 	ErrNotChecked = errors.New("not checked")
 	// ErrUnsupported is the cause when beehest has no way to run a check. A run goes on.
 	ErrUnsupported = errors.New("beehest cannot check this here")
+	// ErrUnread is the cause when the agent cannot read a path that the project lists for it. A run goes on.
+	ErrUnread = errors.New("the agent cannot read the path")
 	// ErrMissing is the cause when the gate would not find a program. A run stops.
 	ErrMissing = errors.New("the gate would not find a program")
 	// ErrSandboxGit is the cause when git does not start in an agent step because the sandbox closes its folder or a Mac has no developer folder. A run stops.

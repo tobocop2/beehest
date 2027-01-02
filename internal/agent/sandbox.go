@@ -27,6 +27,8 @@ import (
 // way as DenyWrite, so that the CLI matches them when a file is used and a path that does not exist yet is covered too.
 // ReadDirs lists the folders outside the work folder that the run may read, as working directories that the adapter passes to the CLI. An allow rule does not open a path to the file tools when
 // the CLI blocks reads outside the working directories, so each folder here holds only the files that the run may read.
+// ReadFolders lists each folder of Read that the project names, by the path that the project lists, by each link that it leads through and by its real path. A CLI that blocks reads outside its
+// working directories takes each one as a working directory, and denies it for write.
 // Identity is the git identity of the engine at the work folder, which the commits of the shell carry.
 // Temp is the short temporary folder of the run, which the runner makes before the launch and removes after it.
 // ModuleCache is the Go module cache that the engine filled for the project, which the run reads with no network and never writes, or "" for none.
@@ -39,6 +41,7 @@ type SandboxPlan struct {
 	GitDirs            []string
 	Read               []string
 	ReadDirs           []string
+	ReadFolders        []string
 	Deny               []string
 	DenyPatterns       []string
 	DenyPatternsExcept []string
