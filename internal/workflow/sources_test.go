@@ -370,7 +370,7 @@ func TestPin_ALoadOfARemovedLibraryNamesTheNewPlace(t *testing.T) {
 			require.NotEmpty(t, found, "beehest check workflow refuses the load")
 
 			for _, place := range places {
-				assert.ErrorContains(t, pinErr, place)
+				require.ErrorContains(t, pinErr, place)
 				assert.Contains(t, found[0].Text, place)
 			}
 		})
