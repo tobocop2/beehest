@@ -138,6 +138,24 @@ func TestExample_AWrongAnswerOfAReviewOrAPlanGetsASecondTryWithTheReason(t *test
 	}
 }
 
+func TestExample_ARunThatEndsWithNoApprovalLeavesRefsOnTheDraft(t *testing.T) {
+	t.Parallel()
+
+	for label, verdict := range map[string]string{"rejected": "reject", "out of rounds": "changes"} {
+		t.Run(label, func(t *testing.T) {
+			t.Parallel()
+
+			rig, file := exampleRig(t, func(int) string { return verdict })
+
+			_, err := runPipeline(rig.h.engine(t), file)
+
+			require.NoError(t, err)
+			require.NotEmpty(t, rig.h.forge.editAsked)
+			assert.True(t, strings.HasSuffix(rig.h.forge.editAsked[len(rig.h.forge.editAsked)-1].Body, "Refs #"+testItem))
+		})
+	}
+}
+
 func TestExamplePrivateNames_ATitleThatChangedBeforeTheMergeHoldsTheMember(t *testing.T) {
 	t.Parallel()
 

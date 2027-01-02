@@ -3616,6 +3616,12 @@ def _reviewed(item, project, round_settings, work):
     if loop.stopped:
         return item_value(item, "", False, "stopped", loop.host_losses)
 
+    # The review says whether the change fixes the whole item. The agent that wrote the fix has no say, and an answer that is not "full" is a part.
+    # The draft opened with Closes, so the scope of the pull request holds the issue. Each end with no full fix changes the line to Refs, also an end with no approval. A stopped loop writes nothing, because a person or the forge changed the pull request.
+    full = work.review_line and loop.verdict == "approve" and loop.review.fixes.strip() == FIXES_FULL
+    if work.review_line:
+        set_closing_line(project, base, item.id, full, words)
+
     # The limit of host losses stopped the loop. The host is at fault and not the item, so the item gets no comment and no hold status, and a later run starts it again.
     if loop.host_lost:
         return item_value(item, loop.head, False, "host-loss", loop.host_losses)
@@ -3727,15 +3733,11 @@ def _reviewed(item, project, round_settings, work):
         sweep(project)
         fail(missing)
 
-    # The review says whether the change fixes the whole item. The agent that wrote the fix has no say, and an answer that is not "full" is a part.
     closes = work.closes
     part = False
     if work.review_line:
-        full = loop.verdict == "approve" and loop.review.fixes.strip() == FIXES_FULL
         part = loop.verdict == "approve" and not full
         closes = [issue_number(item.id)] if full and issue_number(item.id) != 0 else []
-        # The draft opened with Closes, so the scope of the pull request holds the issue. Each end with no full fix changes the line to Refs.
-        set_closing_line(project, base, item.id, full, words)
 
     # The approval is on the pull request, with the plan that the review judged the change against. The key makes a replay after a crash post it once.
     if loop.verdict == "approve":
