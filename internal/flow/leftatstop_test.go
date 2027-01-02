@@ -80,8 +80,9 @@ func TestShutdown_TheStateFolderStaysLockedUntilTheWorkThatTheStopLeftHasEnded(t
 			leave func(*testing.T, func(*testing.T) *harness) leftWork
 			named string
 		}{
-			"an agent":  {leftAgent, "the agent of item 21 in run item-21-r1"},
-			"a command": {leftCommand, "the command of item 12 in run item-12-r1"},
+			"an agent":                    {leftAgent, "the agent of item 21 in run item-21-r1"},
+			"an agent its runner stopped": {leftByRunner, "the agent of item 21 in run item-21-r1"},
+			"a command":                   {leftCommand, "the command of item 12 in run item-12-r1"},
 		} {
 			t.Run(name+" on "+backend, func(t *testing.T) {
 				t.Parallel()
@@ -334,7 +335,7 @@ func TestShutdown_AWorkerThatWaitsForASilentDatabaseIsAnError(t *testing.T) {
 func TestShutdown_ThePostgresDatabaseStaysLockedUntilTheWorkThatTheStopLeftHasEnded(t *testing.T) {
 	t.Parallel()
 
-	for name, leave := range map[string]func(*testing.T, func(*testing.T) *harness) leftWork{"an agent": leftAgent, "a command": leftCommand} {
+	for name, leave := range map[string]func(*testing.T, func(*testing.T) *harness) leftWork{"an agent": leftAgent, "an agent its runner stopped": leftByRunner, "a command": leftCommand} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 

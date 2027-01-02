@@ -79,6 +79,8 @@ type RunInfo struct {
 	Stopped *Stopped `json:"stopped,omitempty"`
 	// GivenUp says why the engine gave the run up and what goes on with it. It is empty for every other run.
 	GivenUp string `json:"given_up,omitempty"`
+	// Held is the agent process that the run waits for before its worktree and its claim go back. It is nil for a run that waits for none.
+	Held *HeldAgent `json:"held_agent,omitempty"`
 	// RunProgress holds the cost against the run cap, the step that runs now, the deadline of a wait, the last gate result and the rounds.
 	RunProgress
 }
@@ -274,7 +276,7 @@ func (c *Client) info(row dbos.WorkflowStatus) (RunInfo, error) {
 
 	err := errors.Join(c.details(row, &info), c.addProgress(row, &info))
 
-	return info, errors.Join(err, c.addStartWait(row, in, &info))
+	return info, errors.Join(err, c.addStartWait(row, in, &info), c.addHeld(row, in, &info))
 }
 
 // addStartWait fills the start limit that holds an open lane back.
