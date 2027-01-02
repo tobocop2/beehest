@@ -149,26 +149,31 @@ func (c *Client) warnOfBranches(req ForkRequest) {
 		return
 	}
 
-	pushes, err := pushesOf(c.store(), in.Item)
-	if err == nil && len(pushes) == 0 {
-		return
-	}
-
-	var heads string
-
-	if err == nil {
-		heads, err = c.remoteHeads(in)
-	}
-
+	lines, err := c.branchLines(in)
 	if err != nil {
 		req.Warn(fmt.Sprintf("cannot tell whether the new run can push the branches of item %s: %v", in.Item, err))
 
 		return
 	}
 
-	for _, line := range branchWarnings(in.Item, heads, pushes) {
+	for _, line := range lines {
 		req.Warn(line)
 	}
+}
+
+// branchLines reads the pushes of the item and, when it has one, the branches of the remote, and gives the warnings of branchWarnings.
+func (c *Client) branchLines(in ItemInput) ([]string, error) {
+	pushes, err := pushesOf(c.store(), in.Item)
+	if err != nil || len(pushes) == 0 {
+		return nil, err
+	}
+
+	heads, err := c.remoteHeads(in)
+	if err != nil {
+		return nil, err
+	}
+
+	return branchWarnings(in.Item, heads, pushes), nil
 }
 
 // pushingInput is the input of the run id. ok is false for a run that cannot be read and for a run of a project with no repository.

@@ -37,6 +37,8 @@ type leaseForge struct {
 	under map[string][]string
 	tries []string
 	down  error
+	// refused, when set, runs at each push that the remote refuses.
+	refused func()
 }
 
 func (f *leaseForge) Push(_ context.Context, _, _, branch, head, expect string) error {
@@ -45,15 +47,22 @@ func (f *leaseForge) Push(_ context.Context, _, _, branch, head, expect string) 
 
 	f.tries = append(f.tries, expect)
 	at, found := f.heads[strings.ToLower(branch)]
+	reject := func() error {
+		if f.refused != nil {
+			f.refused()
+		}
+
+		return errRejected
+	}
 
 	switch {
 	case f.down != nil:
 		return f.down
 	case at == head:
 	case expect != "" && at != expect:
-		return errRejected
+		return reject()
 	case expect == "" && found && !slices.Contains(f.under[head], at):
-		return errRejected
+		return reject()
 	}
 
 	f.heads[strings.ToLower(branch)] = head
@@ -369,7 +378,7 @@ func TestForkPush_AStoreThatCannotBeReadStopsThePush(t *testing.T) {
 		want  string
 	}{
 		"whether the run is a fork":              {"", 0, "read the run item-12-r2"},
-		"the pushes after a refusal":             {"", 2, "rejected: non-fast-forward. Read the pushes of the item: list the runs of item 12"},
+		"the pushes after a refusal":             {"", -1, "rejected: non-fast-forward. Read the pushes of the item: list the runs of item 12"},
 		"the pushes for the lease of a step":     {headA, 1, "list the runs of item 12"},
 		"the pushes of a fork with another name": {headC, 1, "list the runs of item 12"},
 	} {
@@ -379,9 +388,13 @@ func TestForkPush_AStoreThatCannotBeReadStopsThePush(t *testing.T) {
 			armed, count := &atomic.Bool{}, &atomic.Int32{}
 			w, remote := leaseWorld(t, func(e *Engine) { e.ctx = &listFailsAfter{Context: e.ctx, armed: armed, after: tc.after, count: count} })
 			w.h.commands.before = func(context.Context, CommandRequest) error {
-				armed.Store(true)
+				armed.Store(tc.after >= 0)
 
 				return nil
+			}
+
+			if tc.after < 0 {
+				remote.refused = func() { armed.Store(true) }
 			}
 
 			_, err := forkHeadVars(t, w, testRun, headB, tc.lease)
@@ -393,7 +406,7 @@ func TestForkPush_AStoreThatCannotBeReadStopsThePush(t *testing.T) {
 }
 
 // listFailsAfter is a store whose list of runs fails once armed is set and the next after lists have passed. The push step lists the runs in this order:
-// whether the run is a fork, then the open runs at each push, then the runs of the item.
+// whether the run is a fork, then the runs that each push reads for itself and the runs of the item. An after below zero counts as zero.
 type listFailsAfter struct {
 	dbos.Context
 
