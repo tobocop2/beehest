@@ -78,8 +78,8 @@ func headsOn(pushes []recordedPush, branch, id string) (older, all []string) {
 	return older, all
 }
 
-// forked reports whether beehest fork made the run id: the store records the run that it was forked from.
-func forked(v storeView, id string) (bool, error) {
+// madeByFork reports whether beehest fork made the run id: the store records the run that it was forked from.
+func madeByFork(v storeView, id string) (bool, error) {
 	rows, err := v.List(dbos.WithFilterWorkflowIDs(id))
 	if err != nil {
 		return false, fmt.Errorf("read the run %s: %w", id, err)
@@ -97,7 +97,7 @@ func (s *script) pushHead(ctx context.Context, branch, head, expect string) erro
 	id := workflowID(s.ctx)
 	write := func(lease string) error { return s.writes().Push(ctx, s.in.Project, s.in.Item, branch, head, lease) }
 
-	isFork, err := forked(s.e.store(), id)
+	isFork, err := madeByFork(s.e.store(), id)
 	if err != nil {
 		return err
 	}

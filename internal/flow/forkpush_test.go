@@ -392,7 +392,7 @@ func TestForkPush_TheStepsOfARunThatCannotBeReadGiveNoPushes(t *testing.T) {
 
 // remoteListing is the trees of a client whose remote lists the branches of heads. err fails the read.
 type remoteListing struct {
-	fakeTrees
+	*fakeTrees
 
 	heads string
 	err   error

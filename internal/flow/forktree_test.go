@@ -9,7 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
@@ -266,6 +265,25 @@ func pushWorldOf(t *testing.T, src string) *forkWorld {
 	require.NoError(t, err)
 
 	return w
+}
+
+func TestFork_APushStopsTheItemWhenTheBranchesOfTheForkCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	var armed atomic.Bool
+
+	w := &forkWorld{h: newHarness(t)}
+	w.h.commands.before = func(context.Context, CommandRequest) error {
+		armed.Store(true)
+
+		return nil
+	}
+	w.engine = w.h.engineWith(t, func(e *Engine) { e.ctx = &listFailsWhenArmed{Context: e.ctx, armed: &armed} })
+
+	_, err := w.engine.RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    command(name = \"arm\", run = [\"arm\"])\n    push(name = \"p\", branch = \"fix-7\", head = \"aaa\", expect = \"\")\n"), modeOff())
+
+	require.ErrorContains(t, err, "read the run item-12-r1")
+	assert.Empty(t, w.h.forge.pushed, "nothing was pushed")
 }
 
 func TestFork_AForkPushesToAnotherBranchWhenItsVarsNameOne(t *testing.T) {
