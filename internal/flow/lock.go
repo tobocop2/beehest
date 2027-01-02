@@ -201,7 +201,7 @@ func holdProbe(dir string, out io.Writer) (*flock.Flock, error) {
 		return probe, nil
 	}
 
-	notice := newWaitNotice(out, fmt.Sprintf("waiting for %s: another beehest command on the state folder %s holds it", probeLockName, dir))
+	notice := newLockNotice(out, fmt.Sprintf("waiting for %s: another beehest command on the state folder %s holds it", probeLockName, dir))
 	defer notice.end()
 
 	if err := probe.Lock(); err != nil {
@@ -218,7 +218,7 @@ type lockNotice struct {
 	done  bool
 }
 
-func newWaitNotice(out io.Writer, line string) *lockNotice {
+func newLockNotice(out io.Writer, line string) *lockNotice {
 	n := &lockNotice{}
 	if out == nil {
 		n.done = true
