@@ -179,13 +179,12 @@ func (r noRepos) Run(ctx context.Context, args []string) model.CommandResult {
 	return r.Runner.Run(ctx, args)
 }
 
-// newMachineGate returns the real gate over a new fake machine, with a quick poll.
-func newMachineGate(t *testing.T) *machineGate {
+// pollingHost returns the real ssh host over link, with a quick poll and the bank of its work.
+func pollingHost(t *testing.T, link proc.Runner, bank func(context.Context) error) *ssh.Host {
 	t.Helper()
 
 	var jobs atomic.Int32
 
-	machine := sshtest.New(hosttest.Working)
 	clock := jobwait.Clock{Poll: time.Millisecond, Now: time.Now, Sleep: func(ctx context.Context, d time.Duration) error {
 		select {
 		case <-ctx.Done():
@@ -200,9 +199,18 @@ func newMachineGate(t *testing.T) *machineGate {
 		Block: model.NewBlock("test", []model.BlockEntry{
 			model.TextEntry(ssh.BlockUser, "lane"), model.TextEntry(ssh.BlockWorkRoot, sshtest.Root+"/work"), model.TextEntry(ssh.BlockKnownHosts, model.KnownHostsStrict),
 		}),
-	}, noRepos{machine.SSH()}, ssh.WithClock(clock), ssh.WithBank(func(context.Context) error { return nil }), ssh.WithNonce(func() string { return "n" + strconv.Itoa(int(jobs.Add(1))) }))
+	}, link, ssh.WithClock(clock), ssh.WithBank(bank), ssh.WithNonce(func() string { return "n" + strconv.Itoa(int(jobs.Add(1))) }))
 	require.NoError(t, err)
 
+	return builder
+}
+
+// newMachineGate returns the real gate over a new fake machine, with a quick poll.
+func newMachineGate(t *testing.T) *machineGate {
+	t.Helper()
+
+	machine := sshtest.New(hosttest.Working)
+	builder := pollingHost(t, noRepos{machine.SSH()}, func(context.Context) error { return nil })
 	shell := func(context.Context, string, string) (string, int) { return "", 0 }
 	g := &machineGate{machine: machine}
 	g.head.Store(stopGateHead)
