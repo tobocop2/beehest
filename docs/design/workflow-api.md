@@ -77,7 +77,7 @@ The functions in this table serve the rounds of [the remediation example](../../
 | `landing_proof` |
 <!-- /contract:rounds -->
 
-The list is the group "Rounds" of [the building blocks page](../building-blocks.md). The test `TestExamples_TheFunctionsThatServeRoundsAreInTheirGroup` in `exampletest/` fails when the list and the group differ. It also fails for a builtin that only the round files call and that is in neither the group nor the list of general functions of the test.
+The list is the group "Rounds (can change in any release)" of [the building blocks page](../building-blocks.md). The test `TestExamples_TheFunctionsThatServeRoundsAreInTheirGroup` in `exampletest/` fails when the list and the group differ. It also fails for a builtin that only the round files call and that is in neither the group nor the list of general functions of the test.
 
 ## The builtins and keywords
 

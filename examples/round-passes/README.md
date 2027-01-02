@@ -2,6 +2,8 @@
 
 A round runs as a chain of short passes in place of one long run.
 
+The steps `round_pass` and `next_pass` [serve rounds](../../docs/design/workflow-api.md#the-functions-that-serve-rounds) and can change in any release.
+
 ## How it runs
 
 - **The cap for the week.** A round does not start without `max_week_budget_usd` or `allow_uncapped_rounds = True` in `agents()` of `runners.star`.
