@@ -289,6 +289,7 @@ def issue_audit(landed, integration = 0, name = "", parts = []):
     """Reads the issue of each landed item and, when integration is not 0, the issues that the integration pull request closes.
     An issue of a landed item that is still open is a finding, and so is an issue that the integration pull request closes, that no landed item names and that is not closed: an earlier landing of the round closed its own.
     `parts` lists the landed items that fixed only a part of their issue. Such an issue stays open, and a pull request that closes it is a finding.
+    Give each call of a run its own `name`.
     A read that fails, of an issue or of the closing references, is a finding, never a pass, and the audit goes on. The id of an item of the GitHub tracker is the number of its issue.
     A tracker with no issue numbers gives no findings and the note NO_ISSUE_NUMBERS_NOTE: the first issue read tells it, or facts() when no id is a plain number.
     Returns struct(findings, note)."""
