@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -137,7 +138,7 @@ func TestExample_AnImplementLaneThatHoldsIsResumedWithTheAnswer(t *testing.T) {
 	require.Len(t, answered, 1, "one agent call carries the answer")
 	assert.Equal(t, "sess-1", answered[0].Resume, "the call resumes the session of the implement lane")
 	assert.Contains(t, answered[0].Prompt, "## The answer\n\n"+holdAnswer, "the answer, and not the note, reaches the lane as input")
-	assert.Equal(t, []string{testProject + "|" + testItem + "|" + testRun + ":hold-note|" + holdText + answerCommand(testItem)}, writer.notes, "one comment with the question, each option and the recommendation")
+	assert.Equal(t, []string{testProject + "|" + testItem + "|" + testRun + ":implement-hold-note-1|" + holdText + answerCommand(testItem)}, writer.notes, "one comment with the question, each option and the recommendation")
 	assert.Equal(t, []string{testProject + "|" + testItem + "|hold", testProject + "|" + testItem + "|open"}, writer.statuses, "the item is on hold while the run waits and open after the answer")
 }
 
@@ -238,7 +239,11 @@ func TestExample_ALaneThatHoldsAgainAndAgainIsRefusedAtTheBound(t *testing.T) {
 			assert.Contains(t, err.Error(), "REFUSE:")
 			assert.Contains(t, err.Error(), "3 times", "the refusal names the count")
 			assert.Len(t, requestsWith(rig.agentRig, answerMarker), 3, "the lane was answered three times")
-			assert.Len(t, writer.notes, 3, "the fourth note starts no hold")
+			require.Len(t, writer.notes, 3, "the fourth note starts no hold")
+
+			for n, note := range writer.notes {
+				assert.Contains(t, note, fmt.Sprintf("|%s:%s-hold-note-%d|", testRun, kind, n+1), "each question has its own comment")
+			}
 		})
 	}
 }

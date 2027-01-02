@@ -741,10 +741,10 @@ if [ "$step" = review ] && [ -e points ]; then
       findings='[{\"id\":\"\",\"severity\":\"blocking\",\"path\":\"a.go\",\"text\":\"'"$lost"'\"}]'
     fi
   done < points
-  printf '{"verdict":"%s","mechanism":"","dependency":"","regressions":"0","open":"%s","findings":"%s"}\n' "$verdict" "$lost" "$findings" > "$(field write)"
+  printf '{"verdict":"%s","mechanism":"","dependency":"","regressions":"0","open":"%s","findings":"%s","fixes":"full"}\n' "$verdict" "$lost" "$findings" > "$(field write)"
 elif [ "$step" = review ]; then
   n=$(grep -c '^review ' calls.log)
-  printf '{"verdict":"%s","mechanism":"%s","dependency":"","regressions":"0","open":"","findings":"[]"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
+  printf '{"verdict":"%s","mechanism":"%s","dependency":"","regressions":"0","open":"","findings":"[]","fixes":"full"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
 fi
 if [ "$step" = domain ]; then
   printf '{"hold":""}\n' > "$(field write)"

@@ -184,13 +184,42 @@ func TestExampleClaimComment_AnItemWithNoCommentStartsNoAudit(t *testing.T) {
 func TestExampleClaimComment_ACommentWhoseTextTheRunWithholdsStartsNoAudit(t *testing.T) {
 	t.Parallel()
 
-	rig, writer, file := claimedRig(t, aMemberSays("I am taking this one"))
+	for _, answer := range []string{"start the item", "leave the item"} {
+		t.Run(answer, func(t *testing.T) {
+			t.Parallel()
 
-	value := runClaimed(t, rig, file, modeOff())
+			rig, writer, file := claimedRig(t, aMemberSays("I am taking this one"))
 
-	assert.NotEqual(t, "claimed", value.Reason, "the run cannot read the comment, so it holds no claim for the run")
-	assert.Zero(t, claimAudits(rig), "the audit has no text to judge, so it does not start")
-	assert.Empty(t, writer.statuses, "the item is not on hold")
+			result, err := answerHoldsWhileRunning(t, rig.h, answer, func() (ItemResult, error) {
+				engine := rig.h.engine(t)
+
+				in, err := pinnedInput(engine.checker, testItem, testProject, file, modeOff())
+				if err != nil {
+					return ItemResult{}, err
+				}
+
+				in.Entry = "pipeline"
+
+				return engine.run(in)
+			})
+
+			require.NoError(t, err)
+			assert.Zero(t, claimAudits(rig), "the audit has no text to judge, so it does not start")
+			require.NotEmpty(t, writer.notes)
+			assert.Contains(t, writer.notes[0], "Comment 1 of another account on this item cannot be read by this run")
+
+			if answer == "start the item" {
+				assert.NotEqual(t, "claimed", childOf(t, result).Reason)
+				assert.NotEqual(t, -1, agentIndex(rig, planMarker), "the plan ran")
+
+				return
+			}
+
+			assert.Equal(t, "claimed", childOf(t, result).Reason)
+			assert.Equal(t, testProject+"|"+testItem+"|hold", writer.statuses[len(writer.statuses)-1])
+			assert.Empty(t, rig.h.agents.seen())
+		})
+	}
 }
 
 func TestExampleClaimComment_AForeignItemGetsAFixedSentenceAndNoTextOfTheAgent(t *testing.T) {

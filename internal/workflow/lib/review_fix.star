@@ -325,7 +325,7 @@ def _review_args(loop, head, violations, scope, outputs, since):
         pin = head,
         outputs = (["verdict", "mechanism", "dependency"] if loop.design_prompt != "" else ["verdict"]) + (["open"] if loop.follow_ups == "forbid" else []) + outputs + [LEDGER_REVIEW_OUTPUT],
         output_tries = 2,
-        output_check = lambda review: _findings_problem(loop, review.findings),
+        output_check = _review_check(loop),
         edits = False,
         at = "",
         inputs = {"item": loop.item, "violations": violations, "facts": loop.facts, "scope": scope, "since": since, "head": head, "older_apart": loop.gate_when_ready},
@@ -337,6 +337,21 @@ def _review_args(loop, head, violations, scope, outputs, since):
 LEDGER_REVIEW_OUTPUT = "findings"
 LEDGER_FIX_OUTPUTS = ["resolved", "wontfix"]
 FINDING_KEYS = ["id", "severity", "path", "text"]
+
+def _review_check(loop):
+    """The output_check of one review: the form of its findings, then the check of the caller. The caller learns whether the answer is the first one of this review."""
+    seen = []
+
+    def check(review):
+        problem = _findings_problem(loop, review.findings)
+        if problem != "" or loop.review_problem == None:
+            return problem
+
+        first = len(seen) == 0
+        seen.append(True)
+        return loop.review_problem(review, first)
+
+    return check
 
 def _cut(text):
     """The text of an agent in a refusal, cut after 200 characters. The engine cuts a long refusal at its end, so a long text must not push the reason out."""
@@ -829,7 +844,7 @@ def _fix_until_candidate(loop, pending, fixes, decided, outer, lane, before):
     # The last scoped review asked for changes, or the last fix left changes with no commit. The findings go to the full checks, and the violations of the review keep the full review from a clean approve.
     return struct(end = None, lane = lane, open = pending.findings, breach = breach, before = before)
 
-def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_check_first = False, gate_when_ready = False, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = ""):
+def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_check_first = False, gate_when_ready = False, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = "", review_problem = None):
     """Runs the loop and returns a struct with head, stopped, exhausted, rejected, design, held, uncommitted, gate, review, verdict, host_losses, host_lost, lanes and ledger. docs/design/durable-loop.md describes the loop.
     A lane that leaves changes with no commit goes back to a fix with the paths before any review or gate. uncommitted lists the paths that are still there when the rounds end.
 
@@ -858,6 +873,8 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
     facts is the value of the facts() builtin, passed to each agent.
     data is the data keyword of each review and each fix: a dict that the engine writes to the data file that the prompt names. None gives no data file.
     idle_timeout is the idle_timeout of each agent of the loop, a duration text. An empty text sets no limit.
+    review_problem is a function of two arguments, a review that has the form of its findings and whether it is the first answer of that review. It runs for each scoped review and full review.
+    It returns an empty text, or what is wrong, which gives the review its second try. It must return an empty text for a wrong second answer that the caller does not want to stop the run. None checks nothing more.
     follow_ups is "allow" or "forbid". With "forbid", each review writes the output `open`, one text with a line for each open finding and an empty text for none,
     and a review with an open finding has the verdict changes unless its verdict is reject. The result field verdict holds the verdict of the last full review with that rule applied.
     Each review writes the output findings, a JSON list of objects with the text keys id, severity, path and text, and an empty id for a new finding.
@@ -898,6 +915,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         void_asks = void_asks,
         escalate_after = escalate_after,
         guard = guard,
+        review_problem = review_problem,
         review_outputs = review_outputs,
         fix_outputs = fix_outputs,
         lane_check = lane_check,

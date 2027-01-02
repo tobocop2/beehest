@@ -39,7 +39,7 @@ func overwriteReview(rig *agentRig, inner func(AgentRequest) agent.Result, answe
 
 // reviewOutputs are the outputs of a review with the verdict and the findings.
 func reviewOutputs(verdict, findings string) map[string]string {
-	return map[string]string{"verdict": verdict, "regressions": "0", "open": openOf(findings), "findings": findings, "mechanism": "", "dependency": ""}
+	return map[string]string{"verdict": verdict, "regressions": "0", "open": openOf(findings), "findings": findings, "fixes": "full", "mechanism": "", "dependency": ""}
 }
 
 // severityFinding is the output findings of a review with one finding of the severity.

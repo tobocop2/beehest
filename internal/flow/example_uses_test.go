@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -35,22 +36,51 @@ func TestExampleUses_TheDraftPullRequestCarriesTheBodyOfTheItem(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, rig.h.forge.opened, 1)
-	assert.Contains(t, rig.h.forge.opened[0], "|a title|a body\n\nAddresses #12|integration|")
+	assert.Contains(t, rig.h.forge.opened[0], "|a title|a body\n\nCloses #12|integration|")
 }
 
-func TestExample_TheClosingLineFollowsTheBaseAndTheClosingKeywordsAreForbiddenOffTheTrunk(t *testing.T) {
+// A full fix keeps the line Closes that the draft opened with, and a part changes it to Refs, on the trunk and off it. The words of the draft hold no keyword with a named repository off the trunk.
+func TestExample_TheClosingLineFollowsTheReviewAndNamedClosingKeywordsAreForbiddenOffTheTrunk(t *testing.T) {
 	t.Parallel()
 
-	for base, want := range map[string]string{"main": "Closes #12", "integration": "Addresses #12"} {
-		rig, file := exampleRig(t, func(int) string { return "approve" })
-		setRoundOf(&rig.project, "base", base)
-		rig.baseAt(t, base)
+	for _, base := range []string{"main", "integration"} {
+		for _, part := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s part=%t", base, part), func(t *testing.T) {
+				t.Parallel()
 
-		_, err := runPipeline(rig.h.engine(t), file)
+				rig, file := exampleRig(t, func(int) string { return "approve" })
+				rig.h.writer = newFakeWriter()
+				setRoundOf(&rig.project, "base", base)
+				rig.baseAt(t, base)
 
-		require.NoError(t, err, base)
-		require.Len(t, rig.h.forge.opened, 1, base)
-		assert.Contains(t, rig.h.forge.opened[0], "|a title|a body\n\n"+want+"|"+base+"|", base)
+				line := "Closes #12"
+				if part {
+					rig.partial, line = []string{testItem}, "Refs #12"
+				}
+
+				result, err := runPipeline(rig.h.engine(t), file)
+
+				require.NoError(t, err)
+				require.Len(t, rig.h.forge.opened, 1)
+				assert.Contains(t, rig.h.forge.opened[0], "|a title|a body\n\nCloses #12|"+base+"|")
+
+				child := childOf(t, result)
+				assert.True(t, child.Approved)
+
+				if !part {
+					assert.Empty(t, rig.h.forge.editAsked, "the line is right already")
+					assert.Equal(t, []int{12}, child.Closes)
+
+					return
+				}
+
+				require.Len(t, rig.h.forge.editAsked, 1)
+				assert.Equal(t, "a body\n\n"+line, rig.h.forge.editAsked[0].Body)
+				assert.Empty(t, child.Closes)
+				require.Len(t, rig.h.forge.notes, 1)
+				assert.Contains(t, rig.h.forge.notes[0], "The review says that this change fixes a part of the item, so the item stays open.")
+			})
+		}
 	}
 }
 
@@ -58,7 +88,7 @@ func TestExample_TheClosingLineFollowsTheBaseAndTheClosingKeywordsAreForbiddenOf
 func TestExampleUses_AClosingKeywordInTheBodyOfTheItemReachesNoPullRequest(t *testing.T) {
 	t.Parallel()
 
-	for base, want := range map[string]string{"main": "Closes #12", "integration": "Addresses #12"} {
+	for _, base := range []string{"main", "integration"} {
 		t.Run(base, func(t *testing.T) {
 			t.Parallel()
 
@@ -71,7 +101,7 @@ func TestExampleUses_AClosingKeywordInTheBodyOfTheItemReachesNoPullRequest(t *te
 
 			require.NoError(t, err)
 			require.Len(t, rig.h.forge.opened, 1)
-			assert.Contains(t, rig.h.forge.opened[0], "|a title|a body\n\n"+want+"|"+base+"|")
+			assert.Contains(t, rig.h.forge.opened[0], "|a title|a body\n\nCloses #12|"+base+"|")
 			assert.NotContains(t, rig.h.forge.opened[0], "#9")
 		})
 	}

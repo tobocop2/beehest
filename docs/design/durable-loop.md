@@ -600,6 +600,10 @@ The design step writes a `decision` (`keep`, `replace` or `delete`) and a `reaso
 
 A finding on another mechanism, and a finding with an empty mechanism, keep the normal fix rounds. The orchestrator ledger (`remedy ledger rounds`) holds the same rule for lanes.
 
+#### The `review_problem` argument
+
+The argument `review_problem` of `review_fix` is a function of two arguments: a review whose findings have the right form, and whether this is the first answer of that review. The loop calls it for each scoped review and each full review. A text that it returns is what is wrong, and the review gets its second try. When the second try is also wrong, the run stops. So a function that does not want to stop the run returns an empty text for a second answer.
+
 #### The `review_outputs` argument
 
 The argument `review_outputs` of `review_fix` (default: an empty list) names more outputs for the review to write beside the verdict.
