@@ -61,7 +61,7 @@ func (f flowCommands) itemAddCommand() *cobra.Command {
 		Use:   "add <project> <id> --title <title> --body-file <file>",
 		Short: "Add an open item to a project that has the local tracker",
 		Long:  "Add an open item to a project that has the local tracker. The item id is a name such as fix-login. The body is the text of the file: the agent reads it as the task.",
-		Args:  cobra.ExactArgs(itemArgs),
+		Args:  cobra.ExactArgs(projectAndItem),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return f.itemAdd(cmd, flag, itemChange{project: args[0], id: args[1], itemText: text})
 		},
@@ -81,7 +81,7 @@ func (f flowCommands) itemEditCommand() *cobra.Command {
 		Use:   "edit <project> <id> [--title <title>] [--body-file <file>]",
 		Short: "Change the title or the body of an item of a project that has the local tracker",
 		Long:  "Change the title, the body or both of an item that is not closed, in a project that has the local tracker. A flag that you leave out keeps its value. The next run of the item reads the new text. A run that is open or failed keeps the text that it read, also after beehest resume.",
-		Args:  cobra.ExactArgs(itemArgs),
+		Args:  cobra.ExactArgs(projectAndItem),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return f.itemEdit(cmd, flag, itemChange{project: args[0], id: args[1], itemText: text})
 		},
@@ -92,8 +92,8 @@ func (f flowCommands) itemEditCommand() *cobra.Command {
 	return command
 }
 
-// itemArgs is the project and the item id.
-const itemArgs = 2
+// projectAndItem is the count of the arguments: the project and the item id.
+const projectAndItem = 2
 
 // itemChange is what the user gives to add or to edit an item.
 type itemChange struct {
