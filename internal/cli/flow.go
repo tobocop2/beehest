@@ -1638,6 +1638,7 @@ func (f flowCommands) answerCommand() *cobra.Command {
 }
 
 const resumeLong = "Reopen the cancelled or failed run of an item. The run restarts from its last finished step.\n" + //nolint:misspell // user-facing state word, same as the cancelled run state
+	"A gate that ended with an error and no result runs again, for example after the build host did not answer. If its job still runs on the host, the gate waits for that job. A gate that gave a result, green or red, does not run again.\n" +
 	"Resume takes a fresh claim on the item first, and refuses if another holder has it.\n" +
 	"A canceled run that left its claim gives it back at the next beehest run.\n" +
 	"Run beehest run for the item next: it continues the reopened run and renews the claim. A beehest serve of this build that runs continues it by itself, and beehest status shows its result.\n" +
