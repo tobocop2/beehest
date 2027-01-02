@@ -750,6 +750,8 @@ func TestMove_AMarkThatCannotBeClearedIsAnErrorAndTheErrorsJoin(t *testing.T) {
 	err := client.ResumeOnThisBuild(testItem)
 
 	require.ErrorContains(t, err, "clear the move mark of run "+testRun, "the move rewound the run and could not clear its mark")
+	require.ErrorContains(t, err, "run "+testRun+" is open again and needs no second resume")
+	require.ErrorContains(t, err, ". Run beehest run "+testItem+" "+testProject+" to continue it")
 	assert.Positive(t, spy.rewinds, "the move reached its rewind")
 	requireMoveLockFree(t, client)
 	assert.NotEqual(t, dbos.WorkflowStatusCancelled, exactRun(t, client).Status, "the run is open")
@@ -767,6 +769,7 @@ func TestMove_AMarkThatCannotBeClearedIsAnErrorAndTheErrorsJoin(t *testing.T) {
 
 	require.ErrorIs(t, err, errSpy, "the cancel failed")
 	require.ErrorContains(t, err, "clear the move mark", "the failed move could not clear its mark")
+	require.NotContains(t, err.Error(), "is open again", "the move reopened nothing")
 	requireMoveLockFree(t, other)
 }
 
@@ -873,7 +876,10 @@ func TestMove_AResumeThatStopsAtTheMarkLeavesARunThatEndsWithNoSecondResume(t *t
 		spy := spyOn(t, rig.client)
 		spy.failClear = true
 
-		require.ErrorContains(t, rig.client.ResumeOnThisFile(testItem), "clear the move mark of run "+testRun)
+		err := rig.client.ResumeOnThisFile(testItem)
+		require.ErrorContains(t, err, "clear the move mark of run "+testRun)
+		require.ErrorContains(t, err, "needs no second resume")
+		require.ErrorContains(t, err, ". Run beehest run "+testItem+" "+testProject+" to continue it")
 		require.ErrorIs(t, rig.client.Resume(testItem), ErrWrongState, "the run is open, so a second resume is refused")
 		rig.endsOnce(t)
 	})

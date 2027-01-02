@@ -274,38 +274,30 @@ func TestResume_OnTheUnchangedFileRefusesAReplacedAttempt(t *testing.T) {
 func TestResume_ARoundWhoseRunCannotBeReadIsAnError(t *testing.T) {
 	t.Parallel()
 
-	_, engine, _ := sleepingEngine(t)
-
 	var failing atomic.Bool
 
+	_, engine, _ := sleepingEngine(t, func(e *Engine) {
+		e.ctx = failingRunsRead{Context: e.ctx, from: "flow.(*Client).requireNotReplaced", armed: &failing}
+	})
 	failing.Store(true)
-
-	store := engine.ctx
-	engine.ctx = failingRunsRead{Context: store, from: "flow.(*Client).requireNotReplaced", armed: &failing}
 
 	err := engine.asClient().requireNotReplaced(testRound, run{})
 
 	require.ErrorContains(t, err, "the store failed")
-
-	engine.ctx = store
 }
 
 // A refused start that cannot read the run of the round is an error of the read.
 func TestResume_ARefusedStartWhoseRoundCannotBeReadIsAnError(t *testing.T) {
 	t.Parallel()
 
-	_, engine, _ := sleepingEngine(t)
-
 	var failing atomic.Bool
 
+	_, engine, _ := sleepingEngine(t, func(e *Engine) {
+		e.ctx = failingRunsRead{Context: e.ctx, from: "flow.(*Client).replacedFailure", armed: &failing}
+	})
 	failing.Store(true)
-
-	store := engine.ctx
-	engine.ctx = failingRunsRead{Context: store, from: "flow.(*Client).replacedFailure", armed: &failing}
 
 	err := engine.asClient().replacedFailure(errRunFailed, run{}, testRound)
 
 	require.ErrorContains(t, err, "the store failed")
-
-	engine.ctx = store
 }

@@ -62,10 +62,10 @@ func TestAgentStep_ALabelChangesNoFieldOfTheRequestOfTheAgent(t *testing.T) {
 func takeFuncs(request *AgentRequest) []bool {
 	set := []bool{
 		request.Started != nil, request.Replaced != nil, request.Prepared != nil, request.Named != nil,
-		request.Said != nil, request.Redact != nil, request.Warn != nil, request.Paid != nil,
+		request.Said != nil, request.Redact != nil, request.Warn != nil, request.Paid != nil, request.Stopped != nil,
 	}
 	request.Started, request.Replaced, request.Prepared, request.Named = nil, nil, nil, nil
-	request.Said, request.Redact, request.Warn, request.Paid = nil, nil, nil, nil
+	request.Said, request.Redact, request.Warn, request.Paid, request.Stopped = nil, nil, nil, nil, nil
 
 	if request.Talk != nil {
 		talk := *request.Talk

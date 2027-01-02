@@ -45,6 +45,8 @@ type trees interface {
 type treeMaker interface {
 	trees
 	Ensure(ctx context.Context, project, item, start, base string) (string, error)
+	// Refresh brings the base that a kept worktree of the item reads up to the remote. It changes nothing else, and an item with no worktree needs none.
+	Refresh(ctx context.Context, project, item, base string) error
 	// RemoteHeads is Heads for a caller that does not hold the lock of the clone.
 	RemoteHeads(ctx context.Context, project string) (string, error)
 	// Holds reports whether the next run of the item starts with the commit tip.

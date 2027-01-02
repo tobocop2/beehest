@@ -70,7 +70,7 @@ func TestClient_ResumeOnThisBuildRefusesARunWhoseLeaseIsLive(t *testing.T) {
 	require.ErrorIs(t, err, errStranded)
 	require.ErrorContains(t, err, "claim lease of")
 	require.ErrorContains(t, err, "ends at")
-	require.ErrorContains(t, err, "Stop that build first")
+	require.ErrorContains(t, err, "Stop that build first. A stop does not end the lease, so wait until that time")
 	require.ErrorContains(t, err, "then run beehest resume "+testItem+" --on-this-build")
 	require.NotContains(t, err.Error(), "--on-this-file", "the move takes no new file")
 

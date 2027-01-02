@@ -53,7 +53,7 @@ def start_gate(item):
     if check.passed:
         return
     base = facts().base_branch
-    command(name = "fetch", run = ["git", "fetch", "-q", "origin", base])
+    command(name = "fetch", run = ["git", "fetch", "-q", "origin", base], retries = 2, backoff = "2s")
     own = commits("own", "origin/" + base + "..HEAD")
     if own == "0" and commits("behind", "HEAD..origin/" + base) != "0":
         command(name = "forward", run = ["git", "merge", "-q", "--ff-only", "origin/" + base])

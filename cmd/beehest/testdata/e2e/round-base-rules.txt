@@ -1,5 +1,5 @@
-# A round whose base lacks a merge rule stops before its first item, and the refusal names two commands. With two projects in the config, the commands work as printed.
-# The file rules-missing makes the stand-in of the round writer refuse the base (see e2e_round_test.go).
+# A round whose base lacks a merge rule stops before its first item, and the refusal names two commands. With more than one project in the config, the commands work as printed.
+# The file rules-missing makes the stand-in of the round writer refuse the base as one that it cannot read, not as one with no rule (see e2e_round_test.go).
 isolate
 
 exec git init -q -b main origin
