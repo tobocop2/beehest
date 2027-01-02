@@ -405,13 +405,13 @@ func (p Programs) inFolder(ctx context.Context, request Request, dir string) (Ou
 
 	result := p.Exec(spec).Run(gateEnd(ctx, request.Gate), request.Run[1:])
 
-	// The program of a gate ran when only its scope could not be stopped, so its exit code goes with the error.
-	if result.SetupErr != nil && (!request.Gate || !errors.Is(result.SetupErr, proc.ErrScopeNotStopped)) {
+	// The program ran when only its scope could not be stopped, so its output goes with the error.
+	if result.SetupErr != nil && !errors.Is(result.SetupErr, proc.ErrScopeNotStopped) {
 		return Output{}, result.SetupErr
 	}
 
 	if result.ExitCode == model.ExitOutputTooLong {
-		return Output{}, tooLong(result.TimedOut)
+		return Output{}, errors.Join(tooLong(result.TimedOut), result.SetupErr)
 	}
 
 	return commandOutput(ctx, request, result), result.SetupErr
