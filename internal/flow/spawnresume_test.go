@@ -199,8 +199,8 @@ func TestSpawnResume_AnEndedRunThatOpensAgainCountsForItsLogin(t *testing.T) {
 			file := writeFlow(t, spawnWorker+`def main(item):
     a = spawn(items = ["21"], entry = "worker", name = "a")
 `+calls+`    command(name = "hold", run = ["hold"])
-    gather(nine, fail = "raise", name = "nine")
-    gather(a.runs + nine + rest, fail = "raise", name = "fan")
+    gather(nine, failure = "raise", name = "nine")
+    gather(a.runs + nine + rest, failure = "raise", name = "fan")
 `)
 			engine := h.engineWith(t, func(e *Engine) { e.deps.Logins = picks })
 
