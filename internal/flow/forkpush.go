@@ -21,17 +21,10 @@ type recordedPush struct {
 // with the same id, and their runs share the numbers, so a run of another project is left out. It is the proof of which commits a fork may replace,
 // so a head that is not a full commit id is left out: git resolves any other name in the push repository, and the lease would name another commit.
 func pushesOf(v storeView, project, item string) ([]recordedPush, error) {
-	attempts, err := attemptsOf(v, item, dbos.WithFilterLoadInput(true))
-	if err != nil {
-		return nil, fmt.Errorf("list the runs of item %s: %w", item, err)
-	}
-
-	attempts, err = ofProject(attempts, project)
+	attempts, err := projectAttempts(v, project, item)
 	if err != nil {
 		return nil, err
 	}
-
-	slices.SortFunc(attempts, func(a, b run) int { return cmp.Compare(b.Attempt, a.Attempt) })
 
 	var pushes []recordedPush
 
@@ -45,6 +38,19 @@ func pushesOf(v storeView, project, item string) ([]recordedPush, error) {
 	}
 
 	return pushes, nil
+}
+
+// projectAttempts lists the runs of the item of project, the newest attempt first.
+func projectAttempts(v storeView, project, item string) ([]run, error) {
+	attempts, err := attemptsOf(v, item, dbos.WithFilterLoadInput(true))
+	if err != nil {
+		return nil, fmt.Errorf("list the runs of item %s: %w", item, err)
+	}
+
+	kept, err := ofProject(attempts, project)
+	slices.SortFunc(kept, func(a, b run) int { return cmp.Compare(b.Attempt, a.Attempt) })
+
+	return kept, err
 }
 
 // ofProject keeps the attempts of project. A run whose input cannot be read may be of any project, so it is an error.
@@ -160,9 +166,14 @@ func (s *script) forkReplace(id, branch string, write func(string) error) error 
 		return refused
 	case isBase(branch, s.bases()...):
 		return fmt.Errorf("%w. Run %s is a fork, and %s is a base branch: a fork replaces no commit on it", refused, id, branch)
+	default:
+		return s.forkRetry(id, branch, refused, older, write)
 	}
+}
 
-	if err := leasePush(older, write); err != nil {
+// forkRetry pushes with each of the leases after the refusal refused, and says how to free the branch when none passes.
+func (s *script) forkRetry(id, branch string, refused error, leases []string, write func(string) error) error {
+	if err := leasePush(leases, write); err != nil {
 		return fmt.Errorf("%w. Run %s is a fork: it replaces a commit on branch %s only when a run of item %s pushed that commit. The push with a lease failed: %w. "+
 			"If the branch holds a commit that you want, %s", refused, id, branch, s.in.Item, err, wayOn(branch, s.in.Item))
 	}
@@ -253,8 +264,7 @@ func (c *Client) pushingInput(id string) (in ItemInput, ok bool) {
 	return in, err == nil && (c.give.Repository == nil || c.give.Repository(in.Project))
 }
 
-// branchWarnings gives one line for each branch of pushes whose tip in heads is a commit that no push of pushes left there, and one for each of them that is a
-// base branch, since the new run replaces no commit there.
+// branchWarnings gives the lines of branchWarning for the branches of pushes, each branch once.
 func branchWarnings(item, heads string, pushes []recordedPush, bases ...string) []string {
 	var seen, lines []string
 
@@ -264,21 +274,32 @@ func branchWarnings(item, heads string, pushes []recordedPush, bases ...string) 
 		}
 
 		seen = append(seen, push.branch)
-		_, all := headsOn(pushes, push.branch, "")
 
-		tip, found := branchTip(heads, push.branch)
-
-		switch {
-		case !found:
-		case isBase(push.branch, bases...):
-			lines = append(lines, fmt.Sprintf("branch %s is a base branch, and a fork replaces no commit on it: the new run can push it only when its own commits hold commit %s", push.branch, tip))
-		case !slices.Contains(all, tip):
-			lines = append(lines, fmt.Sprintf("branch %s holds commit %s, which no run of item %s pushed, so the new run cannot push it unless its own commits hold that commit. "+
-				"To let the new run push, %s", push.branch, tip, item, wayOn(push.branch, item)))
+		if line := branchWarning(item, heads, push.branch, pushes, bases); line != "" {
+			lines = append(lines, line)
 		}
 	}
 
 	return lines
+}
+
+// branchWarning gives the line for a branch whose tip in heads is a commit that no push of pushes left there, and for a base branch, since the new run
+// replaces no commit there. It gives an empty line for any other branch.
+func branchWarning(item, heads, branch string, pushes []recordedPush, bases []string) string {
+	_, all := headsOn(pushes, branch, "")
+	tip, found := branchTip(heads, branch)
+
+	switch {
+	case !found:
+		return ""
+	case isBase(branch, bases...):
+		return fmt.Sprintf("branch %s is a base branch, and a fork replaces no commit on it: the new run can push it only when its own commits hold commit %s", branch, tip)
+	case !slices.Contains(all, tip):
+		return fmt.Sprintf("branch %s holds commit %s, which no run of item %s pushed, so the new run cannot push it unless its own commits hold that commit. "+
+			"To let the new run push, %s", branch, tip, item, wayOn(branch, item))
+	default:
+		return ""
+	}
 }
 
 // forkLease is the push of a fork for a step that names a lease. The lease of a fork names only a commit that a run of the item pushed to the branch,
