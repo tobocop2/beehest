@@ -61,6 +61,18 @@ A request with a `Resume` job id reads that job again and submits none. It must 
 
 The engine calls `Submit`, records the `Job`, and then calls `Run` with that `Job` as `Resume` and `ResumeHead`.
 
+### A gate that gave no result
+
+A gate can end with an error and no result: the build host does not answer, refuses the login, has no free disk or misses a program, or the wait for the job fails. The error is the record of the gate, and the run ends with it. The run does not try the gate again by itself. After you repair the cause, `beehest resume` runs the gate again, from the step that failed:
+
+- If `gate:job` failed, the resume submits with the same key. The host returns the job that it already holds, for example when the answer of the submit was lost. It starts a job only when it holds none.
+- If `gate` failed, the resume of a project gate waits for the recorded job and submits none.
+- A gate with `run` on a build host has no `gate:job` step. The resume submits its job with the same key, so it gets the job that the host still holds.
+- If the recorded job was canceled on the host, the resume starts one new job.
+- If the same fault is still there, the run ends with the same error, and the next resume tries again.
+
+A merge and a `command` job keep another rule, see "The check before a write" in [the durable loop](durable-loop.md).
+
 ### A folder with uncommitted changes
 
 The engine reads the item folder in the recorded step `gate:tip`, before the gate takes a place in a queue. If the folder has changes that are not committed, the step fails and the run fails with it. No build host waits for such a gate. An ignored file is no change.
@@ -72,6 +84,8 @@ The engine reads the item folder in the recorded step `gate:tip`, before the gat
 - If the folder has changes at the start, no check runs. The refusal is the recorded result of the gate or of its build job, and a resume runs the gate again.
 - If the folder changed while the gate ran and the gate passed, the pass can come from the change. The gate is refused in the same way, and a resume runs it again.
 - If the folder changed while the gate ran and the gate did not pass, the gate records that result. Its report also says that the folder changed and names the paths. A refusal here would drop the red result, and a later run could hide it.
+- If the folder cannot be read after the gate, a pass is refused and a resume runs the gate again. Any other result stays, and its report holds the error of the read.
+- If the program of a gate with `run` ended red and a later call failed, the gate records the red result, and the error ends its report. Such a call is the bank of the work, the release of the host job, the stop of the processes that the program left, or the check of the checkout of `at`.
 - A recorded result, green or red, stays. A resume does not run that gate again.
 
 An older build recorded the same refusal, "changed while the gate ran", for a green gate and for a red one. That record does not say which, so a resume keeps the refusal. To test the folder again, make it clean, then fork the run from that gate with `beehest fork <run id> --from <step>`. `beehest status <item>` shows the run id and the step. A fork refuses a run of another build, so first move the run with `beehest resume <item> --on-this-build`. It fails with the same refusal, and then the fork works.
@@ -135,7 +149,7 @@ When the wait of `gate` ends as `lost`, the steps `gate:lost-start` and `gate:lo
 
 The workflow library cannot record from inside a step, so the id needs a step of its own. After a crash between the two steps, the replay finds the id on record and the wait reads the same job: the host gets one job. After a crash or a stop inside `gate:job`, the replay submits again with the same key. The key holds the run id, the step id, the head and the digest of the gate key. The host returns the job that it holds for the key and starts no second one.
 
-A cancel, a hold and the loss of the claim stop the job on the host. When the gate goes on after a resume or a release, `gate` finds that the job on record was canceled. It records that, and the gate takes `gate:job` and `gate` once more. The new step id gives a new key, so the host starts a new job. The state canceled is final, so the old job has ended before the new one starts. If someone cancels the job on the host while its gate waits for it, the gate fails and starts no second job.
+A cancel, a hold and the loss of the claim stop the job on the host. When the gate goes on after a resume or a release, `gate` finds that the job on record was canceled. It records that, and the gate takes `gate:job` and `gate` once more. The new step id gives a new key, so the host starts a new job. The state canceled is final, so the old job has ended before the new one starts. If someone cancels the job on the host while its gate waits for it, the gate fails and starts no second job. The next resume starts one.
 
 - If the gate command, the pins, the host or the base commit changed before the replay, the key differs and the replay starts a second job. The first job runs until it ends or reaches `host.max_run`.
 - A gate with no digest, for example because its pin file cannot be read, finds its job again only from the same folder and with the same command. A gate at the commit of a pull request runs in a temporary folder, so without a digest it starts a new job.

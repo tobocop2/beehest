@@ -74,6 +74,9 @@ type ExecRunner struct {
 // The result holds the cause in SetupErr. On Linux, a call whose context ended during the setup reads as 130 or 124, not 125. Off Linux, a failure text from the cap helper reads as 125 also then. The exit code alone does not tell this failure from a command that exits with 125.
 const ExitCapFailed = 125
 
+// ErrScopeNotStopped starts the SetupErr of a command that ran and whose scope could not be stopped after it. The exit code is the one of the command.
+var ErrScopeNotStopped = errors.New("could not stop the systemd scope")
+
 // NewExecRunner returns a runner for the binary in dir that stops a call after DefaultTimeout.
 func NewExecRunner(binary, dir string) ExecRunner {
 	return ExecRunner{Binary: binary, Dir: dir, Timeout: DefaultTimeout}

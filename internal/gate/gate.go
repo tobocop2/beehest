@@ -230,7 +230,7 @@ func (g Gate) Run(ctx context.Context, request Request) (Result, error) {
 func (g Gate) settle(ctx context.Context, dir string, result Result, before State) (Result, error) {
 	after, err := g.read(ctx, dir)
 	if err != nil {
-		return Result{}, err
+		return SettleUnread(ctx, dir, result, err)
 	}
 
 	return Settle(dir, result, before, after)
@@ -331,6 +331,18 @@ func Settle(dir string, result Result, before, after State) (Result, error) {
 	}
 
 	result.Report = endOf(result.Report + "\n" + changeNote(dir, before, after))
+
+	return result, nil
+}
+
+// SettleUnread is Settle for a tree that could not be read after the gate. A pass is refused with the error of the read, and any other result stays with that error in its report.
+// A stop of the run cuts the read too, and it is no result.
+func SettleUnread(ctx context.Context, dir string, result Result, err error) (Result, error) {
+	if result.Passed || ctx.Err() != nil {
+		return Result{}, err
+	}
+
+	result.Report = endOf(result.Report + "\n" + dir + " could not be read after the gate ran: " + err.Error())
 
 	return result, nil
 }

@@ -288,10 +288,17 @@ func TestStreams_TheHandedRouteReadsTheCommentsOfTheOwner(t *testing.T) {
 
 	rig := newHandedRigWith(t, func(int) string { return "approve" }, func(rig *agentRig) {
 		rig.h.reader = &fakeReader{comments: map[string][]model.ItemComment{testItem: {ownComments(secondPoint)[0], aMemberSays(foreignWords)}}}
-	}, func(_ *agentRig, run func() (ItemResult, error)) (ItemResult, error) { return run() })
+	}, func(rig *agentRig, run func() (ItemResult, error)) (ItemResult, error) {
+		// No agent of a run with no sandbox reads the comment of the member, so each run asks the owner before it starts the item.
+		return answerHoldsWhileRunning(t, rig.h, "start the item", run)
+	})
 	notes := len(rig.h.forge.notes)
 
-	_, agents := rig.land(t)
+	before := len(rig.h.agents.seen())
+	_, err := answerHoldsWhileRunning(t, rig.h, "start the item", func() (ItemResult, error) { return runPipeline(rig.engine, rig.file) })
+	require.NoError(t, err)
+
+	agents := rig.h.agents.seen()[before:]
 	require.Positive(t, reviewsOf(agents))
 
 	for _, request := range agents {

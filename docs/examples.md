@@ -13,6 +13,8 @@ beehest item add <name> fix-login --title "Fix the login" --body-file task.md
 beehest run fix-login <name> --workflow examples/local/workflow.star
 ```
 
+To correct the task of an item, run `beehest item edit <name> fix-login --body-file task.md`. The next run reads the new text.
+
 If the repository already has a branch with the id of the item, and the run does not start with its commits, the run stops before the first agent step. The message says how to keep those commits and start again. `examples/opencode-local` and `examples/local-model-cli` stop in the same way.
 
 `beehest run` prints a line when the run starts and when each step starts and ends. To see a run later, list the runs, then name one:

@@ -33,6 +33,17 @@ func TestReleaseDeps_TheWorktreesOfTheClientReadTheAddressThatTheForgeNames(t *t
 	assert.Equal(t, "https://github.com/owner/name.git", remote, "the release reads the branches at the clone address of the forge")
 }
 
+func TestReleaseDeps_TheClientKnowsTheBaseBranchOfAProject(t *testing.T) {
+	t.Parallel()
+
+	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p", BaseBranch: "trunk"}}}
+	deps := releaseDeps(config.Config{Projects: projects}, flow.Options{StateDir: t.TempDir()}, newAdapters(nil, nil, nil))
+
+	require.NotNil(t, deps.BaseBranch)
+	assert.Equal(t, "trunk", deps.BaseBranch("p"))
+	assert.Empty(t, deps.BaseBranch("gone"), "a project that the config does not hold")
+}
+
 func TestReleaseDeps_TheClientPlacesAForkInTheWorktreesOfTheEngine(t *testing.T) {
 	t.Parallel()
 

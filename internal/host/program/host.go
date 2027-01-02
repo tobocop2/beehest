@@ -99,12 +99,20 @@ func (p Programs) submitOn(ctx context.Context, h host.Host, request Request) (m
 
 // awaitOn waits for the job with the place of the request in the context, which the disk guard of the host reads when the wait begins.
 // A beehest that starts again waits for the same jobs with the place that the engine restores, so the place does not depend on the submit.
+// The host can end a job red and then fail to bank its work or to release it. A gate keeps that red result (see keptRed).
 func awaitOn(ctx context.Context, h host.Host, request Request, id model.JobID) (Output, error) {
 	state, err := host.WaitJob(host.WithPlace(ctx, request.Place), h, id)
 
 	waited, err := model.SplitWaited(err)
 	if err != nil {
-		return Output{}, fmt.Errorf("%swait for the command of item %s on the host: %w", endedBefore(ctx, h, id, state), request.Item, err)
+		err = fmt.Errorf("wait for the command of item %s on the host: %w", request.Item, err)
+		if request.Gate && state == model.JobFailed {
+			out, logErr := withLog(ctx, h, id, state)
+
+			return keptRed(ctx, request, out, errors.Join(err, logErr))
+		}
+
+		return Output{}, fmt.Errorf("%s%w", endedBefore(ctx, h, id, state), err)
 	}
 
 	out, err := withLog(ctx, h, id, state)

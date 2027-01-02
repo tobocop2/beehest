@@ -287,7 +287,8 @@ func TestExecRunner_AReapedStepWhoseScopeStopFailsReportsTheFailure(t *testing.T
 
 	assert.Equal(t, 0, done.ExitCode, "the exit code is the one of the command")
 	assert.Equal(t, "ran\n", done.Stdout)
-	require.ErrorContains(t, done.SetupErr, "could not stop the systemd scope")
+	require.ErrorIs(t, done.SetupErr, proc.ErrScopeNotStopped)
+	require.ErrorContains(t, done.SetupErr, "could not stop the systemd scope p2b-fake-")
 	require.ErrorContains(t, done.SetupErr, "Access denied")
 	require.ErrorContains(t, done.SetupErr, "the hard kill of the cgroup failed too")
 }

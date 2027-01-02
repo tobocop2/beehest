@@ -89,12 +89,7 @@ func (a adapters) guard(projects map[string]config.Project) gitexec.Guard {
 
 // started returns the table that an engine starts with: the writer credentials are read, and the developer folder is found and checked.
 func (a adapters) started(ctx context.Context, cfg config.Config, opts flow.Options) (adapters, error) {
-	// The version is read first, because the start of the writers calls gh.
-	if err := requireGhOfProjects(ctx, cfg); err != nil {
-		return a, flow.StartFailure(ctx, err)
-	}
-
-	if err := a.writers.start(ctx, cfg, opts); err != nil {
+	if err := a.startWriters(ctx, cfg, opts); err != nil {
 		return a, flow.StartFailure(ctx, err)
 	}
 
@@ -103,6 +98,16 @@ func (a adapters) started(ctx context.Context, cfg config.Config, opts flow.Opti
 	a.developer, err = a.developerFolder(cfg)
 
 	return a, err
+}
+
+// startWriters reads the writer and tracker tokens and asks the forges for what the projects need. The start of an engine and doctor both call it.
+func (a adapters) startWriters(ctx context.Context, cfg config.Config, opts flow.Options) error {
+	// The version is read first, because the start of the writers calls gh.
+	if err := requireGhOfProjects(ctx, cfg); err != nil {
+		return err
+	}
+
+	return a.writers.start(ctx, cfg, opts)
 }
 
 // hostFleets is the fleet of each build host, by provider and cluster name.

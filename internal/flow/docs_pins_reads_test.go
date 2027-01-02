@@ -90,6 +90,7 @@ func readPins() []docPin {
 			"TestPRTakeStep_TheStepPicksTheModeAndTheHoursBecomeDurations", "TestPRTakeStep_TheResultHoldsTheLinesAndThePullRequestOfTheCall", "TestPRTakeStep_ARefusalOfTheTakeEndsTheItemWithItsLines",
 		}},
 		{"keyword integration_pull.failure", `"raise" stops the item when the forge refuses a write.`, []string{"TestRoundIntegration_AFailedForgeCallInARoundItemStopsTheItemAndRecordsNoPullRequest"}},
+		{"keyword integration_pull.forbid_text", "A title that matches is left out.", []string{"TestRun_ATitleThatMatchesAForbiddenPatternIsNotCopiedIntoTheBody"}},
 		{"builtin issue_state", "A read that fails gives found false and the cause in error.", []string{"TestIssueState_AReadThatFailsGivesTheErrorAndNoState"}},
 		{"keyword pr_closing.item", "Do not pass it with pr.", []string{oneOfTwo}},
 		{"keyword pr_closing.pr", "Do not pass it with item.", []string{oneOfTwo}},

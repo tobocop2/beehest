@@ -190,7 +190,8 @@ The engine has no round settings. The remediation example keeps its own under th
 | --- | --- |
 | `base` | Required. The branch of the round, such as `integration/r2`. The round id is `round/<base>`, and `stream/<name>/<base>` for each stream of a round with `streams`. |
 | `owner` | Required. The login of the owner. |
-| `lane_cap`, `fix_rounds` | Required. A whole number of 1 or more. |
+| `fix_rounds` | Required. A whole number of 1 or more. |
+| `lane_cap` | Required. A whole number of 1 or more: the lanes of the round that work at once. A pass starts at most this number less the open lanes. A lane that waits for an answer counts until it gives its place back, which at most `agents.max_waiting` items do. An answered lane goes on at once, so the open lanes can be above this number until lanes end. No new lane starts while the number is at it or above. |
 | `label`, `items` | Required with no `streams`: set exactly one. With `streams`, each stream block sets one and the round sets neither. `label` is the tracker label that marks the items of the round. `items` is a list of item ids. The example refuses neither, both, a blank label and an id that is not an item. |
 | `next_base`, `base_result` | Optional text. Empty when left out. |
 | `owner_email` | Optional text. Empty when left out. The address that the commits of the round carry. An item whose folder has another `git config user.email` stops before its first agent step. A merge and a hand-off refuse each pull request while it is empty. |

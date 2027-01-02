@@ -1,0 +1,78 @@
+# doctor makes the checks of the writer token that a run makes, prints no token, and leaves the state folder as it is, also beside a running engine.
+isolate
+# The script has one project, with a writer. The runners and the project of the shared setup need programs that it does not have.
+rm config/runners.star config/projects/shop.star
+env HOME=$WORK/home
+# ls lists the folders below. The stand-ins of the script stay first on PATH.
+env PATH=$PATH${:}/usr/bin${:}/bin
+env TMPDIR=$WORK/tmp
+mkdir tmp
+
+subst fake/gh
+chmod 755 fake/gh
+chmod 600 home/.config/beehest/credentials/w.token
+chmod 700 home/.config/beehest/credentials
+
+# On a machine with no state folder, doctor makes none.
+exec beehestreal doctor
+stdout 'ok   log file'
+stdout 'ok   database'
+stdout 'ok   tokens and forge abilities'
+! stdout 'writer-secret'
+! exists state
+
+# The gh calls of the check carry the writer token.
+grep '^token=writer-secret auth status ' gh.log
+
+# The temporary folder of the gh config is gone.
+exec sh -c 'ls -A tmp > left'
+cmp left nothing
+
+exec beehestreal serve &serve&
+waitstatus 'engine: serve, pid'
+# The launch writes this file after status names the engine.
+waitfile state/poll-schedule-error
+
+exec sh -c 'ls -AR state > before'
+exec beehestreal doctor
+stdout 'ok   log file'
+stdout 'ok   database'
+stdout 'ok   tokens and forge abilities'
+! stdout 'writer-secret'
+exec sh -c 'ls -AR state > after'
+cmp before after
+
+kill -INT serve
+wait serve
+
+# A token that a run refuses is refused, in the words of a run.
+rm home/.config/beehest/credentials/w.token
+! exec beehestreal doctor
+stdout 'FAIL tokens and forge abilities'
+stdout 'fix: project pulls-writer: '
+! exec beehestreal serve
+stderr 'project pulls-writer: '
+
+-- nothing --
+-- home/.config/beehest/credentials/w.token --
+writer-secret
+-- config/projects/pulls-writer.star --
+project(
+    repo        = "o/r",
+    base_branch = "main",
+    gate        = "true",
+    test_report = "r/*.xml",
+    forge       = "github",
+    credentials = {"writer": credential(file = "~/.config/beehest/credentials/w.token")},
+)
+-- fake/gh --
+#!/bin/sh
+[ "$1" = --version ] && echo 'gh version 2.101.0' && exit 0
+echo "token=$GH_TOKEN $*" >> "@WORK@/gh.log"
+case "$*" in
+  "auth token"*) echo fake-token ;;
+  "auth status "*) echo '{"hosts":{"github.com":[{"state":"success","error":"","active":true,"scopes":"repo"}]}}' ;;
+  "api graphql "*'headRefName:$h'*) echo '[{"data":{"repository":{"list":{"totalCount":0,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}]' ;;
+  "api "*) echo '[[]]' ;;
+  *) echo '[]' ;;
+esac

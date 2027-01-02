@@ -19,8 +19,10 @@ func (s *script) oldIntegration(b *starlark.Builtin, args starlark.Tuple, kwargs
 
 	var label, failure string
 
+	var forbid starlark.Value
+
 	// The engine wants a destination for each keyword of the signature. The old build ignored none of them but failure, which it did not have.
-	err := unpack(b, args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR, titleKeyword: &req.Title, failureKeyword: &failure, nameKeyword: &label})
+	err := unpack(b, args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR, titleKeyword: &req.Title, failureKeyword: &failure, forbidKeyword: &forbid, nameKeyword: &label})
 	if err != nil {
 		return nil, err
 	}
