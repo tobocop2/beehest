@@ -106,6 +106,42 @@ func TestExampleParent_AChildThatMergedIntoTheBranchOfAClosedParentIsHeld(t *tes
 	assert.Empty(t, rig.models())
 }
 
+// onSibling is a pull request on the branch of another item that names item, in state and based on base.
+func onSibling(state, base string) model.PriorPull {
+	return model.PriorPull{Number: 9, State: state, Branch: "bb-9", Base: base}
+}
+
+func TestExampleParent_ASiblingThatMergedIntoTheBranchOfAClosedParentHoldsNothing(t *testing.T) {
+	t.Parallel()
+
+	rig, file := stackedRig(t, "CLOSED")
+	writer := newFakeWriter()
+	rig.h.writer = writer
+	rig.h.forge.historyOf[testItem] = []model.PriorPull{onSibling("MERGED", parentBranch)}
+
+	result, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	require.Nil(t, result.Stopped, "the merged pull request is not on the branch of the item")
+	assert.Empty(t, heldOf(writer))
+	assert.NotEmpty(t, rig.models())
+}
+
+func TestExampleParent_APullRequestOfASiblingDoesNotHideTheMergeIntoAClosedParent(t *testing.T) {
+	t.Parallel()
+
+	rig, file, writer := intakeRig(t, "CLOSED", map[string]any{"state": "MERGED", "baseRefName": parentBranch})
+	rig.h.forge.historyOf[testItem] = append(mergedIntoParent(testItem), onSibling("OPEN", "main"))
+
+	result, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	require.NotNil(t, result.Stopped)
+	assert.Equal(t, "parent", result.Stopped.Step)
+	assert.Equal(t, []string{testProject + "|" + testItem + "|hold"}, heldOf(writer))
+	assert.Empty(t, rig.models())
+}
+
 // onBranch is the preflight of the remote branches for items whose pull request is based on another branch than the base of the round.
 type onBranch struct {
 	*remoteBranches

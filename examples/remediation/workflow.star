@@ -1422,7 +1422,7 @@ def ask_approval(id, head, pr, round_settings):
         choices = ["approve " + head],
     )
 
-def intake_parent(base):
+def intake_parent(id, base):
     """Reads the parent of the item and the pull requests on its branch before the intake. Returns struct(parent, stacked_on, orphan).
     stacked_on is the branch of the parent when the intake check accepts it beside `base`: the parent has an open pull request, or the parent merged and the pull request of the item merged into its branch,
     so the check stops the item as merged. orphan is the number of the pull request of the item that merged into the branch of a parent that was closed without a merge, else 0."""
@@ -1439,7 +1439,8 @@ def intake_parent(base):
         return plain
 
     # An open pull request of the item, or one that merged into the base of the round, is the newer fact: the check reads it.
-    own = pr_history(name = "intake-history").pulls
+    # The history of a numbered item also holds each pull request that only names it. Only one on the branch of the item is its own.
+    own = [pull for pull in pr_history(name = "intake-history").pulls if pull["branch"] == id]
     into_parent = [pull["number"] for pull in own if pull["state"] == "MERGED" and pull["base"] == parent.id]
     newer = [pull for pull in own if pull["state"] == "OPEN" or (pull["state"] == "MERGED" and pull["base"] == base)]
     if len(into_parent) == 0 or len(newer) > 0:
@@ -1452,7 +1453,7 @@ def intake_parent(base):
 
 def parent_closed_stop(item, project, base, before):
     """Holds an item whose pull request merged into the branch of a parent that was closed without a merge: its change is not on the base, and a new lane would do the work a second time. It returns item_value."""
-    reason = "The parent item %s was closed without a merge, and pull request #%d of this item is merged into its branch, so the change is not on %s. Merge that branch, or remove the parent from this item to do the work again, and release the hold." % (before.parent.id, before.orphan, base)
+    reason = "The parent item %s was closed without a merge, and pull request #%d of this item is merged into its branch, so the change is not on %s. To do the work again, remove the parent from this item and release the hold." % (before.parent.id, before.orphan, base)
     item_stop(name = "parent-stop", step = "parent", code = PARENT_CODE, reason = reason)
     item_comment(name = "parent-closed", id = item.id, key = "parent-closed", text = reason, forbid_text = public_rules(project))
     item_status(name = "hold-parent", id = item.id, status = "hold")
@@ -1475,7 +1476,7 @@ def stacked_landing(id, parent, base):
     if "MERGED" in states or len(states) == 0:
         return plain
 
-    return struct(accept = {"stacked_on": parent}, wait = "", stop = "the parent item %s was closed without a merge, and this pull request is still based on its branch. Move it to %s, or merge the branch of the parent, and release the hold." % (parent, base))
+    return struct(accept = {"stacked_on": parent}, wait = "", stop = "the parent item %s was closed without a merge, and this pull request is still based on its branch. Move it to %s, and release the hold." % (parent, base))
 
 def land(approved, project, round_settings, n, run):
     """Lands the approved items of a pass as one batch named round-land-<n>: one gate run on the union of their heads, and a split of the union when the gate is red.
@@ -3049,7 +3050,7 @@ def handed_route(item, project, round_settings, handed):
     base = round_settings["base"]
     own = {"logins": [round_settings["owner"]]}
     # The read of the parent sits behind patched: an open run that passed the intake recorded no read, and replays with none.
-    before = intake_parent(base) if patched("handed-parent") else None
+    before = intake_parent(item.id, base) if patched("handed-parent") else None
     stacked_on = before.stacked_on if before else ""
     intake = preflight(name = "handed-intake", head = handed["head"], base = base, **({"stacked_on": stacked_on} if stacked_on else {}))
     if intake.ok:
@@ -3224,7 +3225,7 @@ def _lane(item, project, round_settings):
             fail("REFUSE: the id of the item holds the entry %d of vars.private_names, and the id is the name of its branch. Give the item a neutral id." % (n + 1))
 
     # The parent is read first, so that the check knows the branch that a stacked item is based on. The read sits behind patched: an open run that passed the intake recorded no read, and reads the parent below.
-    before = intake_parent(base) if patched("parent-intake") else None
+    before = intake_parent(item.id, base) if patched("parent-intake") else None
     intake = preflight(name = "intake", head = "", base = base, **({"stacked_on": before.stacked_on} if before and before.stacked_on else {}))
     if intake.ok:
         intake = claim_stop(name = "intake", hold = "hold", own = {"logins": [round_settings["owner"]]})
