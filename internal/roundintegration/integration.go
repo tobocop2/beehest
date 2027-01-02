@@ -55,6 +55,8 @@ type Request struct {
 	OpenOnly bool
 	// Repo is the repository of the pull requests, written owner/name.
 	Repo string
+	// Forbid holds the patterns that no title in the body may match. A title that matches is left out, since it can change after every earlier check.
+	Forbid []*regexp.Regexp
 }
 
 // Result is the integration pull request: its number and its state.
@@ -88,7 +90,7 @@ func refresh(ctx context.Context, forge Forge, req Request, pull model.PullReque
 		return openNew(ctx, forge, req)
 	}
 
-	merged, err := mergedInto(ctx, forge, req.Base)
+	merged, err := mergedInto(ctx, forge, req)
 	if err != nil {
 		return Result{}, err
 	}
@@ -107,7 +109,7 @@ func openNew(ctx context.Context, forge Forge, req Request) (Result, error) {
 		return Result{State: StateEmpty}, nil
 	}
 
-	merged, err := mergedInto(ctx, forge, req.Base)
+	merged, err := mergedInto(ctx, forge, req)
 	if err != nil {
 		return Result{}, err
 	}
@@ -117,18 +119,27 @@ func openNew(ctx context.Context, forge Forge, req Request) (Result, error) {
 
 // mergedInto lists the pull requests that merged into the round branch. A full list can hold only a part of them,
 // and a body made from it would leave out the rest with no sign, so a full list is a refusal.
-func mergedInto(ctx context.Context, forge Forge, base string) ([]model.PullRequest, error) {
-	merged, err := forge.PRList(ctx, listLimit, "--state", "merged", "--base", base, "--json", "number,title,state,headRefName,body")
+func mergedInto(ctx context.Context, forge Forge, req Request) ([]model.PullRequest, error) {
+	merged, err := forge.PRList(ctx, listLimit, "--state", "merged", "--base", req.Base, "--json", "number,title,state,headRefName,body")
 	if err != nil {
 		return nil, err
 	}
 
 	if len(merged) >= listLimit {
-		return nil, fmt.Errorf("%w: %s has %d or more merged pull requests. Split the round into smaller rounds, then run the tool again", ErrFullList, base, listLimit)
+		return nil, fmt.Errorf("%w: %s has %d or more merged pull requests. Split the round into smaller rounds, then run the tool again", ErrFullList, req.Base, listLimit)
+	}
+
+	for i := range merged {
+		if slices.ContainsFunc(req.Forbid, func(rule *regexp.Regexp) bool { return rule.MatchString(merged[i].Title) }) {
+			merged[i].Title = titleNotCopied
+		}
 	}
 
 	return merged, nil
 }
+
+// titleNotCopied stands in the body for a title that a forbidden pattern matches.
+const titleNotCopied = "(title not copied)"
 
 // write makes the body and then the title of the pull request again from the merged pull requests. Each is written only when it differs from the one now.
 // Text of the body that Body does not write stays.

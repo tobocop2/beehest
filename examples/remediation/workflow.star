@@ -1453,7 +1453,7 @@ def intake_parent(id, base):
 
 def parent_closed_stop(item, project, base, before):
     """Holds an item whose pull request merged into the branch of a parent that was closed without a merge: its change is not on the base, and a new lane would do the work a second time. It returns item_value."""
-    reason = "The parent item %s was closed without a merge, and pull request #%d of this item is merged into its branch, so the change is not on %s. To do the work again, remove the parent from this item and release the hold." % (before.parent.id, before.orphan, base)
+    reason = "The parent item %s was closed without a merge, and pull request #%d of this item is merged into its branch, so the change is not on %s. To do the work again, remove the parent from this item, release the hold and run beehest run %s." % (before.parent.id, before.orphan, base, item.id)
     item_stop(name = "parent-stop", step = "parent", code = PARENT_CODE, reason = reason)
     item_comment(name = "parent-closed", id = item.id, key = "parent-closed", text = reason, forbid_text = public_rules(project))
     item_status(name = "hold-parent", id = item.id, status = "hold")
@@ -1676,6 +1676,9 @@ def title_problem(project, id):
     """Returns why the title of the open pull request of the item `id` may not be public, or an empty text. It gives the position of the pattern, and never the title or a name."""
     for pull in pr_history(name = "title-" + id, item = id).pulls:
         if pull["state"] == "OPEN" and pull["branch"] == id:
+            if pull["title"] == "":
+                return "The title of pull request %d is not shown to the run, so no check of its names is possible, and nothing of it merged. Check the title, merge it by hand, or close it." % pull["number"]
+
             hits = forbidden_patterns(text = pull["title"], forbid_text = public_rules(project))
             if hits:
                 return "The title of pull request %d matches the forbidden pattern %d of the list, so nothing of it merged. The list holds the %d attribution patterns, then the names of vars.private_names. Rename the pull request, and release the hold." % (pull["number"], hits[0], len(ATTRIBUTION))
@@ -2192,7 +2195,7 @@ def round_integration(project, round_settings, name = "round-integration", stop 
     The round runs it after each landing of items (round-integration-land-<n>), after each landing of a sync (round-integration-sync-<n>) and when the round has nothing to move.
     With `stop`, the reason that the run must end with, the step returns a failed write as a value, and the run ends with `stop` and then that cause."""
     title = "Integration round %s: {count} merged pull requests" % round_settings["base"].split("/")[-1]
-    out = integration_pull(name = name, base = round_settings["base"], into = project.base_branch, pr = int(round_settings["integration_pr"]), title = title, failure = "return" if stop != "" else "raise")
+    out = integration_pull(name = name, base = round_settings["base"], into = project.base_branch, pr = int(round_settings["integration_pr"]), title = title, failure = "return" if stop != "" else "raise", forbid_text = public_rules(project))
     if stop != "":
         fail(stop + ("\nThe body of the integration pull request was not written: " + out.error if out.error != "" else ""))
 
@@ -2728,7 +2731,6 @@ def round_work(item, project, round_settings, p):
             if last["state"] == "running":
                 runs.append(r)
 
-                # A recorded run_read of an older build has neither field.
                 if not last.get("gave_place", False):
                     busy += 1
                 if last.get("waiting", False):
@@ -2788,7 +2790,6 @@ def round_work(item, project, round_settings, p):
             landed = over.moved
             kept = over.kept
 
-        # An open pass of an older build recorded a spawn of the items that it chose with no count of the open lanes. It replays with that choice.
         take = ready_items(q, round_settings, busy if patched("open-lanes") else 0)
         if len(take) > 0:
             runs = runs + spawn(items = take, entry = "pipeline", base = base, again = True, name = "round-spawn-%d" % n).runs
@@ -2833,7 +2834,7 @@ def round_work(item, project, round_settings, p):
 
 def waiting_message(items):
     """The line of a pass that starts nothing while the items `items` wait for an answer."""
-    return "The round waits for answers: item %s. Run beehest status to read each question." % ", item ".join(items)
+    return "Items that wait for an answer: item %s. Run beehest status to read each question." % ", item ".join(items)
 
 def swept_once(project, posted, item, n):
     """Sweeps the lane of a child that ended not ok, as the step sweep-failed-<item>-<n>, once for the whole chain: `posted` carries the key of each swept child to the later passes, which list the ended child too."""
