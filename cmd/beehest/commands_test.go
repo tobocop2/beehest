@@ -45,7 +45,8 @@ func TestRequestOf_CarriesEveryFieldThatAProgramReadsAndNoBaseBranch(t *testing.
 func TestOutputOf_CarriesTheOutputAndTheExitCode(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, flow.CommandOutput{Stdout: "out", Stderr: "err", RC: 3}, outputOf(program.Output{Stdout: "out", Stderr: "err", RC: 3}))
+	assert.Equal(t, flow.CommandOutput{Stdout: "out", Stderr: "err", RC: 3, Printed: "printed"},
+		outputOf(program.Output{Stdout: "out", Stderr: "err", RC: 3, Printed: "printed"}))
 }
 
 func TestEngineCommands_RunTranslatesTheRequestAndTheOutputAndKeepsTheError(t *testing.T) {

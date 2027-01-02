@@ -157,7 +157,8 @@ const forgeVersion = 23
 // Version 9 gives each entry of steps a code (rc) and an output, and retires the fields new_tests and revert and the new-tests part of checks: the compare is a step of the project.
 // Version 10 retires the checks field of the result of gate: the secret scan is a step of the project, so its code is an entry of steps.
 // Version 11 opens a canceled job again with a rewind that gives it the build of the run, recorded as DBOS.rewindWorkflow.
-const gateVersion = 11
+// Version 12 adds the failure field to the result of gate.
+const gateVersion = 12
 
 // roundVersion is the version of the round module. Version 2 added the step of the engine that makes the worktree at the start of every round item.
 // No builtin records that step, so a move to this build compares the round module for every run of a round item (requireSameRoundModule).

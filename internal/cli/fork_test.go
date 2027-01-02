@@ -61,6 +61,18 @@ func TestForkCommand_PrintsTheWarningOfTheForkOnStandardError(t *testing.T) {
 	assert.NotContains(t, stdout, "warning")
 }
 
+func TestForkCommand_UnderAServeSaysThatTheServeContinuesTheNewRun(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.serving = true
+
+	code, stdout, stderr := rig.execute(t.Context(), "fork", "item-12-r1", "--from", "command:two#2")
+	require.Equal(t, 0, code, stderr)
+
+	assert.Equal(t, "Forked item-12-r1 from command:two#2 as item-12-r2. beehest serve continues it. Run beehest status to see its result.\n", stdout)
+}
+
 func TestForkCommand_AForkWithNoVarsFilePassesNoVars(t *testing.T) {
 	t.Parallel()
 

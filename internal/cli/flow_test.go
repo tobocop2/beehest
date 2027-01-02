@@ -244,6 +244,8 @@ type fakeSteering struct {
 	// running is what EngineRuns returns, and runningErr its error.
 	running    bool
 	runningErr error
+	// serving is what ServeContinues returns.
+	serving bool
 	// engine is what Engine returns while running is true, and engineErr its error.
 	engine    flow.EngineInfo
 	engineErr error
@@ -277,6 +279,8 @@ type fakeSteering struct {
 	followed  []flow.FollowedEntry
 	followErr error
 }
+
+func (s *fakeSteering) ServeContinues() bool { return s.serving }
 
 func (s *fakeSteering) EngineRuns() (bool, error) { return s.running, s.runningErr }
 
