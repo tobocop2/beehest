@@ -11,6 +11,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // The test sets TMPDIR for the process, so it does not run beside others.
@@ -60,7 +61,9 @@ func TestDoctorWriters_RefusesAFileWhereARunMakesTheGhConfigFolder(t *testing.T)
 		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(state, file)), 0o700), name)
 		require.NoError(t, os.WriteFile(filepath.Join(state, file), nil, 0o600), name)
 
-		require.ErrorContains(t, doctorWriters(t.Context(), cfg, opts.Env), "project p: make the gh config folder: ", name)
+		err := doctorWriters(t.Context(), cfg, opts.Env)
+		require.ErrorContains(t, err, "project p: make the gh config folder: ", name)
+		require.ErrorContains(t, err, "Move "+model.ShellQuote(filepath.Join(state, file))+" away", name)
 		require.Error(t, (&writers{}).start(t.Context(), cfg, flow.Options{StateDir: state, Env: opts.Env}), name)
 	}
 
@@ -71,7 +74,7 @@ func TestDoctorWriters_RefusesAFileWhereARunMakesTheGhConfigFolder(t *testing.T)
 		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(state, link)), 0o700), name)
 		require.NoError(t, os.Symlink("gone", filepath.Join(state, link)), name)
 
-		require.ErrorContains(t, doctorWriters(t.Context(), cfg, opts.Env), "a run makes the folder", name)
+		require.ErrorContains(t, doctorWriters(t.Context(), cfg, opts.Env), "Move "+model.ShellQuote(filepath.Join(state, link))+" away", name)
 		require.Error(t, (&writers{}).start(t.Context(), cfg, flow.Options{StateDir: state, Env: opts.Env}), name)
 	}
 
@@ -84,7 +87,7 @@ func TestDoctorWriters_RefusesAFileWhereARunMakesTheGhConfigFolder(t *testing.T)
 		require.NoError(t, os.Chmod(folder, 0o500), name)
 		t.Cleanup(func() { assert.NoError(t, os.Chmod(folder, 0o700)) })
 
-		require.ErrorContains(t, doctorWriters(t.Context(), cfg, opts.Env), "Run `chmod u+wx ", name)
+		require.ErrorContains(t, doctorWriters(t.Context(), cfg, opts.Env), "Run `chmod u+wx "+model.ShellQuote(folder)+"`", name)
 		require.Error(t, (&writers{}).start(t.Context(), cfg, flow.Options{StateDir: state, Env: opts.Env}), name)
 	}
 

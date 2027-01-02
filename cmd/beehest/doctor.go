@@ -118,7 +118,8 @@ func checkRoleFolder(dir string) error {
 	// The nearest name above dir that is there decides. A run removes dir from its parent and makes each folder that is not there.
 	path := filepath.Dir(dir)
 	for {
-		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		// A name below a file is not there either.
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 			break
 		}
 
