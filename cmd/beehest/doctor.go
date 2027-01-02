@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
@@ -92,7 +94,7 @@ func doctorWriters(ctx context.Context, cfg config.Config, env map[string]string
 	return checkRoleFolders(cfg, env)
 }
 
-// checkRoleFolders refuses a state folder that holds a file where a run makes the gh config folder of a writer. The check of the state folder
+// checkRoleFolders refuses a state folder in which a run cannot make the gh config folder of a writer. The check of the state folder
 // names a state folder that has no path.
 func checkRoleFolders(cfg config.Config, env map[string]string) error {
 	state, err := config.StateDir(env)
@@ -111,20 +113,34 @@ func checkRoleFolders(cfg config.Config, env map[string]string) error {
 	return nil
 }
 
-// checkRoleFolder refuses the folder dir when a name above it is no folder, so a run cannot make it. It writes nothing.
+// checkRoleFolder refuses the folder dir when a run cannot make it, or cannot remove it first. It writes nothing.
 func checkRoleFolder(dir string) error {
-	parent := filepath.Dir(dir)
+	// The nearest name above dir that is there decides. A run removes dir from its parent and makes each folder that is not there.
+	path := filepath.Dir(dir)
+	for {
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
 
-	info, err := os.Stat(parent)
+		path = filepath.Dir(path)
+	}
+
+	info, err := os.Stat(path)
 	if err == nil && !info.IsDir() {
-		err = &fs.PathError{Op: "mkdir in", Path: parent, Err: syscall.ENOTDIR}
+		err = &fs.PathError{Op: "mkdir in", Path: path, Err: syscall.ENOTDIR}
 	}
 
-	if err == nil || errors.Is(err, fs.ErrNotExist) {
-		return nil
+	if err != nil {
+		return fmt.Errorf("make the gh config folder: %w. Move %s away, and a run makes the folder", err, model.ShellQuote(path))
 	}
 
-	return fmt.Errorf("make the gh config folder: %w. Move the file away, and a run makes the folder", err)
+	if err = unix.Access(path, unix.W_OK|unix.X_OK); err != nil {
+		denied := &fs.PathError{Op: "mkdir in", Path: path, Err: err}
+
+		return fmt.Errorf("make the gh config folder: %w. Run `chmod u+wx %s`", denied, model.ShellQuote(path))
+	}
+
+	return nil
 }
 
 // newDoctor composes the doctor from the adapter table: the Keychain through `security`, the tool versions, the logins and the fix texts that the table declares, and the test scope of the steps.

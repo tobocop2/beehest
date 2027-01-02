@@ -28,6 +28,10 @@ func TestCheckSQLiteFile_RefusesTheNamesThatOpenRefusesAndMakesNoFile(t *testing
 	require.NoError(t, os.Mkdir(filepath.Join(folder, store.LocalFile), 0o700))
 	require.ErrorContains(t, store.CheckSQLiteFile(folder, store.LocalFile), "local.db is a folder. Move local.db")
 
+	beside := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(beside, store.LocalFile+"-wal"), 0o700))
+	require.ErrorContains(t, store.CheckSQLiteFile(beside, store.LocalFile), "local.db-wal is not a file. Remove local.db-wal")
+
 	for _, name := range []string{"local.db", "local.db-wal", "local.db-shm"} {
 		linked := t.TempDir()
 		require.NoError(t, os.Symlink("gone", filepath.Join(linked, name)))

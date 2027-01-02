@@ -159,11 +159,15 @@ func TestCheckDatabase_RefusesTheNamesThatARunRefusesAndMakesNoFile(t *testing.T
 		"a folder beside the workflow file": {func(t *testing.T, state string) {
 			t.Helper()
 			require.NoError(t, os.Mkdir(filepath.Join(state, databaseFile+"-wal"), 0o700))
-		}, "dbos.db-wal is not a file. Move dbos.db"},
+		}, "dbos.db-wal is not a file. Remove dbos.db-wal"},
+		"a link to nothing beside the workflow file": {func(t *testing.T, state string) {
+			t.Helper()
+			require.NoError(t, os.Symlink("gone", filepath.Join(state, databaseFile+"-wal")))
+		}, "dbos.db-wal is a link to nothing. Remove the link"},
 		"a folder beside the ledger": {func(t *testing.T, state string) {
 			t.Helper()
 			require.NoError(t, os.Mkdir(filepath.Join(state, "ledger.db-shm"), 0o700))
-		}, "ledger.db-shm is not a file. Move ledger.db"},
+		}, "ledger.db-shm is not a file. Remove ledger.db-shm"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

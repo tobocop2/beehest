@@ -239,16 +239,16 @@ func CheckSQLiteFile(dir, name string) error {
 		case info.Mode()&fs.ModeSymlink != 0:
 			return linkAt(name + suffix)
 		case suffix != "" && !info.Mode().IsRegular():
-			return NotAFile(name+suffix, Away(name))
+			return NotAFile(name + suffix)
 		}
 	}
 
 	return nil
 }
 
-// NotAFile refuses a name beside a database file that is no file. away names the files that a user moves away.
-func NotAFile(name, away string) error {
-	return fmt.Errorf("%s is not a file. Move %s, and beehest makes new files", name, away)
+// NotAFile refuses a name beside a database file that is no file. The database itself stays.
+func NotAFile(name string) error {
+	return fmt.Errorf("%s is not a file. Remove %s, and beehest makes a new file", name, name)
 }
 
 // makeWalFile makes the file in WAL mode with its tables under a private name, and links it to its name. A file that another opener linked first is kept.

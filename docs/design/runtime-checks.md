@@ -152,7 +152,7 @@ A success reply with `rate_limits_available` false has no Claude plan limits: th
 
 ## Doctor
 
-`beehest doctor` checks that the machine can run beehest. It prints one line for each check: `ok`, or `FAIL` with the fix. A `WARN` line names an effect that stops no run. It exits 1 when any check fails. Before a check that can wait for a server, it prints a line `wait` with the name of the check.
+`beehest doctor` checks that the machine can run beehest. It prints one line for each check: `ok`, or `FAIL` with the fix. A `WARN` line names an effect that stops no run. It exits 1 when any check fails. Before the check of the database and of the tokens, it prints a line `wait` with the name of the check.
 
 ### Checks
 

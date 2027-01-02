@@ -102,13 +102,28 @@ func CheckDatabase(ctx context.Context, database config.Database, state string) 
 		trackerstore.CheckSQLiteFile(state, ledger.FileName), trackerstore.CheckSQLiteFile(state, inbox.FileName), trackerstore.CheckSQLiteFile(state, trackerstore.LocalFile))
 }
 
-// checkWorkflowFile refuses a workflow file that a run cannot write, and a name beside it that is no file. The library opens it, so the store sets no mode
-// on it, and a link is taken.
+// checkBeside refuses the path of a file that SQLite keeps beside the workflow file, when a run cannot use what is there.
+func checkBeside(path string) error {
+	info, err := os.Stat(path)
+
+	switch {
+	case err == nil && !info.Mode().IsRegular():
+		return trackerstore.NotAFile(filepath.Base(path))
+	case errors.Is(err, fs.ErrNotExist):
+		if _, there := os.Lstat(path); there == nil {
+			return fmt.Errorf("%s is a link to nothing. Remove the link", filepath.Base(path))
+		}
+	}
+
+	return nil
+}
+
+// checkWorkflowFile refuses a workflow file that a run cannot write, and a name beside it that is no file or a link to nothing. The library opens it,
+// so the store sets no mode on it, and a link with a target is taken.
 func checkWorkflowFile(state string) error {
 	for _, suffix := range []string{"-wal", "-shm"} {
-		info, err := os.Stat(filepath.Join(state, databaseFile+suffix))
-		if err == nil && !info.Mode().IsRegular() {
-			return trackerstore.NotAFile(databaseFile+suffix, trackerstore.Away(databaseFile, inbox.FileName))
+		if err := checkBeside(filepath.Join(state, databaseFile+suffix)); err != nil {
+			return err
 		}
 	}
 

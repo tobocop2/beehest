@@ -64,6 +64,30 @@ func TestDoctorWriters_RefusesAFileWhereARunMakesTheGhConfigFolder(t *testing.T)
 		require.Error(t, (&writers{}).start(t.Context(), cfg, flow.Options{StateDir: state, Env: opts.Env}), name)
 	}
 
+	for name, link := range map[string]string{"a link to nothing for all roles": "roles", "a link to nothing for the role": filepath.Join("roles", "p")} {
+		cfg, opts := writerHome(t)
+		state := t.TempDir()
+		opts.Env["BEEHEST_STATE_DIR"] = state
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(state, link)), 0o700), name)
+		require.NoError(t, os.Symlink("gone", filepath.Join(state, link)), name)
+
+		require.ErrorContains(t, doctorWriters(t.Context(), cfg, opts.Env), "a run makes the folder", name)
+		require.Error(t, (&writers{}).start(t.Context(), cfg, flow.Options{StateDir: state, Env: opts.Env}), name)
+	}
+
+	for name, closed := range map[string]string{"all roles closed": "roles", "the role closed": filepath.Join("roles", "p")} {
+		cfg, opts := writerHome(t)
+		state := t.TempDir()
+		opts.Env["BEEHEST_STATE_DIR"] = state
+		folder := filepath.Join(state, closed)
+		require.NoError(t, os.MkdirAll(folder, 0o700), name)
+		require.NoError(t, os.Chmod(folder, 0o500), name)
+		t.Cleanup(func() { assert.NoError(t, os.Chmod(folder, 0o700)) })
+
+		require.ErrorContains(t, doctorWriters(t.Context(), cfg, opts.Env), "Run `chmod u+wx ", name)
+		require.Error(t, (&writers{}).start(t.Context(), cfg, flow.Options{StateDir: state, Env: opts.Env}), name)
+	}
+
 	cfg, opts := writerHome(t)
 	opts.Env["BEEHEST_STATE_DIR"] = "relative"
 	require.NoError(t, doctorWriters(t.Context(), cfg, opts.Env), "the check of the state folder reports the path")
