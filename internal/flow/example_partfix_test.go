@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,21 +51,49 @@ func mergedBodies(t *testing.T, rig *roundRig, items ...string) []model.PullRequ
 func TestExample_ARoundOfAFullFixAndAPartWritesClosesAndRefsInTheIntegrationBody(t *testing.T) {
 	t.Parallel()
 
-	rig := newRoundRig(t, "1 3")
-	rig.agents.partial = []string{"3"}
+	// The round branch is main. It is the trunk in the first case and another branch in the second.
+	for name, trunk := range map[string]string{"on the trunk": "main", "off the trunk": "trunk"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := rig.run(t)
+			rig := newRoundRig(t, "1 3")
+			rig.project.BaseBranch = trunk
+			rig.agents.partial = []string{"3"}
 
-	require.NoError(t, err)
-	assert.Equal(t, []string{"1", "3"}, rig.merger.landed(), "a part merges as a full fix does")
-	assert.Equal(t, "closed", rig.writer.statusOf("1"))
-	assert.Equal(t, "hold", rig.writer.statusOf("3"), "the part stays open, on hold")
+			_, err := rig.run(t)
 
-	body := roundintegration.Body("o/r", "main", "trunk", mergedBodies(t, rig, "1", "3"))
+			require.NoError(t, err)
+			assert.Equal(t, []string{"1", "3"}, rig.merger.landed(), "a part merges as a full fix does")
+			assert.Equal(t, "closed", rig.writer.statusOf("1"))
+			assert.Equal(t, "hold", rig.writer.statusOf("3"), "the part stays open, on hold")
 
-	assert.Contains(t, body, "- Closes #1\n")
-	assert.Contains(t, body, "- Refs #3\n")
-	assert.NotContains(t, body, "Closes #3")
+			body := roundintegration.Body("o/r", "main", "trunk", mergedBodies(t, rig, "1", "3"))
+
+			assert.Contains(t, body, "- Closes #1\n")
+			assert.Contains(t, body, "- Refs #3\n")
+			assert.NotContains(t, body, "Closes #3")
+
+			require.NotEmpty(t, rig.merger.given)
+			rules := rig.merger.given[0].ForbidText
+			assert.False(t, matchesARule(t, rules, "Closes #1"), "the merge accepts the closing line of the run")
+
+			if trunk != "main" {
+				assert.True(t, matchesARule(t, rules, "Fixes octo/other#9"), "off the trunk a keyword that names a repository is refused")
+			}
+		})
+	}
+}
+
+// matchesARule says whether a pattern of the list matches the text.
+func matchesARule(t *testing.T, rules []string, text string) bool {
+	t.Helper()
+
+	return slices.ContainsFunc(rules, func(rule string) bool {
+		pattern, err := regexp.Compile(rule)
+		require.NoError(t, err)
+
+		return pattern.MatchString(text)
+	})
 }
 
 // firstAnswerWrong makes the first answer of a step that declares the output name, and whose prompt holds marker, write value for it. Every other answer stays as the rig writes it.

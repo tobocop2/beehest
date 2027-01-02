@@ -414,7 +414,13 @@ func TestExampleDraft_TheWordsOfTheLastFixAndOfTheSettleStepReachTheDraftAtTheCa
 			forge.editErr = nil
 			forge.mu.Unlock()
 
-			assert.Equal(t, tc.body+"\n\nCloses #12", body)
+			// A run with no approval leaves Refs. The forge that is down at the cap refuses that edit too, so the line that the draft opened with stays.
+			closing := "\n\nRefs #12"
+			if tc.editErr != nil {
+				closing = "\n\nCloses #12"
+			}
+
+			assert.Equal(t, tc.body+closing, body)
 
 			if tc.question == "" {
 				assert.NotContains(t, question, "of the pull request")
@@ -434,7 +440,7 @@ func TestExampleDraft_TheWordsOfTheLastFixAndOfTheSettleStepReachTheDraftAtTheCa
 				want = tc.fix
 			}
 
-			assert.Equal(t, want+"\n\nCloses #12", forge.pullBody)
+			assert.Equal(t, want+closing, forge.pullBody)
 		})
 	}
 }
