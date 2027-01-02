@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
 // ErrNotListed is the error of an item folder that exists and that git does not list as a worktree.
@@ -61,6 +63,65 @@ func (l Lanes) Ensure(ctx context.Context, project, item, start, base string) (s
 	}
 
 	return dir, nil
+}
+
+// Refresh sets the remote ref of the base in the kept worktree of the item to the tip of the remote, so the checks of a run read the base of the time the run starts.
+// An empty base means the base branch of the project. It moves no branch, file, index or commit of the item.
+// An item with no worktree needs none, because Ensure fetches the base when it adds one. Ensure moves a round worktree to the tip of its base, so Refresh leaves it.
+func (l Lanes) Refresh(ctx context.Context, project, item, base string) error {
+	if _, round := model.RoundBase(item); round || l.Finder.Plain(project) {
+		return nil
+	}
+
+	found, err := l.Clones.Project(project)
+	if err != nil {
+		return err
+	}
+
+	return l.Clones.Hold(ctx, project, func(clone string) error { return l.refreshLocked(ctx, found, clone, item, base) })
+}
+
+// refreshLocked is Refresh while it holds the lock of the clone, so two fetches into one clone never race on its ref locks.
+func (l Lanes) refreshLocked(ctx context.Context, project config.Project, clone, item, base string) error {
+	dir, err := l.Finder.Lookup(ctx, project.Name, item)
+	if err != nil || dir == "" {
+		return err
+	}
+
+	if err := refuseSharedLayout(clone, dir, item); err != nil {
+		return err
+	}
+
+	revision, err := l.Clones.refresh(ctx, project, clone, item, "", base)
+	if err != nil {
+		return fmt.Errorf("fetch the base of item %s, so that its checks read no old base. %s: %w", item, l.baseRepair(ctx, project, item, base), err)
+	}
+
+	ref := "refs/remotes/" + revision
+
+	return l.Clones.Run(ctx, LaneOf(clone, item), "fetch", "-q", "--no-tags", "--no-write-fetch-head", clone, "+"+ref+":"+ref)
+}
+
+// baseRepair says what to do after a fetch of the base failed. The run that failed takes a resume, and a second run is refused until then.
+// A remote that lists its branches and not the base has lost the base, so its access is good.
+func (l Lanes) baseRepair(ctx context.Context, project config.Project, item, base string) string {
+	branch := cmp.Or(base, project.BaseBranch)
+
+	heads, err := l.Clones.Heads(ctx, project.Name)
+	if err == nil {
+		_, err = gitexec.TipOf(heads, project.Name, branch)
+	}
+
+	if !errors.Is(err, gitexec.ErrNoTip) {
+		return "Repair the access to the remote, then run beehest resume " + item
+	}
+
+	repair := fmt.Sprintf("The remote has no branch %q. Push that branch to the remote, then run beehest resume %s", branch, item)
+	if base == "" {
+		repair += fmt.Sprintf(". If the project has a new base branch, set base_branch in the project file, then run beehest cancel %s and beehest run %s %s", item, item, project.Name)
+	}
+
+	return repair
 }
 
 // ensureImported finds or adds the worktree of the item, then gives its lane the branches and tags that a push of the engine sent.

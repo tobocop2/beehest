@@ -152,14 +152,19 @@ func TestActive_AFirstOfThatReturnsAMessageLeavesNoMark(t *testing.T) {
 }
 
 // sleepingEngine leaves one open run that waits on the clock, and starts an engine whose next list of runs runs hook.run after the read.
-func sleepingEngine(t *testing.T) (*harness, *Engine, *listHook) {
+func sleepingEngine(t *testing.T, changes ...func(*Engine)) (*harness, *Engine, *listHook) {
 	t.Helper()
 
 	h := newHarness(t)
 	interruptedAfterTheDeadlineIsRecorded(t, h, writeFlow(t, hourNap))
 
 	hook := &listHook{run: func() {}}
+	// The run of the engine reads its fields from the launch on, so a test changes them here and not later.
 	engine := h.engineWith(t, func(e *Engine) {
+		for _, change := range changes {
+			change(e)
+		}
+
 		hook.Context = e.ctx
 		e.ctx = hook
 	})

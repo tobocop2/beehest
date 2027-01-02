@@ -25,7 +25,6 @@ var commandBuilders = map[string]string{
 	"ofFetch":              "names a run of another item, which the reader chooses",
 	"settle":               "beehest queue run reads a result that it cannot parse",
 	"cancelAndReopenHeld":  "beehest resume --on-this-file repeats itself after a write that the store refused",
-	"canceledNotMoved":     "beehest resume --on-this-build repeats itself after a write that the store refused",
 	"requirePinned":        "beehest resume --on-this-build adds the flag that the changed file needs",
 	"nothingToCancel":      "beehest cancel answers for a run that ended with a stop",
 	"noRunError":           "the id has no run, so there is no state",
