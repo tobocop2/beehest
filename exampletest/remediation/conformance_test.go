@@ -157,6 +157,29 @@ func calls(t *testing.T) map[string]bool {
 	return found
 }
 
+// A workflow that fetched a pull request can still call the loop files of the example, because each gate and command call of them says that it uses the item folder.
+func TestLoopFiles_EachGateAndCommandCallSaysWhatItTests(t *testing.T) {
+	t.Parallel()
+
+	calls := 0
+
+	for _, file := range []string{"review_fix.star", "scope.star"} {
+		text, err := os.ReadFile(file)
+		require.NoError(t, err)
+
+		listed, err := workflowtest.CallsTo(file, text, "gate", "command")
+		require.NoError(t, err)
+
+		for i, call := range listed {
+			calls++
+
+			assert.Contains(t, call.Args, "at", "%s: %s call %d", file, call.Builtin, i+1)
+		}
+	}
+
+	assert.Positive(t, calls, "the loop files hold no gate or command call")
+}
+
 func TestConformance_EachRowIsWellFormed(t *testing.T) {
 	t.Parallel()
 
