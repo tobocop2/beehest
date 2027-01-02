@@ -12,7 +12,7 @@ import (
 
 // triesFlow is a read-only call with two output tries and a command that shows its violations.
 func triesFlow() string {
-	return bodyFlow("a = " + agentCallText(`edits = False, outputs = ["verdict"], output_tries = 2, `) + `command(run = ["show", a.verdict, a.violations])` + "\n")
+	return bodyFlow("a = " + agentCallText(`edits = False, outputs = ["verdict"], output_tries = 2, `) + `command(run = ["show", a.verdict, "\n".join(a.violations)])` + "\n")
 }
 
 // firstTryChanges runs a read-only call whose first try changes file and leaves no output, and whose second try writes a valid output and changes nothing.

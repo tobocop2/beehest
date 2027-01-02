@@ -167,8 +167,8 @@ def ask_analyst(brief):
 def analyst_problem(analysis):
     if analysis.stop != "":
         return "the analyst stopped at the %s cap" % analysis.stop
-    if analysis.violations != "":
-        return "the analyst tried a refused command: %s" % analysis.violations
+    if analysis.violations:
+        return "the analyst tried a refused command: %s" % "\n".join(analysis.violations)
     return ""
 
 def record_analysis(item, analysis):

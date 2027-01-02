@@ -225,8 +225,15 @@ func resultClass(builtin step.Builtin) string {
 	text.WriteString("class " + className(builtin.Name) + ":\n")
 	text.WriteString(bodyIndent + `"""The fields of the result of ` + builtin.Name + `."""` + "\n\n")
 
+	lists := workflow.ListFields(builtin.Name)
+
 	for _, field := range builtin.Results {
-		text.WriteString(bodyIndent + field + " = " + noDefault + "\n")
+		typed := field
+		if slices.Contains(lists, field) {
+			typed += ": list"
+		}
+
+		text.WriteString(bodyIndent + typed + " = " + noDefault + "\n")
 	}
 
 	return text.String() + "\n\n"

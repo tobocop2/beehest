@@ -288,7 +288,7 @@ Every agent call returns `committed`. It is true when the commit of the item fol
 
 ### The `uncommitted` output
 
-Every agent call returns `uncommitted`: the paths in the item folder with changes that no commit holds when the step ends. Each path is one line in quotes, with escapes, so a file name cannot add a line to a prompt. The step `<name>/commit` records it after the commit of the engine.
+Every agent call returns `uncommitted`: a list of the paths in the item folder with changes that no commit holds when the step ends. Each entry is one path in quotes, with escapes, so a file name cannot add a line to a prompt. The step `<name>/commit` records the list after the commit of the engine, as one text with one entry on each line.
 
 - It lists the changes that make the gate refuse the folder, whichever step made them. An ignored file is in neither.
 - The output holds at most 20 paths. Then one line gives the number left out. A path longer than 200 bytes is cut and has the mark `(cut)`.

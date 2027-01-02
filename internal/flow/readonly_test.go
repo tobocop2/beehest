@@ -14,7 +14,7 @@ import (
 
 // readOnlyFlow is a read-only agent call and a command that shows its violations.
 func readOnlyFlow(edits string) string {
-	return bodyFlow("a = " + agentCallText(edits) + `command(run = ["show", a.violations])` + "\n")
+	return bodyFlow("a = " + agentCallText(edits) + `command(run = ["show", "\n".join(a.violations)])` + "\n")
 }
 
 // trackedRig is an agent rig whose folder holds one tracked file, committed before the run.

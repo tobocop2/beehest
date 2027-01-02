@@ -241,12 +241,12 @@ The words of the provider are foreign text. beehest puts them on one line in quo
 
 ### The violations of a step
 
-The output `violations` of an `agent` step lists the changes that a read-only step made. After a call with `edits = False`, the engine compares the folder with its start. A moved HEAD or a changed tracked file is one line. A step with `edits = True` has no such line.
+The output `violations` of an `agent` step is a list of the changes that a read-only step made. After a call with `edits = False`, the engine compares the folder with its start. A moved HEAD or a changed tracked file is one entry. A step with `edits = True` has no such entry.
 
-- The output holds at most 20 lines. Then one line gives the number left out.
-- The output is empty when the run is clean.
-- A line does not fail the step. The workflow reads `agent.<name>.violations`, for example in the `until` of a loop.
-- The phase of the agent is a recorded step, so a replay reads the recorded lines and checks nothing again.
+- The list is empty when the run is clean.
+- The record of the step holds one text with one entry on each line. The call gives the list.
+- An entry does not fail the step. The workflow reads `agent.<name>.violations`, for example in the `until` of a loop.
+- The phase of the agent is a recorded step, so a replay reads the recorded entries and checks nothing again.
 
 The engine reads no text of a shell command. The sandbox confines each command, whatever its form (see [The sandbox of an agent step](sandbox.md)). A step with no sandbox has no control of its shell commands (see [The sandbox is on by default](trust.md#the-sandbox-is-on-by-default)).
 

@@ -70,7 +70,7 @@ def start_gate(item):
 
 def committed(step, name, item):
     """Stops the item when the step left changes and wrote no commit message: beehest made no commit, and the gate judges only commits."""
-    if step.uncommitted != "" and step.commit_subject == "":
+    if step.uncommitted and step.commit_subject == "":
         folder = command(name = "folder", run = ["git", "rev-parse", "--show-toplevel"]).stdout.strip()
         fail("REFUSE: the %s step left changes in %s and wrote no commit message. Commit them or discard them there. %s" % (name, folder, again(item)))
 
@@ -98,7 +98,7 @@ def fixed(item, check, findings, attempt, gated):
         capped(fix, "fix", item)
         if gated:
             committed(fix, "fix", item)
-        if attempt == PASSES - 1 or fix.head_sha != check.head or fix.uncommitted != "" or not patched("unmoved-%d-%d" % (attempt, asks)):
+        if attempt == PASSES - 1 or fix.head_sha != check.head or fix.uncommitted or not patched("unmoved-%d-%d" % (attempt, asks)):
             return
         asked = hold_unmoved("unmoved-%d-%d" % (attempt, asks), item.id, fix, check, AGAIN)
         if asked.stop:

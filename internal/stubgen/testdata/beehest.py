@@ -5,7 +5,7 @@ class AgentResult:
     session = None
     transcript = None
     head_sha = None
-    violations = None
+    violations: list = None
     stop = None
     cost_usd = None
     cost_estimated = None
@@ -16,10 +16,10 @@ class AgentResult:
     reasoning_tokens = None
     rewrote = None
     committed = None
-    skills = None
+    skills: list = None
     commit_subject = None
     commit_body = None
-    uncommitted = None
+    uncommitted: list = None
 
 
 def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None, fallback: dict = None, subagents: bool = False, at: str = None, sole_output: str = None, output_check=None) -> AgentResult:

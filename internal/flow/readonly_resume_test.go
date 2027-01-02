@@ -15,7 +15,7 @@ func TestPhase_AResumeOfALostReadOnlyStartKeepsTheStartThatTheLostStartSaved(t *
 
 	harness := newHarness(t)
 	commitIn(t, harness.trees.dir, "tracked.txt")
-	harness.flowIs(t, bodyFlow(`a = agent(name = "work", prompt = "prompts/work.md", model = "m", edits = False)`+"\n"+`command(run = ["show", a.violations])`+"\n"))
+	harness.flowIs(t, bodyFlow(`a = agent(name = "work", prompt = "prompts/work.md", model = "m", edits = False)`+"\n"+`command(run = ["show", "\n".join(a.violations)])`+"\n"))
 	harness.agents.gate = make(chan struct{})
 
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())

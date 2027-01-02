@@ -982,7 +982,7 @@ func TestAgentStep_AReplayDoesNotReadThePromptFileOrRunTheAgentAgain(t *testing.
 }
 
 var violationsFlow = bodyFlow(`a = agent(model = "m", prompt = "prompts/a.md", name = "a")
-command(run = ["show", a.violations])
+command(run = ["show", "\n".join(a.violations)])
 `)
 
 func TestAgentStep_EditsFalseGoesToTheAgentRequestAndTheDefaultAllowsEdits(t *testing.T) {
@@ -1187,7 +1187,7 @@ func TestAgentStep_TheUntilOfALoopReadsTheViolationsOfAnAgent(t *testing.T) {
 
 	_, err := rig.run(t, bodyFlow(`for _ in range(3):
     a = agent(model = "m", prompt = "prompts/a.md", name = "a")
-    if a.violations == "":
+    if not a.violations:
         break
 `), "x")
 
