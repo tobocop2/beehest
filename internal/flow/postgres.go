@@ -42,8 +42,8 @@ const (
 	dropMigrationTurn = `ROLLBACK`
 	// migrationPause is the time between two tries for the lock.
 	migrationPause = 100 * time.Millisecond
-	// migrationNotice is the wait after which a command says what it waits for.
-	migrationNotice = 3 * time.Second
+	// waitNotice is the wait after which a command says what it waits for: a turn in the migration, or probe.lock.
+	waitNotice = 3 * time.Second
 	// migrationBlocker is what a command that waits for its turn waits for.
 	migrationBlocker = "another command, or an index build in the database, before the workflow tables are made"
 )
@@ -167,7 +167,7 @@ func takeMigrationTurn(ctx context.Context, pool *pgxpool.Pool, terminal io.Writ
 
 // waitForTurn tries for the lock until it gets it. A wait that lasts is said once on terminal, which can be nil.
 func waitForTurn(ctx context.Context, turn *pgx.Conn, terminal io.Writer) (bool, error) {
-	said, notice := terminal == nil, time.Now().Add(migrationNotice)
+	said, notice := terminal == nil, time.Now().Add(waitNotice)
 
 	for waited := false; ; waited = true {
 		mine, limited, err := tryTurn(ctx, turn)

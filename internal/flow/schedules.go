@@ -28,7 +28,7 @@ func (c *Client) Schedules() ([]ScheduleInfo, error) {
 		return nil, fmt.Errorf("list the schedules: %w", err)
 	}
 
-	running, err := engineRuns(c.dir)
+	running, err := engineRuns(c.dir, c.progress)
 	if err != nil {
 		return nil, err
 	}

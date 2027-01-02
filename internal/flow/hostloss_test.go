@@ -173,7 +173,7 @@ func TestHostLoss_AResumeAfterTheRecordKeepsTheRecordedCountAndWalksNoTree(t *te
 	state, err := openStore(opts)
 	require.NoError(t, err)
 
-	held, err := claimFolder(state.dir, applicationVersion(opts.Version), EngineInfo{Mode: ModeRun})
+	held, err := claimFolder(state.dir, applicationVersion(opts.Version), EngineInfo{Mode: ModeRun}, nil)
 	require.NoError(t, err)
 
 	engine := newEngine(opts, rig.h.deps(), state, held, moduleRegistry(t))

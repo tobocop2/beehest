@@ -919,7 +919,7 @@ func (c *Client) sayStopped(last run, stopped []string) error {
 
 // underProbe runs f while it holds probe.lock.
 func (c *Client) underProbe(f func() error) error {
-	probe, err := holdProbe(c.dir)
+	probe, err := holdProbe(c.dir, c.progress)
 	if err != nil {
 		return err
 	}

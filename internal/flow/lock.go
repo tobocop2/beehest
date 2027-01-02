@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -67,8 +69,8 @@ func lockFile(dir, name string) *flock.Flock {
 // It holds probe.lock for the whole check, and an engine holds probe.lock while it takes the engine lock and writes its files. So a held engine lock is an engine that has written its files, or the release of a cancel, which holds probe.lock too and so never meets a check.
 // A check that finds the engine lock free removes the files that a stopped engine left, and returns nothing from them.
 // The version and the info are empty while an engine shuts down: it removes the files before it frees the lock.
-func engineState(dir string) (running bool, live liveEngine, err error) {
-	probe, err := holdProbe(dir)
+func engineState(dir string, out io.Writer) (running bool, live liveEngine, err error) {
+	probe, err := holdProbe(dir, out)
 	if err != nil {
 		return false, liveEngine{}, err
 	}
@@ -107,8 +109,8 @@ func readLiveEngine(dir string) (liveEngine, error) {
 }
 
 // engineRuns reports whether an engine holds the state folder.
-func engineRuns(dir string) (bool, error) {
-	running, _, err := engineState(dir)
+func engineRuns(dir string, out io.Writer) (bool, error) {
+	running, _, err := engineState(dir, out)
 
 	return running, err
 }
@@ -185,14 +187,71 @@ func removeEngineFiles(dir string) error {
 	return failed
 }
 
-// holdProbe takes probe.lock and waits for it. Every holder keeps it for a short time, and a crash frees it.
-func holdProbe(dir string) (*flock.Flock, error) {
+// holdProbe takes probe.lock and waits for it, with no limit: every holder keeps it for a short time, and a crash frees it.
+// A wait that lasts longer than waitNotice says once on out what it waits for. A nil out prints nothing.
+func holdProbe(dir string, out io.Writer) (*flock.Flock, error) {
+	return holdProbeAfter(dir, out, waitNotice)
+}
+
+// holdProbeAfter is holdProbe with the delay of the line as a parameter, so that a test need not wait for waitNotice.
+func holdProbeAfter(dir string, out io.Writer, after time.Duration) (*flock.Flock, error) {
 	probe := lockFile(dir, probeLockName)
+
+	taken, err := probe.TryLock()
+	if err != nil {
+		return nil, fmt.Errorf("lock %s: %w", probeLockName, err)
+	}
+
+	if taken {
+		return probe, nil
+	}
+
+	notice := newLockNotice(out, after, fmt.Sprintf("waiting for %s: another beehest command on the state folder %s holds it", probeLockName, dir))
+	defer notice.end()
+
 	if err := probe.Lock(); err != nil {
 		return nil, fmt.Errorf("lock %s: %w", probeLockName, err)
 	}
 
 	return probe, nil
+}
+
+// lockNotice says one line on out when a wait lasts longer than after. end stops it, and no line comes after end returns.
+type lockNotice struct {
+	mu    sync.Mutex
+	timer *time.Timer
+	done  bool
+}
+
+func newLockNotice(out io.Writer, after time.Duration, line string) *lockNotice {
+	n := &lockNotice{}
+	if out == nil {
+		n.done = true
+
+		return n
+	}
+
+	n.timer = time.AfterFunc(after, func() {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+
+		if !n.done {
+			// A failed write to the terminal does not stop the command.
+			_, _ = fmt.Fprintln(out, line)
+		}
+	})
+
+	return n
+}
+
+func (n *lockNotice) end() {
+	n.mu.Lock()
+	n.done = true
+	n.mu.Unlock()
+
+	if n.timer != nil {
+		n.timer.Stop()
+	}
 }
 
 // holdEngine takes the engine lock without waiting, and returns ErrStateBusy when another process holds it. One engine holds the lock from NewEngine until the last work that it started has ended. Call it only under probe.lock.
