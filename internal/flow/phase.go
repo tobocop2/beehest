@@ -284,16 +284,20 @@ func (e *Engine) runAgent(ctx, claim context.Context, slot *agentSlot, in PhaseI
 
 	defer context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })()
 
-	defer e.noticeAgentStop(agentCtx, in)()
+	// The runner also stops its agent on its own, at a limit or a cap, and the stop limit starts there too.
+	told, tell := context.WithCancel(agentCtx)
+	defer tell()
 
-	return e.endOrStopLimit(agentCtx, slot, func() (PhaseOutput, error) {
-		return e.runPlaced(ctx, agentCtx, slot, in, lost)
+	defer e.noticeAgentStop(told, in)()
+
+	return e.endOrStopLimit(told, slot, func() (PhaseOutput, error) {
+		return e.runPlaced(ctx, agentCtx, slot, in, lost, tell)
 	})
 }
 
 // runPlaced runs the agent of a phase that has its slot, and judges its end. The process rows belong to this one agent run, so they stay until it returns,
-// also when the attempt of its item ended before.
-func (e *Engine) runPlaced(ctx, agentCtx context.Context, slot *agentSlot, in PhaseInput, lost *LostRun) (PhaseOutput, error) {
+// also when the attempt of its item ended before. stopped is called when the runner tells the agent to stop.
+func (e *Engine) runPlaced(ctx, agentCtx context.Context, slot *agentSlot, in PhaseInput, lost *LostRun, stopped func()) (PhaseOutput, error) {
 	holder := &attempt{in: ItemInput{Item: in.Item, Project: in.Project}}
 	defer e.endGroups(holder)
 
@@ -306,7 +310,7 @@ func (e *Engine) runPlaced(ctx, agentCtx context.Context, slot *agentSlot, in Ph
 	defer e.ledger.Release(execution)
 
 	request := e.agentRequest(ctx, holder, in, data, lost)
-	request.Started = e.slotProcess(slot, request.Started)
+	request.Started, request.Stopped = e.slotProcess(slot, request.Started), stopped
 	defer e.watch(ctx, in, &request)()
 
 	return e.runRequest(ctx, agentCtx, in, execution, lost, request)
