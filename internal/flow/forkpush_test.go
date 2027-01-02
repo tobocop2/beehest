@@ -114,7 +114,14 @@ const leasePushFlow = `def main(item):
 func leaseWorld(t *testing.T, change ...func(*Engine)) (*forkWorld, *leaseForge) {
 	t.Helper()
 
-	w := &forkWorld{h: newHarness(t), mode: &atomic.Value{}}
+	return leaseWorldOn(t, newHarness, change...)
+}
+
+// leaseWorldOn is leaseWorld on the harness that newOn makes.
+func leaseWorldOn(t *testing.T, newOn func(*testing.T) *harness, change ...func(*Engine)) (*forkWorld, *leaseForge) {
+	t.Helper()
+
+	w := &forkWorld{h: newOn(t), mode: &atomic.Value{}}
 	w.h.facts = func(project string) model.Project {
 		return model.Project{Name: project, Repo: "o/n", BaseBranch: "main", Vars: map[string]any{"branch": "fix-7", "head": headA, "expect": ""}}
 	}
@@ -174,13 +181,19 @@ func TestForkPush_AForkMakesTheBranchThatIsNotOnTheRemote(t *testing.T) {
 func TestForkPush_AForkReplacesTheCommitThatAnOlderRunPushed(t *testing.T) {
 	t.Parallel()
 
-	w, remote := leaseWorld(t)
+	for name, newOn := range map[string]func(*testing.T) *harness{"sqlite": newHarness, "postgres": postgresHarness} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := forkHeadVars(t, w, testRun, headB, "")
+			w, remote := leaseWorldOn(t, newOn)
 
-	require.NoError(t, err)
-	assert.Equal(t, headB, remote.at("fix-7"))
-	assert.Equal(t, []string{"", headA}, remote.leases(), "a plain push first, then a lease on the recorded head")
+			_, err := forkHeadVars(t, w, testRun, headB, "")
+
+			require.NoError(t, err)
+			assert.Equal(t, headB, remote.at("fix-7"))
+			assert.Equal(t, []string{"", headA}, remote.leases(), "a plain push first, then a lease on the recorded head")
+		})
+	}
 }
 
 func TestForkPush_AForkKeepsACommitOfSomebodyElse(t *testing.T) {
