@@ -245,6 +245,9 @@ func outputFile(state, item, step string) string {
 	return filepath.Join(callFolder(state, outputsFolder, item, step), "output.json")
 }
 
+// OutputsFolder returns the folder of the state folder that holds the output files of the agent steps.
+func OutputsFolder(state string) string { return filepath.Join(state, outputsFolder) }
+
 // dataFile is the path where the phase of a step writes the data of the call: the one file of a folder of its own in the inputs folder of the state folder,
 // so the sandbox can name that folder as a working directory and open no other file.
 func dataFile(state, item, step string) string {
