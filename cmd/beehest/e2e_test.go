@@ -963,17 +963,29 @@ func e2eSetupSince(start time.Time) func(*testscript.Env) error {
 	}
 }
 
-// addLoopFiles adds the files that the copy of the remediation workflow loads from its own folder.
-func addLoopFiles(files map[string]e2eFile) error {
+// addWorkflowFiles adds the one-item copy of the remediation workflow and the files that it loads from its own folder.
+func addWorkflowFiles(files map[string]e2eFile) error {
 	example := os.DirFS(filepath.Join("..", "..", "examples", "remediation"))
+	texts := map[string]string{}
 
-	for _, name := range []string{"review_fix.star", "scope.star"} {
-		text, err := fs.ReadFile(example, name)
+	for _, name := range []string{"workflow.star", "review_fix.star", "scope.star"} {
+		data, err := fs.ReadFile(example, name)
 		if err != nil {
 			return err
 		}
 
-		files["flow/"+name] = e2eFile{string(text), false}
+		texts[name] = string(data)
+	}
+
+	copied, err := oneItemCopy(texts["workflow.star"])
+	if err != nil {
+		return err
+	}
+
+	texts["workflow.star"] = copied
+
+	for name, data := range texts {
+		files["flow/"+name] = e2eFile{data, false}
 	}
 
 	return nil
@@ -985,11 +997,6 @@ func e2eWriteWork(env *testscript.Env) error {
 
 	work := env.WorkDir
 
-	example, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
-	if err != nil {
-		return err
-	}
-
 	// The fake claude keeps a transcript where the adapter looks for it: the agent of the scripts runs in the work folder with the work folder as its login folder.
 	transcripts := filepath.Dir(newAdapters(nil, nil, nil).agent(claude.Name).TranscriptPath(work, work, "session"))
 	fake := strings.NewReplacer("%SKILL%", e2eSkill, "%TRANSCRIPTS%", transcripts).Replace(e2eClaude)
@@ -1000,14 +1007,7 @@ func e2eWriteWork(env *testscript.Env) error {
 		"config/projects/shop.star": {e2eProject, false},
 	}
 
-	copied, err := oneItemCopy(string(example))
-	if err != nil {
-		return err
-	}
-
-	files["flow/workflow.star"] = e2eFile{copied, false}
-
-	if err := addLoopFiles(files); err != nil {
+	if err := addWorkflowFiles(files); err != nil {
 		return err
 	}
 
